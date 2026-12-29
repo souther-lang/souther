@@ -1948,11 +1948,6 @@ final class Witnesses {
      */
     record Placed(Proposals offered, boolean everyValue) {
 
-        /** The values alone. */
-        List<FixtureTemplate> values() {
-            return offered.values();
-        }
-
         /** These kept to the numbers {@code limits} leaves, where a value is a number and a range
          *  is known; a value that is no number is not one a range says anything about. */
         Placed within(FieldDomains.ConstructionLimits limits) {

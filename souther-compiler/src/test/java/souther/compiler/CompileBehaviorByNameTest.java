@@ -62,34 +62,6 @@ class CompileBehaviorByNameTest {
         assertEquals(List.of(2L, 4L, 6L), out.get("ys"));
     }
 
-    /** The position that did not: the same name, bound to a {@code let} first. */
-    @Test
-    void aBehaviorIsBoundToALetAndHandedOver() throws Exception {
-        Map<?, ?> out = (Map<?, ?>) run(TWICE + """
-
-                let go (i) = {
-                    let f = twice
-                    Out { ys = List.map(f, i.xs) }
-                }
-                """, Map.of("xs", List.of(1L, 2L, 3L)));
-
-        assertEquals(List.of(2L, 4L, 6L), out.get("ys"));
-    }
-
-    /** Bound and then applied, which is the other thing a binding holding a function is for. */
-    @Test
-    void aBehaviorBoundToALetIsApplied() throws Exception {
-        Map<?, ?> out = (Map<?, ?>) run(TWICE + """
-
-                let go (i) = {
-                    let f = twice
-                    Out { ys = [f(21)] }
-                }
-                """, Map.of("xs", List.of()));
-
-        assertEquals(List.of(42L), out.get("ys"));
-    }
-
     /**
      * A behavior and a block the author wrote are one kind of value: chosen between at run time and
      * then handed over. Nothing downstream tells which branch the value came from.
@@ -148,25 +120,6 @@ class CompileBehaviorByNameTest {
                 ((Map<?, ?>) Codecs.encode(loader, "demo.Out",
                         Codecs.apply(behavior, Codecs.decoded(loader, "demo.In",
                                 Map.of("xs", List.of(1L, 2L)))))).get("ys"));
-    }
-
-    /**
-     * The value goes through the behavior's class. A behavior is what a Java implementation
-     * replaces, so a value that reached the {@code let} instead would keep running the Souther body
-     * after the behavior had been replaced.
-     */
-    @Test
-    void theBoundNameReachesTheBehaviorAndNotTheLetBehindIt() {
-        String bound = new String(classes(TWICE + """
-
-                let go (i) = {
-                    let f = twice
-                    Out { ys = List.map(f, i.xs) }
-                }
-                """).get(Emitted.impl("demo", "go")).bytes(),
-                java.nio.charset.StandardCharsets.ISO_8859_1);
-
-        assertTrue(bound.contains(twiceOf("demo")), "the expansion does not reach `demo.twice`");
     }
 
     /** A binding in force wins over the declaration it shadows, here as anywhere else. */

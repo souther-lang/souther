@@ -35,10 +35,6 @@ sealed interface CaseSpace {
     /** The type the cases are of. */
     Type subject();
 
-    /** How a report names what is being selected from: {@code union `A | B`}, {@code data `X`},
-     *  {@code Option}. Written here beside the cases so a diagnostic never spells it a second way. */
-    String described();
-
     /**
      * The cases; empty for a subject that has none.
      *
@@ -59,11 +55,6 @@ sealed interface CaseSpace {
     record Plain(Type subject) implements CaseSpace {
 
         @Override
-        public String described() {
-            return Type.show(subject);
-        }
-
-        @Override
         public List<ResolvedCase> selectors() {
             return List.of();
         }
@@ -82,14 +73,15 @@ sealed interface CaseSpace {
         public Optional {
             selectors = List.copyOf(selectors);
         }
-
-        @Override
-        public String described() {
-            return "Option";
-        }
     }
 
-    /** A subject whose cases are named data: a union's members, or a sum's declared cases. */
+    /**
+     * A subject whose cases are named data: a union's members, or a sum's declared cases.
+     *
+     * @param described how a report names what is being selected from: {@code union `A | B`} or
+     *                  {@code data `X`}. Kept beside the cases so a diagnostic never spells it a
+     *                  second way
+     */
     record Cases(Type subject, String described, List<ResolvedCase> selectors) implements CaseSpace {
 
         public Cases {

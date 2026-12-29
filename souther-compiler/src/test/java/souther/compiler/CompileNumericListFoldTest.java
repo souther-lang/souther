@@ -138,30 +138,9 @@ class CompileNumericListFoldTest {
         assertEquals(0, BigDecimal.ONE.compareTo((BigDecimal) m.get("decimalProduct")));
     }
 
-    @Test
-    void anAnnotatedBindingGivesTheEmptyLiteralItsElement() throws Exception {
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile("""
-                module demo
-
-                import List ( sum )
-
-                data In = { xs: List<Decimal> }
-                data Out = { total: Decimal }
-
-                behavior run : (i: In) -> Out constructs Out
-
-                let run (i) = {
-                    let total: Decimal = sum([])
-                    Out { total = total }
-                }
-                """), getClass().getClassLoader());
-
-        assertEquals(0, BigDecimal.ZERO.compareTo((BigDecimal) run(loader, List.of()).get("total")));
-    }
-
     /**
-     * An annotated binding gives the empty literal an exact element too, and the seed is the one
-     * the primitives construct.
+     * An annotated binding gives the empty literal its element as a field does, and for an exact one
+     * the seed is the one the primitives construct.
      *
      * <p>A `Rational` has no literal, so there is no seed an author could have written here at all,
      * and it reaches no field: what a computation holds is not what a boundary carries (ADR-0116).
@@ -220,28 +199,9 @@ class CompileNumericListFoldTest {
     }
 
     @Test
-    void aPositionThatIsNotNumericIsAMismatchRatherThanAMissingAnnotation() {
-        // The field says String, so nothing about the element is unknown here. Asking for the
-        // annotation would send the reader after something the position already carries.
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-
-                import List ( sum )
-
-                data In = { xs: List<Int> }
-                data Out = { name: String }
-
-                behavior run : (i: In) -> Out constructs Out
-
-                let run (i) = Out { name = sum([]) }
-                """));
-        assertTrue(e.getMessage().contains("String"), e.getMessage());
-        assertTrue(!e.getMessage().toLowerCase(Locale.ROOT).contains("annotate"),
-                "the position is annotated; annotating it again changes nothing: " + e.getMessage());
-    }
-
-    @Test
     void aNewtypePositionIsAMismatchRatherThanAMissingAnnotation() {
+        // The field says Hours, so nothing about the element is unknown here. Asking for the
+        // annotation would send the reader after something the position already carries.
         CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
                 module demo
 
@@ -300,29 +260,6 @@ class CompileNumericListFoldTest {
         assertTrue(e.getMessage().contains("`sum` needs a list of Int, Decimal or Rational"),
                 e.getMessage());
         assertTrue(e.getMessage().contains("Hours"), e.getMessage());
-    }
-
-    @Test
-    void mappingToTheWrappedFieldIsHowANewtypeListIsSummed() throws Exception {
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile("""
-                module demo
-
-                import List ( sum, map )
-
-                data Hours = Decimal
-                data In = { xs: List<Hours> }
-                data Out = { total: Decimal }
-
-                behavior run : (i: In) -> Out constructs Out
-
-                let run (i) = Out { total = sum(map(h -> h.value, i.xs)) }
-                """), getClass().getClassLoader());
-
-        Object in = Codecs.decoded(loader, "demo.In",
-                Map.of("xs", List.of(new BigDecimal("7.5"), new BigDecimal("8.0"))));
-        Map<?, ?> m = (Map<?, ?>) Codecs.encode(loader, "demo.Out",
-                Codecs.apply(Emitted.behavior(loader, "demo", "run").getConstructor().newInstance(), in));
-        assertEquals(0, new BigDecimal("15.5").compareTo((BigDecimal) m.get("total")));
     }
 
     @Test

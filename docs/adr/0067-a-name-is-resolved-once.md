@@ -34,7 +34,7 @@ Names are resolved before the deriver, so a module whose name denotes nothing is
 
 The measured migration cost is zero lines: the bundled prelude and every module of souther-lang/examples compile unchanged, and no name that resolved to nothing was being tolerated.
 
-The two agreement tests stay. `CompilePathAgreementTest` and `DiagnosticPathAgreementTest` compare what separate entry points produce, and sharing a resolver does not merge the entry points — the single-module and linking sequences are still two sequences, and the CLI, the annotation processor and the editor still call them their own way. Retiring the tests is not what this buys.
+`DiagnosticPathAgreementTest` stays. It compares what separate entry points produce, and sharing a resolver does not merge the entry points: the CLI, the annotation processor and the editor still call them their own way. Amended 2026-12-27: `CompilePathAgreementTest`, which stayed beside it while compiling one module and linking several were two sequences, is retired. They are one sequence now — a compile of one source is a compile of a list of one, and differs only in the name a source without a header is given — so the test compared a compile with itself.
 
 The parser's dotted-name loop was written out six times; it is `dottedTail` once, and the lookahead that scans a dotted name is `pastDottedName` once. The three remaining dotted loops read a field-access chain, which is a different production and stays one.
 

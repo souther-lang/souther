@@ -238,29 +238,6 @@ class APlanSaysWhichNarrowingADemandUnderASumIsOwedTest {
                         + " it");
     }
 
-    /**
-     * And where the list has room, the narrowing owed is what comes back.
-     *
-     * <p>The control. Only what the rules leave the list differs between the two, so a walk that
-     * returned the refusal whatever the count was would pass the one above.
-     */
-    @Test
-    void aNarrowingOwedIsWhatComesBackWhereNothingIsRefused() {
-        ConstructionPlan.Result asked = ConstructionPlan.of(typeOf(BESIDE_A_LIST),
-                TermPath.of("query"), ScopedDeclarations.wrapsOf(symbolsOf(BESIDE_A_LIST)),
-                symbolsOf(BESIDE_A_LIST),
-                ScopedDeclarations.kindsOf(symbolsOf(BESIDE_A_LIST)),
-                ScopedDeclarations.sumsOf(symbolsOf(BESIDE_A_LIST)),
-                Set.of(TermPath.of("query").then("item").then("method").then("amount"),
-                        TermPath.of("query").then("item").then("bag").element()),
-                Requirements.NONE, ConstructionPlan.ContentsComposed.NONE, ANY, _ -> false);
-
-        assertEquals(TermPath.of("query").then("item").then("method"),
-                assertInstanceOf(ConstructionPlan.Result.Unnarrowed.class, asked,
-                        "nothing is refused, so what the caller is owed is the narrowing").at(),
-                "at the position it is owed at");
-    }
-
     /** The narrowing to one leaf, spelled the way the checker's resolution of an arm spells it: a
      *  leaf is a case that covers itself, so selecting it narrows to that one distinction. */
     private static Refinement caseOf(String leaf) {

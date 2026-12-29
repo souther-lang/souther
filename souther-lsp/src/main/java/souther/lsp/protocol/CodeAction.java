@@ -17,9 +17,6 @@ public sealed interface CodeAction {
     /** What the editor shows. */
     String title();
 
-    /** The document the offer is about. */
-    String uri();
-
     /**
      * What an action does to a document: replacing {@code range} in {@code uri} with {@code newText}.
      *
@@ -31,13 +28,7 @@ public sealed interface CodeAction {
     record Edit(String uri, Range range, String newText) {}
 
     /** An offer whose edit is already worked out. */
-    record Applied(String title, Edit edit) implements CodeAction {
-
-        @Override
-        public String uri() {
-            return edit.uri();
-        }
-    }
+    record Applied(String title, Edit edit) implements CodeAction {}
 
     /**
      * An offer whose edit is worked out when somebody takes it.

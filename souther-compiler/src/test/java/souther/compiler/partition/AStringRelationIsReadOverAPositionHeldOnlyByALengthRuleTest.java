@@ -116,6 +116,10 @@ class AStringRelationIsReadOverAPositionHeldOnlyByALengthRuleTest {
      * two is the classes each axis is parted into as well as what is said of the relation: the
      * same reason over different classes would not be the same reading. The pattern is made of
      * every code point, as a dot leaves out the line terminators and so is not the same strings.
+     *
+     * <p>Every length rule is asked beside one relation, since which strings a rule leaves does not
+     * turn on the relation, and every relation beside the one rule that ends the lengths on both
+     * sides, since how a relation reads a set of strings does not turn on which rule left them.
      */
     @Test
     void aPatternForTheSameStringsPartsThePlacesAsTheLengthRuleDoes() {
@@ -125,18 +129,22 @@ class AStringRelationIsReadOverAPositionHeldOnlyByALengthRuleTest {
         sameStrings.put("String.length(value) == 3", "[\\\\s\\\\S]{3}");
         sameStrings.put("String.length(value) >= 1 && String.length(value) <= 5",
                 "[\\\\s\\\\S]{1,5}");
-        for (String relation : List.of(CONTAINS_LOWERED, "String.contains(p.value, i.text)",
+        sameStrings.forEach((lengthRule, regex) ->
+                assertReadAlike(lengthRule, regex, CONTAINS_LOWERED));
+        String between = "String.length(value) >= 1 && String.length(value) <= 5";
+        for (String relation : List.of("String.contains(p.value, i.text)",
                 "String.contains(i.text, p.value)", "String.startsWith(p.value, i.text)",
                 "String.endsWith(i.text, p.value)")) {
-            sameStrings.forEach((lengthRule, regex) -> {
-                Compilation byLength = measuredNeed(lengthRule, relation);
-                Compilation byPattern = measuredNeed("String.matches(\"" + regex + "\", value)",
-                        relation);
-                assertEquals(aboutTheRelation(byPattern), aboutTheRelation(byLength),
-                        () -> lengthRule + " " + relation);
-                assertEquals(classes(byPattern), classes(byLength), () -> lengthRule + " " + relation);
-            });
+            assertReadAlike(between, sameStrings.get(between), relation);
         }
+    }
+
+    private static void assertReadAlike(String lengthRule, String regex, String relation) {
+        Compilation byLength = measuredNeed(lengthRule, relation);
+        Compilation byPattern = measuredNeed("String.matches(\"" + regex + "\", value)", relation);
+        assertEquals(aboutTheRelation(byPattern), aboutTheRelation(byLength),
+                () -> lengthRule + " " + relation);
+        assertEquals(classes(byPattern), classes(byLength), () -> lengthRule + " " + relation);
     }
 
     /**

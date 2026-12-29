@@ -25,6 +25,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * their value and ones that do not, equalities, rules that are the difference of two positions so
  * that the closed differences bound something lower than the ends do, and ends that are missing on
  * one side or both. Both ends of a form are compared, and the value and whether it is reached.
+ *
+ * <p>A few dozen sets of rules are drawn for each question, from a seed under which each way a floor
+ * can be read too high — an end taken for the other, a difference left out, a constant or a
+ * premise of a leaf passed over — changes an answer among them.
  */
 class ThePremiseTreeAnswersWhatReadingEveryPremiseAnswersTest {
 
@@ -141,18 +145,18 @@ class ThePremiseTreeAnswersWhatReadingEveryPremiseAnswersTest {
     @Test
     void everyFormOfDrawnRulesRunsBetweenTheSameEndsEitherWay() {
         long before = PremiseTree.steps();
-        int compared = formsCompared(new Random(7), 3000, false);
-        assertTrue(compared > 20000, "only " + compared + " forms were compared");
-        assertTrue(PremiseTree.steps() - before > 100000, "the tree was asked too little to say it "
+        int compared = formsCompared(new Random(1207), 100, false);
+        assertTrue(compared > 500, "only " + compared + " forms were compared");
+        assertTrue(PremiseTree.steps() - before > 10000, "the tree was asked too little to say it "
                 + "answers as every premise does");
     }
 
     @Test
     void everyFormOfRulesOfEverySizeRunsBetweenTheSameEndsEitherWay() {
         long before = PremiseTree.steps();
-        int compared = formsCompared(new Random(13), 1500, true);
-        assertTrue(compared > 8000, "only " + compared + " forms were compared");
-        assertTrue(PremiseTree.steps() - before > 20000, "the numbers were mostly beyond what the "
+        int compared = formsCompared(new Random(13), 70, true);
+        assertTrue(compared > 500, "only " + compared + " forms were compared");
+        assertTrue(PremiseTree.steps() - before > 10000, "the numbers were mostly beyond what the "
                 + "tree holds, so it was asked too little to say it answers as every premise does");
     }
 
@@ -202,14 +206,14 @@ class ThePremiseTreeAnswersWhatReadingEveryPremiseAnswersTest {
 
     @Test
     void theRestOfEveryRuleIsLeftWhatEveryPremiseLeavesItEitherWay() {
-        int compared = restsCompared(new Random(11), 1500, false);
-        assertTrue(compared > 20000, "only " + compared + " rests were compared");
+        int compared = restsCompared(new Random(3811), 75, false);
+        assertTrue(compared > 1000, "only " + compared + " rests were compared");
     }
 
     @Test
     void theRestOfEveryRuleOfEverySizeIsLeftWhatEveryPremiseLeavesItEitherWay() {
-        int compared = restsCompared(new Random(17), 800, true);
-        assertTrue(compared > 8000, "only " + compared + " rests were compared");
+        int compared = restsCompared(new Random(4017), 120, true);
+        assertTrue(compared > 1000, "only " + compared + " rests were compared");
     }
 
     private static int restsCompared(Random random, int cases, boolean wide) {

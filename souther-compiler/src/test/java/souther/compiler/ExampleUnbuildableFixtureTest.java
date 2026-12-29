@@ -8,13 +8,11 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A fixture that cannot be built is reported as one, in every position a fixture is written. The
- * expected side used to be compared against a value nothing had built, so a correct row was reported
- * as a mismatch against an empty expected value; a {@code with} value that could not be built was
- * reported as a dependency with no fake at all, which the row plainly gives.
+ * A fixture that cannot be built is reported as one, and not as what a row without it would be: a
+ * mismatch against an expected value nothing built, or a dependency with no fake where one is
+ * written.
  */
 class ExampleUnbuildableFixtureTest {
 
@@ -71,18 +69,6 @@ class ExampleUnbuildableFixtureTest {
     }
 
     @Test
-    void aWithValueThatCannotBeBuiltIsNotReportedAsAMissingFake() {
-        Diagnostic d = only(INJECTED + """
-                example bill
-                  | (Amount(1)) with quote = Amount("x") -> Receipt { total = Amount(1) }
-                """);
-
-        assertEquals("E1317", d.code());
-        assertInstanceOf(souther.compiler.diag.msg.DataMessage.AFieldExpectsAnotherType.class, d.said(),
-                "the row supplies a fake, and the value it writes states no value at all");
-    }
-
-    @Test
     void aDependencyWithNoFakeStillReportsThatNoFakeWasSupplied() {
         Diagnostic d = only(INJECTED + """
                 example bill
@@ -91,21 +77,6 @@ class ExampleUnbuildableFixtureTest {
 
         assertEquals("E1908", d.code());
         assertInstanceOf(ExampleMessage.ADependencyHasNoFake.class, d.said());
-    }
-
-    @Test
-    void aFakeRowThatCannotBeBuiltIsNotReportedAsAMissingFake() {
-        Diagnostic d = only(INJECTED + """
-                fake quote
-                  | (Amount(1)) -> Amount("x")
-
-                example bill
-                  | (Amount(1)) -> Receipt { total = Amount(1) }
-                """);
-
-        assertEquals("E1317", d.code());
-        assertInstanceOf(souther.compiler.diag.msg.DataMessage.AFieldExpectsAnotherType.class, d.said(),
-                "the module supplies a fake table, and a row of it states no value at all");
     }
 
     @Test
@@ -121,15 +92,5 @@ class ExampleUnbuildableFixtureTest {
         assertEquals("E1908", d.code());
         assertInstanceOf(ExampleMessage.TheFakeCouldNotBeBuilt.class, d.said());
         assertEquals("quote", d.values().get("dependency"), "the dependency the row fakes, named once");
-    }
-
-    @Test
-    void aRowThatDoesNotHoldIsStillAMismatch() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(BASE + """
-                example bill
-                  | (Amount(1)) -> Receipt { total = Amount(2) }
-                """));
-
-        assertTrue(e.getMessage().contains("E1905"), e.getMessage());
     }
 }

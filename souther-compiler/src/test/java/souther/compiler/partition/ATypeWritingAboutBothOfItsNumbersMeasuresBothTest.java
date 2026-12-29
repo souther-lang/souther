@@ -60,15 +60,8 @@ class ATypeWritingAboutBothOfItsNumbersMeasuresBothTest {
             example onHolder | (Holder { c = Code("zzzzz") }) -> Ok { size = 5 }
             """;
 
-    /** Both of the type's own rules draw their line, and neither goes out unread. */
-    @Test
-    void bothOfTheTypesOwnRulesAreRead() {
-        assertEquals(List.of(), notReadIn(BOTH, "onCode"),
-                "each clause is about a number the position has, and each is measured");
-    }
-
     /**
-     * And each rule leaves its line where it drew it.
+     * Each of the type's own rules leaves its line where it drew it.
      *
      * <p>Neither number is divided into classes — everything outside a bound is refused at
      * construction — so what there is to see of the two measures is the two edges, and both are

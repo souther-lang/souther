@@ -9,6 +9,8 @@ import souther.compiler.query.Compilation;
 import souther.compiler.report.AdequacyReport;
 
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,9 +24,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>Each held by a model reaching that stop and by the report it is told in: eleven digits
  * weighed and divided, and code points beside the remainder that a format takes apart into ten
- * sets each — a digit, then the letter that digit is written with. The share is worked out here
- * from the figure, the dividend's terms and the sets, so it is held to what it was compared
- * against and not to a number written down.
+ * sets each — a digit, then the letter that digit is written with — or into twenty-six, a capital
+ * and the small letter it is written with. The share is worked out here from the figure, the
+ * dividend's terms and the sets, so it is held to what it was compared against and not to a
+ * number written down.
  */
 class ASearchHeldToAShareOfItsStepsSaysTheShareTest {
 
@@ -35,6 +38,12 @@ class ASearchHeldToAShareOfItsStepsSaysTheShareTest {
 
     /** A digit, and a letter that digit alone is followed by: ten sets of code points at each. */
     private static final String A_DIGIT_AND_ITS_LETTER = "(0a|1b|2c|3d|4e|5f|6g|7h|8i|9j)";
+
+    /** A capital, and the small letter that capital alone is followed by: twenty-six sets of code
+     *  points at each. */
+    private static final String A_CAPITAL_AND_ITS_SMALL_LETTER = IntStream.range(0, 26)
+            .mapToObj(at -> "" + (char) ('A' + at) + (char) ('a' + at))
+            .collect(Collectors.joining("|", "(", ")"));
 
     /** The share of the figure each question of the format is held to. */
     private static final int WORK = STEPS.maximum() / (1 + WEIGHED);
@@ -100,14 +109,14 @@ class ASearchHeldToAShareOfItsStepsSaysTheShareTest {
     }
 
     /**
-     * Five code points beside the remainder, each taken apart into ten sets: the sets are more
-     * than the question's share before anything is walked.
+     * Three code points beside the remainder, each taken apart into twenty-six sets: the sets are
+     * more than the question's share before anything is walked.
      */
     @Test
     void moreSetsThanTheShareSaysTheShare() {
-        assertTrue(Math.pow(10, 5) > WORK, "the sets are past the share");
-        assertSaidAt(WORK, stopsOf(model(A_DIGIT_AND_ITS_LETTER.repeat(5), 7,
-                List.of(WEIGHED, WEIGHED + 2, WEIGHED + 4, WEIGHED + 6, WEIGHED + 8))));
+        assertTrue(Math.pow(26, 3) > WORK, "the sets are past the share");
+        assertSaidAt(WORK, stopsOf(model(A_CAPITAL_AND_ITS_SMALL_LETTER.repeat(3), 7,
+                List.of(WEIGHED, WEIGHED + 2, WEIGHED + 4))));
     }
 
     /** A divisor past the whole figure is past every share, and the whole figure is said. */

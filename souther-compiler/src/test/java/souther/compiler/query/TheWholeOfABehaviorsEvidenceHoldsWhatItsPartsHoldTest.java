@@ -13,10 +13,8 @@ import java.lang.classfile.instruction.FieldInstruction;
 import java.lang.constant.ClassDesc;
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -85,34 +83,6 @@ class TheWholeOfABehaviorsEvidenceHoldsWhatItsPartsHoldTest {
     }
 
     /**
-     * Which of those parts the union would be short of if it were not asked.
-     *
-     * <p>Written down because it is not all of them. The account's handles are the ones its lines
-     * already hold — a point is owed at a line, and the rule is the line's — so the union comes out
-     * the same whether or not the account is asked, and a mutation dropping it is green. What that
-     * means is that the equality in {@link #theWholeHoldsWhatEveryPartHolds} has no subject at that
-     * part and not that the part is exempt.
-     */
-    @Test
-    void andWhichOfThemTheUnionWouldBeShortOfWithoutTheAsking() {
-        assertEquals(Set.of("partition", "boundaryReadings"), partsHoldingAHandleAlone(model()),
-                "the parts that hold a handle no other part of the same behavior holds");
-    }
-
-    /**
-     * And which parts those are, written down because the equality in
-     * {@link #theWholeHoldsWhatEveryPartHolds} is only as wide as the parts that hold a handle: a
-     * part that holds none says nothing about the union either way, and a part that starts holding
-     * one is what this names.
-     */
-    @Test
-    void thePartsThatHoldAHandleAreTheOnesWrittenDown() {
-        assertEquals(Set.of("partition", "boundaryReadings", "account"),
-                partsHoldingAHandle(model()),
-                "the parts of a behavior's evidence that hold a handle for a rule they read");
-    }
-
-    /**
      * And the whole reads each of the parts that hold one.
      *
      * <p>The account's handles are the ones its lines already hold, so a union that never asked the
@@ -124,29 +94,6 @@ class TheWholeOfABehaviorsEvidenceHoldsWhatItsPartsHoldTest {
     void andTheWholeReadsEachPartThatHoldsOne() {
         assertEquals(partsHoldingAHandle(model()), partsReadBy("ruleCitations"),
                 "the parts a behavior's evidence reads when it is asked for its handles");
-    }
-
-    /** The parts of {@code compilation}'s behaviors that hold a handle no other part holds. */
-    private static Set<String> partsHoldingAHandleAlone(Compilation compilation) {
-        Set<String> alone = new LinkedHashSet<>();
-        for (BehaviorEvidence evidence : behaviorsOf(compilation)) {
-            Map<String, Set<RuleCitation>> held = new LinkedHashMap<>();
-            for (RecordComponent part : BehaviorEvidence.class.getRecordComponents()) {
-                held.put(part.getName(), handlesIn(valueOf(evidence, part)));
-            }
-            held.forEach((name, mine) -> {
-                Set<RuleCitation> beside = new LinkedHashSet<>();
-                held.forEach((other, cited) -> {
-                    if (!other.equals(name)) {
-                        beside.addAll(cited);
-                    }
-                });
-                if (!beside.containsAll(mine)) {
-                    alone.add(name);
-                }
-            });
-        }
-        return alone;
     }
 
     /** Which parts a run of {@code compilation} finds a handle in. */

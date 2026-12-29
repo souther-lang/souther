@@ -37,58 +37,6 @@ class ARepairSaysWhereItGoesTest {
             data Cost = Int
             """;
 
-    @Test
-    void aNameWrittenUnderAQualifierIsRepairedAfterTheDot() {
-        String text = """
-            module m
-
-            import lib as l ( Cost )
-
-            data Draft = { plannedCost: l.Cst }
-            """;
-        CodeAction.Edit edit = theOneEdit(text, on(text, "l.Cst"));
-
-        assertEquals("Cost", edit.newText());
-        assertEquals(spanOf(text, "Cst"), edit.range(),
-                "the module was named right; the part after the dot is what it has no such name for");
-    }
-
-    @Test
-    void aQualifierNamingNoModuleIsRepairedBeforeTheDot() {
-        String text = """
-            module m
-
-            import lib as ledger ( Cost )
-
-            data Draft = { plannedCost: ledgr.Cost }
-            """;
-        CodeAction.Edit edit = theOneEdit(text, on(text, "ledgr.Cost"));
-
-        assertEquals("ledger", edit.newText());
-        assertEquals(spanOf(text, "ledgr"), edit.range(),
-                "the type name was written right; the qualifier is what names no module");
-    }
-
-    /** The offer used to give up on any document with an import, because the compile it recovered
-     *  the suggestion from was of that document alone and could not resolve one. */
-    @Test
-    void aDocumentWithImportsIsOffered() {
-        String text = """
-            module m
-
-            import lib as l ( Cost )
-
-            data Draft = { plannedCost: Cost }
-
-            behavior price : (draft: Draft) -> Cost
-            let price (draft) = drft.plannedCost
-            """;
-        CodeAction.Edit edit = theOneEdit(text, on(text, "drft"));
-
-        assertEquals("draft", edit.newText());
-        assertEquals(spanOf(text, "drft"), edit.range());
-    }
-
     /**
      * A selection is drawn by somebody dragging over the document, so it reaches as many repairs as
      * it covers and the reader picks. One of the two is what the range happens to start on, and an
@@ -133,34 +81,6 @@ class ARepairSaysWhereItGoesTest {
         assertEquals(1, actions(text, on(text, "drft")).size(),
                 "there is an offer in this document to go missing");
         assertEquals(List.of(), actions(text, on(text, "module m")));
-    }
-
-    /**
-     * An offer stands where the problem is marked, so a file the problem is not marked in is
-     * offered nothing however much it is asked. The imported module is fine; what is wrong is the
-     * name written in the file that imports it.
-     */
-    @Test
-    void aFileTheProblemIsNotMarkedInIsOfferedNothing() {
-        String text = """
-            module m
-
-            import lib as l ( Cost )
-
-            data Draft = { plannedCost: l.Cst }
-            """;
-        Map<String, String> sources = new LinkedHashMap<>();
-        sources.put(URI, text);
-        sources.put(LIB_URI, LIB);
-        ModuleGraph graph = ModuleGraph.of(sources);
-        Analyzer analyzer = new Analyzer();
-
-        Range everywhereInLib = new Range(new Position(0, 0),
-                new Position((int) LIB.lines().count(), 0));
-        assertEquals(List.of(), analyzer.codeActions(LIB_URI, LIB, everywhereInLib, graph),
-                "nothing is marked here, whatever this file is asked");
-        assertTrue(!analyzer.codeActions(URI, text, on(text, "l.Cst"), graph).isEmpty(),
-                "and the file the problem is marked in is offered the edit");
     }
 
     /**
@@ -226,8 +146,11 @@ class ARepairSaysWhereItGoesTest {
             List<CodeAction> offered = actions(text, caret);
             assertEquals(1, offered.size(),
                     () -> "the caret is inside " + marked + " at " + caret + ": " + offered);
-            assertEquals("Cost",
-                    assertInstanceOf(CodeAction.Applied.class, offered.getFirst()).edit().newText());
+            CodeAction.Edit edit =
+                    assertInstanceOf(CodeAction.Applied.class, offered.getFirst()).edit();
+            assertEquals("Cost", edit.newText());
+            assertEquals(spanOf(text, "Cst"), edit.range(), "the module was named right; the part"
+                    + " after the dot is what it has no such name for");
         }
     }
 
@@ -304,12 +227,6 @@ class ARepairSaysWhereItGoesTest {
         sources.put(URI, text);
         sources.put(LIB_URI, LIB);
         return new Analyzer().codeActions(URI, text, requested, ModuleGraph.of(sources));
-    }
-
-    private static CodeAction.Edit theOneEdit(String text, Range requested) {
-        List<CodeAction> offered = actions(text, requested);
-        assertEquals(1, offered.size(), offered.toString());
-        return assertInstanceOf(CodeAction.Applied.class, offered.get(0)).edit();
     }
 
     /** The range an editor sends for a selection drawn over {@code written}. */

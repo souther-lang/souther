@@ -40,23 +40,9 @@ class ARuleAboutTheStringsAtAPositionIsReadWhereTheOperationStandsTest {
                 List.of(PatternMeaning.text(written), PatternMeaning.anything()));
     }
 
-    @Test
-    void aPredicateAppliedInABodyIsReadAsTheStringsItStates() {
-        List<PredicateReadings.Reading> read = readingsOf("""
-                behavior f : (code: String) -> Answer
-                let f (code) = if String.startsWith("JP", code) then Yes else No
-                """);
-
-        assertEquals(1, read.size(), "the body states one rule about the strings at its position");
-        assertEquals(new StringPredicates.Reading.Accepting(beginningWith("JP")),
-                read.get(0).reading(),
-                "and what it states is the strings that begin with what the author wrote");
-        assertEquals("f", read.get(0).origin().rule().behavior(),
-                "filed under the behavior whose body it stands in");
-    }
-
     /**
-     * A rule written under a name is read against what that name stands for.
+     * A rule a body applies is read as the strings it states, and one written under a name is read
+     * against what that name stands for.
      *
      * <p>The text is reached through the walk's own reading of the names in force, and a reader that
      * folded only what it could see for itself would report this rule as one whose argument nothing
@@ -76,6 +62,8 @@ class ARuleAboutTheStringsAtAPositionIsReadWhereTheOperationStandsTest {
         assertEquals(new StringPredicates.Reading.Accepting(beginningWith("JP")),
                 read.get(0).reading(),
                 "and the name stands for the text the author wrote");
+        assertEquals("f", read.get(0).origin().rule().behavior(),
+                "filed under the behavior whose body it stands in");
     }
 
     /**

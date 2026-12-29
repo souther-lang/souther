@@ -28,7 +28,6 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Every place this compilation hands a reader is one of its own sources.
@@ -45,10 +44,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * of itself and what this issue asked for: delivered places claiming somewhere this compilation does
  * not hold, zero.
  *
- * <p>An assertion over what came out is green when nothing came out. So the walk is measured first —
- * how many places it saw, and that some of them are about code out of sight — and the check is on the
- * same numbers. A fixture that stopped reaching a published module would fail here rather than pass
- * quietly.
+ * <p>An assertion over what came out is green when nothing came out, so each walk first says that it
+ * saw something. That a report about this fixture's published module is offered a place at the import
+ * is {@link AReportAboutAModuleOffThePathIsSaidWhereItWasReachedTest}'s.
  */
 class EveryPlaceDeliveredNamesASourceThisCompilationHoldsTest {
 
@@ -135,45 +133,6 @@ class EveryPlaceDeliveredNamesASourceThisCompilationHoldsTest {
                                 || !held.contains(file))
                         .toList(),
                 "a place a reader is offered is in a source this compilation holds");
-    }
-
-    /** And the compile really does reach out of sight, so the check above is about the case it was
-     *  written for rather than about a run in which nothing left the reader's own files. */
-    @Test
-    void andTheCompileReachesCodeItHoldsNoFileFor() {
-        Compilation compilation = reaching();
-
-        assertTrue(citations(compilation).stream().anyMatch(c -> c instanceof Citation.Elsewhere),
-                "the fixture reads a module off the path, so something it reports is about code"
-                        + " written where this compile has no file");
-    }
-
-    /**
-     * And a report about it is offered a place, in a file this compilation holds.
-     *
-     * <p>The check above is satisfied by a compile that offers no places at all, which is what a
-     * report about code out of sight would be if nothing anchored it — the type would keep it
-     * honest and the reader would be told nothing. So this is the other half: the anchoring is still
-     * happening, and what it produced is a citation that has a position and a position in a file the
-     * compile was handed.
-     */
-    @Test
-    void andAReportAboutItIsOfferedAPlaceInAFileTheReaderHolds() {
-        Compilation compilation = reaching();
-        Set<SourceId> held = new LinkedHashSet<>(compilation.sourceIds());
-
-        List<Citation.Reached> reached = citations(compilation).stream()
-                .filter(Citation.Reached.class::isInstance).map(Citation.Reached.class::cast)
-                .toList();
-        assertFalse(reached.isEmpty(),
-                "a report about a module off the path is said where a source of this compile"
-                        + " reaches it");
-        assertEquals(List.of(), reached.stream()
-                        .filter(r -> !(r.at().quotedFrom()
-                                instanceof QuotedFrom.ASourceThisCompileHolds(SourceId file))
-                                || !held.contains(file))
-                        .toList(),
-                "and that place is one of this compilation's own sources");
     }
 
     /**

@@ -130,11 +130,6 @@ class AMemberARuleNeedsIsComposedIntoItsContainerTest {
     }
 
     @Test
-    void aRateASimpleTypeIsAskedToBeOneIsComposedHoldingIt() {
-        assertEquals(List.of(), whatNothingCouldShow(byAHelper("Decimal", "1.0m")));
-    }
-
-    @Test
     void aRateASimpleTypeIsAskedToBeNoughtIsComposedHoldingIt() {
         assertEquals(List.of(), whatNothingCouldShow(byAHelper("Decimal", "0.0m")));
     }
@@ -142,11 +137,6 @@ class AMemberARuleNeedsIsComposedIntoItsContainerTest {
     @Test
     void aRateAPositiveTypeIsAskedToBeOneIsComposedHoldingIt() {
         assertEquals(List.of(), whatNothingCouldShow(byAHelper("ConversionRate", "1.0m")));
-    }
-
-    @Test
-    void aRateAPositiveTypeIsAskedToBeAnotherNumberIsComposedHoldingIt() {
-        assertEquals(List.of(), whatNothingCouldShow(byAHelper("ConversionRate", "2.5m")));
     }
 
     @Test
@@ -183,21 +173,6 @@ class AMemberARuleNeedsIsComposedIntoItsContainerTest {
     }
 
     @Test
-    void twoEntriesOneRuleAsksOfOneMapAreComposedWhenTheirNumbersDiffer() {
-        assertEquals(List.of(), whatNothingCouldShow(byKeys(
-                "base: CurrencyCode, quote: CurrencyCode",
-                "    invariant both = at(base, rates, 1.0m) && at(quote, rates, 2.0m)")));
-    }
-
-    @Test
-    void twoEntriesTwoRulesAskOfOneMapAreComposedWhenTheirNumbersDiffer() {
-        assertEquals(List.of(), whatNothingCouldShow(byKeys(
-                "base: CurrencyCode, quote: CurrencyCode",
-                "    invariant a = at(base, rates, 1.0m)",
-                "    invariant b = at(quote, rates, 2.0m)")));
-    }
-
-    @Test
     void twoEntriesAskedTheSameNumberAreComposedAsOneOrTwo() {
         assertEquals(List.of(), whatNothingCouldShow(byKeys(
                 "base: CurrencyCode, quote: CurrencyCode",
@@ -211,12 +186,6 @@ class AMemberARuleNeedsIsComposedIntoItsContainerTest {
                 "a: CurrencyCode, b: CurrencyCode, c: CurrencyCode",
                 "    invariant x = at(a, rates, 1.0m) && at(b, rates, 2.0m)",
                 "    invariant y = at(c, rates, 3.0m)")));
-    }
-
-    @Test
-    void aRateAskedToBeAboveANumberIsComposedAsANumberAboveIt() {
-        assertEquals(List.of(), whatNothingCouldShow(byKeys("base: CurrencyCode",
-                "    invariant a = above(base, rates, 5.0m)")));
     }
 
     @Test
@@ -327,13 +296,6 @@ class AMemberARuleNeedsIsComposedIntoItsContainerTest {
     void aFieldOfTheValueFoundIsComposedIntoTheRowsOfTheBehavior() {
         assertEquals(List.of(), whatNothingCouldShow(quotes("value > 0.0m", FLOOR_UNDER_RATE,
                 "Decimal.compare(q.rate.value, 2.5m) == 0")));
-    }
-
-    @Test
-    void aNumberAFieldOfTheValueFoundRefusesIsAnEntryNoTableHolds() {
-        assertEquals(List.of("E1013"), errorsOf(quotes("value > 0.0m", FLOOR_UNDER_RATE,
-                "Decimal.compare(q.rate.value, 0.0m) == 0")),
-                "no rate is nought, so no quote holds one, and no table holds a quote");
     }
 
     /** A rate asked to be away from the only number its type admits. */

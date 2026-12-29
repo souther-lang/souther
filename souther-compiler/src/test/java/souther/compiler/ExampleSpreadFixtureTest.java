@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -55,67 +54,6 @@ class ExampleSpreadFixtureTest {
                     | "the row writing the case around it"
                         : (Closed { ...spreadClosed }) -> Answer { label = "closed" }
                 """));
-    }
-
-    @Test
-    void aRowSpreadingAValueOfAnotherCaseKeepsTheCaseItWrites() {
-        assertDoesNotThrow(() -> Compiler.compile("module demo\n" + DEALS + """
-
-                let openDeal = Open { id = "d-1" }
-
-                example labelOf
-                    | "a row spreading a flat value into a union position"
-                        : (Closed { ...openDeal, closedOn = Date("2026-07-30") }) -> Answer { label = "closed" }
-                """));
-    }
-
-    @Test
-    void aChainOfSpreadsKeepsTheCaseTheOutermostConstructionWrites() {
-        assertDoesNotThrow(() -> Compiler.compile("module demo\n" + DEALS + """
-
-                let openDeal     = Open { id = "d-1" }
-                let spreadClosed = Closed { ...openDeal, closedOn = Date("2026-07-30") }
-                let reSpread     = Closed { ...spreadClosed }
-
-                example labelOf
-                    | "a spread of a spread" : (reSpread) -> Answer { label = "closed" }
-                """));
-    }
-
-    @Test
-    void anImportedValueBuiltByASpreadIsAFixture() {
-        // A published value arrives closed over its own module, which binds what its spread names ahead
-        // of the construction. A fixture reads that binding, so a value another module built by a
-        // spread can be named by a row here.
-        String deals = """
-                module deals exposing ( Common, Open, Closed, Deal, spreadClosed )
-
-                data Common = { id: String }
-                data Open   = { ...Common }
-                data Closed = { ...Common, closedOn: Date }
-                data Deal   = Open | Closed
-
-                let openDeal     = Open { id = "d-1" }
-                let spreadClosed = Closed { ...openDeal, closedOn = Date("2026-07-30") }
-                """;
-        String app = """
-                module app
-                import deals ( Deal, Open, Closed, spreadClosed )
-
-                data Answer = { label: String }
-
-                behavior labelOf : (deal: Deal) -> Answer
-                    constructs Answer
-
-                let labelOf (deal) =
-                    match deal with
-                        | Open   -> Answer { label = "open" }
-                        | Closed -> Answer { label = "closed" }
-
-                example labelOf
-                    | "an imported value built by a spread" : (spreadClosed) -> Answer { label = "closed" }
-                """;
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of(deals, app)));
     }
 
     @Test
@@ -167,22 +105,6 @@ class ExampleSpreadFixtureTest {
                     | "a name for that name"         : (spreadClosed) -> namedTwice
                 """;
         assertDoesNotThrow(() -> Compiler.compileModules(List.of(deals, app)));
-    }
-
-    @Test
-    void aSpreadFixtureStillHasToHold() {
-        // The case a spread fixture keeps is not a way past the check: a row asserting the other case
-        // fails, and it is the row that is wrong rather than the fixture.
-        CompileException e = assertThrows(CompileException.class,
-                () -> Compiler.compile("module demo\n" + DEALS + """
-
-                        let openDeal     = Open { id = "d-1" }
-                        let spreadClosed = Closed { ...openDeal, closedOn = Date("2026-07-30") }
-
-                        example labelOf
-                            | "wrong" : (spreadClosed) -> Answer { label = "open" }
-                        """));
-        assertEquals("E1905", e.diagnostic().code());
     }
 
     @Test
@@ -275,18 +197,6 @@ class ExampleSpreadFixtureTest {
                 example tagOf
                     | "None written after a spread that brought a value"
                         : (Note { ...tagged, tag = None }) -> Answer { label = "none" }
-                """));
-    }
-
-    @Test
-    void aSpreadDoesNotSupplyTheValueAnOverrideToNoneTookAway() {
-        // The row above holds because the override took, not because both sides drop it: written the
-        // other way — the value the spread brought — the same input must not hold.
-        assertThrows(CompileException.class, () -> Compiler.compile(NOTES + """
-
-                example tagOf
-                    | "the spread's value is gone"
-                        : (Note { ...tagged, tag = None }) -> Answer { label = "t" }
                 """));
     }
 

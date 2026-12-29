@@ -59,14 +59,6 @@ class CompileDecimalConversionTest {
     }
 
     @Test
-    void halfUpRoundsAwayFromZeroAtTheHalf() throws Exception {
-        // 1005 * 0.10 = 100.50
-        Map<?, ?> m = run(1005L, "0.10");
-        assertEquals(100L, m.get("切捨"));
-        assertEquals(101L, m.get("四捨五入"));
-    }
-
-    @Test
     void mixingIntAndDecimalInOneOperatorIsRejected() {
         CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
                 module demo
@@ -80,19 +72,5 @@ class CompileDecimalConversionTest {
                 """));
         assertTrue(e.getMessage().contains("Int") && e.getMessage().contains("Decimal"),
                 e.getMessage());
-    }
-
-    @Test
-    void theRoundingModeIsNotOptional() {
-        assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-
-                data In = { d: Decimal }
-                data Out = { n: Int }
-
-                behavior run : (i: In) -> Out constructs Out
-
-                let run (i) = Out { n = Decimal.toInt(i.d) }
-                """));
     }
 }

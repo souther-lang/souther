@@ -99,10 +99,4 @@ public record AssumedContract(ValueName.Behavior behavior, List<Param> params, T
             }
         }
     }
-
-    /** Where nothing is stated this can be read from, so a caller asking what to assume has nothing
-     *  to take from it. */
-    public boolean isEmpty() {
-        return rules.isEmpty();
-    }
 }

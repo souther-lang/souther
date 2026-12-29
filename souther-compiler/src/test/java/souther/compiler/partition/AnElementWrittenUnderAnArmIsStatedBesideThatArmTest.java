@@ -155,14 +155,6 @@ class AnElementWrittenUnderAnArmIsStatedBesideThatArmTest {
         assertEquals(2, statements.size(), statements::toString);
     }
 
-    /** And over two strings. */
-    @Test
-    void twoQuantifiersOverTwoStringsAreTwoStatementsAboutSomePiece() {
-        Set<PieceWitness> statements = statementsAboutSomePiece(pulled(
-                counted("Letters", "n", "@", "s") + " && " + counted("Digits", "m", "#", "t")));
-        assertEquals(2, statements.size(), statements::toString);
-    }
-
     /** One helper applied to two strings is two statements, one for each call. */
     @Test
     void oneHelperAppliedTwiceIsTwoStatementsAboutSomePiece() {
@@ -300,8 +292,6 @@ class AnElementWrittenUnderAnArmIsStatedBesideThatArmTest {
                 module p
                 data Letters = String
                     invariant String.matches("[a-z]+", value)
-                data Digits = String
-                    invariant String.matches("[0-9]+", value)
                 data Word = String
                     invariant String.matches("[a-z0-9]+", value)
                 data Row = { name: String }
@@ -309,11 +299,10 @@ class AnElementWrittenUnderAnArmIsStatedBesideThatArmTest {
                 data No
                 behavior f : (s: String, t: String, rows: List<Row>, r: Word, u: Word)
                         -> Yes | No
-                    constructs %s
+                    constructs Letters
                 %s
                 let f (s, t, rows, r, u) = if %s then Yes else No
-                """.formatted(truth.contains("Digits(") || lets.contains("Digits(")
-                        ? "Letters, Digits" : "Letters", lets, truth);
+                """.formatted(lets, truth);
         Compilation compilation = Compilation.ofSource(source, "Main");
         return ACompiledModel.compiles(compilation);
     }

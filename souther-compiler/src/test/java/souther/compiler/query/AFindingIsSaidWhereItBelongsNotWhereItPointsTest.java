@@ -151,6 +151,21 @@ class AFindingIsSaidWhereItBelongsNotWhereItPointsTest {
         assertEquals(List.of(new SourceId("a.sou"), new SourceId("b.sou")), saidAt);
     }
 
+    /**
+     * A position can name a source this compile was never handed: the prelude's, or a module's read
+     * back off the module path. A report filed under it would be in no entry of
+     * {@link Compilation#diagnostics()} and never seen, so it is said in the module's own source.
+     */
+    @Test
+    void aFileThisCompileDoesNotHaveIsSaidInTheModulesOwnSource() {
+        Compilation c = twoModules();
+
+        List<SourceId> saidAt =
+                c.publishSourceIdsOf(judgedAgainstARuleIn("b", "somewhere-else.sou", "a.sou"));
+
+        assertEquals(List.of(new SourceId("b.sou")), saidAt);
+    }
+
     // --- and nothing about which module was being walked -----------------------------------------
 
     /**

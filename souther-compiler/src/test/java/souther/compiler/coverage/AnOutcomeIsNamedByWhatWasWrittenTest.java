@@ -167,16 +167,6 @@ class AnOutcomeIsNamedByWhatWasWrittenTest {
                 "two forks of the one comprehension, two ways each");
     }
 
-    /** A guard of a comprehension is a fork of that comprehension, and not of something else. */
-    @Test
-    void aLoweredForkKeepsTheConstructItWasLoweredFrom() {
-        SourceConstructOrigin written = SourceConstructOrigin.written(
-                new WrittenOwner.Body("m", "b"), 3,
-                SourceConstruct.COMPREHENSION);
-
-        assertEquals(SourceConstruct.COMPREHENSION, written.lowered(1).kind());
-    }
-
     /**
      * A binary expression is what the source wrote; being read as a comparison a row can reach is
      * what happened to some of them.
@@ -208,33 +198,6 @@ class AnOutcomeIsNamedByWhatWasWrittenTest {
                         .filter(site -> site.outcome() instanceof SourceOutcome.Compared)
                         .count(),
                 "a comparison of the condition is a site; a binary expression is not");
-    }
-
-    // --- what the pair admits -----------------------------------------------------------------------
-
-    /**
-     * Every pair passes through one projection, and it is total over what the language has.
-     *
-     * <p>Written out because the pair is what carries the meaning: a table here and a switch there
-     * is how {@code then} came to be said of a construct that has no {@code then}, and this is what
-     * either of them would have to be checked against.
-     */
-    @Test
-    void everyPairTheLanguageHasIsNamed() {
-        assertEquals(OutcomeName.THEN, OutcomeName.of(SourceConstruct.IF, held()));
-        assertEquals(OutcomeName.ELSE, OutcomeName.of(SourceConstruct.IF, failed()));
-        assertEquals(OutcomeName.CONTINUED, OutcomeName.of(SourceConstruct.GUARD, held()));
-        assertEquals(OutcomeName.ELSE, OutcomeName.of(SourceConstruct.GUARD, failed()));
-        assertEquals(OutcomeName.KEPT, OutcomeName.of(SourceConstruct.COMPREHENSION, held()));
-        assertEquals(OutcomeName.DROPPED, OutcomeName.of(SourceConstruct.COMPREHENSION, failed()));
-        assertEquals(OutcomeName.CONSTRUCTED, OutcomeName.of(SourceConstruct.IF, built()));
-        assertEquals(OutcomeName.DEPARTURE, OutcomeName.of(SourceConstruct.IF, refused()));
-        assertEquals(OutcomeName.CONSTRUCTED, OutcomeName.of(SourceConstruct.GUARD, built()));
-        assertEquals(OutcomeName.DEPARTURE, OutcomeName.of(SourceConstruct.GUARD, refused()));
-        assertEquals(OutcomeName.CASE, OutcomeName.of(SourceConstruct.MATCH,
-                new SourceOutcome.Matched(List.of())));
-        assertEquals(OutcomeName.COMPARISON, OutcomeName.of(SourceConstruct.BINARY,
-                new SourceOutcome.Compared(souther.compiler.types.BinOp.GE)));
     }
 
     /** A comprehension attempts no construction, and a {@code match} settles no condition. */
@@ -312,15 +275,6 @@ class AnOutcomeIsNamedByWhatWasWrittenTest {
                 () -> "the walk says what is wrong with the tree: " + refused.getMessage());
     }
 
-    // --- what the origin says a line was drawn in ---------------------------------------------------
-
-    @Test
-    void anOriginSaysWhichConstructDrewTheLine() {
-        assertEquals(SourceConstruct.IF, drewTheLine(AN_IF));
-        assertEquals(SourceConstruct.GUARD, drewTheLine(A_GUARD));
-        assertEquals(SourceConstruct.COMPREHENSION, drewTheLine(A_COMPREHENSION));
-    }
-
     // --- helpers ------------------------------------------------------------------------------------
 
     private static SourceOutcome.Arm held() {
@@ -347,14 +301,6 @@ class AnOutcomeIsNamedByWhatWasWrittenTest {
                 .map(site -> site.construct() + " "
                         + site.name().name().toLowerCase(java.util.Locale.ROOT))
                 .toList();
-    }
-
-    /** Which construct the line on this body's only fork was drawn in. */
-    private static SourceConstruct drewTheLine(String source) {
-        CoverageSites.Plan plan = planOf(source);
-        List<CoverageSites.GuardRef> guards = plan.guards();
-        assertEquals(1, guards.size(), () -> "one fork, so one reference: " + guards);
-        return guards.get(0).origin().kind();
     }
 
     /** The construct every binary expression of this body was written as. */

@@ -305,10 +305,6 @@ public record ElementBindings(Map<BindingId, List<HeldIn>> containers,
         return Collections.unmodifiableSet(by);
     }
 
-    public boolean isEmpty() {
-        return containers.isEmpty();
-    }
-
     /**
      * What {@code body} binds to the elements of what.
      *

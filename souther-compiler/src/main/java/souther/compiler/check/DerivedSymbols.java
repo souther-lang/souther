@@ -8,7 +8,6 @@ import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -94,12 +93,6 @@ public final class DerivedSymbols implements Symbols {
         return table.declarations();
     }
 
-    /** Every bare spelling in scope here, and the derived declaration it reaches — which is not
-     *  every spelling, because a declaration nothing derived a representation for has none. */
-    public Map<String, Derived.Def> reachable() {
-        return table.reachable(resolved.scope());
-    }
-
     /**
      * What the derivation answered for {@code data}.
      *
@@ -179,7 +172,7 @@ public final class DerivedSymbols implements Symbols {
     // What is left is neither a declaration nor a name of one: the module this is a scope of, and
     // the library it was compiled against. The three tables hold the same answer to each, being
     // built over one module and one library — and they are asked of the resolution all the same, so
-    // that the partial table is read by the three questions above it and by nothing else. A reader
+    // that the partial table is read by the two questions above it and by nothing else. A reader
     // of this file can see which questions those are without working out whether the answer happens
     // to be the same.
 

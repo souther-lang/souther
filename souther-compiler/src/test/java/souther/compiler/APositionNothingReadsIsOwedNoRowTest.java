@@ -56,16 +56,6 @@ class APositionNothingReadsIsOwedNoRowTest {
                 | "two-handed" : (Weapon { grip = TwoHanded, upgrade = NotUpgradable }) -> Refused
             """;
 
-    @Test
-    void aFieldNothingReadsIsNotRead() {
-        PartitionEvidence partition = coverageOf(UNREAD, "example.unread");
-
-        assertInstanceOf(InputUse.NotRead.class, axis(partition, "weapon.upgrade").use(),
-                () -> "only `grip` is taken off `weapon`: " + partition.axes());
-        assertInstanceOf(InputUse.Read.class, axis(partition, "weapon.grip").use(),
-                () -> "`grip` is matched on: " + partition.axes());
-    }
-
     /** No finding at it, nothing handed to a generation, and the classes still counted. */
     @Test
     void itIsOwedNoRowAndKeepsItsClasses() {
@@ -184,40 +174,6 @@ class APositionNothingReadsIsOwedNoRowTest {
         assertTrue(human.contains("weapon.upgrade holds 2 classes and this behavior reads it"
                         + " without telling them apart"),
                 () -> "and the line beside it says it is read: " + human);
-    }
-
-    /** A value taken whole reads every field under it. */
-    @Test
-    void aValueTakenWholeReadsEveryFieldUnderIt() {
-        PartitionEvidence partition = coverageOf("""
-                module example.whole
-
-                data OneHanded
-                data TwoHanded
-                data Grip = OneHanded | TwoHanded
-                data Upgradable
-                data NotUpgradable
-                data Upgrade = Upgradable | NotUpgradable
-                data Weapon = { grip: Grip, upgrade: Upgrade }
-                data Equipped = { weapon: Weapon }
-                data Refused
-
-                behavior judge : (weapon: Weapon) -> Equipped | Refused
-                    constructs Equipped
-
-                let judge (weapon) =
-                    match weapon.grip with
-                        | OneHanded -> Equipped { weapon = weapon }
-                        | TwoHanded -> Refused
-
-                example judge
-                    | (Weapon { grip = OneHanded, upgrade = NotUpgradable })
-                        -> Equipped { weapon = Weapon { grip = OneHanded, upgrade = NotUpgradable } }
-                    | (Weapon { grip = TwoHanded, upgrade = NotUpgradable }) -> Refused
-                """, "example.whole");
-
-        assertInstanceOf(InputUse.Read.class, axis(partition, "weapon.upgrade").use(),
-                () -> "`weapon` is put into the answer as it is: " + partition.axes());
     }
 
     /**

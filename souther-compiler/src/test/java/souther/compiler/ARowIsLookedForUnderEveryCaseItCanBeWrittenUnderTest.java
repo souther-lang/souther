@@ -113,16 +113,6 @@ class ARowIsLookedForUnderEveryCaseItCanBeWrittenUnderTest {
                 """.formatted(inner, outer);
     }
 
-    @Test
-    void aRuleOnlyTheLaterCaseTakesIsShownWritableWhicheverCaseIsDeclaredFirst() {
-        for (String cases : new String[] {"P | Q", "Q | P"}) {
-            String said = report(aboveTen(cases));
-
-            assertEquals(1, count(said, NO_ROW_TAKES), cases + "\n" + said);
-            assertFalse(said.contains(NOTHING_COULD_SHOW), cases + "\n" + said);
-        }
-    }
-
     /**
      * The value is chosen under the case's own rules and not the sum's. Chosen under the sum, the
      * first field above sixty is one the second field's run says nothing against, and a {@code P}

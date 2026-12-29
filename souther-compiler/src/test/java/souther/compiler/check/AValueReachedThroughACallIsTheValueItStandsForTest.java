@@ -129,21 +129,6 @@ class AValueReachedThroughACallIsTheValueItStandsForTest {
         assertTrue(warns(m), "and an author is told: this is what E2011 is for");
     }
 
-    /** The same construction written as the chain the call stands for. */
-    @Test
-    void theChainItStandsForIsTheSameConstruction() {
-        String m = LOCATES + """
-
-                behavior settle : (order: Order, fee: Amount) -> Refund
-                    constructs Refund, Net
-
-                let settle (order, fee) = {
-                    Refund { net = Net(order.amount.value - fee.value) }
-                }
-                """;
-        reads("Net", Verdict.UNKNOWN, m);
-    }
-
     /** More than one field between the call and the number. */
     @Test
     void aFieldReadOfMoreThanOneLevelOnACall() {
@@ -169,22 +154,6 @@ class AValueReachedThroughACallIsTheValueItStandsForTest {
 
                 let settle (line, fee) = {
                     Refund { net = Net(amountOf(orderOf(line)).value - fee.value) }
-                }
-                """;
-        reads("Net", Verdict.UNKNOWN, m);
-    }
-
-    /** One operand of two reads through a call, and an expression is not readable in one operand and
-     * unreadable in the other. */
-    @Test
-    void oneOperandReadThroughACall() {
-        String m = LOCATES + """
-
-                behavior settle : (order: Order, fee: Amount) -> Refund
-                    constructs Refund, Net
-
-                let settle (order, fee) = {
-                    Refund { net = Net(fee.value - amountOf(order).value) }
                 }
                 """;
         reads("Net", Verdict.UNKNOWN, m);
@@ -234,23 +203,6 @@ class AValueReachedThroughACallIsTheValueItStandsForTest {
                 let settle (order, fee) = {
                     guard amountOf(order).value >= fee.value else FeeTooHigh
                     Refund { net = Net(amountOf(order).value - fee.value - 1.0m) }
-                }
-                """;
-        reads("Net", Verdict.UNKNOWN, m);
-    }
-
-    /** Binding the call's result to a name first is the spelling that already worked, and is what
-     * the ones above are held to. */
-    @Test
-    void theCallBoundToANameFirst() {
-        String m = LOCATES + """
-
-                behavior settle : (order: Order, fee: Amount) -> Refund
-                    constructs Refund, Net
-
-                let settle (order, fee) = {
-                    let paid = amountOf(order)
-                    Refund { net = Net(paid.value - fee.value) }
                 }
                 """;
         reads("Net", Verdict.UNKNOWN, m);

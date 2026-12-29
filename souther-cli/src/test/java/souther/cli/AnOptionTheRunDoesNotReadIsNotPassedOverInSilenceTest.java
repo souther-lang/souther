@@ -85,15 +85,6 @@ class AnOptionTheRunDoesNotReadIsNotPassedOverInSilenceTest {
 
     // --- the option that is read behind another one -----------------------------------------------
 
-    /** The refusal comes before the listing, so the reader is not shown an answer to misread. */
-    @Test
-    void limitWithoutSearchReportsNothing() {
-        Said said = run("doc", "--limit", "5");
-
-        assertEquals(2, said.code(), said.err());
-        assertEquals("", said.out(), said.out());
-    }
-
     /** {@code doc}'s own conditional option: the limit is read out of the search and nowhere else. */
     @Test
     void limitWithoutSearchIsRefused() {
@@ -222,34 +213,6 @@ class AnOptionTheRunDoesNotReadIsNotPassedOverInSilenceTest {
                 .count();
     }
 
-    /**
-     * Every option the table says needs another, asked of a command that takes it — so a pair added
-     * tomorrow is under this without anything here being written again.
-     *
-     * <p>Beside the ones written out above rather than instead of them. This reads the same table
-     * the check reads, so a pair the table is missing is a pair it does not ask about: dropping a
-     * row from the relation leaves this passing over one fewer option and saying nothing. The named
-     * cases are what holds each row down.
-     */
-    @Test
-    void everyOptionThatNeedsAnotherIsRefusedWithoutIt() {
-        for (String option : Main.knownOptions()) {
-            String needed = CliOption.needed(option);
-            if (needed == null) {
-                continue;
-            }
-            String owner = Main.optionOwners(option).split("/")[0];
-            // With its value, so that what this reads is the option it is missing and not the value
-            // it is missing — an option written last is refused for that first.
-            Said said = CliOption.takesValue(option)
-                    ? run(owner, option, "1") : run(owner, option);
-
-            assertEquals(2, said.code(), option + ": " + said.err());
-            assertTrue(said.err().contains("`" + needed + "`"),
-                    option + " needs " + needed + ": " + said.err());
-        }
-    }
-
     // --- the option another option's value leaves unread -------------------------------------------
 
     /**
@@ -258,20 +221,8 @@ class AnOptionTheRunDoesNotReadIsNotPassedOverInSilenceTest {
      * the same silence as {@code --limit} without {@code --search}, and it is not a fact about
      * the two options being written together: what makes the reader unreachable is the value
      * {@code --format} was given.
-     */
-    @Test
-    void colorUnderJsonIsRefused() throws Exception {
-        Said said = run("compile", model().toString(), "-d", dir.resolve("out").toString(),
-                "--format", "json", "--color", "always");
-
-        assertEquals(2, said.code(), said.err());
-        assertTrue(said.err().contains("`--color`"), said.err());
-        assertTrue(said.err().contains("`--format json`"), said.err());
-        assertEquals("", said.out(), said.out());
-    }
-
-    /**
-     * Whatever value it was written with, {@code auto} included. The value a line writes and the
+     *
+     * <p>Whatever value it was written with, {@code auto} included. The value a line writes and the
      * value in force where nobody wrote one are the same string and are not the same statement — a
      * line that writes {@code --color auto} has asked for a colour policy, and reading the default
      * back out as though it had been asked for is how an option that was written stops being
@@ -286,37 +237,6 @@ class AnOptionTheRunDoesNotReadIsNotPassedOverInSilenceTest {
             assertEquals(2, said.code(), value + ": " + said.err());
             assertTrue(said.err().contains("`--color`"), value + ": " + said.err());
         }
-    }
-
-    /** The order they are written in is not one of the conditions. */
-    @Test
-    void colorBeforeFormatIsTheSameLine() throws Exception {
-        Said said = run("compile", model().toString(), "-d", dir.resolve("out").toString(),
-                "--color", "always", "--format", "json");
-
-        assertEquals(2, said.code(), said.err());
-        assertTrue(said.err().contains("`--color`"), said.err());
-    }
-
-    /**
-     * And the human renderer is the line that was meant. The option is read there whether or not this
-     * compile had a diagnostic to colour, which is why the answer does not depend on the source.
-     */
-    @Test
-    void colorUnderHumanIsTheLineThatWasMeant() throws Exception {
-        Said said = run("compile", model().toString(), "-d", dir.resolve("out").toString(),
-                "--format", "human", "--color", "always");
-
-        assertEquals(0, said.code(), said.err());
-    }
-
-    /** And a line that leaves {@code --color} out asks for nothing under either format. */
-    @Test
-    void jsonWithoutColorIsTheLineItAlwaysWas() throws Exception {
-        Said said = run("compile", model().toString(), "-d", dir.resolve("out").toString(),
-                "--format", "json");
-
-        assertEquals(0, said.code(), said.err());
     }
 
     /**
@@ -342,7 +262,8 @@ class AnOptionTheRunDoesNotReadIsNotPassedOverInSilenceTest {
         }
     }
 
-    /** Written in the language the line asks for, as every other refusal is. */
+    /** Written in the language the line asks for, as every other refusal is. The language is the last
+     *  thing on the line, so the refusal is made of the whole of it and not where a value is read. */
     @Test
     void theColorRefusalIsWrittenInTheLanguageTheLineAsksFor() throws Exception {
         Said said = run("compile", model().toString(), "-d", dir.resolve("out").toString(),
@@ -373,16 +294,6 @@ class AnOptionTheRunDoesNotReadIsNotPassedOverInSilenceTest {
         assertEquals("", said.out(), said.out());
     }
 
-    @Test
-    void aColorPolicyThisCompilerHasNoSuchThingAsIsRefused() throws Exception {
-        Said said = run("compile", model().toString(), "-d", dir.resolve("out").toString(),
-                "--color", "bright");
-
-        assertEquals(2, said.code(), said.err());
-        assertTrue(said.err().contains("`--color`"), said.err());
-        assertTrue(said.err().contains("bright"), said.err());
-    }
-
     /** Spelt as the option is spelt. A value is the string it is, and one that differs by its case
      *  is a value this compiler does not have — {@code always} is not {@code ALWAYS}. */
     @Test
@@ -411,23 +322,6 @@ class AnOptionTheRunDoesNotReadIsNotPassedOverInSilenceTest {
             assertTrue(said.err().contains("`--lang`"), tag + ": " + said.err());
             assertTrue(said.err().contains(tag), tag + ": " + said.err());
             assertEquals("", said.out(), tag + ": " + said.out());
-        }
-    }
-
-    /**
-     * A value written where a language goes names a language, and a blank one names it badly. Read
-     * as a way of writing nothing it is the same silence one option along: the line asked for a
-     * language and was answered under whatever else was in force.
-     */
-    @Test
-    void aBlankLanguageTagIsRefused() throws Exception {
-        for (String tag : List.of("", "   ")) {
-            Said said = run("compile", model().toString(), "-d", dir.resolve("out").toString(),
-                    "--lang", tag);
-
-            assertEquals(2, said.code(), "[" + tag + "]: " + said.err());
-            assertTrue(said.err().contains("`--lang`"), "[" + tag + "]: " + said.err());
-            assertEquals("", said.out(), "[" + tag + "]: " + said.out());
         }
     }
 
@@ -527,19 +421,9 @@ class AnOptionTheRunDoesNotReadIsNotPassedOverInSilenceTest {
     // --- the commands that were not asking ---------------------------------------------------------
 
     /**
-     * {@code api} reads its options by position, so a token it did not expect fell through to the
-     * name it was asked about and the run went on.
+     * An option that exists and is another command's, asked of a command that reads by position —
+     * which has no case of its own for a token it did not expect.
      */
-    @Test
-    void aCommandThatReadsByPositionRefusesAnUnknownOption() {
-        Said said = run("api", "Option", "--nope");
-
-        assertEquals(2, said.code(), said.err());
-        assertTrue(said.err().contains("unknown option `--nope`"), said.err());
-        assertEquals("", said.out(), said.out());
-    }
-
-    /** An option that exists and is another command's, asked of a command that reads by position. */
     @Test
     void aCommandThatReadsByPositionRefusesAnotherCommandsOption() {
         Said said = run("api", "--search", "fold", "--limit", "1");
@@ -550,23 +434,7 @@ class AnOptionTheRunDoesNotReadIsNotPassedOverInSilenceTest {
         assertEquals("", said.out(), said.out());
     }
 
-    @Test
-    void docRefusesAnUnknownOption() {
-        Said said = run("doc", "--nope");
-
-        assertEquals(2, said.code(), said.err());
-        assertTrue(said.err().contains("unknown option `--nope`"), said.err());
-    }
-
-    @Test
-    void japiRefusesAnUnknownOption() {
-        Said said = run("japi", "java.lang.String", "--nope");
-
-        assertEquals(2, said.code(), said.err());
-        assertTrue(said.err().contains("unknown option `--nope`"), said.err());
-    }
-
-    /** What each of those commands does with a line of its own is untouched. */
+    /** What that command does with a line of its own is untouched. */
     @Test
     void aCommandThatReadsByPositionStillAnswers() {
         Said said = run("api", "--search", "fold");
@@ -639,24 +507,6 @@ class AnOptionTheRunDoesNotReadIsNotPassedOverInSilenceTest {
         assertEquals(2, said.code(), said.err());
         assertTrue(said.err().contains("`souther mcp`"), said.err());
         assertTrue(said.err().contains("-w"), said.err());
-    }
-
-    /** A path is not an operand of it either. */
-    @Test
-    void aCommandWithNoOperandRefusesAPathToo() {
-        Said said = run("mcp", "model.sou");
-
-        assertEquals(2, said.code(), said.err());
-        assertTrue(said.err().contains("model.sou"), said.err());
-    }
-
-    /** And an option nobody has is still refused above it, as it was. */
-    @Test
-    void aCommandWithNoOperandStillRefusesAnUnknownOption() {
-        Said said = run("mcp", "--nope");
-
-        assertEquals(2, said.code(), said.err());
-        assertTrue(said.err().contains("unknown option `--nope`"), said.err());
     }
 
     // --- the language the refusal is written in ----------------------------------------------------

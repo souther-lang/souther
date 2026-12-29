@@ -52,21 +52,7 @@ class AnElementReachedThroughAnOperationIsStillThePositionsTest {
                 .map(PartitionEvidence.AxisCoverage::path).toList();
     }
 
-    /** Straight off the parameter, which is where this started. */
-    @Test
-    void anElementOfTheParameterIsThatPosition() {
-        assertEquals(List.of("people[*].age"),
-                axesOf("List.filter(p -> p.age >= 18, people)"));
-    }
-
-    /** Through an operation whose answer holds the same values. */
-    @Test
-    void anElementOfWhatSortAnsweredIsTheSamePosition() {
-        assertEquals(List.of("people[*].age"),
-                axesOf("List.filter(p -> p.age >= 18, List.reverse(people))"));
-    }
-
-    /** And through more than one of them. */
+    /** Through an operation whose answer holds the same values, and through more than one of them. */
     @Test
     void andThroughMoreThanOne() {
         assertEquals(List.of("people[*].age"),

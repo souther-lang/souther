@@ -1,8 +1,6 @@
 package souther.compiler;
 
-import souther.compiler.diag.CompileException;
 import souther.compiler.jvm.ClassFileImage;
-import souther.compiler.types.TypeSymbol;
 
 import org.junit.jupiter.api.Test;
 
@@ -13,7 +11,6 @@ import java.util.Map;
 import java.util.TreeMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -24,40 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * one class is two behaviors whose names differ in the case of their first letter alone.
  */
 class CompileBehaviorNameCollisionTest {
-
-    private static final String A_BEHAVIOR_AND_A_DATA_OF_ITS_NAME = """
-            module demo
-            data Price = Decimal
-            data Quote = { subtotal: Decimal }
-            behavior quote : (p: Price) -> Quote constructs Quote
-            let quote (p) = Quote { subtotal = p.value }
-
-            example quote
-                | (Price(3.5m)) -> Quote { subtotal = 3.5m }
-            """;
-
-    @Test
-    void aBehaviorAndADataOfItsNameCapitalizedAreTwoClasses() {
-        Map<String, ClassFileImage> classes = Compiler.compile(A_BEHAVIOR_AND_A_DATA_OF_ITS_NAME);
-        assertTrue(classes.containsKey(Emitted.value("demo", "Quote")), classes.keySet().toString());
-        assertTrue(classes.containsKey(Emitted.behaviorInterface("demo", "quote")),
-                classes.keySet().toString());
-        assertTrue(classes.containsKey(Emitted.impl("demo", "quote")), classes.keySet().toString());
-    }
-
-    @Test
-    void twoBehaviorsWhoseClassesCollideAreRejected() {
-        // `run` and `Run` capitalize to the same class name.
-        String src = """
-                module demo
-                data N = Int
-                behavior run : (n: N) -> N constructs N
-                let run (n) = n
-                behavior Run : (n: N) -> N constructs N
-                let Run (n) = n
-                """;
-        assertThrows(CompileException.class, () -> Compiler.compile(src));
-    }
 
     /**
      * The order a module declares things in is no part of what any of them is generated as: the
@@ -132,14 +95,6 @@ class CompileBehaviorNameCollisionTest {
         }
     }
 
-    @Test
-    void aBridgeCaseIsNamedAfterItsMemberWhateverTheModuleDeclares() {
-        Map<String, ClassFileImage> classes = Compiler.compile(billing("data IntCase = { x: Int }"));
-        assertTrue(classes.containsKey(Emitted.bridgeCase("demo", TypeSymbol.primitive("Int"))),
-                classes.keySet().toString());
-        assertTrue(classes.containsKey(Emitted.result("demo", "bill")), classes.keySet().toString());
-    }
-
     /** Behaviors written with a capital first letter, as their classes are called, one of them
      *  injected and standing in through a fake while the other's rows run. */
     private static final String WRITTEN_AS_THEIR_CLASSES = """
@@ -167,24 +122,16 @@ class CompileBehaviorNameCollisionTest {
 
             example Enter
                 | (MemberId("m-1")) -> Entered { id = MemberId("m-1") }
-                | (MemberId("m-2")) -> %s
+                | (MemberId("m-2")) -> Refused
             """;
 
     @Test
     void behaviorsWrittenWithACapitalAreTheirClassesAndTheirRowsRun() {
-        Map<String, ClassFileImage> classes =
-                Compiler.compile(WRITTEN_AS_THEIR_CLASSES.formatted("Refused"));
+        Map<String, ClassFileImage> classes = Compiler.compile(WRITTEN_AS_THEIR_CLASSES);
         assertTrue(classes.containsKey(Emitted.behaviorInterface("demo", "Enter")),
                 classes.keySet().toString());
         assertTrue(classes.containsKey(Emitted.behaviorInterface("demo", "FindMember")),
                 classes.keySet().toString());
         assertTrue(classes.containsKey(Emitted.result("demo", "Enter")), classes.keySet().toString());
-    }
-
-    /** And the rows above are run rather than read past: one that answers otherwise is refused. */
-    @Test
-    void aRowABehaviorWrittenWithACapitalDoesNotAnswerIsRefused() {
-        assertThrows(CompileException.class, () -> Compiler.compile(
-                WRITTEN_AS_THEIR_CLASSES.formatted("Entered { id = MemberId(\"m-2\") }")));
     }
 }

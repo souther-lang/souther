@@ -78,37 +78,25 @@ class ARowNothingRanFillsNoCombinationTest {
             """;
 
     /**
-     * A combination is where an arm's row is looked for, and is not itself owed one.
+     * Where nothing runs a row, the rows are still offered and the generation says so.
      *
-     * <p>This used to be about which rows filled a combination: seen doing what it names it filled
-     * one, seen doing something else it did not, and where nothing could watch it an author's row
-     * was given the benefit. All three were the generator counting rows against a space nothing
-     * reports — and it counted them from a reading of the body, which is what could be wrong.
-     *
-     * <p>The three answers are still there and they are one measure's: whether an arm was reached
-     * is what {@code BranchEvidence} establishes, and an arm nothing read the rows for is not
-     * established as unreached at all. What is left here is that the search looks where it is told
-     * to and composes for nothing of its own.
+     * <p>Silence would read as confirmation. A row nothing ran is worth writing — this is the
+     * account a generation could always give of one — but what it is offered for is a reading of
+     * the body rather than something anything watched, and an author acting on it is acting on
+     * that reading.
      */
     @Test
-    void aCombinationIsSearchedForAnArmOnTheListAndForNothingElse() {
+    void rowsNothingRanAreOfferedAndSaidToBeUnconfirmed() {
         Model model = Model.of(SHIPPING, "shippingFee");
-        InteractionCells.Offered offered =
-                InteractionCells.of(model.groups(), model.subject().axes(), Budgets.generation().cellsPerGroup());
-        List<InteractionCells.Group> groups = offered.groups();
-        assertEquals(1, groups.size(), "the two decisions meet once");
-        assertEquals(List.of(), offered.notOffered(),
-                "and none of them was held back, so what follows is about a group that was walked");
-        CellSelection first = GenerationFixtures.firstWay(groups.get(0), 0);
-        assertNotNull(first, "and its first choice is a combination");
-        assertFalse(first.claims().isEmpty(), "which a run can be held to");
 
-        Set<ArmProbe> every =
-                GenerationFixtures.everyArmACombinationMayTake(model.subject(), model.groups(), Budgets.generation());
-        assertTrue(offeredFor(model, every).containsAll(claimedBy(first)),
-                "asked about the arms this combination takes, a row is composed for each of them");
-        assertEquals(Set.of(), offeredFor(model, Set.of()),
-                "and asked about none of them, nothing here composes for the combination itself");
+        FillResult filled = GenerationFixtures.fill(model.subject(), List.of(),
+                Generator.CandidateCheck.ANY, model.read(), Generator.Trial.NOTHING_RUNS,
+                Budgets.generation());
+
+        assertFalse(filled.rows().isEmpty(), "the rows are offered");
+        assertEquals(1, filled.reasons().stream()
+                        .filter(GenerationReason.RowsNotConfirmed.class::isInstance).count(),
+                "and the generation says once that nothing ran them: " + filled.reasons());
     }
 
     /**
@@ -343,16 +331,6 @@ class ARowNothingRanFillsNoCombinationTest {
                 .rows().stream().flatMap(row -> row.purposes().stream())
                 .map(Generator.Purpose.ForAClass.class::cast)
                 .map(at -> new ClassOfAPosition(at.at(), at.classId())).toList();
-    }
-
-    /** Which arms the generator composes a row for when it is asked about {@code arms}. */
-    private static Set<ArmProbe> offeredFor(Model model, Set<ArmProbe> arms) {
-        return GenerationFixtures.fill(model.subject(), List.of(), Generator.CandidateCheck.ANY,
-                        model.read(), Generator.Trial.NOTHING_RUNS, List.of(), List.of(), List.copyOf(arms), Budgets.generation())
-                .rows().stream().flatMap(row -> row.purposes().stream())
-                .map(Generator.Purpose.ForAnArm.class::cast)
-                .map(Generator.Purpose.ForAnArm::probe)
-                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
     }
 
     private record Model(MeasuredInput subject, CoverageRead.Read read,

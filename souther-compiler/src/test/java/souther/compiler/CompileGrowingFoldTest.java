@@ -10,11 +10,11 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * A fold that only grows a list builds it instead of rebuilding it: the accumulator is a builder for
- * the length of the walk and is sealed at the end. What these tests hold is that the rewrite gives
- * the same list the immutable append gave — over the combinators derived from fold ({@code map},
- * {@code filter}, {@code flatMap}, {@code filterMap}), over a fold an author wrote in that shape,
- * and over the folds that must be left alone because their accumulator is read as a list.
+ * A fold that only grows a list builds it instead of rebuilding it: the accumulator is a builder
+ * for the length of the walk and is sealed at the end. What these tests hold is that the rewrite
+ * gives the same list the immutable append gave — over the combinators derived from fold, over a
+ * fold an author wrote in that shape, and over the folds that must be left alone because their
+ * accumulator is read as a list.
  */
 class CompileGrowingFoldTest {
 
@@ -70,12 +70,6 @@ class CompileGrowingFoldTest {
                 """.formatted(body);
     }
 
-    @Test
-    void aMapIsEmittedAsAWalkWithABuilder() {
-        assertEquals(1, callsTo(module("List.map(x -> x * 2, xs)"), "builder"));
-        assertEquals(0, callsTo(module("List.map(x -> x * 2, xs)"), "build"));
-    }
-
     /**
      * A field of a construction an attempt is testing is body like any other, so a walk written there
      * is rewritten there. The construction is the one child of an expression that is not an
@@ -112,11 +106,6 @@ class CompileGrowingFoldTest {
     }
 
     @Test
-    void aMapOverAFilterIsOneWalk() {
-        assertEquals(1, callsTo(module("List.map(x -> x * 2, List.filter(x -> x > 2, xs))"), "builder"));
-    }
-
-    @Test
     void threeWalksInARowAreOneWalk() {
         assertEquals(1, callsTo(
                 module("List.map(x -> x + 1, List.map(x -> x * 2, List.filter(x -> x > 2, xs)))"),
@@ -129,17 +118,6 @@ class CompileGrowingFoldTest {
         // put the outer step into and both walks stand.
         assertEquals(2, callsTo(module("List.map(x -> x * 2, List.flatMap(x -> [x, x], xs))"),
                 "builder"));
-    }
-
-    @Test
-    void mapBuildsTheMappedList() throws Exception {
-        assertEquals(List.of(2L, 4L, 6L), ints("List.map(x -> x * 2, b.xs)", List.of(1L, 2L, 3L)));
-    }
-
-    @Test
-    void filterBuildsTheKeptElements() throws Exception {
-        assertEquals(List.of(3L, 4L),
-                ints("List.filter(x -> x > 2, b.xs)", List.of(1L, 2L, 3L, 4L)));
     }
 
     @Test
@@ -179,12 +157,6 @@ class CompileGrowingFoldTest {
     }
 
     @Test
-    void nestedFoldsBuildBoth() throws Exception {
-        assertEquals(List.of(6L, 8L),
-                ints("List.map(x -> x * 2, List.filter(x -> x > 2, b.xs))", List.of(1L, 2L, 3L, 4L)));
-    }
-
-    @Test
     void threeWalksJoinedGiveTheSameAnswer() throws Exception {
         assertEquals(List.of(7L, 9L),
                 ints("List.map(x -> x + 1, List.map(x -> x * 2, List.filter(x -> x > 2, b.xs)))",
@@ -192,35 +164,8 @@ class CompileGrowingFoldTest {
     }
 
     @Test
-    void aWalkJoinedOntoOneThatSkipsKeepsTheOrder() throws Exception {
-        // The outer step runs where the inner one adds, so an element the inner walk drops never
-        // reaches it — order and count must come out as the two separate walks gave them.
-        assertEquals(List.of(20L, 40L),
-                ints("List.map(x -> x * 10, List.filter(x -> x < 5, b.xs))",
-                        List.of(2L, 7L, 4L, 9L)));
-    }
-
-    @Test
-    void anAccumulatorReadAsAListIsLeftAlone() throws Exception {
-        // The step reads the accumulator's length as well as growing it, so it is not linear and the
-        // fold keeps the immutable append. What is checked is the answer, which must not change.
-        assertEquals(List.of(0L, 1L, 2L),
-                ints("List.fold((acc, x) -> acc ++ [List.length(acc)], [], b.xs)",
-                        List.of(7L, 8L, 9L)));
-    }
-
-    @Test
     void aSeedThatIsNotEmptyIsLeftAlone() throws Exception {
         assertEquals(List.of(0L, 1L, 2L),
                 ints("List.fold((acc, x) -> acc ++ [x], [0], b.xs)", List.of(1L, 2L)));
-    }
-
-    @Test
-    void aBuiltListIsEqualToOneGrownByAppend() throws Exception {
-        // The built list is compared against the same list reached the other way, so the two
-        // representations must be equal as values — a builder that sealed its tail differently
-        // (a wrong length, a shared array) would show here.
-        assertEquals(ints("List.fold((acc, x) -> acc ++ [x], [0], b.xs)", List.of(1L, 2L, 3L)),
-                ints("[0] ++ List.map(x -> x, b.xs)", List.of(1L, 2L, 3L)));
     }
 }

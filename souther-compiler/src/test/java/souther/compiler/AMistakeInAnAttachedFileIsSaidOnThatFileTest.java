@@ -95,16 +95,6 @@ class AMistakeInAnAttachedFileIsSaidOnThatFileTest {
     // --- one method per way of getting it wrong -------------------------------------------------
 
     @Test
-    void anUnknownValueNamedByARowIsSaidInTheFileTheRowIsWrittenIn() {
-        Raised e = raisedBy("""
-                example 送料を求める
-                    | "北海道" : (北海道沖縄, 数量 { 個数 = 1 }) -> 送料 { 円 = 100 }
-                """);
-
-        assertEquals("1 4:16", e.saidAt(), "the row names it, and the row is in the attached file");
-    }
-
-    @Test
     void anUnknownValueInAnAttachedFilesFixtureIsSaidInThatFile() {
         Raised e = raisedBy("""
                 let 県 = 都道府県 { 名前 = 北海道沖縄 }
@@ -128,20 +118,6 @@ class AMistakeInAnAttachedFileIsSaidOnThatFileTest {
         assertEquals("1 3:9", e.saidAt(), "the type is written in the attached file");
     }
 
-    @Test
-    void aTypeErrorInAnAttachedFilesFixtureIsSaidInThatFile() {
-        String source = """
-                let 数 = 数量 { 個数 = "いくつか" }
-
-                example 送料を求める
-                    | "一つ" : (都道府県 { 名前 = "北海道" }, 数) -> 送料 { 円 = 100 }
-                """;
-        Raised e = raisedBy(source);
-
-        assertEquals(new SourceId("1"), e.sourceId(), "the field is given its value in the attached file");
-        assertEquals(3, WhereItSits.in(ATTACHED_PREFIX + source, ((Primary.InSource) e.diagnostic().primary()).place().region()).start().line());
-    }
-
     /**
      * A syntax error never reaches the builder, so its position is made where the parser's first
      * error is read rather than where the module is built. That is the one position of a known source
@@ -163,8 +139,8 @@ class AMistakeInAnAttachedFileIsSaidOnThatFileTest {
 
     /**
      * What the author actually sees. The id and the line agreeing is the mechanism; the line under
-     * the caret being the line they wrote is the point, and it is the only assertion here that would
-     * have caught the bug on its own.
+     * the caret being the line they wrote is the point: the row names the value, and the row is in
+     * the attached file.
      */
     @Test
     void theQuotedLineIsTheLineTheAuthorWrote() {

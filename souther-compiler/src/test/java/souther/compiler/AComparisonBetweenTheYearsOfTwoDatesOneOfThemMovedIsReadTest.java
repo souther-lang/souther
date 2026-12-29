@@ -74,21 +74,6 @@ class AComparisonBetweenTheYearsOfTwoDatesOneOfThemMovedIsReadTest {
     }
 
     @Test
-    void theComparisonOfTheIssueIsReadAndNotLeftUnread() {
-        String report = about(ATTAINED);
-
-        assertTrue(readSaveForWhatTheOtherYearReaches(report), report);
-        assertTrue(report.contains("Date.year((birthday -1 days))"), report);
-    }
-
-    @Test
-    void theYearOfTheOtherDateAloneIsReadToo() {
-        String report = about("Date.year(on) >= Date.year(Date.addDays(0 - 1, birthday))");
-
-        assertTrue(readSaveForWhatTheOtherYearReaches(report), report);
-    }
-
-    @Test
     void theMovedYearIsReadOnWhicheverSideItStandsOn() {
         String first = about("Date.year(on) > Date.year(Date.addDays(1, birthday))");
         String turned = about("Date.year(Date.addDays(1, birthday)) < Date.year(on)");

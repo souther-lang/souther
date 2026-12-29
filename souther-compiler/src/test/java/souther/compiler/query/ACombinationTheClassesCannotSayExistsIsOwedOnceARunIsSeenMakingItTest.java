@@ -213,19 +213,13 @@ class ACombinationTheClassesCannotSayExistsIsOwedOnceARunIsSeenMakingItTest {
 
                 let ageOn (birthday: Date, on: Date): Int =
                     Date.year(on) - Date.year(birthday)
-                        - (if Date.month(on) * 100 + Date.day(on)
-                              < Date.month(birthday) * 100 + Date.day(birthday)
-                           then 1 else 0)
-
-                let attainedAgeOn (birthday: Date, on: Date): Int =
-                    ageOn(Date.addDays(0 - 1, birthday), on)
 
                 let ceiling (person: Person, on: Date): Revenue =
-                    if attainedAgeOn(person.birthday, on) >= 60 || isDisabled(person.cover)
+                    if ageOn(person.birthday, on) >= 60 || isDisabled(person.cover)
                     then Revenue(18) else Revenue(13)
 
                 let blockers (person: Person, revenue: Revenue, on: Date): List<Reason> =
-                       [ Old | attainedAgeOn(person.birthday, on) >= 75 ]
+                       [ Old | ageOn(person.birthday, on) >= 75 ]
                     ++ [ Over | revenue >= ceiling(person, on) ]
 
                 behavior q : (person: Person, revenue: Revenue, on: Date) -> Int

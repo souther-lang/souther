@@ -103,14 +103,6 @@ class ABorderIsALineOnWhateverTheRuleCutsTest {
                 | "cheap" : (Order { straw = Strawberry(1), choco = Choco(1) }) -> Ok { total = 900 }
             """;
 
-    /** A bare position against a written value, which is the reading that always worked. */
-    @Test
-    void aPositionAgainstAValueIsALineAtThatPosition() {
-        String report = report(guarded("a.value <= 10"));
-
-        assertTrue(report.contains("point value = 10"), report);
-    }
-
     /**
      * A constant added to the position moves the line rather than taking it away.
      *
@@ -345,6 +337,10 @@ class ABorderIsALineOnWhateverTheRuleCutsTest {
      * <p>Two decimals a rule holds one apart are one apart. Read as a count of the carrier's steps
      * and reached by walking them, a carrier with no step answered "nowhere" for every pair — so the
      * border was met by no row, including the rows that meet it, and nothing could compose one.
+     *
+     * <p>The place the pair stands at answers to both positions at that distance. Two positions each
+     * left {@code [0, 100]} have only {@code [1, 100]} in common where the rule holds them one apart:
+     * the pair at zero puts the first at minus one, which its own rules refuse.
      */
     @Test
     void aDistanceOverAnOrderWithNoStepIsStillADistance() {
@@ -369,57 +365,7 @@ class ABorderIsALineOnWhateverTheRuleCutsTest {
     }
 
     /**
-     * The place a pair stands at answers to both positions at the distance the rule names.
-     *
-     * <p>Two positions each left {@code [0, 100]} have every place in common where the rule cuts
-     * where they meet, and only {@code [1, 100]} where it holds them one apart — the pair at zero
-     * puts the first at minus one, which its own rules refuse. Intersected without the distance, the
-     * search offered exactly that pair and the report said every value tried had been refused.
-     */
-    @Test
-    void thePlaceAPairStandsAtAnswersToBothPositionsAtThatDistance() {
-        String report = report(dense("a.value <= b.value - 1m"));
-
-        assertFalse(report.contains("was refused"),
-                "the pair offered is one both positions admit:\n" + report);
-    }
-
-    /**
-     * A form over positions whose values fill is not walked, and nothing is proved by not walking it.
-     *
-     * <p>{@code 2a + 4b = 9} holds at {@code a = 0.5, b = 2}. A search that enumerated the box one
-     * whole number at a time missed it and reported that the rules leave no value there — which is
-     * the one answer a reader may act on, so an unsound proof here is worse than an unsettled
-     * search (ADR-0091).
-     */
-    @Test
-    void aFormOverAnOrderThatFillsIsNotProvedEmptyByAWalkOverWholeNumbers() {
-        String report = report(dense("a.value * 2m + b.value * 4m <= 9m", "No { why = 0 }"));
-
-        assertTrue(report.contains("read as f/2 * a + 4 * b: = 9"), report);
-        assertFalse(report.contains("no value can stand at 2 * a + 4 * b"),
-                "nothing walked the whole of this box, so nothing was proved about it:\n" + report);
-    }
-
-    /**
-     * A rule written the other way round is the same rule.
-     *
-     * <p>{@code 48 >= 3a + 6b} and {@code 3a + 6b <= 48} draw one line. Turned round in two of the
-     * three readings and not the third, the first drew its border on {@code -3a - 6b} at
-     * {@code -48} — the same four points under a name no author wrote, and a different line from the
-     * rule written the other way.
-     */
-    @Test
-    void aRuleWrittenTheOtherWayRoundIsTheSameRule() {
-        String report = report(guarded(
-                "48 >= Int.add(Int.multiply(3, a.value), Int.multiply(6, b.value))"));
-
-        assertTrue(report.contains("read as f/3 * a + 6 * b: = 48"), report);
-        assertFalse(report.contains("-3 * a"), report);
-    }
-
-    /**
-     * And a rule is read the same way wherever it is written.
+     * A rule is read the same way wherever it is written.
      *
      * <p>Which quantity a comparison cuts was settled in three places, and the reading of a
      * behavior's clauses called two of them — so a form in an {@code ensures} drew no border while
@@ -490,6 +436,9 @@ class ABorderIsALineOnWhateverTheRuleCutsTest {
      * <p>A side is met anywhere past its end, and any level that way witnesses it. Asked for the
      * <em>neighbour</em> instead — which only an order that steps has — no level was looked at, and
      * every side of every form over decimals was offered no row.
+     *
+     * <p>Nor is the line itself proved empty by a walk over whole numbers: no whole pair near nought
+     * comes to nine, and the row offered at it is a pair that does.
      */
     @Test
     void aSideOfAFormOverAnOrderThatFillsIsOfferedARow() {

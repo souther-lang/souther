@@ -9319,7 +9319,7 @@ public final class Adequacy {
     /**
      * A point of a line no row is owed at, said for the declarations whose fact it is.
      *
-     * <p>Filed the way a debt is, by whose the point is ({@link LeftOutPoint#attribution}), and told
+     * <p>Filed the way a debt is, by whose the point is ({@link LeftOutPoint#ownersIn}), and told
      * apart the way the model tells it apart ({@link NotOwedPoint}): the line, where on it, why, and
      * where else it was settled. A point beside a type's bound is left out by the bound alone, once
      * for the type. The point in the region beside it, where a record's clause on the field empties
@@ -9641,7 +9641,7 @@ public final class Adequacy {
                         readings.stream().map(Read::behavior).distinct().toList()));
             });
             // What no row is owed at, filed the way the debts are: by whose the point is, which the
-            // model concluded from what settled it ({@link LeftOutPoint#attribution}), and once per
+            // model concluded from what settled it ({@link LeftOutPoint#ownersIn}), and once per
             // point however many positions read it. Every reading of one point was settled by the
             // same things, so they agree about whose it is; owners are gathered over them all the
             // way a debt's are.

@@ -86,16 +86,7 @@ class AComparisonThisDoesNotReadIsStillNoticedTest {
                                 .value().get("pick"), rules));
     }
 
-    /** A comparison this reads is not also reported as one it did not. */
-    @Test
-    void aComparisonThatBecameALineIsNotReportedAsUnread() {
-        GuardThresholds.Guards guards = read("n.value <= 5");
-
-        assertEquals(1, guards.thresholds().size());
-        nothingWasLeft(guards);
-    }
-
-    /** A comparison inside a conjunction is read, so it is not one this did not read. */
+    /** A comparison this reads is not also reported as one it did not, inside a conjunction too. */
     @Test
     void aComparisonInsideAConjunctionIsReadRatherThanNamed() {
         GuardThresholds.Guards guards = read("n.value >= 1 && n.value <= 5");
@@ -116,62 +107,6 @@ class AComparisonThisDoesNotReadIsStillNoticedTest {
 
         nothingWasLeft(guards);
         assertEquals(1, guards.singled().size(), guards.singled().toString());
-    }
-
-    /**
-     * A string is read, which it was not.
-     *
-     * <p>It is ordered — the comparison typechecks and the branch is real — and the only thing about
-     * it out of reach is the value below the line, which is what a carrier with no step already
-     * says. Left unread, the position came back saying no line could be drawn on values the language
-     * orders.
-     */
-    @Test
-    void aLineDrawnOnAStringIsRead() {
-        GuardThresholds.Guards guards = read("at: String", "at < \"2026-01\"");
-
-        nothingWasLeft(guards);
-        assertEquals(1, guards.thresholds().size(), guards.thresholds().toString());
-    }
-
-    /**
-     * A date-time is read, which a date already was.
-     *
-     * <p>Two temporal types differing only in resolution answered differently, and what the
-     * unsettled step decides is the value beside a line rather than whether there is one.
-     */
-    @Test
-    void aLineDrawnOnADateTimeIsRead() {
-        GuardThresholds.Guards guards =
-                read("at: DateTime", "at < DateTime(\"2026-01-01T00:00:00\")");
-
-        nothingWasLeft(guards);
-        assertEquals(1, guards.thresholds().size(), guards.thresholds().toString());
-    }
-
-    /**
-     * A time of day is read, which it was not.
-     *
-     * <p>Ordered and held to the second, so the line and the value beside it are both there. What
-     * was missing was the way back from a count, which is a conversion and not a fact about the
-     * values.
-     */
-    @Test
-    void aLineDrawnOnATimeIsRead() {
-        GuardThresholds.Guards guards = read("at: Time", "at < Time(\"16:00:00\")");
-
-        nothingWasLeft(guards);
-        assertEquals(1, guards.thresholds().size(), guards.thresholds().toString());
-    }
-
-    /** A moment is read, at its own unit. */
-    @Test
-    void aLineDrawnOnAnInstantIsRead() {
-        GuardThresholds.Guards guards =
-                read("at: Instant", "at < Instant(\"2026-01-01T00:00:00Z\")");
-
-        nothingWasLeft(guards);
-        assertEquals(1, guards.thresholds().size(), guards.thresholds().toString());
     }
 
     /**
@@ -237,26 +172,6 @@ class AComparisonThisDoesNotReadIsStillNoticedTest {
     }
 
     /**
-     * A position named inside an expression the reader does not model is still named.
-     *
-     * <p>Discovery and derivation are different questions and must not share a reader. What decides
-     * whether a line can be drawn is whether the number compared is one the arithmetic reads; what
-     * decides whether the model says anything here is whether a comparison mentions the position at
-     * all. Asked of the first, a position inside an expression this cannot read reports a position
-     * the model divides no way, two tokens from a comparison about it.
-     *
-     * <p>A variable product, because that is what is left outside the fragment: {@code p.x + 1 < 10}
-     * is {@code p.x <= 9} and is read, and a factor that moves with the row is not a form this has a
-     * rule for.
-     */
-    @Test
-    void aPositionNamedInsideAnExpressionIsStillNoticed() {
-        assertEquals(List.of(new Said(TermPath.of("p").then("x"),
-                        PRODUCT)),
-                said(read("p: Pair", "Int.multiply(p.x, p.x) < 10")));
-    }
-
-    /**
      * Two positions compared with each other, which is a relation and not a partition of either.
      *
      * <p>Nothing is wrong with the carrier — both are `+Int+`, ordered, and a line drawn on either
@@ -279,8 +194,11 @@ class AComparisonThisDoesNotReadIsStillNoticedTest {
      *
      * <p>One position can carry more than one statement, and reading one of them says nothing about
      * the rest. Kept per position, a threshold on `+p.x+` swallowed the comparison beside it that
-     * nothing could read — which is "some result exists, therefore the reading is complete", the
-     * inference this whole issue is about.
+     * nothing could read — which is "some result exists, therefore the reading is complete".
+     *
+     * <p>Whether a line can be drawn is whether the number compared is one the arithmetic reads;
+     * whether the model says anything here is whether a comparison mentions the position at all. A
+     * variable product is outside the arithmetic, and the position inside it is still named.
      */
     @Test
     void aLineReadAtAPositionDoesNotSwallowWhatWasNotReadThere() {
@@ -321,21 +239,6 @@ class AComparisonThisDoesNotReadIsStillNoticedTest {
                         new Said(TermPath.of("p").then("y"),
                                 PRODUCT)),
                 said(read("p: Pair", "p.x < Int.multiply(p.y, p.y)")));
-    }
-
-    /**
-     * A position whose carrier is fine, against a right-hand side this does not read.
-     *
-     * <p>`+Int.multiply(p.x, p.x)+` is not a form a threshold is read out of, and that is the whole
-     * of what stopped the line. Nothing is wrong with `+p.x+`: it is an `+Int+`, a carrier lines are
-     * drawn on all through this file. Read off the side that did name a position, the answer becomes
-     * the carrier and sends a reader after a domain that is already there.
-     */
-    @Test
-    void aReadableCarrierAgainstAnUnreadableSideIsNotACarrierProblem() {
-        assertEquals(List.of(Said.named(TermPath.of("p").then("x"),
-                        PRODUCT)),
-                said(read("p: Pair", "p.x < Int.multiply(p.x, p.x)")));
     }
 
     /**

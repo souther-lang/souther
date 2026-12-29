@@ -30,7 +30,6 @@ final class SimpleUppercase {
     private static final String HEADER_PREFIX = "# UnicodeData-";
     private static final String HEADER_SUFFIX = ".txt";
 
-    private static final String VERSION;
     /** The code points that have a mapping, ascending. */
     private static final int[] FROM;
     /** What each maps to, at the same index. */
@@ -38,7 +37,7 @@ final class SimpleUppercase {
 
     static {
         List<int[]> pairs = new ArrayList<>();
-        String version = null;
+        boolean versionNamed = false;
         boolean first = true;
         try (InputStream in = SimpleUppercase.class.getResourceAsStream(RESOURCE)) {
             if (in == null) {
@@ -49,10 +48,7 @@ final class SimpleUppercase {
             String line;
             while ((line = reader.readLine()) != null) {
                 if (first) {
-                    if (line.startsWith(HEADER_PREFIX) && line.endsWith(HEADER_SUFFIX)) {
-                        version = line.substring(HEADER_PREFIX.length(),
-                                line.length() - HEADER_SUFFIX.length());
-                    }
+                    versionNamed = line.startsWith(HEADER_PREFIX) && line.endsWith(HEADER_SUFFIX);
                     first = false;
                 }
                 if (line.isEmpty() || line.startsWith("#")) {
@@ -68,10 +64,9 @@ final class SimpleUppercase {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        if (version == null) {
+        if (!versionNamed) {
             throw new IllegalStateException(RESOURCE + " names no Unicode version");
         }
-        VERSION = version;
         FROM = new int[pairs.size()];
         TO = new int[pairs.size()];
         for (int i = 0; i < pairs.size(); i++) {
@@ -84,11 +79,6 @@ final class SimpleUppercase {
                         + Integer.toHexString(FROM[i]));
             }
         }
-    }
-
-    /** The Unicode version the mapping is read against. */
-    static String unicodeVersion() {
-        return VERSION;
     }
 
     /** What {@code codePoint} maps to, or itself where it has no mapping. */

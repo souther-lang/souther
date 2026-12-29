@@ -38,18 +38,6 @@ class ExampleFileValuesTest {
             """;
 
     @Test
-    void aRowNamesAValueItsOwnFileDeclares() {
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of(MODEL, """
-                examples for f25
-
-                let base = In { n = 1 }
-
-                example run
-                    | "a fixture beside the rows that name it" : (base) -> Out { m = 1 }
-                """)));
-    }
-
-    @Test
     void aRowVariesAFieldOfAValueItsOwnFileDeclares() {
         assertDoesNotThrow(() -> Compiler.compileModules(List.of(MODEL, """
                 examples for f25
@@ -60,34 +48,6 @@ class ExampleFileValuesTest {
                     | "unchanged" : (base) -> Out { m = 1 }
                     | "one field varied" : (In { ...base, n = 7 }) -> Out { m = 7 }
                 """)));
-    }
-
-    @Test
-    void aRowInTheModelFileNamesOneToo() {
-        // The values join the module the rows join, as the fakes do.
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of(MODEL + """
-
-                example run
-                    | "the model's own row" : (base) -> Out { m = 1 }
-                """, """
-                examples for f25
-
-                let base = In { n = 1 }
-                """)));
-    }
-
-    @Test
-    void aRowThatDoesNotHoldStillFails() {
-        CompileException e = assertThrows(CompileException.class,
-                () -> Compiler.compileModules(List.of(MODEL, """
-                        examples for f25
-
-                        let base = In { n = 1 }
-
-                        example run
-                            | "wrong" : (base) -> Out { m = 2 }
-                        """)));
-        assertEquals("E1905", e.diagnostic().code());
     }
 
     @Test

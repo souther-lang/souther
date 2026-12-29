@@ -5,7 +5,6 @@ import souther.compiler.partition.BorderObligationPoint;
 import souther.compiler.partition.DomainPoint;
 import souther.compiler.partition.OwedPoint;
 import souther.compiler.partition.PointAttribution;
-import souther.compiler.partition.PointRole;
 import souther.compiler.partition.ReadingSeat;
 
 import java.util.ArrayList;
@@ -89,11 +88,6 @@ public final class OwedBoundaryPoint {
     /** Which point of the border this is, as a place on the quantity. */
     public DomainPoint at() {
         return at;
-    }
-
-    /** Which of the four it is, which the line it is a point of answers. */
-    public PointRole role() {
-        return line.roleOf(at);
     }
 
     /** What a row here is owed for, which several readings of the line share. */

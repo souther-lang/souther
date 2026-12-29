@@ -7,6 +7,7 @@ import souther.compiler.report.Subject;
 
 import tools.jackson.databind.node.ObjectNode;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 import java.lang.classfile.MethodModel;
@@ -19,7 +20,9 @@ import java.lang.classfile.instruction.InvokeDynamicInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -177,31 +180,54 @@ class WhoMaySayWhatARuleHandleReadsAsTest {
      * here. Which method it happened in is what tells those two apart.
      */
     private static List<String> naming(String owner, String member) {
+        Walked all = walked();
         Set<String> found = new TreeSet<>();
-        for (Path module : COMPILED.modules()) {
-            for (ClassModel each : COMPILED.classesOf(module)) {
-                for (MethodModel method : each.methods()) {
-                    if (calls(method, owner, member)) {
-                        found.add(said(each, method));
+        all.calling().forEach((method, called) -> {
+            if (called.contains(owner + "#" + member)) {
+                found.add(method);
+            }
+        });
+        return new ARosterWrittenByName(all.methods(), TOLD_APART).namesOf(found);
+    }
+
+    /**
+     * What one walk over the repository's modules finds.
+     *
+     * @param methods every method they compiled, which is the population a row's name is read
+     *                against
+     * @param calling which of the two members this is about each method calls, where it calls one
+     */
+    private record Walked(Set<String> methods, Map<String, Set<String>> calling) {
+    }
+
+    private static Walked walked;
+
+    /** The walk, made once for the two rosters read from it. */
+    private static synchronized Walked walked() {
+        if (walked == null) {
+            Set<String> methods = new TreeSet<>();
+            Map<String, Set<String>> calling = new TreeMap<>();
+            for (Path module : COMPILED.modules()) {
+                for (ClassModel each : COMPILED.classesOf(module)) {
+                    for (MethodModel method : each.methods()) {
+                        String said = said(each, method);
+                        methods.add(said);
+                        Set<String> called = calledBy(method);
+                        if (!called.isEmpty()) {
+                            calling.computeIfAbsent(said, _ -> new TreeSet<>()).addAll(called);
+                        }
                     }
                 }
             }
+            walked = new Walked(methods, calling);
         }
-        return new ARosterWrittenByName(everyMethodOfEveryModule(), TOLD_APART).namesOf(found);
+        return walked;
     }
 
-    /** Every method the repository's modules compiled, which is the population a row's name is
-     *  read against. */
-    private static Set<String> everyMethodOfEveryModule() {
-        Set<String> found = new TreeSet<>();
-        for (Path module : COMPILED.modules()) {
-            for (ClassModel each : COMPILED.classesOf(module)) {
-                for (MethodModel method : each.methods()) {
-                    found.add(said(each, method));
-                }
-            }
-        }
-        return found;
+    /** Given back when the class is done: a fork keeps its JVM for the classes after this one. */
+    @AfterAll
+    static void released() {
+        walked = null;
     }
 
     /**
@@ -223,7 +249,8 @@ class WhoMaySayWhatARuleHandleReadsAsTest {
     }
 
     /**
-     * Whether {@code method}'s own code names {@code member} on {@code owner}.
+     * Which of {@code RuleHandleProse}'s {@code said} and {@code RuleHandleSurface}'s {@code put}
+     * {@code method}'s own code names.
      *
      * <p>Called, or handed to something that will call it. A method reference compiles to an
      * {@code invokedynamic} whose bootstrap carries the target as a method handle, and nothing in
@@ -231,27 +258,29 @@ class WhoMaySayWhatARuleHandleReadsAsTest {
      * {@code RuleHandleProse::said}, which renders a handle as surely as calling it. The claim to
      * read both is what makes this a walk over compiled classes rather than over the source.
      */
-    private static boolean calls(MethodModel method, String owner, String member) {
-        return method.code().map(code -> code.elementStream().anyMatch(element ->
-                (element instanceof InvokeInstruction called
-                        && owner.equals(called.owner().name().stringValue())
-                        && member.equals(called.name().stringValue()))
-                || (element instanceof InvokeDynamicInstruction dynamic
-                        && handedOver(dynamic, owner, member)))).orElse(false);
+    private static Set<String> calledBy(MethodModel method) {
+        Set<String> found = new TreeSet<>();
+        method.code().ifPresent(code -> code.forEach(element -> {
+            if (element instanceof InvokeInstruction called) {
+                addIfAsked(found, called.owner().name().stringValue(), called.name().stringValue());
+            } else if (element instanceof InvokeDynamicInstruction dynamic) {
+                for (LoadableConstantEntry argument
+                        : dynamic.invokedynamic().bootstrap().arguments()) {
+                    if (argument instanceof MethodHandleEntry handle) {
+                        addIfAsked(found, handle.reference().owner().name().stringValue(),
+                                handle.reference().name().stringValue());
+                    }
+                }
+            }
+        }));
+        return found;
     }
 
-    /** Whether the bootstrap of {@code dynamic} hands over {@code member} on {@code owner}. */
-    private static boolean handedOver(InvokeDynamicInstruction dynamic, String owner,
-                                      String member) {
-        for (LoadableConstantEntry argument
-                : dynamic.invokedynamic().bootstrap().arguments()) {
-            if (argument instanceof MethodHandleEntry handle
-                    && owner.equals(handle.reference().owner().name().stringValue())
-                    && member.equals(handle.reference().name().stringValue())) {
-                return true;
-            }
+    private static void addIfAsked(Set<String> found, String owner, String member) {
+        if ((owner.equals(PROSE) && member.equals("said"))
+                || (owner.equals(SURFACE) && member.equals("put"))) {
+            found.add(owner + "#" + member);
         }
-        return false;
     }
 
     /**

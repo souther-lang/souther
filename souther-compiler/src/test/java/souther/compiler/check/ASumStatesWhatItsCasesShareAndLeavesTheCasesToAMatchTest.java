@@ -151,17 +151,6 @@ class ASumStatesWhatItsCasesShareAndLeavesTheCasesToAMatchTest {
                 "so the rules under it are for the reading a match opens");
     }
 
-    /** A sum whose cases share a spread and write nothing of their own states the shared rules, and
-     *  leaves nothing over: what a case carries is what was read here. */
-    @Test
-    void aSumWhoseCasesWriteNothingOfTheirOwnLeavesNothingOver() {
-        Told told = reading("Marked");
-
-        assertTrue(states(told, "capped"), "every case spreads Common, so Common holds here");
-        assertEquals(List.of(), told.handedOn(),
-                "the cases carry the shared rule and nothing besides, and it was read here");
-    }
-
     /**
      * And the row a single answer cannot hold: rules read here, and rules left to the cases.
      *

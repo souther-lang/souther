@@ -327,19 +327,21 @@ class AFoldThatOnlyAddsIsReadAsTheTotalOfWhatItAddsTest {
     }
 
     private static String rowsOf(String model) {
-        return GeneratedRows.of(compiled(model), null, null,
+        return GeneratedRows.of(compiled(model, Adequacy.Asked.fullReport()), null, null,
                 SourceRendering.namedByIdentity(SourceLayouts.NONE)).textInEnglish();
     }
 
+    /** What the reading of {@code model} says, with no row looked for. */
     private static String report(String model) {
-        Compilation compilation = compiled(model);
+        Compilation compilation = compiled(model,
+                Adequacy.Asked.reportOnly(Adequacy.Level.OFF));
         return AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
     }
 
-    private static Compilation compiled(String model) {
+    private static Compilation compiled(String model, Adequacy.Asked asked) {
         Compilation compilation = Compilation.ofSource(model, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
+        compilation.measure(asked);
         return ACompiledModel.compiles(compilation);
     }
 }

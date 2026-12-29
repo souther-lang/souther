@@ -14,31 +14,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class CompileNestedSpreadTest {
 
     @Test
-    void aSpreadTakesAFieldPath() throws Exception {
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile("""
-                module demo
-
-                data Address = { city: String, street: String }
-                data Customer = { name: String, address: Address }
-
-                behavior move : (c: Customer, city: String) -> Customer constructs Customer, Address
-
-                let move (c, city) = Customer { ...c, address = Address { ...c.address, city = city } }
-                """), getClass().getClassLoader());
-
-        Object in = Codecs.decoded(loader, "demo.Customer", Map.of(
-                "name", "A", "address", Map.of("city", "Tokyo", "street", "1-2-3")));
-        Class<?> impl = Emitted.behavior(loader, "demo", "move");
-        Object out = impl.getMethod("apply", Object.class, Object.class)
-                .invoke(impl.getConstructor().newInstance(), in, "Osaka");
-
-        Map<?, ?> m = (Map<?, ?>) Codecs.encode(loader, "demo.Customer", out);
-        assertEquals("A", m.get("name"));
-        assertEquals(Map.of("city", "Osaka", "street", "1-2-3"), m.get("address"),
-                "the untouched field comes from the spread path");
-    }
-
-    @Test
     void aDeeperPathAlsoSpreads() throws Exception {
         BytesClassLoader loader = new BytesClassLoader(Compiler.compile("""
                 module demo

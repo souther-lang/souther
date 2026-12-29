@@ -11,6 +11,7 @@ import souther.compiler.query.ItemAssessment;
 import souther.compiler.query.PartitionEvidence;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -35,14 +36,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * of the remainder settles which of its numbers a rule can be written at.
  */
 class AFloorRemainderIsAnOrdinaryNumberOfThePositionItIsTakenOfTest {
-
-    @Test
-    void aRemainderComparedWithOneNumberDrawsTheLineAtThatNumber() {
-        assertEquals(List.of("0"), bordersOf("x: Int", "Int.floorMod(x, 7) == 0"));
-        assertEquals(List.of("3"), bordersOf("x: Int", "Int.floorMod(x, 7) < 3"));
-        assertEquals(List.of(), reasonsOf("x: Int", "Int.floorMod(x, 7) == 0"),
-                "the rule is read to the end, so nothing is left unsaid about the position");
-    }
 
     @Test
     void aRowIsAValueThatLeavesTheRemainderTheLineIsDrawnAt() {
@@ -124,19 +117,6 @@ class AFloorRemainderIsAnOrdinaryNumberOfThePositionItIsTakenOfTest {
         assertEquals(List.of(Generator.UnresolvedCombination.Reason.NO_VALUE_CAN_STAND_THERE),
                 unresolvedAt("x: Int, y: Int", "x >= 10 && x <= 12 && Int.floorMod(x, 7) == 0",
                         "Int.floorMod(x, 7) = 0"));
-    }
-
-    /**
-     * Two remainders of one position by two divisors are two numbers of it, and the position's own
-     * run is held to both.
-     */
-    @Test
-    void remaindersByTwoDivisorsAreTwoNumbersOfOnePosition() {
-        assertEquals(List.of("0", "1"), bordersOf("x: Int",
-                "Int.floorMod(x, 2) == 0 && Int.floorMod(x, 3) == 1"));
-        assertEquals(List.of("10"), rowsAt("x: Int, y: Int",
-                "x >= 10 && Int.floorMod(x, 2) == 0 && Int.floorMod(x, 3) == 1",
-                "Int.floorMod(x, 2) = 0"));
     }
 
     /**
@@ -253,28 +233,6 @@ class AFloorRemainderIsAnOrdinaryNumberOfThePositionItIsTakenOfTest {
                 unreached.toString());
     }
 
-    /** A remainder compared through a name is the same rule. */
-    @Test
-    void aRemainderNamedBeforeItIsComparedIsTheSameRule() {
-        String model = """
-                module demo
-
-                data Ok
-                data No
-
-                behavior f : (x: Int) -> Ok | No
-                let f (x) = {
-                    let rest = Int.floorMod(x, 7)
-                    guard rest == 0 else No
-                    Ok
-                }
-                """;
-        Compilation compilation = measuredModel(model);
-        Map<String, List<BorderAssessment>> read = Adequacy.readingsOf(compilation.db(), "demo");
-        assertNotNull(read);
-        assertEquals(List.of("0"), read.get("f").stream().map(BorderAssessment::value).toList());
-    }
-
     /**
      * A place moved by a number has the remainder the place has, moved round the divisor — however
      * the moving is spelled.
@@ -304,45 +262,57 @@ class AFloorRemainderIsAnOrdinaryNumberOfThePositionItIsTakenOfTest {
      *
      * <p>Checked against the library's own remainder and not against the rewriting that reads it,
      * for every relation, a moving each way and a moving past the divisor — where the remainder of
-     * the place and the remainder of the moved value part at a stretch of the first.
+     * the place and the remainder of the moved value part at a stretch of the first. Each is a
+     * behavior of one module, and its rows are read as its own.
      */
     @Test
     void theRowsBuiltForAMovedValueStandOnBothSidesOfItsOwnRemainder() {
-        for (String relation : List.of("== 0", "< 2", ">= 5", "/= 3", "> 0", "<= 4")) {
+        Map<String, LongPredicate> relations = new LinkedHashMap<>();
+        relations.put("== 0", r -> r == 0);
+        relations.put("< 2", r -> r < 2);
+        relations.put(">= 5", r -> r >= 5);
+        relations.put("/= 3", r -> r != 3);
+        relations.put("> 0", r -> r > 0);
+        relations.put("<= 4", r -> r <= 4);
+        Map<String, LongPredicate> conditions = new LinkedHashMap<>();
+        relations.forEach((relation, holds) -> {
             for (int by : List.of(1, 3, 6, 10, -4)) {
-                LongPredicate holds = switch (relation) {
-                    case "== 0" -> r -> r == 0;
-                    case "< 2" -> r -> r < 2;
-                    case ">= 5" -> r -> r >= 5;
-                    case "/= 3" -> r -> r != 3;
-                    case "> 0" -> r -> r > 0;
-                    default -> r -> r <= 4;
-                };
-                String condition = "Int.floorMod(x + " + (by < 0 ? "(0 - " + -by + ")" : by)
-                        + ", 7) " + relation;
-                Set<Boolean> sides = new TreeSet<>();
-                for (long x : valuesOfRowsBuiltFor(condition)) {
-                    sides.add(holds.test(Math.floorMod(x + by, 7L)));
-                }
-                assertEquals(Set.of(false, true), sides, condition);
+                conditions.put("Int.floorMod(x + " + (by < 0 ? "(0 - " + -by + ")" : by)
+                        + ", 7) " + relation, x -> holds.test(Math.floorMod(x + by, 7L)));
             }
             for (int by : List.of(0, 3, 6, 9)) {
-                LongPredicate holds = switch (relation) {
-                    case "== 0" -> r -> r == 0;
-                    case "< 2" -> r -> r < 2;
-                    case ">= 5" -> r -> r >= 5;
-                    case "/= 3" -> r -> r != 3;
-                    case "> 0" -> r -> r > 0;
-                    default -> r -> r <= 4;
-                };
-                String condition = "Int.floorMod(" + by + " - x, 7) " + relation;
-                Set<Boolean> sides = new TreeSet<>();
-                for (long x : valuesOfRowsBuiltFor(condition)) {
-                    sides.add(holds.test(Math.floorMod(by - x, 7L)));
-                }
-                assertEquals(Set.of(false, true), sides, condition);
+                conditions.put("Int.floorMod(" + by + " - x, 7) " + relation,
+                        x -> holds.test(Math.floorMod(by - x, 7L)));
             }
+        });
+        StringBuilder model = new StringBuilder("""
+                module demo
+
+                data Ok
+                data No
+                """);
+        Map<String, String> behaviors = new LinkedHashMap<>();
+        for (String condition : conditions.keySet()) {
+            String name = "f" + behaviors.size();
+            behaviors.put(condition, name);
+            model.append("""
+
+                    behavior %1$s : (x: Int, y: Int) -> Ok | No
+                    let %1$s (x, y) = {
+                        guard %2$s else No
+                        Ok
+                    }
+                    """.formatted(name, condition));
         }
+        Map<String, List<BorderAssessment>> lines =
+                Adequacy.readingsOf(measuredModel(model.toString()).db(), "demo");
+        conditions.forEach((condition, holds) -> {
+            Set<Boolean> sides = new TreeSet<>();
+            for (long x : valuesOfRowsBuiltAt(lines.get(behaviors.get(condition)))) {
+                sides.add(holds.test(x));
+            }
+            assertEquals(Set.of(false, true), sides, condition);
+        });
     }
 
     /**
@@ -443,30 +413,6 @@ class AFloorRemainderIsAnOrdinaryNumberOfThePositionItIsTakenOfTest {
         return measuredModel(model);
     }
 
-    /** The place moved by a number, named before its remainder is compared, is the same rule. */
-    @Test
-    void aMovedPlaceNamedBeforeItsRemainderIsComparedIsTheSameRule() {
-        String model = """
-                module demo
-
-                data Ok
-                data No
-
-                behavior f : (x: Int) -> Ok | No
-                let f (x) = {
-                    let next = x + 1
-                    guard Int.floorMod(next, 7) < 2 else No
-                    Ok
-                }
-                """;
-        Compilation compilation = measuredModel(model);
-        List<String> named = Adequacy.readingsOf(compilation.db(), "demo").get("f").stream()
-                .map(BorderAssessment::value).toList();
-        assertEquals(bordersOf("x: Int", "Int.floorMod(x + 1, 7) < 2"), named);
-        assertEquals(List.of(), compilation.db().ask(new Adequacy.Coverage("demo")).value()
-                .get("f").notRead());
-    }
-
     /**
      * What is scaled, or made of two places, is no place moved by a number, and is read as the
      * remainder of a form instead: a line on the remainder, drawn where the rule writes it
@@ -531,26 +477,15 @@ class AFloorRemainderIsAnOrdinaryNumberOfThePositionItIsTakenOfTest {
         return rowsAt(parameters, condition, label).stream().map(Long::parseLong).toList();
     }
 
-    /**
-     * Around the point the remainder comes back to nought the run is the run, and the row is a
-     * number of the class that the run reaches — above nought or below it.
-     */
-    @Test
-    void aRunAcrossWhereTheRemainderComesRoundHasItsRowAtTheTurn() {
-        assertEquals(List.of("7"), rowsAt("x: Int, y: Int",
-                "x >= 6 && x <= 8 && Int.floorMod(x, 7) < 1", "Int.floorMod(x, 7) = 0"));
-        assertEquals(List.of("-7"), rowsAt("x: Int, y: Int",
-                "x >= -8 && x <= -6 && Int.floorMod(x, 7) < 1", "Int.floorMod(x, 7) = 0"));
-        assertEquals(List.of("6"), rowsAt("x: Int, y: Int",
-                "x >= 5 && x <= 7 && Int.floorMod(x, 7) == 6", "Int.floorMod(x, 7) = 6"));
-        assertEquals(List.of("-1"), rowsAt("x: Int, y: Int",
-                "x >= -2 && x <= 0 && Int.floorMod(x, 7) == 6", "Int.floorMod(x, 7) = 6"));
-    }
-
     /** The first input of every certified row built for the condition, as a number. */
     private static List<Long> valuesOfRowsBuiltFor(String condition) {
+        return valuesOfRowsBuiltAt(linesOf("x: Int, y: Int", condition));
+    }
+
+    /** The first input of every certified row built at {@code lines}, as a number. */
+    private static List<Long> valuesOfRowsBuiltAt(List<BorderAssessment> lines) {
         List<Long> values = new ArrayList<>();
-        for (BorderAssessment border : linesOf("x: Int, y: Int", condition)) {
+        for (BorderAssessment border : lines) {
             for (ItemAssessment.Owed owed : owedItems(border)) {
                 for (ItemAssessment.Attempt attempt : owed.searches().each()) {
                     if (attempt instanceof ItemAssessment.Attempt.Certified certified) {

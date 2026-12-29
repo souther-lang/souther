@@ -647,11 +647,6 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
         public About about() {
             return finding.about();
         }
-
-        /** Which kind of thing it is, as the finding says. */
-        public Adequacy.Kind kind() {
-            return finding.kind();
-        }
     }
 
     /**

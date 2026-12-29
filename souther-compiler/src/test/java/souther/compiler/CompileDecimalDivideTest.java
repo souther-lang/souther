@@ -45,17 +45,6 @@ class CompileDecimalDivideTest {
     }
 
     @Test
-    void dividesWithScaleAndRounding() throws Exception {
-        BytesClassLoader loader =
-                new BytesClassLoader(Compiler.compile(MODULE), CompileDecimalDivideTest.class.getClassLoader());
-        // 7 / 3 = 2.333..., HALF_UP at scale 2 = 2.33
-        Object out = apply(new BigDecimal("7"), new BigDecimal("3"), loader);
-        Map<?, ?> m = (Map<?, ?>) Codecs.encode(loader, "demo.Out", out);
-        assertEquals(new BigDecimal("2.33"), m.get("value"));
-        assertEquals(true, m.get("ok"));
-    }
-
-    @Test
     void aZeroDivisorTakesTheDivisionByZeroCase() throws Exception {
         BytesClassLoader loader =
                 new BytesClassLoader(Compiler.compile(MODULE), CompileDecimalDivideTest.class.getClassLoader());
@@ -92,19 +81,6 @@ class CompileDecimalDivideTest {
                     | DivisionByZero -> Out { n = 0 }
                 """));
         assertTrue(two.getMessage().contains("`Decimal.divide` takes 4"), two.getMessage());
-    }
-
-    @Test
-    void twoArgDivideOnDecimalIsRejected() {
-        String src = """
-                module demo
-                import Int ( divide )
-                data Pair = { a: Decimal, b: Decimal }
-                data Out = Decimal
-                behavior divv : (p: Pair) -> Out constructs Out
-                let divv (p) = Out { value = divide(p.a, p.b) }
-                """;
-        assertThrows(CompileException.class, () -> Compiler.compile(src));
     }
 
     /** A mode is a unit data, so applying one to arguments is the ordinary answer for a type

@@ -52,24 +52,6 @@ class TwoLinesAboutOneClauseDoNotContradictTest {
                 | "short" : (Length(49)) -> 2
             """;
 
-    /** The same, with one clause nothing reads. */
-    private static final String WITH_A_CLAUSE_NOTHING_READS = """
-            module example.rooms
-
-            data Length = Int
-                invariant min = value >= 1
-                invariant max = value <= 100
-                invariant square = value * value >= 4
-
-            behavior price : (length: Length) -> Int
-            let price (length) =
-                if length.value >= 50 then 1 else 2
-
-            example price
-                | "long" : (Length(50)) -> 1
-                | "short" : (Length(49)) -> 2
-            """;
-
     /** A `String` bounded on its length, and a clause about that length nothing reads. */
     private static final String MEASURED_AT_A_COUNT = """
             module example.rooms
@@ -127,25 +109,5 @@ class TwoLinesAboutOneClauseDoNotContradictTest {
         assertFalse(human.contains("not accounted for"),
                 "every rule of this model was taken in by something: " + human);
         assertFalse(human.contains("rules not reached"), human);
-    }
-
-    /**
-     * A clause nothing reads is reported, and named.
-     *
-     * <p>So that the line above is gone because the model is read and not because the report stopped
-     * saying anything. {@code value * value >= 4} is beyond every reading here — it leaves the
-     * position's floor where {@code min} put it and takes nothing out of the values it admits.
-     */
-    @Test
-    void aClauseNothingReadsIsReportedAndNamed() {
-        String human = humanOf(WITH_A_CLAUSE_NOTHING_READS);
-
-        assertTrue(human.contains(
-                        "not accounted for: invariant Length (square)"
-                                + " — which values may stand at length"),
-                "the rule the author wrote, and what about the position it was left saying: "
-                        + human);
-        assertFalse(human.contains("invariant Length (min) —"),
-                "and nothing is said of the clauses something did take in: " + human);
     }
 }

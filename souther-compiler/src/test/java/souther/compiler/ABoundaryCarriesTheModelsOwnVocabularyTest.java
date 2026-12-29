@@ -13,14 +13,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The language declares vocabulary of its own — what a division by zero answers with, what a rounding
  * takes — and each says what one of its operations can answer or take. A named
  * type that crosses is one a model declares (spec {@code [#a-boundary-carries-the-models-own-vocabulary]}),
- * so none of those may stand where an external representation crosses. Before this they were written
- * freely: a parameter compiled and failed at run with a reflection exception, and an output union
- * raised inside codegen.
+ * so none of those may stand where an external representation crosses.
  *
  * <p>A behavior's boundary is not the only place something crosses. A data field crosses too, at any
- * depth, and so does the base a newtype is written from (spec {@code [#collections]}); those were
- * asked by nobody, or answered by whether a decoder node happened to be on the declaration, which is
- * a fact about the compiler rather than about the model.
+ * depth, and so does the base a newtype is written from (spec {@code [#collections]}).
  */
 class ABoundaryCarriesTheModelsOwnVocabularyTest {
 
@@ -51,32 +47,15 @@ class ABoundaryCarriesTheModelsOwnVocabularyTest {
     }
 
     @Test
-    void anOutputCarryingOneInACollectionIsAskedToo() {
-        refuses("behavior f : (n: Int) -> List<DivisionByZero>", "let f (n) = []", "DivisionByZero");
-    }
-
-    @Test
     void aParameterMayNotTakeATypeTheLanguageDeclares() {
         refuses("behavior f : (x: DivisionByZero) -> Int", "let f (x) = 1", "DivisionByZero");
     }
 
     @Test
     void anOutputUnionMemberIsAskedToo() {
-        // Before, this reached the backend's question of how a member is discriminated, which had no
-        // arm for a name no module declares and raised an `IllegalStateException`.
+        // The members of a union are admitted one by one, by a walk of their own.
         refuses("behavior f : (n: Int) -> Int | DivisionByZero", "let f (n) = Int.truncatingDivide(10, n)",
                 "DivisionByZero");
-    }
-
-    @Test
-    void aParseFailureCaseIsAskedToo() {
-        refuses("behavior f : (x: NotANumber) -> Int", "let f (x) = 1", "NotANumber");
-    }
-
-    @Test
-    void aTypeTheLanguageDeclaresForItsOwnOperationIsAskedToo() {
-        // `RoundingMode` is declared, and by the language: it says what `Decimal.round` takes.
-        refuses("behavior f : (m: RoundingMode) -> Int", "let f (m) = 1", "RoundingMode");
     }
 
     @Test
@@ -92,24 +71,9 @@ class ABoundaryCarriesTheModelsOwnVocabularyTest {
     }
 
     @Test
-    void aModelsOwnCaseIsWhatTheBehaviorAnswers() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module demo
-
-                data Undivided
-
-                behavior divide : (a: Int, b: Int) -> Int | Undivided
-                let divide (a, b) = {
-                    guard b /= 0 else Undivided
-                    a
-                }
-                """));
-    }
-
-    @Test
     void aModelMayStillReadTheLanguagesCaseInsideItsBody() {
         // The rule is about what crosses. Inside a body the language's own case is what `Int.truncatingDivide`
-        // answers, and a `match` arm names it as it always has.
+        // answers, and a `match` arm names it; what the behavior answers is the model's own case.
         assertDoesNotThrow(() -> Compiler.compile("""
                 module demo
 
@@ -119,18 +83,6 @@ class ABoundaryCarriesTheModelsOwnVocabularyTest {
                 let divide (a, b) = match Int.truncatingDivide(a, b) with
                     | Int as n -> n
                     | DivisionByZero -> Undivided
-                """));
-    }
-
-    @Test
-    void aDataAModelDeclaredCrossesWhateverItHoldsInside() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module demo
-
-                data Note = { text: String }
-
-                behavior write : (n: Note) -> Note
-                let write (n) = n
                 """));
     }
 

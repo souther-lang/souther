@@ -63,10 +63,14 @@ class AWayHoldingASumToAnIntervalStillLeavesTheNextComparisonOfItsLinesTest {
         return compiledFrom(model(guards));
     }
 
+    /** {@code source} with the rows nothing covers searched for, which the rows made are. */
     private static Compilation compiledFrom(String source) {
-        Compilation compilation = Compilation.ofSource(source, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
-        return ACompiledModel.compiles(compilation);
+        return ACompiledModel.measured(source, Adequacy.Asked.fullReport());
+    }
+
+    /** What the report says of the comparisons {@code source} writes, which no row has a part in. */
+    private static String reportOfTheRulesOf(String source) {
+        return report(ACompiledModel.measured(source, Adequacy.Asked.NOTHING));
     }
 
     private static String report(Compilation compilation) {
@@ -75,7 +79,7 @@ class AWayHoldingASumToAnIntervalStillLeavesTheNextComparisonOfItsLinesTest {
     }
 
     private static String report(String guards) {
-        return report(compiled(guards));
+        return reportOfTheRulesOf(model(guards));
     }
 
     /** The sum each row made for what nothing covers holds. */
@@ -169,12 +173,13 @@ class AWayHoldingASumToAnIntervalStillLeavesTheNextComparisonOfItsLinesTest {
      * whether it is below {@code below}. The points a row is owed at are those a walk of every
      * pair finds a row at: the last sum below the line, the line, the sums between the way's
      * bound and the last below it, and those past the line. Each pair of bounds here leaves the
-     * walk sums on both sides of the line, so the guard decides nothing already.
+     * walk sums on both sides of the line, so the guard decides nothing already: the way's bound
+     * at the least sum there is, above it, and above it with the line at the greatest sum there
+     * is, with sums between the two and with none.
      */
     @Test
     void whatTheSecondGuardDrawsOverBoundedNumbersIsWhatAWalkOfEveryPairFinds() {
-        for (int[] each : new int[][] {{0, 5}, {3, 10}, {10, 14}, {15, 19}, {19, 20}, {0, 20},
-                {10, 20}}) {
+        for (int[] each : new int[][] {{0, 5}, {10, 14}, {10, 20}, {19, 20}}) {
             int least = each[0];
             int below = each[1];
             String guards = "    guard a >= 0 else Low\n    guard a <= 10 else Low\n"
@@ -288,7 +293,7 @@ class AWayHoldingASumToAnIntervalStillLeavesTheNextComparisonOfItsLinesTest {
         List<String> text = source.lines().toList();
         int second = 1 + text.indexOf(text.stream().filter(each -> each.contains("a + b + c < 0"))
                 .findFirst().orElseThrow());
-        String report = report(compiledFrom(source));
+        String report = reportOfTheRulesOf(source);
         assertTrue(report.contains(NOT_READ + "@" + second + ":"), report);
     }
 

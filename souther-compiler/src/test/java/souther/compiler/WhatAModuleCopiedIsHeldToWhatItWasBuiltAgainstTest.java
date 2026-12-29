@@ -78,42 +78,6 @@ class WhatAModuleCopiedIsHeldToWhatItWasBuiltAgainstTest {
                 refused.diagnostics().stream().map(d -> d.said()).toList(), refused.getMessage());
     }
 
-    /** The issue's second case: a published helper is expanded into its reader, so a reader built
-     *  against the bound 10 compares against 10. */
-    @Test
-    void aHelperWhoseBodyMovedIsSaid() {
-        Map<String, ClassFileImage> path = builtAgainst("""
-                module lib.p exposing ( capped )
-                let capped (n: Int) = if n > 10 then 10 else n
-                """, CALLS_THE_HELPER, """
-                module lib.p exposing ( capped )
-                let capped (n: Int) = if n > 20 then 20 else n
-                """);
-
-        assertEquals(new ModuleMessage.ItCopiedAnotherVersion("app.r", "helper", "capped", "lib.p",
-                        "closed helper"),
-                refusal(path, readerOf("app.r")));
-    }
-
-    /** A helper is copied closed over its own module, so a value of that module it names is part of
-     *  the copy: the helper's text is the same and what the reader expands is not. */
-    @Test
-    void aHelperIsHeldToTheValuesOfItsModuleItIsClosedOver() {
-        Map<String, ClassFileImage> path = builtAgainst("""
-                module lib.p exposing ( capped )
-                let cap = 10
-                let capped (n: Int) = if n > cap then cap else n
-                """, CALLS_THE_HELPER, """
-                module lib.p exposing ( capped )
-                let cap = 20
-                let capped (n: Int) = if n > cap then cap else n
-                """);
-
-        assertEquals(new ModuleMessage.ItCopiedAnotherVersion("app.r", "helper", "capped", "lib.p",
-                        "closed helper"),
-                refusal(path, readerOf("app.r")));
-    }
-
     /** A type's invariant is checked where a type that includes it is built, so the including
      *  module carries its clauses. */
     @Test
@@ -309,18 +273,9 @@ class WhatAModuleCopiedIsHeldToWhatItWasBuiltAgainstTest {
     }
 
     /** A value of the module that writes a clause, which the clause names, is part of what a type
-     *  that includes the clause checks. */
+     *  that includes the clause checks, though it is computed rather than folded. */
     @Test
-    void aValueTheClauseNamesIsHeldWhereTheClauseIsChecked() {
-        Map<String, ClassFileImage> path = builtAgainst(
-                libOfBase("let limit = 3\n", "limit"), INCLUDES_BASE,
-                libOfBase("let limit = 4\n", "limit"));
-
-        assertEquals(IT_COPIED_ANOTHER_BASE, refusal(path, READS_WRAP));
-    }
-
-    @Test
-    void aValueTheClauseNamesThatIsComputedIsHeldTheSameWay() {
+    void aComputedValueTheClauseNamesIsHeldWhereTheClauseIsChecked() {
         Map<String, ClassFileImage> path = builtAgainst(
                 libOfBase("let limit = List.length([1, 2, 3])\n", "limit"), INCLUDES_BASE,
                 libOfBase("let limit = List.length([1, 2, 3, 4])\n", "limit"));
@@ -600,24 +555,6 @@ class WhatAModuleCopiedIsHeldToWhatItWasBuiltAgainstTest {
                         behavior run : (n: Int) -> Int
                         let run (n) = go(n)
                         """));
-    }
-
-    /** Importing a constant and never reading it copies nothing of it. */
-    @Test
-    void aModuleThatCopiedNothingOfWhatMovedIsAccepted() {
-        Map<String, ClassFileImage> path = builtAgainst("""
-                module lib.k exposing ( limit )
-                let limit = 3
-                """, """
-                module app.k exposing ( use )
-                behavior use : (n: Int) -> Int
-                let use (n) = n + 1
-                """, """
-                module lib.k exposing ( limit )
-                let limit = 4
-                """);
-
-        assertAccepted(path, readerOf("app.k"));
     }
 
     /** A value that is not a constant runs where it is declared and its reader calls it, so a

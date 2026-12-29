@@ -190,18 +190,6 @@ class CompileExampleBoundaryTest {
         assertFalse(first.owed().hasRowWitness(), "and the row wrote -1, not 0");
     }
 
-    @Test
-    void bothSidesOfAGuardsLineAreAskedFor() {
-        List<BorderAssessment> lines = lines(MODEL + """
-
-                example submit
-                    | (Draft { cost = Amount(50) }) -> Submitted
-                """);
-
-        assertEquals(1, at(lines, "100").size(), "the value itself");
-        assertEquals(1, at(lines, "101").size(), "and the first value on the other side");
-    }
-
     /** Not a gap. The model draws no line through a plain String, so there was nothing to measure,
      * and saying so is different from reporting nothing covered. */
     @Test

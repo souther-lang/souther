@@ -13,8 +13,10 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -296,14 +298,19 @@ class WhatAnElementsPartWorksOutIsAskedOperationByOperationTest {
     /**
      * That a walk claimed on every row gets through on every row of two elements whose answer is
      * within the ends: the answer so far after the first element is the seed for the second, and
-     * no operation of either step stops where the answer does not.
+     * no operation of either step stops where the answer does not. The second step is of nothing
+     * else of the first, so first elements leaving the same answer, stopped alike, are asked once.
      */
     private static void heldOfEveryRowOfTwo(AddedOfEachElement each, long seed, long[] p,
                                             long[] q) {
+        Set<AfterOne> asked = new HashSet<>();
         for (long p1 = p[0]; p1 <= p[1]; p1++) {
             for (long q1 = q[0]; q1 <= q[1]; q1++) {
                 boolean[] stops = {false};
                 long between = stepOf(each, seed, Map.of(P, p1, Q, q1), stops);
+                if (!asked.add(new AfterOne(between, stops[0]))) {
+                    continue;
+                }
                 for (long p2 = p[0]; p2 <= p[1]; p2++) {
                     for (long q2 = q[0]; q2 <= q[1]; q2++) {
                         boolean[] after = {stops[0]};
@@ -319,6 +326,10 @@ class WhatAnElementsPartWorksOutIsAskedOperationByOperationTest {
             }
         }
     }
+
+    /** What a step over the first element leaves: the answer so far, and whether an operation of
+     *  the step stopped. */
+    private record AfterOne(long soFar, boolean stopped) {}
 
     /** One step of {@code each} from {@code soFar} over an element with {@code values}. */
     private static long stepOf(AddedOfEachElement each, long soFar, Map<Core, Long> values,

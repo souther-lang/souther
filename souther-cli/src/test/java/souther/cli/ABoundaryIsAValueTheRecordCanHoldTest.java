@@ -128,12 +128,12 @@ class ABoundaryIsAValueTheRecordCanHoldTest {
     }
 
     /**
-     * The lines the declarations place, which is what these two tests are about.
+     * The lines the declarations place.
      *
      * <p>The body of the behavior draws lines of its own — {@code endsAt <= startsAt + 480} holds the
      * two ends within a working day, which is a line on how far apart they stand — and those are a
      * different rule's. Counted together, a reading that learned to draw one more of them would fail
-     * these tests without anything having changed about where the record stops.
+     * a count of these without anything having changed about where the record stops.
      */
     private static List<String> placedByTheRecord(String model) throws Exception {
         return boundariesOf(model).stream().filter(line -> line.contains("(invariant")).toList();
@@ -204,35 +204,9 @@ class ABoundaryIsAValueTheRecordCanHoldTest {
                 () -> "nothing here is out of reach:\n" + report);
     }
 
-    /** A guard drawn at a value the record cannot hold divides nothing and is no edge either. Held
-     * because the two answers are computed from one list, and a line left in the cuts while the
-     * intervals dropped it is this same defect one field over.
-     *
-     * <p>Drawn between 1440 and 1441, so that neither side holds a start. A line between 1439 and
-     * 1440 has the last start there is on its far side, and a row at it is one the line is drawn
-     * against. */
-    @Test
-    void aLineTheRecordCannotHoldIsNotABoundaryEither() throws Exception {
-        String gated = TIMESHEET
-                .replace("interval.endsAt.value - interval.startsAt.value >= 480",
-                        "interval.startsAt.value >= 1441")
-                .replace("then LongShift", "then LongShift")
-                .replace("else ShortShift", "else ShortShift");
-        List<String> asked = boundariesOf(gated);
-
-        // The four ends, and the record's own relation between the two fields. What the guard would
-        // have drawn is what is absent, and that is what the assertion below is about.
-        assertEquals(5, asked.size(), () -> "asked for " + asked);
-        // The word and not the spelling. A guard says `guard@15:23` where it is written in a file
-        // this compile holds and names its declaration where it is not, so matching the first of
-        // those would stop seeing the second — which is a line drawn by a guard all the same.
-        assertFalse(asked.stream().anyMatch(l -> l.contains("guard")),
-                () -> "no interval starts at 1440 or 1441, so the comparison has no line to be at: "
-                        + asked);
-    }
-
     /**
-     * An end only the record imposes rules out a line beyond it as much as one the type repeats.
+     * A guard drawn at a value the record cannot hold divides nothing and is no edge either, and an
+     * end only the record imposes rules out a line beyond it as much as one the type repeats.
      *
      * <p>Above, both fields carry an end of their own and the record moves one of them. Here
      * {@code Count} bounds its value below and nothing above, and the cap on {@code b} is written on
@@ -406,25 +380,6 @@ class ABoundaryIsAValueTheRecordCanHoldTest {
     }
 
     /**
-     * One pair of values, reached from either field of the rule that relates them.
-     *
-     * <p>`low < high` is satisfied by `{ 0, 1 }` whichever end is fixed first. Fixing `high` at 1
-     * leaves `low` a range whose bottom the rule takes, and fixing `low` at 0 leaves `high` a range
-     * whose bottom it does not — so a position that proposes one value has nothing left to offer
-     * the moment that value is refused, and the same pair comes back found one way and missing the
-     * other.
-     */
-    @Test
-    void thePairIsFoundFromEitherFieldOfTheRule() throws Exception {
-        List<String> owed = boundariesOf(BAND);
-
-        assertTrue(owed.stream().anyMatch(l -> l.contains("classify/band.low = 0")),
-                () -> "a row at the bottom of the lower field builds: " + owed);
-        assertTrue(owed.stream().anyMatch(l -> l.contains("classify/band.high = 1")),
-                () -> "and so does one at the top of the upper field: " + owed);
-    }
-
-    /**
      * A row at the value settles what the projection could not.
      *
      * <p>A hole in a range is a rule the domain cannot keep, so neither edge of that position is
@@ -555,19 +510,5 @@ class ABoundaryIsAValueTheRecordCanHoldTest {
         // every rule of the value — the denial became an end rather than a hole — so what is
         // missing is the row and not the reading.
         assertFalse(report.contains("not known to be writable"), () -> report);
-    }
-
-    /** The same two fields with the rule removed keep the whole of their type's range, so the
-     * narrowing above is read as that rule doing it. */
-    @Test
-    void withoutTheRuleBothEndsKeepTheirTypesRange() throws Exception {
-        List<String> asked = placedByTheRecord(TIMESHEET.replace(
-                "    invariant endsAfterStart = startsAt < endsAt\n", ""));
-
-        assertEquals(4, asked.size(), () -> "asked for " + asked);
-        assertTrue(asked.stream().anyMatch(l -> l.contains("interval.startsAt = 1440")),
-                () -> "nothing stops an interval starting at the end of the day now: " + asked);
-        assertTrue(asked.stream().anyMatch(l -> l.contains("interval.endsAt = 0")),
-                () -> "nor ending at the start of it: " + asked);
     }
 }

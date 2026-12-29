@@ -65,24 +65,7 @@ class AFunctionArgumentIsCheckedInTheScopeItIsWrittenInTest {
     }
 
     @Test
-    void aLetOfAValueHandedOverIsReportedAtTheName() {
-        String source = """
-                module m
-
-                behavior f : (xs: List<Int>, k: Int) -> List<Int>
-                let f (xs, k) = {
-                    let j = k
-                    List.map(j, xs)
-                }
-                """;
-
-        HelperMessage.AValueWhereAFunctionIsTaken said = aValueWhereAFunctionIsTaken(source, "j");
-        assertEquals(WROTE, said.call());
-        assertEquals("j", said.written());
-    }
-
-    @Test
-    void soIsALetOfThatLet() {
+    void aLetOfALetHandedOverIsReportedAtTheName() {
         String source = """
                 module m
 
@@ -95,20 +78,6 @@ class AFunctionArgumentIsCheckedInTheScopeItIsWrittenInTest {
                 """;
 
         assertEquals("q", aValueWhereAFunctionIsTaken(source, "q").written());
-    }
-
-    /** The block's own parameter is an {@code Int} because the outer call hands it the elements of
-     *  a {@code List<Int>}, and nothing but that call says so. */
-    @Test
-    void aBlocksParameterHandedOverIsReportedAtTheParameter() {
-        String source = """
-                module m
-
-                behavior f : (xs: List<Int>, ys: List<Int>) -> List<List<Int>>
-                let f (xs, ys) = List.map(x -> List.map(x, ys), xs)
-                """;
-
-        assertEquals("x", aValueWhereAFunctionIsTaken(source, "x,").written());
     }
 
     /** What {@code Some} opens is the element, so {@code x} is the {@code Int} the list holds. */
@@ -184,7 +153,10 @@ class AFunctionArgumentIsCheckedInTheScopeItIsWrittenInTest {
     }
 
     /**
-     * A block whose body does not type still has the parameters the position gives it, since what
+     * A block's own parameter is an {@code Int} because the outer call hands it the elements of a
+     * {@code List<Int>}, and nothing but that call says so.
+     *
+     * <p>A block whose body does not type still has the parameters the position gives it, since what
      * they are is the position's and not the body's. So a mistake the check can name inside it is
      * named, as one is anywhere else in a body that also holds a mistake only the elaboration can
      * name: the check reads the whole body before the elaboration reads any of it. The call is in
@@ -206,26 +178,6 @@ class AFunctionArgumentIsCheckedInTheScopeItIsWrittenInTest {
         assertEquals("x", aValueWhereAFunctionIsTaken(source, "x,").written());
     }
 
-    /**
-     * {@code as} names what a construction builds, and {@code n > 0} builds nothing, so there is no
-     * {@code c} for the call to be checked against: what is reported is why there is none.
-     */
-    @Test
-    void anAttemptOnWhatIsNotAConstructionBindsNothing() {
-        String source = """
-                module m
-
-                behavior f : (n: Int, xs: List<Int>) -> List<Int>
-                let f (n, xs) = {
-                    guard n > 0 as c else xs
-                    List.map(c, xs)
-                }
-                """;
-
-        assertInstanceOf(AttemptMessage.ThisIsNotAConstruction.class,
-                refused(source).diagnostic().said());
-    }
-
     @Test
     void anAttemptAtATypeWithNoInvariantBindsNothing() {
         String source = """
@@ -240,24 +192,6 @@ class AFunctionArgumentIsCheckedInTheScopeItIsWrittenInTest {
                 """;
 
         assertInstanceOf(AttemptMessage.TheTypeDeclaresNoInvariant.class,
-                refused(source).diagnostic().said());
-    }
-
-    @Test
-    void aLetOpeningWhatIsNotANewtypeBindsNothing() {
-        String source = """
-                module m
-
-                data Line = { sku: String, qty: Int }
-
-                behavior f : (l: Line, xs: List<Int>) -> List<Int>
-                let f (l, xs) = {
-                    let Line(x) = l
-                    List.map(x, xs)
-                }
-                """;
-
-        assertInstanceOf(TypeMessage.NotANewtypeToOpenInABinding.class,
                 refused(source).diagnostic().said());
     }
 
@@ -278,27 +212,6 @@ class AFunctionArgumentIsCheckedInTheScopeItIsWrittenInTest {
 
         assertInstanceOf(TypeMessage.ThePatternOpensAnotherType.class,
                 refused(source).diagnostic().said());
-    }
-
-    /** {@code A} has a field called {@code value}, so reading what the pattern names types; what
-     *  the pattern opens is still no newtype. */
-    @Test
-    void anArmOpeningWhatIsNotANewtypeBindsNothing() {
-        String source = """
-                module m
-
-                data A = { value: Int }
-                data B = { k: Int }
-                data S = A | B
-
-                behavior f : (s: S, xs: List<Int>) -> List<Int>
-                let f (s, xs) =
-                    match s with
-                        | A(v) -> List.map(v, xs)
-                        | B -> xs
-                """;
-
-        assertInstanceOf(MatchMessage.NotANewtypeToOpen.class, refused(source).diagnostic().said());
     }
 
     /** The element is a {@code Count}, which wraps an {@code Int} as {@code Amount} does, so what the

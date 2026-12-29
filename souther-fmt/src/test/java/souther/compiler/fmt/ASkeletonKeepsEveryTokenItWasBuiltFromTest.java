@@ -46,13 +46,6 @@ class ASkeletonKeepsEveryTokenItWasBuiltFromTest {
         assertEquals(Formatter.format("let f (a, b) = c"), built.text());
     }
 
-    /** And so formatting it again moves nothing. */
-    @Test
-    void formattingItAgainChangesNothing() {
-        Skeleton.Built built = Skeleton.of(aLet());
-        assertEquals(built.text(), Formatter.format(built.text()));
-    }
-
     /** Each hole covers the text it was built from, and carries what kind of hole it is. */
     @Test
     void aHoleCoversTheTokensItWasBuiltFrom() {

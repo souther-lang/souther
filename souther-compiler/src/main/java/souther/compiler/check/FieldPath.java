@@ -72,17 +72,12 @@ final class FieldPath {
         return out;
     }
 
-    /** How many names. */
-    int size() {
-        return length;
-    }
-
     boolean isEmpty() {
         return length == 0;
     }
 
     /** The names, the first read first. Written out each time it is asked for, so a reader that only
-     *  needs how many there are, or the chain to extend, asks for those. */
+     *  needs whether there are any, or the chain to extend, asks for those. */
     List<String> names() {
         String[] out = new String[length];
         FieldPath at = this;

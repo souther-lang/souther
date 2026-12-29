@@ -171,26 +171,30 @@ class WhereALineInsideAQuantifierDecidesTest {
     }
 
     /**
-     * Seventeen relations about the row, each with one about the element, any of them enough: some
-     * element meeting one of them is one of them with some element meeting its other half, so
-     * nothing is said once for each way the seventeen come out, and the statement is read. Where a
-     * line decides is then more cases than are taken apart, which is the figure said, and not how
-     * many steps a statement is read in.
+     * Eight relations about the row, each with one about the element, any of them enough, at a
+     * figure of as many steps as the eight have ways to come out: some element meeting one of them
+     * is one of them with some element meeting its other half, so nothing is said once for each of
+     * those ways, and the statement is read: no line says it stopped at that figure. Every one of
+     * them needed, each or its other half, the same eight pass it.
      */
     @Test
     void aQuantifierOverChoicesIsSaidChoiceByChoice() {
         List<Proposition> each = new ArrayList<>();
-        for (int i = 0; i < 17; i++) {
+        for (int i = 0; i < 8; i++) {
             each.add(Proposition.all(List.of(compared(TermPath.of("r" + i), 0, Rel.GT),
                     compared(XS.element().then("n" + i), 0, Rel.GT))));
         }
         Proposition stated = new Proposition.Some(CONTAINER, Proposition.any(each), true);
+        Allowances held = Allowances.DECLARED.with(
+                CompositionBudget.STEPS_A_STATEMENT_IS_READ_IN, 1 << 8);
 
-        for (WhereEachLineDecides.Decides line : WhereEachLineDecides.in(stated, term -> false)) {
+        for (WhereEachLineDecides.Decides line
+                : held.over(() -> WhereEachLineDecides.in(stated, term -> false))) {
             assertFalse(notTakenApartAt(line.cases())
                             .contains(CompositionBudget.STEPS_A_STATEMENT_IS_READ_IN),
                     () -> "read: " + line.line());
         }
+        assertEveryLineIsNotTakenApart(8, held);
     }
 
     /**

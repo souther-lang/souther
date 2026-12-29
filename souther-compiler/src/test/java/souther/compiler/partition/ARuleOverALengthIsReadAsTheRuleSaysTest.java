@@ -133,19 +133,19 @@ class ARuleOverALengthIsReadAsTheRuleSaysTest {
         return rules;
     }
 
-    private static String model(String rule, String example) {
+    /** A string held by {@code rule}, equal to a free one in a behavior {@code f} and the number. */
+    private static String behavior(int number, String rule, String example) {
         return """
-                module plain
 
-                data Code = String
-                    invariant %s
+                data Code%1$d = String
+                    invariant %2$s
 
-                behavior f : (code: Code, other: String) -> Bool
-                let f (Code(code), other) = code == other
+                behavior f%1$d : (code: Code%1$d, other: String) -> Bool
+                let f%1$d (Code%1$d(code), other) = code == other
 
-                example f
-                    | "same"  : (Code("%s"), "%<s") -> true
-                """.formatted(rule, example);
+                example f%1$d
+                    | "same"  : (Code%1$d("%3$s"), "%3$s") -> true
+                """.formatted(number, rule, example);
     }
 
     @Test
@@ -153,30 +153,39 @@ class ARuleOverALengthIsReadAsTheRuleSaysTest {
         List<String> wrong = new ArrayList<>();
         int read = 0;
         int asked = 0;
+        // Every rule a string of the pool meets, each of a type and a behavior of its own in one
+        // module.
+        List<Rule> rules = new ArrayList<>();
+        StringBuilder source = new StringBuilder("module plain\n");
         for (Rule rule : rules()) {
             String example = POOL.stream().filter(rule.allows()).findFirst().orElse(null);
-            if (example == null) {
-                continue;
+            if (example != null) {
+                source.append(behavior(rules.size(), rule.text(), example));
+                rules.add(rule);
             }
+        }
+        Compilation model = ACompiledModel.answered(source.toString());
+        String module = model.modules().get(0);
+        RuleReadingContext reading = RuleReadingContext.unshared(
+                RuleReadings.of(model, module), ReadAs.THE_COMPILATION_DOES, TestDay.TODAY);
+        Map<String, DeclaredSig> sigs =
+                model.db().ask(new Bodies.DeclaredSignatures(module)).value();
+        for (int at = 0; at < rules.size(); at++) {
+            Rule rule = rules.get(at);
+            String behavior = "f" + at;
             boolean ofTheLengthsAlone = !rule.text().contains("value")
                     && !rule.text().contains("String.matches");
             if (ofTheLengthsAlone) {
                 asked++;
             }
-            Compilation model = ACompiledModel.answered(model(rule.text(), example));
-            String module = model.modules().get(0);
-            RuleReadingContext reading = RuleReadingContext.unshared(
-                    RuleReadings.of(model, module), ReadAs.THE_COMPILATION_DOES, TestDay.TODAY);
             Partitions.Partitioning divided =
-                    model.db().ask(new Adequacy.Divided(module, "f")).value();
+                    model.db().ask(new Adequacy.Divided(module, behavior)).value();
             for (Axis axis : divided.axes()) {
                 if (axis.path().toString().equals("other")) {
                     classesAreWhatTheRuleAllows(rule, axis, reading, wrong);
                 }
             }
-            Map<String, DeclaredSig> sigs =
-                    model.db().ask(new Bodies.DeclaredSignatures(module)).value();
-            InputDomain input = InputDomain.of(sigs.get("f"), reading,
+            InputDomain input = InputDomain.of(sigs.get(behavior), reading,
                     TypeCardinality.Counts.workedOutIn(reading), Membership.none());
             if (!StringsReached.of(input.positions()).mandatoryPositionsHoldAValue()) {
                 continue;

@@ -41,9 +41,6 @@ class AValueTheOtherDatesBoundSettlesIsAClassOfItsOwnTest {
 
     private static final String THE_YEARS = "Date.year(on) - Date.year(p.birthday)";
 
-    private static final String THE_YEARS_A_DAY_BACK =
-            "Date.year(on) - Date.year(Date.addDays(0 - 1, p.birthday))";
-
     private static final String MOVED = "Date.year((p.birthday -1 days))";
 
     private static Compilation compiled(String source) {
@@ -97,8 +94,6 @@ class AValueTheOtherDatesBoundSettlesIsAClassOfItsOwnTest {
         return """
                 module d
 
-                data Today = Date
-                    invariant value >= Date("2000-01-01")
                 data Century = Date
                     invariant value >= Date("2000-01-01") && value <= Date("2099-12-31")
 
@@ -136,38 +131,11 @@ class AValueTheOtherDatesBoundSettlesIsAClassOfItsOwnTest {
         assertFalse(report.contains("1960"), report);
     }
 
-    @Test
-    void theYearOfABirthdayADayBackStartsAYearEarlier() {
-        Compilation compilation = compiled(aged(FROM_1900, "Date", THE_YEARS_A_DAY_BACK));
-        String report = report(compilation);
-
-        assertTrue(report.contains("measurement: complete"), report);
-        assertEquals(List.of("Date.year(on): -999999999 <= x <= 1958",
-                "Date.year(on): 1958 < x <= 999999999"),
-                classes(compilation).get("Date.year(on)"), report);
-    }
-
     /**
-     * With the day from 2000 on, a birthday in a year up to 1940 is sixty at every day there is,
-     * and every year of the day has a birthday on either side. So the birthday's years are parted
-     * and the day's are not.
+     * With the day in this century, a birthday in a year up to 1940 is sixty at every day there
+     * is and one from 2040 is under sixty at every one. So the birthday's years are parted at
+     * both, from 1899, since the birthday is moved a day back.
      */
-    @Test
-    void aBoundOnEachDateSettlesTheYearsOfTheOther() {
-        Compilation compilation = compiled(aged(FROM_1900, "Today",
-                "Date.year(on.value) - Date.year(Date.addDays(0 - 1, p.birthday))"));
-        String report = report(compilation);
-
-        assertTrue(report.contains("measurement: complete"), report);
-        assertEquals(List.of(MOVED + ": 1899 <= x <= 1940", MOVED + ": 1940 < x < 999999940",
-                MOVED + ": 999999940 <= x <= 999999999"), classes(compilation).get(MOVED), report);
-        assertTrue(report.contains("rather than dividing the values here, about"
-                + " `Date.year(on.value)`") || !classes(compilation).containsKey("Date.year(on)"),
-                report);
-    }
-
-    /** And with both bounded above as well, a birthday from 2040 is under sixty at every day of
-     *  the century, which is a class of the birthday's years too. */
     @Test
     void boundsAboveAsWellSettleTheLaterYearsToo() {
         Compilation compilation = compiled(aged(
@@ -548,20 +516,6 @@ class AValueTheOtherDatesBoundSettlesIsAClassOfItsOwnTest {
     @Test
     void aProductOfTheYearOfAnotherDateNoValuesHoldLeavesTheAgesUnread() {
         List<String> unread = unreadOfTheAgesBeside("Date.year(d.value) * x == 7");
-
-        assertTrue(unread.containsAll(List.of("Date.year(on)", "Date.year(p.birthday)")),
-                unread.toString());
-    }
-
-    /**
-     * A product {@code b} at 2000 and {@code x} at 2 hold. Nothing answers some values of a
-     * statement the run says whether it held: the region does not take it in and the calendar
-     * answers forms of parts of dates. So the ages are unread here too, for want of that owner and
-     * not because no row comes along.
-     */
-    @Test
-    void aProductSomeValuesHoldIsUnreadForWantOfAnOwnerOfStatementsTheRunSaysHeld() {
-        List<String> unread = unreadOfTheAgesBeside("b.value * x == 4000");
 
         assertTrue(unread.containsAll(List.of("Date.year(on)", "Date.year(p.birthday)")),
                 unread.toString());

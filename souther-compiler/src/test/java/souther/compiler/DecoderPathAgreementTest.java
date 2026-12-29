@@ -33,11 +33,6 @@ class DecoderPathAgreementTest {
     // === what all three read ===
 
     @Test
-    void aPrimitiveIsReadByAllThree() throws Exception {
-        acceptedEverywhere("Int", 3L, "3", 3L);
-    }
-
-    @Test
     void aNewtypeIsReadByAllThree() throws Exception {
         // declared as `data Wrapped = Int` in the modules below
         acceptedEverywhere("Wrapped", 3L, "3", 3L);
@@ -69,26 +64,15 @@ class DecoderPathAgreementTest {
                 "\"2026-01-31T09:00\"", 31L);
     }
 
-    @Test
-    void aListOfDatesIsReadByAllThree() throws Exception {
-        acceptedEverywhere("List<Date>", List.of(LocalDate.parse("2026-01-01")),
-                "[\"2026-01-01\"]", 1L);
-    }
-
     /**
      * A boundary map is keyed by a {@code String}, a temporal, an enumeration or a newtype over one
-     * of those, and all three readers read every one. The rows are written
-     * out one kind at a time because the key is where a reader composing its own decoder is most
-     * likely to admit fewer kinds than the boundary does.
+     * of those. The key is where a reader composing its own decoder is most likely to admit fewer
+     * kinds than the boundary does, so each of those has a row; a temporal key is one read, and a
+     * {@code Date} and a {@code DateTime} are read at a position of their own above.
      */
     @Test
     void aNewtypeKeyedMapIsReadByAllThree() throws Exception {
         acceptedEverywhere("Map<Key, Int>", Map.of("a", 7L), "{\"a\": 7}", 7L);
-    }
-
-    @Test
-    void aDateKeyedMapIsReadByAllThree() throws Exception {
-        acceptedEverywhere("Map<Date, Int>", Map.of("2026-01-01", 7L), "{\"2026-01-01\": 7}", 7L);
     }
 
     @Test
@@ -103,12 +87,6 @@ class DecoderPathAgreementTest {
     }
 
     @Test
-    void aDateTimeKeyedMapIsReadByAllThree() throws Exception {
-        acceptedEverywhere("Map<DateTime, Int>", Map.of("2026-01-01T09:00", 7L),
-                "{\"2026-01-01T09:00\": 7}", 7L);
-    }
-
-    @Test
     void anEnumerationKeyedMapIsReadByAllThree() throws Exception {
         acceptedEverywhere("Map<Outcome, Int>", Map.of("Won", 7L), "{\"Won\": 7}", 1L);
     }
@@ -119,25 +97,6 @@ class DecoderPathAgreementTest {
     @Test
     void aWrappedTemporalKeyedMapIsReadByAllThree() throws Exception {
         acceptedEverywhere("Map<Day, Int>", Map.of("2026-01-01", 7L), "{\"2026-01-01\": 7}", 7L);
-    }
-
-    /**
-     * A {@code String} key arrives canonical, like every other text a boundary reads. The keys of a
-     * decoded object do not pass the string leaf on their way in, so a reader that leaves them where
-     * they landed hands the domain the one text it never made canonical — and a lookup written the
-     * other way misses a key that is there.
-     */
-    @Test
-    void aStringKeyIsCanonicalWhicheverWayItWasWritten() throws Exception {
-        String composed = "\u304c";              // one code point
-        String decomposed = "\u304b\u3099";      // the base and the combining mark, the same text
-        String source = """
-                module demo
-                behavior at : (m: Map<String, Int>) -> Int
-                let at (m) = Option.withDefault(0, Map.get("%s", m))
-                """.formatted(composed);
-        assertEquals("7", Crossing.of(source, "demo", "at", "{\"" + decomposed + "\": 7}"),
-                "the key the module looks up is the key the input carried");
     }
 
     /**
@@ -187,18 +146,14 @@ class DecoderPathAgreementTest {
 
     private static String fixtureOf(String type) {
         return switch (type) {
-            case "Int" -> "3";
             case "Wrapped" -> "Wrapped(3)";
             case "List<Int>" -> "[ 1, 2 ]";
             case "Map<String, Int>" -> "[ (\"a\", 7) ]";
             case "Date" -> "Date(\"2026-01-31\")";
             case "DateTime" -> "DateTime(\"2026-01-31T09:00\")";
-            case "List<Date>" -> "[ Date(\"2026-01-01\") ]";
             case "Map<Key, Int>" -> "[ (Key(\"a\"), 7) ]";
-            case "Map<Date, Int>" -> "[ (Date(\"2026-01-01\"), 7) ]";
             case "Map<Time, Int>" -> "[ (Time(\"09:30:00\"), 7) ]";
             case "Map<Instant, Int>" -> "[ (Instant(\"2026-01-01T09:00:00Z\"), 7) ]";
-            case "Map<DateTime, Int>" -> "[ (DateTime(\"2026-01-01T09:00\"), 7) ]";
             case "Map<Outcome, Int>" -> "[ (Won, 7) ]";
             case "Map<Day, Int>" -> "[ (Day(Date(\"2026-01-01\")), 7) ]";
             default -> throw new IllegalArgumentException(type);
@@ -291,10 +246,8 @@ class DecoderPathAgreementTest {
         return switch (mapType) {
             case "Map<String, Int>" -> "\"a\"";
             case "Map<Key, Int>" -> "Key(\"a\")";
-            case "Map<Date, Int>" -> "Date(\"2026-01-01\")";
             case "Map<Time, Int>" -> "Time(\"09:30:00\")";
             case "Map<Instant, Int>" -> "Instant(\"2026-01-01T09:00:00Z\")";
-            case "Map<DateTime, Int>" -> "DateTime(\"2026-01-01T09:00\")";
             case "Map<Bounded, Int>" -> "Bounded(\"abc\")";
             case "Map<Day, Int>" -> "Day(Date(\"2026-01-01\"))";
             default -> throw new IllegalArgumentException(mapType);

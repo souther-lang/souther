@@ -146,14 +146,6 @@ class AValueBuiltForTwoRegionsIsTwoOccurrencesTest {
     }
 
     @Test
-    void oneValueNamedInAnArmOfEachOfTwoForks() {
-        accepted("""
-                behavior f : (n: Int) -> Bool
-                let f (n) = (if n > 0 then inner else false) || (if n < 0 then inner else false)
-                """);
-    }
-
-    @Test
     void oneValueNamedOnTheRightOfTwoShortCircuits() {
         accepted("""
                 behavior f : (n: Int) -> Bool

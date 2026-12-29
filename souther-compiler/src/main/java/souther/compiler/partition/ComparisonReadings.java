@@ -418,11 +418,6 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
             return out;
         }
 
-        /** Which elements of the input a run makes the comparison on, as every application says. */
-        ElementsMetOn metOn() {
-            return applying.elementsMetOn();
-        }
-
         /** Which elements a run makes the comparison on where a line is read by {@code by} of the
          *  applications. */
         ElementsMetOn metOn(ApplicationsReadOn by) {

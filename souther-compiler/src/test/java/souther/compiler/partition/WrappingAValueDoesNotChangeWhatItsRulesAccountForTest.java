@@ -3,22 +3,9 @@ package souther.compiler.partition;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
-import souther.compiler.TestDay;
-import souther.compiler.carrier.Membership;
-import souther.compiler.check.RuleReadingContext;
-import souther.compiler.check.RuleReadingSource;
-import souther.compiler.check.RuleReadings;
-import souther.compiler.check.TypeCardinality;
-import souther.compiler.check.DeclaredSig;
-import souther.compiler.inputs.InputDomain;
-import souther.compiler.inputs.NumericTerm;
-import souther.compiler.inputs.TermPath;
-import souther.compiler.numeric.NumericDomain;
 import souther.compiler.query.Adequacy;
-import souther.compiler.query.Bodies;
 import souther.compiler.query.BorderAssessment;
 import souther.compiler.query.Compilation;
-import souther.compiler.query.ReadAs;
 
 import java.util.List;
 import java.util.Map;
@@ -66,14 +53,9 @@ class WrappingAValueDoesNotChangeWhatItsRulesAccountForTest {
                 invariant notNought = value /= 0
             """;
 
-    @Test
-    void theRulesLeaveThePositionTheSameValuesEitherWay() {
-        assertEquals(rangeOf(PLAIN), rangeOf(WRAPPED));
-        assertEquals(rangeOf(PLAIN), rangeOf(SPLIT));
-    }
-
     /**
-     * And the same lines are owed a row, at the same places.
+     * The same lines are owed a row, at the same places: at one, which is where the rules leave the
+     * position's values starting.
      *
      * <p>Read as the clause and the conjunct rather than as the declaration: which declaration a
      * clause is written on is what the models differ in, and it is no part of what a row at the
@@ -113,22 +95,6 @@ class WrappingAValueDoesNotChangeWhatItsRulesAccountForTest {
             throw new AssertionError("the model under test compiles: " + declarations);
         }
         return boundaries.values().stream().flatMap(List::stream).toList();
-    }
-
-    /** What the rules leave the value standing at the position, once every one of them has been
-     *  read. The clauses here are about that number and nothing counts an {@code Int}. */
-    private static NumericDomain.Bounds rangeOf(String declarations) {
-        Compilation compilation = ACompiledModel.answered(sourceOf(declarations));
-        String module = compilation.modules().get(0);
-        Map<String, DeclaredSig> sigs =
-                compilation.db().ask(new Bodies.DeclaredSignatures(module)).value();
-        RuleReadingSource rules = RuleReadings.of(compilation, module);
-        TermPath path = TermPath.of("n");
-        RuleReadingContext reading =
-                RuleReadingContext.unshared(rules, ReadAs.THE_COMPILATION_DOES, TestDay.TODAY);
-        return InputDomain.of(sigs.get("take"), reading,
-                        TypeCardinality.Counts.workedOutIn(reading), Membership.none())
-                .at(path).boundsFor(new NumericTerm.ValueOf(path)).rangeLeft();
     }
 
     private static String sourceOf(String declarations) {

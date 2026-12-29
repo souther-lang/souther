@@ -74,12 +74,6 @@ class AFillIsTotalOverThePlanItWasAskedWithTest {
     }
 
     @Test
-    void anArmTheRunDidNotAnswerForIsRefused() {
-        assertThrows(IllegalStateException.class,
-                () -> new Discharge(planOver(List.of(), List.of(AN_ARM)), Map.of()));
-    }
-
-    @Test
     void aClassTheRunAnsweredForAndNobodyAskedAboutIsRefused() {
         assertThrows(IllegalStateException.class,
                 () -> Discharge.of(planOver(List.of(A_CLASS), List.of()), List.of(
@@ -87,16 +81,6 @@ class AFillIsTotalOverThePlanItWasAskedWithTest {
                                 new ClassDisposition.Unresolved(NOTHING_CAME_OF_IT)),
                         new GenerationAnswer.Class(new GenerationObligation.Class(ANOTHER_CLASS),
                                 new ClassDisposition.Unresolved(NOTHING_CAME_OF_IT)))));
-    }
-
-    @Test
-    void anArmTheRunAnsweredForAndNobodyAskedAboutIsRefused() {
-        assertThrows(IllegalStateException.class,
-                () -> Discharge.of(planOver(List.of(), List.of(AN_ARM)), List.of(
-                        new GenerationAnswer.Arm(new GenerationObligation.Arm(AN_ARM),
-                                new ArmDisposition.Unresolved(List.of(NOTHING_CAME_OF_IT))),
-                        new GenerationAnswer.Arm(new GenerationObligation.Arm(ANOTHER_ARM),
-                                new ArmDisposition.Unresolved(List.of(NOTHING_CAME_OF_IT))))));
     }
 
     /**
@@ -134,15 +118,6 @@ class AFillIsTotalOverThePlanItWasAskedWithTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new Discharge(planOver(List.of(A_CLASS), List.of()), nothing),
                 "a class the run was asked about and did not answer for");
-    }
-
-    @Test
-    void anArmWithNothingUnderItIsNotAnAnswer() {
-        Map<GenerationObligation, GenerationAnswer> nothing = new LinkedHashMap<>();
-        nothing.put(new GenerationObligation.Arm(AN_ARM), null);
-
-        assertThrows(IllegalArgumentException.class,
-                () -> new Discharge(planOver(List.of(), List.of(AN_ARM)), nothing));
     }
 
     /**

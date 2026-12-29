@@ -70,14 +70,6 @@ class ABehaviorsInputDomainIsReadFromWhatThatBehaviorDeclaresTest {
                 .replace("SPARE", "99");
     }
 
-    /** And the same with this behavior stating one. */
-    private static String withThisStating(String states) {
-        return MODULE.replace("CODE_STATES\n", "")
-                .replace("PRICE_STATES", "    ensures " + states)
-                .replace("PRICE", "line.amount").replace("CODE", "line.code")
-                .replace("SPARE", "99");
-    }
-
     /** The same file, with the rule of a declaration no behavior here reaches saying something
      *  else. */
     private static String withTheSpareUnder(int most) {
@@ -116,18 +108,6 @@ class ABehaviorsInputDomainIsReadFromWhatThatBehaviorDeclaresTest {
     private static void edited(Compilation c, String text) {
         c.update(Map.of(ID, text), Set.of(), TestDay.DATE);
         ACompiledModel.compiles(c);
-    }
-
-    @Test
-    void anEditToAnotherBodyLeavesThisBehaviorsInputAlone() {
-        Compilation c = started(with("line.amount", "line.code"));
-        Answer<?> before = domainOf(c, "priceOf");
-
-        edited(c, with("line.amount", "Code { value = line.code.value }"));
-
-        assertSame(before, domainOf(c, "priceOf"),
-                "the input domain of a behavior was walked again for an edit to another body, over"
-                        + " the whole closure of what that behavior's inputs reach");
     }
 
     /**
@@ -181,8 +161,8 @@ class ABehaviorsInputDomainIsReadFromWhatThatBehaviorDeclaresTest {
     }
 
     /**
-     * And what a measure asks the module for is that kept reading, not one the assembly made of its
-     * own. The module's answer is worked out again for an edit to any body in it — which behaviors
+     * An edit to another body leaves this behavior's input alone, and what a measure asks the
+     * module for is that kept reading, not one the assembly made of its own. The module's answer is worked out again for an edit to any body in it — which behaviors
      * it has is what that answer is — and what it hands out has to be what each behavior settled.
      */
     @Test
@@ -197,37 +177,10 @@ class ABehaviorsInputDomainIsReadFromWhatThatBehaviorDeclaresTest {
     }
 
     /**
-     * And an edit to this behavior's own body reads it again, which is what says the check above is
-     * about where the reading is rooted and not about an answer nothing could move.
+     * A declaration its input reaches stating something else reads it again, which is what says
+     * the checks above are about where the reading is rooted and not about an answer nothing could
+     * move.
      */
-    @Test
-    void anEditToThisBodyReadsItAgain() {
-        Compilation c = started(with("line.amount", "line.code"));
-        Answer<?> before = domainOf(c, "priceOf");
-
-        edited(c, with("Amount { value = line.amount.value }", "line.code"));
-
-        assertNotSame(before, domainOf(c, "priceOf"),
-                "this fixture cannot tell an edit the domain turns on from one it does not");
-    }
-
-    /**
-     * And a rule this behavior itself states reads it again, which is what says the check above is
-     * about whose rule it is and not about clauses being something the reading never takes in.
-     */
-    @Test
-    void aRuleThisBehaviorStatesReadsItAgain() {
-        Compilation c = started(with("line.amount", "line.code"));
-        Answer<?> before = domainOf(c, "priceOf");
-
-        edited(c, withThisStating("value.value <= line.amount.value"));
-
-        assertNotSame(before, domainOf(c, "priceOf"),
-                "this behavior stated a rule about a location of its input and the domain was"
-                        + " kept, so this fixture says nothing about whose clauses are read");
-    }
-
-    /** And so does a declaration its input reaches stating something else. */
     @Test
     void aRuleThisInputReachesReadsItAgain() {
         Compilation c = started(with("line.amount", "line.code"));

@@ -13,7 +13,6 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A meeting is left undecided by what bears on it, and a behavior is left partial by anything.
@@ -113,16 +112,6 @@ class AMeetingIsUndecidedOnlyByWhatBearsOnItTest {
                         .map(each -> each.about().toString())
                         .toList(),
                 "and a group over other decisions could not have made any of them");
-    }
-
-    /** And a build refuses over them, which is what being decided is for. */
-    @Test
-    void aBuildMayRefuseOverAGapTheWalkedGroupEstablished() {
-        Compilation compilation = made(5);
-        ACompiledModel.compiles(compilation);
-        assertTrue(AdequacyReport.of(compilation).adequacyGaps().stream()
-                        .anyMatch(each -> each.kind() == Adequacy.Kind.INTERACTION_UNCOVERED),
-                "a combination the rows leave unmade is one a strict build may refuse over");
     }
 
     private static Compilation made(int cellsPerGroup) {

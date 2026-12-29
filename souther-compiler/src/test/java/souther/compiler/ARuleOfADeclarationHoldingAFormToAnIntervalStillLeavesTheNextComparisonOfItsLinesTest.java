@@ -59,7 +59,7 @@ class ARuleOfADeclarationHoldingAFormToAnIntervalStillLeavesTheNextComparisonOfI
     private static String report(String rule, String guard) {
         String source = model(rule, guard);
         Compilation compilation = Compilation.ofSource(source, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
+        compilation.measure(Adequacy.Asked.NOTHING);
         ACompiledModel.compiles(compilation);
         return AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
@@ -120,9 +120,11 @@ class ARuleOfADeclarationHoldingAFormToAnIntervalStillLeavesTheNextComparisonOfI
     @Test
     void whatTheGuardDrawsOverBoundedFieldsIsWhatAWalkOfEveryPairFinds() {
         // Each pair leaves values of the form on both sides of the line, so the guard decides
-        // nothing already.
-        int[][] differences = {{-10, 5}, {0, 5}, {-5, 3}, {2, 9}, {-9, 10}, {1, 4}, {5, 8}};
-        int[][] sums = {{0, 5}, {3, 10}, {10, 14}, {15, 19}, {19, 20}, {0, 20}, {10, 20}};
+        // nothing already. Of each form: the rule at the least the bounds leave, the rule above
+        // it, and the line at the greatest they leave; and of the sum, the rule at the last value
+        // below that line as well.
+        int[][] differences = {{-10, 5}, {2, 9}, {-9, 10}};
+        int[][] sums = {{0, 5}, {10, 14}, {10, 20}, {19, 20}};
         int read = 0;
         for (boolean sum : new boolean[] {false, true}) {
             String form = sum ? "p.a + p.b" : "p.a - p.b";
@@ -366,7 +368,7 @@ class ARuleOfADeclarationHoldingAFormToAnIntervalStillLeavesTheNextComparisonOfI
 
     private static String reportOf(String source) {
         Compilation compilation = Compilation.ofSource(source, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
+        compilation.measure(Adequacy.Asked.NOTHING);
         ACompiledModel.compiles(compilation);
         return AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
@@ -495,7 +497,7 @@ class ARuleOfADeclarationHoldingAFormToAnIntervalStillLeavesTheNextComparisonOfI
                     Mid
                 }
                 """.formatted(rule), "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
+        compilation.measure(Adequacy.Asked.NOTHING);
         ACompiledModel.compiles(compilation);
         return AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));

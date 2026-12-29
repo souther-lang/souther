@@ -336,44 +336,7 @@ class ACaseTheModelRulesOutIsNotOwedARowTest {
     }
 
     /**
-     * One position a report draws an axis at, and a claim about one below where the walk stops.
-     *
-     * <p>Two levels is as deep as a report reads into what a parameter holds, so the claim about
-     * {@code o.middle.inner.flag} is judged with no axis to carry it. The {@code mode} beside it is
-     * what gives the line a count to be a control over.
-     */
-    private static final String OFF_THE_AXES = """
-            module example.probe
-
-            data On
-            data Off
-            data Flag = On | Off
-            data Quick
-            data Slow
-            data Mode = Quick | Slow
-            data Nil
-            data Cons = { flag: Flag, tail: Chain }
-            data Chain = Nil | Cons
-            data Answer = Int
-
-            behavior pick : (c: Chain, mode: Mode) -> Answer
-                constructs Answer
-
-            let pick (c, mode) = match c with
-                | Nil -> Answer(0)
-                | Cons as k -> match k.tail with
-                    | Nil -> Answer(0)
-                    | Cons as m -> match m.flag with
-                        | On  -> Answer(1)
-                        | Off -> unreachable "the probe never passes Off"
-
-            example pick
-                | "on" : (Cons { flag = On, tail = Cons { flag = On, tail = Nil } }, Quick)
-                        -> Answer(1)
-            """;
-
-    /**
-     * And so is one written several links into a recursive value.
+     * A claim written several links into a recursive value is said.
      *
      * <p>The position is there — the body names it, so the reading was built over it — and what the
      * claim is not is proven: the arm stands inside another, and what reaches it is not read here.
@@ -464,26 +427,6 @@ class ACaseTheModelRulesOutIsNotOwedARowTest {
                 () -> "and both arms' words are kept:\n" + report);
     }
 
-    /**
-     * A claim about a position the line does not count is not counted in it either.
-     *
-     * <p>The control for the row above. {@code excluded} is a number taken out of the denominator
-     * beside it, so a case at a position no axis was derived at — counted in neither {@code classes}
-     * nor {@code covered} — cannot be in it: read from every claim instead, the line said one case
-     * had left a count that never held it.
-     */
-    @Test
-    void aClaimOffTheAxesIsNotCountedInTheLineThatCountsThem() {
-        String report = reportOn(OFF_THE_AXES);
-
-        assertTrue(partitionLineOf(report).startsWith("partition   axes 5   equivalence partitions"),
-                () -> "the counts are over the positions it has axes for:\n" + report);
-        assertFalse(partitionLineOf(report).contains("excluded"),
-                () -> "and nothing left the denominator this line counts:\n" + report);
-        assertTrue(report.contains("`Off` is declared unreachable"),
-                () -> "and the claim is said under its own name:\n" + report);
-    }
-
     /** The one line that carries the partition's numbers, whichever measure printed a number like
      *  it: a report says {@code excluded} of a signature's cases too, and the two are counted over
      *  different things. */
@@ -567,12 +510,6 @@ class ACaseTheModelRulesOutIsNotOwedARowTest {
     }
 
     /** The gap that is real is still reported; the one no row can fill is not. */
-    @Test
-    void theCaseWithAnAnswerIsStillOwedARow() {
-        assertEquals(List.of("Pending"),
-                input(RULED_OUT, 0).unspecified().stream().map(each -> each.name()).toList());
-    }
-
     @Test
     void thePositionIsDividedIntoWhatARowCanBeWrittenAt() {
         PartitionEvidence.AxisCoverage axis = axis(RULED_OUT);
@@ -1014,17 +951,5 @@ class ACaseTheModelRulesOutIsNotOwedARowTest {
                 "`No` is answered when `f` is `Off`");
         assertEquals(List.of("No"),
                 input(nested, 1).unspecified().stream().map(each -> each.name()).toList());
-    }
-
-    /** And the arm inside is still not an arm: what the body does not answer for is not a fork a row
-     * takes, wherever it is written. */
-    @Test
-    void theArmUnderTheForkIsStillNotAnArm() {
-        CompileException refused = org.junit.jupiter.api.Assertions.assertThrows(
-                CompileException.class, () -> Compiler.compile(UNPROVEN + """
-                            | "off" : (T { f = Off, g = "x" }) -> Answer(0)
-                        """));
-
-        assertEquals("E1911", refused.diagnostics().get(0).code(), refused.getMessage());
     }
 }

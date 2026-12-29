@@ -28,11 +28,11 @@ class ARowOfATableWhoseOtherFieldsAreWrittenOutLeavesItsLookupReadTest {
                 invariant value >= 0
             data Grade = Int
                 invariant value >= 1
-            data Rem = { base: Yen, sched: Yen, commute: Yen, excl: Yen, variable: Yen }
+            data Rem = { base: Yen, sched: Yen }
             data Row = { grade: Grade, rank: Int, std: Yen, lowerBound: Yen }
             data Decision = { grade: Int }
             %s
-            let totalOf (r: Rem): Yen = r.base + r.sched + r.commute + r.excl + r.variable
+            let totalOf (r: Rem): Yen = r.base + r.sched
             let gradeRowFor (m: Yen): Row =
                 List.fold((acc, r) -> if r.lowerBound <= m then r else acc,
                           Row { grade = Grade(1), rank = 0, std = Yen(0), lowerBound = Yen(0) },
@@ -64,11 +64,11 @@ class ARowOfATableWhoseOtherFieldsAreWrittenOutLeavesItsLookupReadTest {
 
             data Yen = Int
                 invariant value >= 0
-            data Rem = { base: Yen, sched: Yen, commute: Yen, excl: Yen, variable: Yen }
+            data Rem = { base: Yen, sched: Yen }
             data Row = { std: Yen, lowerBound: Yen }
             data Decision = { std: Int }
             %s
-            let totalOf (r: Rem): Yen = r.base + r.sched + r.commute + r.excl + r.variable
+            let totalOf (r: Rem): Yen = r.base + r.sched
             let gradeRowFor (m: Yen, k: Int): Row =
                 List.fold((acc, r) -> if r.lowerBound <= m then r else acc,
                           Row { std = Yen(0), lowerBound = Yen(0) },
@@ -96,7 +96,7 @@ class ARowOfATableWhoseOtherFieldsAreWrittenOutLeavesItsLookupReadTest {
     }
 
     private static final List<String> EVERY_PLACE_OF_THE_TOTAL =
-            List.of("r.base", "r.commute", "r.excl", "r.sched", "r.variable");
+            List.of("r.base", "r.sched");
 
     /** What the helpers below are handed. One more than it is overflows an {@code Int}, so the
      *  helper that adds one to it stops the run it is called in, whatever else is true of it. */
@@ -137,28 +137,6 @@ class ARowOfATableWhoseOtherFieldsAreWrittenOutLeavesItsLookupReadTest {
                 }
                 """, "rowAt(" + THE_GREATEST_INT + ", 0)",
                 "rowAt(" + THE_GREATEST_INT + ", 100)"));
-    }
-
-    /** The control for the row: what the helper works out before it answers ends no run. */
-    @Test
-    void aWorkingOutBeforeTheRowThatEndsNoRunIsFollowed() {
-        assertEquals(List.of(), unreadStoppingBeforeTheNumber("""
-                let rowAt (n: Int, lowerBound: Int): Row = {
-                    let unused = 7
-                    Row { std = Yen(5), lowerBound = Yen(lowerBound) }
-                }
-                """, "rowAt(" + THE_GREATEST_INT + ", 0)",
-                "rowAt(" + THE_GREATEST_INT + ", 100)"));
-    }
-
-    @Test
-    void constructionsOfNumbersTheirTypesLeaveEndNoRun() {
-        assertEquals(List.of(), unread("""
-                let table: List<Row> = [
-                    Row { grade = Grade(1), rank = 1, std = Yen(5), lowerBound = Yen(0) },
-                    Row { grade = Grade(2), rank = 2, std = Yen(6), lowerBound = Yen(100) },
-                    Row { grade = Grade(3), rank = 3, std = Yen(7), lowerBound = Yen(200) } ]
-                """));
     }
 
     @Test

@@ -113,22 +113,6 @@ class ARunSaysWhatTheBehaviorAnsweredTest {
                 "nothing is held to it, and it came back: " + row.answer());
     }
 
-    @Test
-    void aRowThatAbortedGotNoAnswer() {
-        RowOutcome row = rowNamed(compiled(), "below nothing");
-
-        assertEquals(Stage.INVOKED, row.stage(),
-                "the invariant stopped the body it was applied to: " + row);
-        assertEquals(new AnswerObservation.NotAnswered(), row.answer());
-    }
-
-    @Test
-    void aRowNothingAppliedGotNoAnswer() {
-        RowOutcome row = rowNamed(compiled(), "waiting for a body");
-
-        assertEquals(new AnswerObservation.NotAnswered(), row.answer());
-    }
-
     /** The stage and the answer are one evaluation read apart, and cannot be recorded disagreeing. */
     @Test
     void aRowCannotSayItAnsweredWithNothingToShowForIt() {

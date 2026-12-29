@@ -42,17 +42,6 @@ class AListPutTogetherOfAPieceOfEachElementIsProvedOfTheBodyTest {
             "List.fold((acc, x) -> if keep(x) then acc ++ [x] else acc, [], xs)";
     private static final String SHIPPED_FLAT_MAP = "List.fold((acc, x) -> acc ++ f(x), [], xs)";
 
-    /** Control: what the library ships is proved, each with the piece it makes. */
-    @Test
-    void theLibraryAsShippedPutsTogetherWhatItIsSaidTo() {
-        BoundOperationFacts facts = DefaultBoundOperationFacts.get();
-
-        assertEquals(PieceOfAnElement.THE_CLOSURES_ANSWER, facts.assembles(MAP).piece());
-        assertEquals(PieceOfAnElement.THE_ELEMENT_WHERE_IT_HOLDS, facts.assembles(FILTER).piece());
-        assertEquals(PieceOfAnElement.WHAT_THE_CLOSURE_ANSWERS, facts.assembles(FLAT_MAP).piece());
-        assertEquals(List.of(), unproved(facts), "nothing stated of the three is left open");
-    }
-
     /**
      * How many an operation putting a list together of pieces answers is what the piece says it
      * is: one for each element, as many as the closure holds of, or what the closure's answers

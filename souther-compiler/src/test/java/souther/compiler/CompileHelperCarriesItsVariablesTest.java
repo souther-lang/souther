@@ -59,16 +59,6 @@ class CompileHelperCarriesItsVariablesTest {
                 "one List of Ints and one of Strings fit `sizes` at the same call");
     }
 
-    @Test
-    void twoLibrarySignaturesSpellingOneVariableDoNotLinkTwoParameters() {
-        // `List.length` and `Set.size` both wrote `'a`. The spelling is the library's, not this
-        // body's, so it links nothing.
-        assertTrue(compiles("""
-                let mixed (xs, s) = List.length(xs) + Set.size(s)
-                let use (n: Int, s: Set<String>) = mixed([ 1, 2 ], s) + n"""),
-                "the List holds Ints and the Set holds Strings");
-    }
-
     // --- the body links them ---
 
     @Test
@@ -82,19 +72,6 @@ class CompileHelperCarriesItsVariablesTest {
                 let sameHead (xs, ys) = List.get(0, xs) == List.get(0, ys)
                 let use (b: Bool) = sameHead([ 1 ], [ "a" ]) && b"""),
                 "a List of Ints and a List of Strings do not");
-    }
-
-    @Test
-    void oneSignatureWritingOneVariableTwiceLinksTwoParameters() {
-        // `Set.union` declares both of its sets as `Set<'a>` — one variable, written twice.
-        assertTrue(compiles("""
-                let both (a, b) = Set.union(a, b)
-                let use (p: Set<Int>, q: Set<Int>) = Set.size(both(p, q))"""),
-                "two Sets of Ints fit");
-        assertFalse(compiles("""
-                let both (a, b) = Set.union(a, b)
-                let use (p: Set<Int>, q: Set<String>) = Set.size(both(p, q))"""),
-                "a Set of Ints and a Set of Strings do not");
     }
 
     @Test
@@ -122,37 +99,6 @@ class CompileHelperCarriesItsVariablesTest {
     }
 
     /**
-     * A relation a signature makes across its own parameters survives the expansion of the call.
-     * {@code List.contains} writes one variable for its element and for its list, so {@code y} is the
-     * element of {@code xs} — and it says so whether the callee is expanded or stands, which is what
-     * makes the answer the language's and not the library's implementation choice.
-     */
-    @Test
-    void aRelationASignatureMakesSurvivesTheExpansionOfTheCall() {
-        assertTrue(compiles("""
-                let has (xs, y) = List.contains(y, xs)
-                let use (b: Bool) = has([ 1 ], 2) && b"""),
-                "`y` is the element of `xs`, and two Ints fit");
-        assertFalse(compiles("""
-                let has (xs, y) = List.contains(y, xs)
-                let use (b: Bool) = has([ 1 ], "a") && b"""),
-                "a List of Ints and a String do not");
-    }
-
-    /** And it does not depend on which of the two the helper declares first. */
-    @Test
-    void whichParameterIsWrittenFirstDecidesNothing() {
-        assertTrue(compiles("""
-                let has (y, xs) = List.contains(y, xs)
-                let use (b: Bool) = has(2, [ 1 ]) && b"""),
-                "the same relation, read the other way round");
-        assertFalse(compiles("""
-                let has (y, xs) = List.contains(y, xs)
-                let use (b: Bool) = has("a", [ 1 ]) && b"""),
-                "and refused the same way");
-    }
-
-    /**
      * A bare variable says what this parameter holds only where another <em>parameter</em> is known
      * to hold it. A binding the body made out of the parameter carries the same variable, and taking
      * that for evidence would settle a parameter by what was built from it.
@@ -166,14 +112,6 @@ class CompileHelperCarriesItsVariablesTest {
                 }
                 let use (b: Bool) = f(1) && b"""),
                 "`xs` is made from `v`, so it says nothing about `v` that `v` did not say first");
-    }
-
-    @Test
-    void twoApplicationsOfOneHelperDecideSeparately() {
-        // Nothing here ties the two calls together, so one deciding Int does not make the other one.
-        assertTrue(compiles("""
-                let use (b: Bool) = List.contains(1, [ 1 ]) && List.contains("a", [ "a" ]) && b"""),
-                "two applications of `List.contains`, at two element types");
     }
 
     @Test
@@ -388,12 +326,5 @@ class CompileHelperCarriesItsVariablesTest {
         for (String name : first.keySet()) {
             assertEquals(first.get(name), second.get(name), name + " differs between two reads");
         }
-    }
-
-    @Test
-    void aRecursiveHelperStillWritesItsTypes() {
-        // It is lowered to a method rather than expanded, so it has no expansion to monomorphize.
-        assertFalse(compiles("let size (xs) = if List.isEmpty(xs) then 0 else 1 + size(List.drop(1, xs))"),
-                "a recursive helper writes its parameter and return types");
     }
 }

@@ -49,20 +49,6 @@ class AContainerIsComposedWithSoManyElementsMeetingAStatementTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    /** Every point of the line has a row built for it and read back there; below none is no count
-     *  at all. */
-    @Test
-    void everyPointOfALineOnACountHasARowComposedForIt() {
-        JsonNode count = only(countBorders(reportOf("""
-                module probe
-
-                behavior exactlyOne : (xs: List<Int>, limit: Int) -> Int
-                let exactlyOne (xs, limit) =
-                    if List.length(List.filter(x -> x > limit, xs)) == 1 then 1 else 0
-                """)));
-        assertComposedAtEveryPointButBelowNone(count);
-    }
-
     /**
      * Two counts of one container held together: a row at a point of either is a container whose
      * elements meet the other count too, since the second is reached only where the first holds.
@@ -415,6 +401,8 @@ class AContainerIsComposedWithSoManyElementsMeetingAStatementTest {
         return out.getFirst();
     }
 
+    /** Every point of the line has a row built for it and read back there; below none is no count
+     *  at all. */
     private static void assertComposedAtEveryPointButBelowNone(JsonNode count) {
         for (JsonNode item : count.path("items")) {
             boolean belowNone = "out".equals(item.path("point").asString())

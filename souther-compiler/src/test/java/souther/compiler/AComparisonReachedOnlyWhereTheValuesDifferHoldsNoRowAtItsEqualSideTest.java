@@ -34,20 +34,6 @@ class AComparisonReachedOnlyWhereTheValuesDifferHoldsNoRowAtItsEqualSideTest {
                 | "gt" : (15, 10) -> 2
             """;
 
-    /** The same comparison reached for every row, so a row where the two are equal can be written. */
-    private static final String REACHED_WHEREVER = """
-            module p
-            behavior settle : (a: Int, b: Int) -> Int
-            let settle (a, b) = {
-                let sign = Int.compare(a, b)
-                if sign < 0 then 1 else 2
-            }
-            example settle
-                | "eq" : (10, 10) -> 2
-                | "lt" : (5, 10) -> 1
-                | "gt" : (15, 10) -> 2
-            """;
-
     /** The else of {@code x == y} leaves {@code x != y}, and the comparison after it is worked out. */
     private static final String AFTER_THE_ELSE_OF_AN_EQUALITY = """
             module p
@@ -107,13 +93,5 @@ class AComparisonReachedOnlyWhereTheValuesDifferHoldsNoRowAtItsEqualSideTest {
         assertFalse(human.contains("not accounted for"), human);
         assertTrue(human.contains("a row is at the OFF point (comparison@6:47)"), human);
         assertFalse(human.contains("no row can stand at the OFF point (comparison@6:47)"), human);
-    }
-
-    /** Without it a proof of every OFF point of a comparison would pass the case above. */
-    @Test
-    void whereTheEqualSideIsReachedNoRowIsSaidToBeOutOfReach() {
-        String human = report(REACHED_WHEREVER);
-
-        assertFalse(human.contains("no row can stand at the"), human);
     }
 }

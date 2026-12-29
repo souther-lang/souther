@@ -137,9 +137,9 @@ class ARecursiveInputOwesRowsWhereTheBodyReadsItTest {
      * each reading: an obligation counted twice is two entries here.
      */
     private static List<String> declaredReadingsOf(String source) {
-        Compilation compilation = Compilation.ofSource(source, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
-        ACompiledModel.compiles(compilation);
+        // Where a rule is read is said of the rules, so no row is looked for.
+        Compilation compilation = ACompiledModel.measured(source,
+                Adequacy.Asked.reportOnly(Adequacy.Level.OFF));
         JsonNode module = JsonMapper.builder().build()
                 .readTree(AdequacyReport.of(compilation)
                         .json(SourceRendering.namedByIdentity(compilation.texts())))

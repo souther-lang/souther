@@ -44,6 +44,10 @@ class NoMessageIsHandedASentenceTest {
         assertFalse(sources.isEmpty(), "found no sources at all — the scan missed the tree");
         List<String> handed = new ArrayList<>();
         sources.forEach((source, text) -> {
+            // What MADE matches is written with one of these.
+            if (!text.contains("Message.") && !text.contains("Localizable.of(")) {
+                return;
+            }
             Matcher made = MADE.matcher(text);
             while (made.find()) {
                 String filledWith = argumentsAfter(text, made.end());

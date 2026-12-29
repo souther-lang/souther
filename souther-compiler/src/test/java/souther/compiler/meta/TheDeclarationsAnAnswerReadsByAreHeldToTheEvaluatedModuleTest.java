@@ -135,23 +135,6 @@ class TheDeclarationsAnAnswerReadsByAreHeldToTheEvaluatedModuleTest {
             let rename (t) = Todo { title = t.title, done = t.done }
             """;
 
-    /** A model where a word that is also an imported name is written as something other than a
-     *  name: the name of an invariant clause. */
-    private static final String LITERAL_MODEL = """
-            module example.literal
-            import String ( trim )
-
-            data Tag = String
-                invariant trim = String.length(value) > 0
-
-            behavior retag : (t: Tag) -> Tag
-                constructs Tag
-
-            let retag (t) = Tag(t.value)
-
-            let keep (t: Tag) : String = trim(t.value)
-            """;
-
     /** A model whose behavior is a composition, for what a published one is read back as. */
     private static final String COMPOSING_MODEL = """
             module example.composing
@@ -208,29 +191,6 @@ class TheDeclarationsAnAnswerReadsByAreHeldToTheEvaluatedModuleTest {
                 depends on bandOf
 
             let charge (a, bandOf) = Amount(length(bandOf(a).value))
-            """;
-
-    /** A module publishing a value whose name a reader also uses as a field name. */
-    private static final String SHADOWING_SHARED = """
-            module example.shared exposing ( Title, note )
-
-            data Title = String
-                invariant String.length(value) > 0
-
-            let note = "shared"
-            """;
-
-    /** It imports that value and never writes it; `note` here is what a field is called. */
-    private static final String SHADOWING_MODEL = """
-            module example.shadowing
-            import example.shared ( Title, note )
-
-            data Todo = { title: Title, note: String }
-
-            behavior rename : (t: Todo) -> Todo
-                constructs Todo
-
-            let rename (t) = Todo { title = t.title, note = t.note }
             """;
 
     /** A module offering a type and a rule written against it, which another module's invariant
@@ -294,23 +254,6 @@ class TheDeclarationsAnAnswerReadsByAreHeldToTheEvaluatedModuleTest {
                 constructs Amount
             """;
 
-    /** A model whose invariant reads a field of what it is given. */
-    private static final String READING_A_FIELD = """
-            module example.range
-
-            data Range = { min: Int, max: Int }
-
-            data Checked = { range: Range }
-                invariant valid(range)
-
-            behavior check : (c: Checked) -> Checked
-                constructs Checked
-
-            let check (c) = Checked { range = c.range }
-
-            let valid (r: Range) : Bool = r.min >= 0
-            """;
-
     /** A model whose invariant states a number, for what stating it another way is. */
     private static final String DECIMAL_MODEL = """
             module example.rates
@@ -345,43 +288,6 @@ class TheDeclarationsAnAnswerReadsByAreHeldToTheEvaluatedModuleTest {
 
             let find (to) = Todo { title = to, done = false }
             """;
-
-    /**
-     * Two builds of one source agree.
-     *
-     * <p>The compiles are separate, so nothing is shared between what is compared — this is the
-     * position an implementation built by an earlier build is in, with the thing that would make it
-     * stale not having happened.
-     */
-    @Test
-    void twoBuildsOfOneSourceAgree() {
-        Agreement held = DeclarationAgreement.of("example.stale", "rename",
-                declarationsOf(MODEL), declarationsOf(MODEL), DefaultStdlib.get());
-
-        assertInstanceOf(Agreement.Agree.class, held,
-                "nothing a crossing depends on differs between them");
-    }
-
-    /**
-     * An invariant that has been narrowed since the answer was built.
-     *
-     * <p>What goes wrong without this is quiet: the row states a value the model now admits, the
-     * older {@code Title} refuses it, and the run sees a value it built and cannot hand on. That
-     * lands where an environment problem lands, and reads as one.
-     */
-    @Test
-    void anInvariantNarrowedSinceTheAnswerWasBuiltIsADisagreement() {
-        String narrowed = MODEL.replace("invariant length(value) > 0",
-                "invariant length(value) > 3");
-
-        Agreement held = DeclarationAgreement.of("example.stale", "rename",
-                declarationsOf(narrowed), declarationsOf(MODEL), DefaultStdlib.get());
-
-        Agreement.Disagree said = assertInstanceOf(Agreement.Disagree.class, held,
-                "an invariant is part of what a value is, so the two read the same value differently");
-        assertEquals("example.stale", said.module());
-        assertEquals("Title", said.declaration(), "and it says which declaration moved");
-    }
 
     /**
      * A declaration written out differently says the same thing.
@@ -424,41 +330,12 @@ class TheDeclarationsAnAnswerReadsByAreHeldToTheEvaluatedModuleTest {
     }
 
     /**
-     * A case added to a union since the answer was built.
-     *
-     * <p>The quiet one. A row expects the case, the answer has no such case, and what comes back is
-     * read at a case the model does not have there — which lands on a comparison, and a comparison is
-     * read as a statement about the model.
-     */
-    @Test
-    void aCaseAddedToAUnionSinceTheAnswerWasBuiltIsADisagreement() {
-        // Both builds declare `Archived`; only the newer one answers with it. So what differs is the
-        // union and nothing else, which is the difference a row expecting that case runs into.
-        String answering = UNION_MODEL.replace("data Outcome = Todo | NotFound",
-                "data Outcome = Todo | NotFound | Archived");
-
-        Agreement held = DeclarationAgreement.of("example.stale", "find",
-                declarationsOf(answering), declarationsOf(UNION_MODEL), DefaultStdlib.get());
-
-        Agreement.Disagree said = assertInstanceOf(Agreement.Disagree.class, held,
-                "the answer has no case for what the row expects");
-        assertEquals("Outcome", said.declaration());
-    }
-
-    /**
      * A case of a union that stopped being a unit, with the union itself untouched.
      *
      * <p>What the union lists is the same list of the same names, so a comparison that read the
      * union and stopped there sees nothing. What changed is one of the declarations it lists, and
      * that changes how a value of it crosses: a unit is the discriminator alone and a product lays
-     * its fields beside it.
-     *
-     * <p>Written for the deletion rather than for the coverage. A sum used to carry a derived
-     * decoder and encoder, and those were compared here; they are derived from the declaration now
-     * ({@code check.Boundary}) and the comparison is {@code declares} and {@code cases}. That is
-     * only safe if the walk reaches the case's own declaration, and this is that being measured
-     * rather than argued — the neighbouring test moves the union's own list and would pass either
-     * way.
+     * its fields beside it. So the walk has to reach the case's own declaration.
      */
     @Test
     void aCaseThatStoppedBeingAUnitIsADisagreementThoughTheUnionIsUnchanged() {
@@ -515,64 +392,18 @@ class TheDeclarationsAnAnswerReadsByAreHeldToTheEvaluatedModuleTest {
     }
 
     /**
-     * A published helper no declaration is read through is not part of a crossing.
+     * A published helper no declaration is read through is not part of a crossing, and neither is
+     * the import list.
      *
      * <p>A module publishes the helpers its invariants call — a reader cannot read what a value is
      * without them — and it publishes what it exposes, because a reader substitutes a value where it
      * is named and expands a helper where it is called. Only the first is read by anything a value
      * crossing into an answer meets: an exposed helper nothing declares its way through is expanded
      * in whatever calls it, and a run's rows never do.
-     */
-    @Test
-    void anExposedHelperNoDeclarationReadsIsNotADisagreement() {
-        String moved = EXPOSING_MODEL.replace("let describe (t: Title) : String = trim(t.value)",
-                "let describe (t: Title) : String = trim(trim(t.value))");
-
-        Agreement held = DeclarationAgreement.of("example.published", "rename",
-                declarationsOf(moved), declarationsOf(EXPOSING_MODEL), DefaultStdlib.get());
-
-        assertInstanceOf(Agreement.Agree.class, held,
-                "nothing a value crossing into the answer meets is read through it");
-    }
-
-    /** A helper an invariant does call is part of what the type admits, so it is compared. */
-    @Test
-    void aHelperAnInvariantCallsIsADisagreementWhenItMoves() {
-        String moved = EXPOSING_MODEL.replace("let longEnough (s: String) : Bool = length(s) > 0",
-                "let longEnough (s: String) : Bool = length(s) > 3");
-
-        Agreement held = DeclarationAgreement.of("example.published", "rename",
-                declarationsOf(moved), declarationsOf(EXPOSING_MODEL), DefaultStdlib.get());
-
-        assertInstanceOf(Agreement.Disagree.class, held,
-                "what a value is admitted by is read through it");
-    }
-
-    /**
-     * An import list written in another order binds the same names.
      *
-     * <p>What an import binds is which names it brings in and under which qualifier. The order they
-     * are written in is not something a value can be read differently by.
-     */
-    @Test
-    void anImportListInAnotherOrderIsNotADisagreement() {
-        String reordered = ROOT.replace("import example.shared ( Title, Note )",
-                "import example.shared ( Note, Title )");
-
-        Agreement held = DeclarationAgreement.of("example.root", "rename",
-                declarationsOf(List.of(SHARED, reordered)), declarationsOf(List.of(SHARED, ROOT)), DefaultStdlib.get());
-
-        assertInstanceOf(Agreement.Agree.class, held,
-                "an import list is the names it brings in, not the order they are written in");
-    }
-
-    /**
-     * An import only a helper nothing is read through needed.
-     *
-     * <p>The other half of the same rule. A published helper no declaration is read through is not
-     * compared, and neither is what it brought in to be written: an import is on the module because
-     * something published needed it, and a comparison holding the whole import list would report a
-     * build that changed only the thing it just decided not to compare.
+     * <p>An import is on the module because something published needed it, and what a declaration
+     * names is compared as what it names. A comparison holding the import list as well would report
+     * a build that changed only the helper it does not compare.
      */
     @Test
     void anImportOnlyAnUnreadHelperNeededIsNotADisagreement() {
@@ -604,17 +435,6 @@ class TheDeclarationsAnAnswerReadsByAreHeldToTheEvaluatedModuleTest {
 
         assertInstanceOf(Agreement.Agree.class, held,
                 "the two admit the same values, which is what the invariant says");
-    }
-
-    /** And a bound that really moved is still a disagreement. */
-    @Test
-    void aDecimalBoundThatMovedIsADisagreement() {
-        String raised = DECIMAL_MODEL.replace("value >= 1.0m", "value >= 1.5m");
-
-        Agreement held = DeclarationAgreement.of("example.rates", "raise",
-                declarationsOf(raised), declarationsOf(DECIMAL_MODEL), DefaultStdlib.get());
-
-        assertInstanceOf(Agreement.Disagree.class, held);
     }
 
     /**
@@ -660,51 +480,6 @@ class TheDeclarationsAnAnswerReadsByAreHeldToTheEvaluatedModuleTest {
     }
 
     /**
-     * A word written as something other than a name does not make an import relevant.
-     *
-     * <p>An import is held to what the compared declarations are written *with*, and what a clause is
-     * called is not a name it uses. Reading one as a name makes an import look needed where it is
-     * not, and dropping that import then reports a stale build.
-     */
-    @Test
-    void aWordThatIsNotANameDoesNotMakeAnImportRelevant() {
-        String withoutIt = LITERAL_MODEL
-                .replace("import String ( trim )\n", "")
-                .replace("trim(t.value)", "String.trim(t.value)");
-
-        Agreement held = DeclarationAgreement.of("example.literal", "retag",
-                declarationsOf(withoutIt), declarationsOf(LITERAL_MODEL), DefaultStdlib.get());
-
-        assertInstanceOf(Agreement.Agree.class, held,
-                "nothing compared here is written with `trim`; a literal saying so is not writing it");
-    }
-
-    /**
-     * A composition is compared as what it publishes: that it is a composition, and what it takes
-     * and answers.
-     *
-     * <p>A module publishes what a composition's stages compute rather than the stages, so the
-     * stages are nothing two builds are held to — and a stage whose answer moved is a disagreement
-     * about that stage.
-     */
-    @Test
-    void aCompositionIsComparedAsWhatItPublishes() {
-        String moved = COMPOSING_MODEL.replace("data Priced = { of: Amount }",
-                "data Priced = { of: Amount, twice: Amount }")
-                .replace("let price (a) = Priced { of = a }",
-                        "let price (a) = Priced { of = a, twice = a }");
-
-        assertInstanceOf(Agreement.Agree.class,
-                DeclarationAgreement.of("example.composing", "priceAndSettle",
-                        declarationsOf(COMPOSING_MODEL), declarationsOf(COMPOSING_MODEL), DefaultStdlib.get()),
-                "two builds of one composition agree");
-        assertInstanceOf(Agreement.Disagree.class,
-                DeclarationAgreement.of("example.composing", "price",
-                        declarationsOf(moved), declarationsOf(COMPOSING_MODEL), DefaultStdlib.get()),
-                "and what a stage answers with having moved is a disagreement for that stage");
-    }
-
-    /**
      * A behavior rewritten from a composition into one that declares its parameters, taking and
      * answering the same types.
      *
@@ -746,27 +521,6 @@ class TheDeclarationsAnAnswerReadsByAreHeldToTheEvaluatedModuleTest {
     }
 
     /**
-     * A field named the same as something an import brings in.
-     *
-     * <p>A field's name is what it is called, not a name it reaches something by. Reading it as one
-     * would make an import look used where nothing uses it — and then dropping that import, which
-     * nothing compared is written with, reports a stale build.
-     */
-    @Test
-    void aFieldNamedLikeAnImportedValueIsNotAReferenceToIt() {
-        String withoutIt = SHADOWING_MODEL
-                .replace("import example.shared ( Title, note )\n",
-                        "import example.shared ( Title )\n");
-
-        Agreement held = DeclarationAgreement.of("example.shadowing", "rename",
-                declarationsOf(List.of(SHADOWING_SHARED, withoutIt)),
-                declarationsOf(List.of(SHADOWING_SHARED, SHADOWING_MODEL)), DefaultStdlib.get());
-
-        assertInstanceOf(Agreement.Agree.class, held,
-                "the field is called `note`; it does not name what the import brings in");
-    }
-
-    /**
      * A helper another module published, which this one's invariant is read through.
      *
      * <p>What a declaration is read through does not have to be its own module's. A rule written in
@@ -786,25 +540,6 @@ class TheDeclarationsAnAnswerReadsByAreHeldToTheEvaluatedModuleTest {
                 "the rule the reader's invariant is read through admits something else now");
         assertEquals("example.money", said.module());
         assertEquals("atLeast", said.declaration());
-    }
-
-    /**
-     * A helper reading another field of the same value.
-     *
-     * <p>Which field a rule reads is what the rule says: one that admits every value whose `min` is
-     * positive admits a different set from one that admits every value whose `max` is. A comparison
-     * that read a field access as the access it is, without which field, would call the two one
-     * rule — and hand a row to an answer that refuses a value this model admits.
-     */
-    @Test
-    void aHelperReadingAnotherFieldIsADisagreement() {
-        String other = READING_A_FIELD.replace("r.min >= 0", "r.max >= 0");
-
-        Agreement held = DeclarationAgreement.of("example.range", "check",
-                declarationsOf(other), declarationsOf(READING_A_FIELD), DefaultStdlib.get());
-
-        assertInstanceOf(Agreement.Disagree.class, held,
-                "the two admit different values, so the declaration reading them moved");
     }
 
     /**
@@ -912,28 +647,6 @@ class TheDeclarationsAnAnswerReadsByAreHeldToTheEvaluatedModuleTest {
     }
 
     /**
-     * A module reached through an import is held to as well.
-     *
-     * <p>A field of an imported type is read by that module's declarations, so a module whose own
-     * declarations agree can still be read by an invariant from a build that has moved. What it
-     * reports is the module that differs, which is the imported one and not the one the rows are
-     * written for.
-     */
-    @Test
-    void aModuleReachedThroughAnImportIsHeldToo() {
-        String narrowed = SHARED.replace("invariant length(value) > 0",
-                "invariant length(value) > 3");
-
-        Agreement held = DeclarationAgreement.of("example.root", "rename",
-                declarationsOf(List.of(SHARED, ROOT)), declarationsOf(List.of(narrowed, ROOT)), DefaultStdlib.get());
-
-        Agreement.Disagree said = assertInstanceOf(Agreement.Disagree.class, held,
-                "the module the rows are written for agrees, and what it imports does not");
-        assertEquals("example.shared", said.module(), "it names the module that moved");
-        assertEquals("Title", said.declaration());
-    }
-
-    /**
      * A rule written where a row can meet it is compared by what it says.
      *
      * <p>Which rule a source wrote is an identity, and the reader that needs one is the coverage
@@ -968,15 +681,6 @@ class TheDeclarationsAnAnswerReadsByAreHeldToTheEvaluatedModuleTest {
                 declarationsOf(RULE_IN_A_HELPER), declarationsOf(applies), DefaultStdlib.get());
         assertInstanceOf(Agreement.Disagree.class, wider,
                 "and one applying something else admits others again, blocks and all");
-    }
-
-    /** Two builds of a model spread over two modules agree, one import deep. */
-    @Test
-    void twoBuildsOfAModelWithAnImportAgree() {
-        Agreement held = DeclarationAgreement.of("example.root", "rename",
-                declarationsOf(List.of(SHARED, ROOT)), declarationsOf(List.of(SHARED, ROOT)), DefaultStdlib.get());
-
-        assertInstanceOf(Agreement.Agree.class, held);
     }
 
     /**

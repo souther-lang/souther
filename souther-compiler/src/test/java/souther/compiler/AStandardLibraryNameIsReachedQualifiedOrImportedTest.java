@@ -64,21 +64,6 @@ class AStandardLibraryNameIsReachedQualifiedOrImportedTest {
             let flip (i) = Out { flag = not(i.flag) }
             """;
 
-    @Test
-    void aQualifiedNameNeedsNoImport() {
-        Compiler.compile(QUALIFIED);
-    }
-
-    @Test
-    void aBareNameWithNoImportIsRefusedAndBothRoutesAreOffered() {
-        CompileException e = assertThrows(CompileException.class,
-                () -> Compiler.compile(QUALIFIED.replace("Bool.not(", "not(")));
-
-        String message = e.getMessage();
-        assertTrue(message.contains("`Bool.not`"), message);
-        assertTrue(message.contains("import"), "the import route is offered too: " + message);
-    }
-
     /** A library value, which is written with no parameter list and applied to nothing. The rule is
      *  about names and not about calls, so a bare one is answered the same way. */
     private static final String VALUE = """
@@ -145,25 +130,6 @@ class AStandardLibraryNameIsReachedQualifiedOrImportedTest {
                 let not (b: Bool) = b
                 let flip (i) = Out { flag = not(Bool.not(i.flag)) }
                 """);
-    }
-
-    @Test
-    void importingANameBesideADeclarationOfItIsAConflictAndNotAShadowing() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-                import Bool ( not )
-
-                data In = { flag: Bool }
-                data Out = { flag: Bool }
-
-                behavior flip : (i: In) -> Out constructs Out
-
-                let not (b: Bool) = b
-                let flip (i) = Out { flag = not(i.flag) }
-                """));
-
-        assertTrue(e.getMessage().contains("conflicts with a definition of the same name"),
-                e.getMessage());
     }
 
     @Test

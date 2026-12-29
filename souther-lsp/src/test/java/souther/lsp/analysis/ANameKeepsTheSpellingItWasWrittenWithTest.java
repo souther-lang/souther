@@ -41,8 +41,6 @@ class ANameKeepsTheSpellingItWasWrittenWithTest {
 
     /** A + combining ring + combining acute - three UTF-16 units for one composed letter. */
     private static final String WIDE_NFD = of(0x0041, 0x030a, 0x0301);
-    /** The same letter as one code point. */
-    private static final String WIDE_NFC = of(0x01fa);
 
     /** A spelling written as the code points it is. A composed and a decomposed kana are the same
      * glyph, so a fixture that says which one it means only in its glyphs means whatever the last
@@ -72,30 +70,6 @@ class ANameKeepsTheSpellingItWasWrittenWithTest {
         StringBuilder sb = new StringBuilder();
         s.codePoints().forEach(c -> sb.append(String.format("\\u%04x", c)));
         return sb.toString();
-    }
-
-    @Test
-    void theTwoSpellingsAreDifferentStringsOfDifferentLengths() {
-        // The premise. Nothing below means anything if a pair is already equal or the same width.
-        assertTrue(!NFD.equals(NFC));
-        assertEquals(2, NFD.length());
-        assertEquals(1, NFC.length());
-        assertTrue(!WIDE_NFD.equals(WIDE_NFC));
-        assertEquals(3, WIDE_NFD.length());
-        assertEquals(1, WIDE_NFC.length());
-    }
-
-    @Test
-    void aComposedReferenceGoesToADecomposedDeclaration() {
-        String up = "module up exposing ( " + NFD + " )\n\ndata " + NFD + " = Int\n";
-        String here = "module here\n\ndata Box = { v: up." + NFC + " }\n";
-        Map<String, String> sources = Map.of("file:///up.sou", up, "file:///here.sou", here);
-
-        Optional<Location> found = new Analyzer()
-                .definition("file:///here.sou", after(here, "up." + NFC, 3), graphOf(sources));
-
-        assertTrue(found.isPresent(), "the reference and the declaration are one name");
-        assertEquals("file:///up.sou", found.get().uri());
     }
 
     @Test

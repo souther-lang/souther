@@ -180,21 +180,6 @@ class EveryOperationAModulePublishesIsListedInItsSectionTest {
     }
 
     @Test
-    void aBlockThatIsNotARowOfNamesIsNotTheList() {
-        assertEquals(new TreeSet<>(Set.of("map", "filter")), namesListedIn("""
-                [,text]
-                ----
-                [e1, e2, ...]
-                ----
-
-                [,text]
-                ----
-                map  filter
-                ----
-                """));
-    }
-
-    @Test
     void aSecondBlockOfBareNamesIsRefusedRatherThanFoldedIntoTheFirst() {
         IllegalStateException refused = assertThrows(IllegalStateException.class,
                 () -> namesListedIn("""

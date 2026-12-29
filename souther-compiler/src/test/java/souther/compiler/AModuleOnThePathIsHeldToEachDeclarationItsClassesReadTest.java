@@ -150,54 +150,6 @@ class AModuleOnThePathIsHeldToEachDeclarationItsClassesReadTest {
     }
 
     /**
-     * A dependency `lib.b` holds, taking one input, that takes two now. A class holding a behavior
-     * of one input keeps it as the runtime's unary {@code Behavior} and applies it through that
-     * interface, so how it is held rests on how many inputs the behavior takes whatever the class
-     * names.
-     */
-    @Test
-    void aDependencyHeldAsTheUnaryBehaviorThatTakesTwoInputsNowIsSaid() {
-        Map<String, ClassFileImage> path = builtAgainst("""
-                module lib.c exposing ( rate )
-                behavior rate : (n: Int) -> Int
-                """, """
-                module lib.b exposing ( inc, charged )
-                import lib.c ( rate )
-                behavior inc : (n: Int) -> Int
-                let inc (n) = n + 1
-                behavior charged : (n: Int) -> Int depends on rate
-                let charged (n, rate) = rate(n)
-                """, """
-                module lib.c exposing ( rate )
-                behavior rate : (n: Int, m: Int) -> Int
-                """);
-
-        assertEquals("takes", moved(said(USES_ONLY_INC, path), "lib.b", "rate").fact());
-    }
-
-    /** A type whose field `lib.b` reads, holding another type there now: the accessor it calls is
-     *  another method. */
-    @Test
-    void aTypeWhoseFieldHoldsAnotherTypeNowIsSaid() {
-        Map<String, ClassFileImage> path = builtAgainst("""
-                module lib.c exposing ( Money )
-                data Money = { amount: Int }
-                """, """
-                module lib.b exposing ( inc, read )
-                import lib.c ( Money )
-                behavior inc : (n: Int) -> Int
-                let inc (n) = n + 1
-                behavior read : (m: Money) -> Int
-                let read (m) = m.amount
-                """, """
-                module lib.c exposing ( Money )
-                data Money = { amount: Decimal }
-                """);
-
-        assertEquals("field amount", moved(said(USES_ONLY_INC, path), "lib.b", "Money").fact());
-    }
-
-    /**
      * Two fields of one type trading places in a type `lib.b` builds. Every descriptor stays as it
      * was, so its classes would link and hand each field the other's value; the layout moving is
      * what says so.

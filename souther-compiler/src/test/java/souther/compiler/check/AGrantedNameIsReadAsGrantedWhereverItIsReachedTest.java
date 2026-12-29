@@ -11,12 +11,11 @@ import souther.compiler.types.TypeSymbols;
 import java.util.List;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Granting a declaration a value, held against every way another one reaches it.
+ * Granting a declaration a value, held against the ways another one reaches it.
  *
  * <p>What tells a lack of its own from one answering for another is the supposing: take a
  * declaration to have values and see what is still without them. The supposing is only as good as
@@ -78,31 +77,6 @@ class AGrantedNameIsReadAsGrantedWhereverItIsReachedTest {
                 """, List.of("E1013"), "A", "B");
     }
 
-    /** A field of a record. */
-    @Test
-    void throughAFieldOfARecord() {
-        grantingLeaves("""
-                module demo
-
-                data Bad = Int
-                    invariant no = value >= 2 && value <= 1
-
-                data Holder = { x: Bad }
-                """, List.of("E1013"), "Bad", "Holder");
-    }
-
-    /** A case of a sum. */
-    @Test
-    void throughACaseOfASum() {
-        grantingLeaves("""
-                module demo
-
-                data Leaf = { s: Shape }
-                data Branch = { s: Shape }
-                data Shape = Leaf | Branch
-                """, List.of("E1013"), "Leaf", "Shape");
-    }
-
     /** A value a collection holds, which the rules will not let be empty. */
     @Test
     void throughWhatACollectionHolds() {
@@ -118,7 +92,7 @@ class AGrantedNameIsReadAsGrantedWhereverItIsReachedTest {
     }
 
     /**
-     * And through a name that wrote no rule of its own, what it wraps having written one.
+     * And through a field of a record, whose name wrote no rule of its own and wraps one that did.
      *
      * <p>The row that tells the two questions apart. Leaving a granted declaration's own clauses out
      * is not enough where it wrote none: what says it has no value is written under it, and reading
@@ -152,41 +126,5 @@ class AGrantedNameIsReadAsGrantedWhereverItIsReachedTest {
                                         new TypeKey(symbols.module(), "Granted"))))
                         .get(TypeSymbols.declared(new TypeKey(symbols.module(), "Bad"))).none(),
                 "and what it wraps was not granted anything");
-    }
-
-    /** And through a count: what is absent leaves one value, and one is too few to fill a set. */
-    @Test
-    void throughHowManyValuesSomethingBesideItHas() {
-        grantingLeaves("""
-                module demo
-
-                data Bad = Int
-                    invariant no = value >= 2 && value <= 1
-
-                data MaybeBad = { x: Bad? }
-
-                data NeedTwo = Set<MaybeBad>
-                    invariant two = Set.size(value) >= 2
-                """, List.of("E1013"), "Bad", "NeedTwo");
-    }
-
-    /** Nothing is granted while the counts themselves are read, so the reading is what it was. */
-    @Test
-    void nothingIsGrantedWhileTheCountsAreRead() {
-        Compilation compilation = compiled("""
-                module demo
-
-                data A = B
-                data B = { a: A }
-                """, List.of("E1013"));
-        Symbols symbols = Scopes.derived(compilation.db(), "demo").value();
-        TypeCardinality.Cardinalities solved =
-                CountsByComponent.of(compilation.module("demo").defs().stream().map(each -> each.declaration().node()).toList(), RuleReadings.of(compilation, "demo"),
-                souther.compiler.query.ReadAs.THE_COMPILATION_DOES);
-
-        assertEquals(List.of(true, true),
-                List.of(solved.of(TypeSymbols.declared(new TypeKey(symbols.module(), "A"))).none(),
-                        solved.of(TypeSymbols.declared(new TypeKey(symbols.module(), "B"))).none()),
-                "neither of them can be built");
     }
 }

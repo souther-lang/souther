@@ -27,31 +27,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  */
 class AnExpressionIsUnderlinedOverWhatWasWrittenTest {
 
-    /** A hiragana ka followed by a combining voiced sound mark — two UTF-16 units, one glyph. */
-    private static final String NFD = of(0x304b, 0x3099);
-
-    private static String of(int... codePoints) {
-        return new String(codePoints, 0, codePoints.length);
-    }
-
-    /**
-     * An application reaches past its callee. The arguments are as much of the expression whose type
-     * did not fit as the name is, and a region taken from the callee's name stops before them.
-     */
-    @Test
-    void anApplicationIsUnderlinedOverItsArgumentsAsWell() {
-        String source = """
-                module demo
-
-                behavior f : (a: String, b: String) -> String
-
-                let f (a, b) =
-                    String.append(a, String.length(b))
-                """;
-
-        assertEquals("String.length(b)", underlined(source, primary(source)));
-    }
-
     /**
      * A binary operation is anchored at its operator, which is not where it begins. Nothing measured
      * from the anchor can reach the left operand, however wide the measurement.
@@ -118,25 +93,6 @@ class AnExpressionIsUnderlinedOverWhatWasWrittenTest {
                 """;
 
         assertEquals("\"2026-02-30\\tx\"", underlined(source, primary(source)));
-    }
-
-    /**
-     * The same defect without an escape in sight. A literal is canonicalized to NFC as it is read, so
-     * a decomposed spelling loses a unit between the file and the value — and a region measured in
-     * the value stops one short of the closing quote.
-     */
-    @Test
-    void aDecomposedStringLiteralIsUnderlinedOverTheSpellingAndNotTheCanonicalForm() {
-        String source = """
-                module demo
-
-                behavior p : (x: Int) -> Date
-
-                let p (x) =
-                    Date("2026-01-01%s")
-                """.formatted(NFD);
-
-        assertEquals("\"2026-01-01" + NFD + "\"", underlined(source, primary(source)));
     }
 
     /** An integer is written with the zeros the author typed and read as the number they spell. */

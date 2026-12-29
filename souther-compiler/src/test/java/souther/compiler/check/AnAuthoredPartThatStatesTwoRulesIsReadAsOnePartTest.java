@@ -20,12 +20,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  *
  * <p>The conjuncts of a clause are what its author wrote, and a rule named through a helper is one
  * of them however many rules its body joins. The reading that draws lines crosses the binding and
- * arrives at a conjunction, where the reader below wants one part — so it draws neither line, while
- * the reading that says what the position admits reads both rules and narrows by both.
+ * draws both, each named by the one part, and the reading that says what the position admits
+ * narrows by both.
  *
- * <p>Held as the answers themselves and not as a verdict. Which of these change is the whole of what
- * telling a clause's semantic decomposition from its authored-part decomposition is worth, and a
- * reading that came to the same verdict by another route would hide it.
+ * <p>Held as the answers themselves and not as a verdict, since a reading that came to the same
+ * verdict by another route would hide which of them moved.
  */
 class AnAuthoredPartThatStatesTwoRulesIsReadAsOnePartTest {
 
@@ -66,14 +65,6 @@ class AnAuthoredPartThatStatesTwoRulesIsReadAsOnePartTest {
                 "what the values reading leaves the position");
     }
 
-    /** And the lines: an end each, whichever way the rules were written. */
-    @Test
-    void theLinesAreDrawnWhicheverWayTheRulesWereWritten() {
-        assertEquals(List.of(2, 2), List.of(
-                        writtenOut().placed().size(), named().placed().size()),
-                "how many ends each spelling places");
-    }
-
     /**
      * Which part each end is named by, which is what a report prints and what a reader holding a
      * line against the clause it came from matches on.
@@ -96,10 +87,8 @@ class AnAuthoredPartThatStatesTwoRulesIsReadAsOnePartTest {
     /**
      * Which ends the two rules place, as the ends themselves.
      *
-     * <p>A count says two ends were placed and not which two, so a reading that came to the same
-     * number by another route would answer alike. What the rules state is one end at each side of
-     * the run, and that is what the named spelling has to come to as well if it is the same rules
-     * being read.
+     * <p>What the rules state is one end at each side of the run, and that is what the named
+     * spelling has to come to as well if it is the same rules being read.
      */
     @Test
     void theEndsTheTwoRulesPlaceAreTheSidesOfTheRunTheyState() {
@@ -111,21 +100,6 @@ class AnAuthoredPartThatStatesTwoRulesIsReadAsOnePartTest {
                         "false Endpoint[at=9, inclusive=true]"), named().placed().stream()
                         .map(each -> each.lower() + " " + each.end()).toList(),
                 "and the same where the rules were named");
-    }
-
-    /**
-     * And the part that placed neither end is not recorded as having placed none.
-     *
-     * <p>What such a record is for is a sentence to an author about a conjunct that drew no line,
-     * and the reading never reached a conjunct to write one about. So the named spelling leaves
-     * nothing here as well as no line — the difference between the two spellings is silence and not
-     * a report of it.
-     */
-    @Test
-    void thePartThatPlacedNoEndIsNotRecordedAsHavingPlacedNone() {
-        assertEquals(List.of(0, 0), List.of(
-                        writtenOut().withoutAnEnd().size(), named().withoutAnEnd().size()),
-                "how many parts placed no end, written out and named");
     }
 
     /**

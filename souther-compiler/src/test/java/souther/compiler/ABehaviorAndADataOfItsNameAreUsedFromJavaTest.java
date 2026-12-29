@@ -106,20 +106,4 @@ class ABehaviorAndADataOfItsNameAreUsedFromJavaTest {
         assertEquals("demo.$Behavior.Result.Result",
                 loader.loadClass(Emitted.result("demo", "result")).getCanonicalName());
     }
-
-    /** What reflection says of the behavior's class is what Java source writes. */
-    @Test
-    void theBehaviorIsAMemberOfTheModulesBehaviorsUnderItsOwnName() throws Exception {
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile(MODULE),
-                getClass().getClassLoader());
-        Class<?> behavior = Emitted.behaviorInterface(loader, "demo", "admit");
-
-        assertEquals("Admit", behavior.getSimpleName());
-        assertEquals("demo.$Behavior.Admit", behavior.getCanonicalName());
-        assertEquals("demo.$Behavior", behavior.getDeclaringClass().getName());
-        Class<?> result = loader.loadClass(Emitted.result("demo", "admit"));
-        assertEquals("demo.$Behavior.Admit.Result", result.getCanonicalName());
-        assertEquals(behavior, result.getDeclaringClass());
-        assertEquals("demo.Admit", loader.loadClass(Emitted.value("demo", "Admit")).getCanonicalName());
-    }
 }

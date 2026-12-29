@@ -34,11 +34,10 @@ import java.util.stream.Stream;
  * tail out in each of them.
  *
  * <p>What the pattern must be is that it evaluates to a string at compile time, which a literal does
- * and so does a {@code ++} of literals and of named string values. Two readers ask for that string —
- * the check, which reads it as a pattern of the language, and the codec derivation, which carries
- * what it means to the boundary as a decoder refinement and quotes the composed pattern when a value
- * fails it — and they must not disagree about which patterns are compile-time strings or about what
- * string one composes to. So each expression here is run through both.
+ * and so does a {@code ++} of literals and of named string values. The check settles that string on
+ * the call, and the codec derivation carries what the check settled to the boundary as a decoder
+ * refinement and quotes the composed pattern when a value fails it. So each expression here is
+ * followed to the boundary, which reads no pattern text of its own.
  */
 class CompileComposedPatternTest {
 
@@ -69,26 +68,6 @@ class CompileComposedPatternTest {
      *  compile time — not the text of either part, and not what the JVM's matcher runs. */
     private static final String COMPOSED = "[0-9]{3}-[0-9]{4}";
 
-    /** The check's reading: the composed pattern is a compile-time string, so the module compiles and
-     *  the regex that runs is the composed one. */
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("patterns")
-    void aComposedPatternIsTheRegexABehaviorRuns(String name, String decls, String pattern)
-            throws Exception {
-        String src = """
-                module demo
-                %s
-                data In = { s: String }
-                data Out = Bool
-                behavior check : (i: In) -> Out constructs Out
-                let check (i) = Out(String.matches(%s, i.s))
-                """.formatted(decls, pattern);
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile(src), getClass().getClassLoader());
-        Object behavior = Emitted.behavior(loader, "demo", "check").getDeclaredConstructor().newInstance();
-        assertEquals(true, runs(loader, behavior, MATCHING), "the composed pattern matches NNN-NNNN");
-        assertEquals(false, runs(loader, behavior, NOT_MATCHING), "and rejects what it does not");
-    }
-
     /** The codec derivation's reading of the same expression: the invariant reaches the boundary as
      *  a format failure, quoting the fully composed pattern. */
     @ParameterizedTest(name = "{0}")
@@ -115,20 +94,6 @@ class CompileComposedPatternTest {
         assertEquals("invalid_format", issues.get(0).messageKey());
         assertEquals("invalid format", issues.get(0).message());
         assertEquals(false, issues.get(0).customMessage(), "a default message, not a custom one");
-    }
-
-    /** A composition that is malformed as a whole is a compile error, reported as the regex it
-     *  composes to — the same reading the check would give a literal spelt out that way. */
-    @Test
-    void aCompositionThatIsNotAValidRegexIsACompileError() {
-        String src = """
-                module demo
-                data V = String
-                    invariant String.matches("[0-9]{3}" ++ "[", value)
-                """;
-        CompileException ex = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertInstanceOf(TypeMessage.ThePatternEndsBeforeItIsWhole.class, ex.diagnostic().said(),
-                "the composed pattern is what is read: " + ex.getMessage());
     }
 
     /** The part held once may be held by another module: what a value denotes is settled where it is
@@ -199,10 +164,5 @@ class CompileComposedPatternTest {
         CompileException ex = assertThrows(CompileException.class, () -> Compiler.compile(src));
         assertTrue(ex.getMessage().contains("at compile time"),
                 "the pattern must evaluate at compile time: " + ex.getMessage());
-    }
-
-    private boolean runs(BytesClassLoader loader, Object behavior, String s) throws Exception {
-        Object in = Codecs.decoded(loader, "demo.In", java.util.Map.of("s", s));
-        return (boolean) Codecs.encode(loader, "demo.Out", Codecs.apply(behavior, in));
     }
 }

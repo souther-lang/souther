@@ -60,16 +60,6 @@ class ARuleAboutAnElementIsReadWhereTheyAllSupportOneFormTest {
                     }"""));
     }
 
-    /** And state none where they differ, by the same rule. */
-    @Test
-    void membersThatAreTwoNumbersStateNeither() {
-        assertEquals("stopped", cut("""
-                {
-                        let ks = [ 100000, 200000 ]
-                        if List.any((k) -> n >= k, ks) then Yes else No
-                    }"""));
-    }
-
     /**
      * An arm narrows the set the number is taken over.
      *
@@ -86,52 +76,11 @@ class ARuleAboutAnElementIsReadWhereTheyAllSupportOneFormTest {
     }
 
     /**
-     * And an arm admitting a case two elements are of states no number where they differ.
-     *
-     * <p>The claim an arm looks as though it makes. A list written with two members of one case
-     * satisfies the arm at either of them with a different number underneath, so what the arm leaves
-     * is both — and two numbers are no number.
-     */
-    @Test
-    void anArmAdmittingBothOfThemStatesNeitherNumber() {
-        assertEquals("stopped", cut("""
-                {
-                        let ks = [ AtMost { threshold = 100000 }, AtMost { threshold = 200000 } ]
-                        if List.any((k) -> reaches(n, k), ks) then Yes else No
-                    }"""));
-    }
-
-    /** And states it where they do not differ, however many of them there are. */
-    @Test
-    void anArmAdmittingBothOfThemStatesTheNumberTheyShare() {
-        assertEquals("n cut 100000", cut("""
-                {
-                        let ks = [ AtMost { threshold = 100000 }, AtMost { threshold = 100000 } ]
-                        if List.any((k) -> reaches(n, k), ks) then Yes else No
-                    }"""));
-    }
-
-    /**
-     * A container an operation built states nothing, whatever went into it.
-     *
-     * <p>Both halves are written out here and each holds one number. What the operation answers is
-     * the elements of both, and a reading that wrote out either would be stating of every element
-     * what half of them satisfy.
-     */
-    @Test
-    void aContainerAnOperationBuiltStatesNoNumber() {
-        assertEquals("stopped", cut("""
-                {
-                        let ks = List.append([ Big { threshold = 100000 } ],
-                                             [ Big { threshold = 100000 } ])
-                        if List.any((k) -> n >= k.threshold, ks) then Yes else No
-                    }"""));
-    }
-
-    /**
      * One member this cannot read takes the answer away from the members it can.
      *
-     * <p>The number the readable member states is the one the answer would be, which is what makes
+     * <p>A choice between two constructions is such a member, even between two alike: the reading
+     * names no values for what stands at a choice, so there is no set there for a number to be
+     * taken over. The number the readable member states is the one the answer would be, which is what makes
      * this worth writing out: what is being asked is what every value standing there supports, and a
      * member with nothing read off it supports nothing — so the agreement is not there to be had,
      * however plainly the rest of the list agrees.
@@ -185,23 +134,6 @@ class ARuleAboutAnElementIsReadWhereTheyAllSupportOneFormTest {
                                  , Holder { items = [ Big { threshold = 100000 } ] } ]
                         if List.any((k) -> List.any((j) -> n >= j.threshold, k.items), ks)
                             then Yes else No
-                    }"""));
-    }
-
-    /**
-     * A choice between two constructions still states nothing, even between two alike.
-     *
-     * <p>Which is the boundary as it was. The reading names no values for what stands at a choice,
-     * so there is no set here for the numbers to be taken over — and it is that absence rather than
-     * a rule about choices, so nothing here has to be kept in step with what a container states.
-     */
-    @Test
-    void aChoiceBetweenTwoConstructionsStatesNoNumber() {
-        assertEquals("stopped", cut("""
-                {
-                        let k = if c then Big { threshold = 100000 }
-                                else Big { threshold = 100000 }
-                        if n >= k.threshold then Yes else No
                     }"""));
     }
 

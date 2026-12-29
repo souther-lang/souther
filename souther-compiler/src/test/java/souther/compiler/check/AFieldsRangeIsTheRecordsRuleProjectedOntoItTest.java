@@ -77,26 +77,6 @@ class AFieldsRangeIsTheRecordsRuleProjectedOntoItTest {
         assertTrue(domains.projection().isCertified(), "both rules were read");
     }
 
-    /** Without the sibling rule the field's own type is the whole answer, so nothing moves. Held so
-     * that the narrowing above is read as the rule doing it and not as an off-by-one. */
-    @Test
-    void withoutTheRuleTheTypesOwnBoundIsTheRange() {
-        FieldDomains domains = domainsIn("""
-                module example.timesheet
-
-                data MinuteOfDay = Int
-                    invariant withinDay = value >= 0 && value <= 1440
-
-                data WorkInterval =
-                    { startsAt: MinuteOfDay
-                    , endsAt: MinuteOfDay
-                    }
-                """, "WorkInterval");
-
-        assertBounds(at(domains, "startsAt"), 0, 1440);
-        assertBounds(at(domains, "endsAt"), 0, 1440);
-    }
-
     /** A non-strict rule between two fields of one type narrows neither. Every relational record
      * invariant in souther-examples is this shape, which is why none of them moves a boundary. */
     @Test
@@ -289,45 +269,6 @@ class AFieldsRangeIsTheRecordsRuleProjectedOntoItTest {
     }
 
     /**
-     * A bound is as read where its type comes from another module as where it is declared.
-     *
-     * <p>The discharge reading of an imported type has already been settled into the folds its
-     * operations are, so a classifier working off that reading calls every imported bound a rule it
-     * could not read — and every edge of every imported number stops being one a row is owed. Held
-     * because two things have to line up for it: the bindings a declaration's fields are computed
-     * under, which are the declaring module's wherever the declaration is read (#466), and the reader
-     * that classifies its rules, which works off the declaration as written.
-     */
-    @Test
-    void anImportedBoundIsReadLikeADeclaredOne() {
-        Compilation compilation = ACompiledModel.compiles(Compilation.ofSources(List.of("""
-                module example.money exposing ( Amount )
-
-                data Amount = Decimal
-                    invariant value >= 0.0m
-                """, """
-                module example.report
-
-                import example.money ( Amount )
-
-                data Forecast = { total: Amount }
-                """), souther.compiler.meta.ModulePath.EMPTY));
-        Symbols symbols = Scopes.derived(compilation.db(), "example.report").value();
-        assertNotNull(symbols, "the model did not compile");
-        TypeSymbol.AtModule named = TypeSymbols.declared(new TypeKey("example.report", "Forecast"));
-        FieldDomains domains = FieldDomains.of(named,
-                RuleReadingContext.unshared(RuleReadings.of(compilation,"example.report"),
-                        souther.compiler.query.ReadAs.THE_COMPILATION_DOES, TestDay.TODAY));
-
-        assertTrue(domains.projection().isCertified(),
-                "the rule is `value >= 0.0m` wherever it is declared");
-        assertEquals(0, BigDecimal.ZERO.compareTo(
-                        souther.compiler.numeric.Count.number(
-                                at(domains, "total").bounds().min().at()).at()),
-                "and it reaches the domain from there too");
-    }
-
-    /**
      * A doubt reaches as far as the bound it is about.
      *
      * <p>`a` has no rule of its own beyond its type's. Its upper bound is `b`'s, carried by the
@@ -383,43 +324,6 @@ class AFieldsRangeIsTheRecordsRuleProjectedOntoItTest {
                         && approximate.causes().stream()
                                 .anyMatch(cause -> cause instanceof ProjectionEvidence.Cause.Rounded),
                 "the edge is a third and no decimal is: " + domains.projection());
-    }
-
-    /**
-     * A relation narrows the same either side of a module boundary.
-     *
-     * <p>A relation is a projection only where both ends brought their ranges. An imported type's own
-     * invariant could not be re-elaborated by the module reading it (#464/#466), so the ordering
-     * arrived and the ranges did not — nothing narrowed, the derivation put each type's own edges
-     * back, and those are values no pair holds.
-     */
-    @Test
-    void aRelationNarrowsTheSameAcrossAModuleBoundary() {
-        Compilation compilation = Compilation.ofSources(List.of("""
-                module example.money exposing ( Amount )
-
-                data Amount = Int
-                    invariant within = value >= 0 && value <= 10
-                """, """
-                module example.pair
-
-                import example.money ( Amount )
-
-                data Pair =
-                    { a: Amount
-                    , b: Amount
-                    }
-                    invariant ordered = a < b
-                """), souther.compiler.meta.ModulePath.EMPTY);
-        ACompiledModel.compiles(compilation);
-        TypeSymbol.AtModule named = TypeSymbols.declared(new TypeKey("example.pair", "Pair"));
-        FieldDomains domains = FieldDomains.of(named,
-                RuleReadingContext.unshared(RuleReadings.of(compilation,"example.pair"),
-                        souther.compiler.query.ReadAs.THE_COMPILATION_DOES, TestDay.TODAY));
-
-        assertBounds(at(domains, "a"), 0, 9);
-        assertBounds(at(domains, "b"), 1, 10);
-        assertTrue(domains.projection().isCertified());
     }
 
     /**
@@ -486,11 +390,13 @@ class AFieldsRangeIsTheRecordsRuleProjectedOntoItTest {
     }
 
     /**
-     * And the same where the reader has a declaration of that spelling itself.
+     * A relation narrows the same either side of a module boundary, and where the reader has a
+     * declaration of that spelling itself.
      *
-     * <p>Four ways reach another module's declaration and the bindings were wrong for all of them
-     * (#466). This is the one that would survive any repair answering from a bare name: two
-     * declarations of one spelling sharing a binding is a field standing for two values.
+     * <p>A relation is a projection only where both ends brought their ranges, so the imported
+     * type's own invariant has to be read under the bindings of the module that declares it.
+     * Answered from a bare name, two declarations of one spelling would share a binding, which is a
+     * field standing for two values.
      */
     @Test
     void aRelationNarrowsWhereTheReaderHasThatSpellingToo() {

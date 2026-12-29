@@ -1,5 +1,6 @@
 package souther.compiler.partition;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
@@ -22,6 +23,7 @@ import souther.compiler.types.ValueName;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiPredicate;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -94,6 +96,17 @@ class WhatAWalkTakesInHoldsOfEveryRowItLetsThroughTest {
             "productThroughACall", (x, y) -> 2 * x * x > 8,
             "nested", (x, y) -> (x > 0 || y > 1) && y < 5);
 
+    /** What each behavior's body states, by the behavior and which way it comes out. */
+    private static Map<String, Map<Boolean, List<OnTheWay>>> stated;
+
+    @BeforeAll
+    static void readTheModel() {
+        Compilation compilation = ACompiledModel.answered(MODEL);
+        stated = MEANS.keySet().stream().collect(Collectors.toUnmodifiableMap(each -> each,
+                each -> Map.of(true, List.copyOf(read(compilation, each, true)),
+                        false, List.copyOf(read(compilation, each, false)))));
+    }
+
     /**
      * What {@code behavior}'s body states, coming out {@code holding}.
      *
@@ -101,7 +114,11 @@ class WhatAWalkTakesInHoldsOfEveryRowItLetsThroughTest {
      * of a body that happens to reach it.
      */
     private static List<OnTheWay> stating(String behavior, boolean holding) {
-        Compilation compilation = ACompiledModel.answered(MODEL);
+        return stated.get(behavior).get(holding);
+    }
+
+    private static List<OnTheWay> read(Compilation compilation, String behavior,
+                                       boolean holding) {
         String module = compilation.modules().get(0);
         Bodies.Elaborated checked = compilation.db().ask(new Bodies.Checked(module)).value();
         assertNotNull(checked, "the model under test compiles");

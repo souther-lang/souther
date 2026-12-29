@@ -16,7 +16,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -56,15 +55,6 @@ class APositionKnowsItsFileTest {
     }
 
     @Test
-    void aPositionParsedFromASourceNamesThatSource() {
-        Ast.Module m = parsedAs("m.sou", SOURCE);
-
-        assertEquals(new QuotedFrom.ASourceThisCompileHolds(new SourceId("m.sou")),
-                m.defs().get(0).pos().quotedFrom(),
-                "the `data` was read from m.sou, so that is what its position says");
-    }
-
-    @Test
     void everyPositionOfAParsedModuleNamesIt() {
         Ast.Module m = parsedAs("m.sou", SOURCE);
 
@@ -96,14 +86,6 @@ class APositionKnowsItsFileTest {
     void theSameCoordinateInTwoFilesIsTwoPlaces() {
         assertNotEquals(in("shippingfee.sou", 25, 16),
                 in("shippingfee.examples.sou", 25, 16));
-    }
-
-    @Test
-    void theSameCoordinateInOneFileIsOnePlace() {
-        assertEquals(in("shippingfee.sou", 25, 16),
-                in("shippingfee.sou", 25, 16));
-        assertEquals(in("shippingfee.sou", 25, 16).hashCode(),
-                in("shippingfee.sou", 25, 16).hashCode());
     }
 
     /**

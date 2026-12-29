@@ -29,9 +29,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * infinitely many of the first and none of the second, so the point inside it was reported as one a
  * search had left something untried before reaching — with no search having run at all.
  *
- * <p>Measured against a run three times as wide, which differs in one thing: whether a whole multiple
- * of the generator happens to fall inside it. That one already worked, and an expectation on it alone
- * holds against the reading that lost the narrow one.
+ * <p>Held over a run with no whole multiple of the generator inside it. An expectation on a wider
+ * run, which holds one, is met by a reading that offers only the whole multiples.
  */
 class ARunBoundedAtBothEndsIsLookedInsideTest {
 
@@ -56,26 +55,6 @@ class ARunBoundedAtBothEndsIsLookedInsideTest {
                 example f
                     | "one" : (0m) -> No { why = 0 }
                 """.formatted(upper);
-    }
-
-    /**
-     * A run narrower than the step anything used to take is offered a row, and so is a wide one.
-     *
-     * <p>The pair is the measurement. Both runs lie between two lines on the same quantity and hold
-     * the same kind of value; they differ in whether three — the first level the old walk could name
-     * — is inside. Held on the wide one alone, every reading of this passes.
-     */
-    @Test
-    void aRunHoldingNoWholeMultipleOfTheGeneratorIsStillLookedIn() {
-        // A row was offered, which is what looking inside the run produces. Which of the ways of
-        // having been built it is is a second question and not this one's: the run is looked in or
-        // it is not, and a candidate that came out of it settles that either way.
-        assertInstanceOf(souther.compiler.query.ItemAssessment.Attempt.Built.class,
-                attemptAt(cut("10"), "3 * n = 1", PointRole.IN),
-                "a run from one to ten holds three, which anything could name");
-        assertInstanceOf(souther.compiler.query.ItemAssessment.Attempt.Built.class,
-                attemptAt(cut("2"), "3 * n = 1", PointRole.IN),
-                "and one from one to two holds 1.5, which only looking inside it finds");
     }
 
     /**
@@ -129,9 +108,9 @@ class ARunBoundedAtBothEndsIsLookedInsideTest {
     /**
      * A run this will not name a value in is not a run with nothing in it.
      *
-     * <p>The combination the other three would hide. Every string with {@code b} as a prefix is above
-     * it, so the run is inhabited; which one to write is a choice, and a choice made in the compiler
-     * puts a character nobody wrote into a row somebody has to read.
+     * <p>The combination a single answer for the two would hide. Every string with {@code b} as a
+     * prefix is above it, so the run is inhabited; which one to write is a choice, and a choice
+     * made in the compiler puts a character nobody wrote into a row somebody has to read.
      */
     @Test
     void aRunThisDeclinesToNameAValueInIsStillInhabited() {

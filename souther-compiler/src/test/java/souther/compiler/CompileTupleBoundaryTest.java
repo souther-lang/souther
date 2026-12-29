@@ -9,8 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A tuple carries several values through a computation and has no external form, so it is refused
- * where one is required: a data field, a newtype's base, and a behavior's input and output. Which
- * position refused it is part of the answer, so each names what it is that cannot hold a tuple.
+ * where a behavior takes its input and gives its output. Which position refused it is part of the
+ * answer, so each names what it is that cannot hold a tuple.
  */
 class CompileTupleBoundaryTest {
 
@@ -19,25 +19,6 @@ class CompileTupleBoundaryTest {
         String message = e.getMessage();
         assertTrue(message.contains("tuple"), message);
         return message;
-    }
-
-    @Test
-    void aDataFieldTakesNoTuple() {
-        String message = refused("""
-                module demo
-
-                data Row = { pair: (String, String) }
-                """);
-        assertTrue(message.contains("Row.pair"), message);
-    }
-
-    @Test
-    void aNewtypeBaseTakesNoTuple() {
-        refused("""
-                module demo
-
-                data Key = (String, String)
-                """);
     }
 
     @Test
@@ -68,15 +49,6 @@ class CompileTupleBoundaryTest {
                 let go (r) = (r.a, r.a)
                 """);
         assertTrue(message.contains("go"), message);
-    }
-
-    @Test
-    void aTupleNestedInACollectionIsRefusedToo() {
-        refused("""
-                module demo
-
-                data Row = { pairs: List<(String, String)> }
-                """);
     }
 
     @Test

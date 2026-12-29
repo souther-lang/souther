@@ -61,10 +61,5 @@ public final class TypeBounds {
                         Endpoint.upper(read.max(), intrinsic.max()));
     }
 
-    /** The same, of a position no term of its own is measured at. */
-    public static NumericDomain.Bounds admissible(DeclaredBounds.Range own, NumericDomain.Bounds projected) {
-        return admissible(own, projected, null, null);
-    }
-
     private TypeBounds() {}
 }

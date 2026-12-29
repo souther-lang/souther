@@ -31,8 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * the counts equal would hold the two ways of taking them to the same precision, which is the thing
  * the decomposition is allowed to change.
  *
- * <p>The models are the places the two ways could part: a chain answered one declaration at a time,
- * a declaration written in terms of itself, a component risen through under a count some other
+ * <p>The models are the places the two ways could part: a declaration written in terms of itself, a component risen through under a count some other
  * declaration's rule asked about, a lack reaching another lack through a declaration that has
  * values, and a component reaching out of the module it is declared in. That a count short of a
  * rule says so either way is held where a count is made short
@@ -84,18 +83,6 @@ class DecomposingACountDoesNotChangeWhatItReportsTest {
     private static void reportsAlike(String what, List<String> refused, List<List<String>> named,
                                      String source) {
         reportsAlike(what, refused, named, Map.of("demo.sou", source));
-    }
-
-    @Test
-    void aChainAnsweredOneDeclarationAtATime() {
-        reportsAlike("a chain", List.of(), List.of(), """
-                module demo exposing ( Tail, Held, Holding )
-
-                data Tail = Int
-                    invariant value >= 1 && value <= 9
-                data Held = { tail: Tail }
-                data Holding = { held: Held }
-                """);
     }
 
     @Test

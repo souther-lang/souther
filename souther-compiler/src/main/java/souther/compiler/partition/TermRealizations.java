@@ -3196,7 +3196,7 @@ final class TermRealizations {
      * not that the run holds nothing.
      *
      * <p>A value standing for the run and not one beside a line, so near where the number is
-     * usually near where the run is left open ({@link Criterion.Within#standingIn}).
+     * usually near where the run is left open ({@link LevelSpace#standingFor}).
      *
      * @param usual where the number is usually near ({@link UsualPlaces})
      */

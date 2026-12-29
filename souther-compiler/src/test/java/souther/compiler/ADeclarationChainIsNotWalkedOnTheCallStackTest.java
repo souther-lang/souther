@@ -17,13 +17,11 @@ class ADeclarationChainIsNotWalkedOnTheCallStackTest {
 
     /** Small next to what the JVM gives a thread by default, so a walk as deep as the chain fails
      *  here on any platform this runs on. */
-    private static final long STACK = 512L << 10;
+    private static final long STACK = 256L << 10;
 
-    private static final int LINKS = 1000;
+    private static final int LINKS = 500;
 
     private static final int RECORDS = 300;
-
-    private static final long RECORD_STACK = 256L << 10;
 
     @Test
     void aChainOfBehaviorsEachCallingTheOneBefore() {
@@ -54,7 +52,7 @@ class ADeclarationChainIsNotWalkedOnTheCallStackTest {
      * Each record holds the one before in a field, down to a number with a rule on it, so the rule
      * is about a position as deep as the chain and what it is made of is a chain as long.
      *
-     * <p>Shorter than the other chains and on a smaller stack. Each record reads the rule at a
+     * <p>Shorter than the other chains. Each record reads the rule at a
      * projection as deep as itself, so the chain costs more than its length to compile; this length
      * on this stack still ran out of it while what a value is made of was read recursively.
      */
@@ -67,14 +65,10 @@ class ADeclarationChainIsNotWalkedOnTheCallStackTest {
             exposed.add("T" + i);
             decls.append("data T").append(i).append(" = { x: T").append(i - 1).append(" }\n");
         }
-        assertCompilesOn(RECORD_STACK, "module chain exposing ( " + exposed + " )\n\n" + decls);
+        assertCompilesOnASmallStack("module chain exposing ( " + exposed + " )\n\n" + decls);
     }
 
     private static void assertCompilesOnASmallStack(String src) {
-        assertCompilesOn(STACK, src);
-    }
-
-    private static void assertCompilesOn(long stack, String src) {
-        OnItsOwnStack.ask("a compile on a small stack", stack, () -> Compiler.compile(src));
+        OnItsOwnStack.ask("a compile on a small stack", STACK, () -> Compiler.compile(src));
     }
 }

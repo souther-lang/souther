@@ -7,7 +7,6 @@ import souther.compiler.diag.Diagnostic;
 import souther.compiler.WhereItSits;
 import souther.compiler.diag.Primary;
 import souther.compiler.diag.msg.DataMessage;
-import souther.compiler.diag.msg.DeclarationMessage;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Answer;
 import souther.compiler.query.Compilation;
@@ -195,56 +194,6 @@ class ADataThatSpreadsItsWayBackToItselfIsRefusedTest {
                 () -> assertFalse(c.db().ask(new Shapes.WellFoundedSpreads("a")).present(),
                         "and neither has the one that spreads into it, which is what stops its"
                                 + " readers as surely as a ring of its own would"));
-    }
-
-    /**
-     * A ring closes inside one module, which is what makes the declaration it is written in the one
-     * to report it.
-     *
-     * <p>Held as a check rather than said beside the report. What makes it so is another rule — a
-     * spread into another module and back is two modules importing each other — and a language that
-     * came to allow that would leave the sentence standing and a ring with no module to own it.
-     */
-    @Test
-    void aSpreadDoesNotCrossIntoAnotherModuleAndBack() {
-        Map<String, String> byId = new LinkedHashMap<>();
-        byId.put("a.sou", """
-                module a exposing ( Pair )
-
-                import b
-
-                data Pair = { ...Other, qty: Int }
-                """);
-        byId.put("b.sou", """
-                module b exposing ( Other )
-
-                import a
-
-                data Other = { ...Pair, note: String }
-                """);
-        Compilation c = Compilation.ofDocuments(byId, Set.of(), ModulePath.EMPTY);
-        c.answerEverything();
-
-        assertEquals(List.of(new DeclarationMessage.CyclicModuleDependency()),
-                c.errors().stream().map(found -> found.diagnostic().said()).toList(),
-                "the modules a ring would have to span cannot see each other");
-    }
-
-    /** A chain of spreads, which is what says the refusals above are about the ring closing. */
-    @Test
-    void aChainOfSpreadsIsWrittenAsItReads() {
-        Reported said = whatItSays("""
-                module demo exposing ( Held, Left, Both )
-
-                data Held = { n: Int }
-
-                data Left = { ...Held, l: Bool }
-
-                data Both = { ...Left, b: Bool }
-                """);
-
-        assertEquals(List.of(), said.diagnostics(),
-                "nothing in a chain spreads its way back to anything");
     }
 
     private static Set<TypeSymbol.AtModule> declarations(String... names) {

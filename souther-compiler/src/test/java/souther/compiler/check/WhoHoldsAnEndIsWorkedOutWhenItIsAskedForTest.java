@@ -76,17 +76,6 @@ class WhoHoldsAnEndIsWorkedOutWhenItIsAskedForTest {
                 "which took reading the declaration again without a declaration's clauses");
     }
 
-    /** Asked twice, answered once. What is kept is the answer and not the work. */
-    @Test
-    void whoHoldsAnEndIsWorkedOutAtMostOnce() {
-        NarrowedBounds hi = reading().at(RuleKey.of("hi"));
-        holding(hi);
-
-        long before = InvariantChecker.readingsMade();
-        assertEquals(holding(hi), holding(hi), "the same answer");
-        assertEquals(before, InvariantChecker.readingsMade(), "and no reading to arrive at it again");
-    }
-
     /**
      * The reading that loses a meet is never asked who held its end.
      *

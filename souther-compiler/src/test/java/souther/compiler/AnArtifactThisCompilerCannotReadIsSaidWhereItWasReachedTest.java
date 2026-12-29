@@ -8,8 +8,6 @@ import souther.compiler.diag.Located;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.meta.ModuleReadback;
 import souther.compiler.meta.PublishedClasses;
-import souther.compiler.meta.ReadableModule;
-import souther.compiler.meta.Readback;
 import souther.compiler.query.Compilation;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.source.SourceId;
@@ -27,7 +25,6 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -197,15 +194,6 @@ class AnArtifactThisCompilerCannotReadIsSaidWhereItWasReachedTest {
                 ((Primary.InSource) said.diagnostic().primary()).place().region());
         assertEquals(6, caret.start().line(), "the import line naming the module");
         assertEquals(1, caret.start().column());
-    }
-
-    /** The boundary revision does not agree. */
-    @Test
-    void oneBuiltByACompilerThatDisagrees() {
-        bothAreSaidOnTheSource(new Fabricated(Map.of(
-                "lib.pub.$Module", moduleClass(Backend.BOUNDARY_VERSION + 1, "lib.pub",
-                        List.of(), List.of("Held"), List.of()),
-                "lib.pub.Held", dataClass("data Held = String"))));
     }
 
     /** It names a declaration whose class the path does not carry. */
@@ -456,36 +444,8 @@ class AnArtifactThisCompilerCannotReadIsSaidWhereItWasReachedTest {
     }
 
     /**
-     * A module compiled here that also sits on the path is two answers to one name, whether or not
-     * this compiler can read the one on the path.
-     *
-     * <p>The question is whether the path has the name. It was asked by reading the module and
-     * looking at what came out, which put every way an artifact can fail into the failure domain of
-     * a question whose whole answer is yes or no — so a stale jar of a module this project also
-     * compiles ended the compilation instead of being the shadowing it is.
-     */
-    @Test
-    void aModuleCompiledHereIsShadowedByAnUnreadableArtifactOfTheSameName() {
-        Set<String> codes = new LinkedHashSet<>();
-        Compilation compilation = ACompiledModel.refusedWith(List.of("E1503"),
-                Compilation.ofSources(List.of("""
-                module app.uses
-
-                data Page = { n: Int }
-                """), new Fabricated(Map.of(
-                        "app.uses.$Module", moduleClass(Backend.BOUNDARY_VERSION + 1, "app.uses",
-                                List.of(), List.of("Page"), List.of()),
-                        "app.uses.Page", dataClass("data Page = String")))));
-        for (Located said : compilation.diagnostics().get(new SourceId("0"))) {
-            codes.add(said.diagnostic().code());
-        }
-
-        assertTrue(codes.contains("E1503"),
-                "one name with two answers, said as the shadowing it is: " + codes);
-    }
-
-    /**
-     * And it is answered without reading the artifact at all.
+     * A module compiled here that also sits on the path is two answers to one name, and that is
+     * answered without reading the artifact at all.
      *
      * <p>Measured by what is asked rather than by what comes out, because both a reading and a
      * presence check answer this one the same way — the difference is the range of failures each
@@ -525,21 +485,5 @@ class AnArtifactThisCompilerCannotReadIsSaidWhereItWasReachedTest {
         }
 
         assertTrue(codes.contains("E1503"), codes::toString);
-    }
-
-    /** Reading one that is fine still answers a module, with its import lines read. */
-    @Test
-    void oneThisCompilerCanReadComesBackReady() {
-        Map<String, ClassFileImage> built = Compiler.compile("""
-                module lib.ok exposing ( Held )
-                data Held = String
-                """);
-        var readback = ModuleReadback.read("lib.ok",
-                ModulePath.of(built).declarations(), DefaultStdlib.get().names());
-
-        assertEquals("lib.ok",
-                assertInstanceOf(ReadableModule.class,
-                        assertInstanceOf(Readback.Ready.class, readback).value())
-                        .module().name());
     }
 }

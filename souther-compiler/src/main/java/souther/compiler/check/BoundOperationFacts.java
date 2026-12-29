@@ -414,11 +414,6 @@ public final class BoundOperationFacts {
         return operation == null ? List.of() : eachElementBounds.getOrDefault(operation, List.of());
     }
 
-    /** The operations something holds of each element of the result of. */
-    public Set<ValueName> boundsOnEachElementOfTheResult() {
-        return eachElementBounds.keySet();
-    }
-
     /**
      * The key and the container {@code operation} answers the value filed under that key of, or null
      * where it says no such thing ({@link BoundOperationFact.AnswersTheValueFiledUnder}).

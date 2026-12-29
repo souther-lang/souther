@@ -33,10 +33,6 @@ public final class LeftOutPoint {
         return point;
     }
 
-    public PointAttribution attribution() {
-        return attribution;
-    }
-
     /**
      * Which of the declarations whose fact this is {@code module} wrote, in the order the
      * attribution names them; none where a body's rule settled it, or where none of them is this

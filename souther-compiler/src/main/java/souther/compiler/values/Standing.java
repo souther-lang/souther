@@ -146,18 +146,11 @@ public final class Standing<A> {
     }
 
     /**
-     * What stopped this reading at {@code position}, in the order the rules were written.
+     * What stopped this reading at any of {@code positions}, in the order the rules were written.
+     * Several at once, which is what a value held at more than one place is asked.
      *
      * <p>Every one of them and each once. Two rules stopped by the same limit are one thing for a
      * reader to lift, and which of them were the parts is the clause's rather than this reading's.
-     */
-    List<StoppedReading> at(A position) {
-        return across(Set.of(position));
-    }
-
-    /**
-     * The same over several positions at once, which is what a value held at more than one place
-     * is asked.
      *
      * <p>A rule naming any of them is a rule about the value all of them hold, so what comes back
      * is every reason once, in the order the rules were written. Which is why the entries are kept

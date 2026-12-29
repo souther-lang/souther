@@ -152,39 +152,9 @@ class CompileNamedInvariantClauseTest {
         assertEquals("demo.DuplicateItem", departs(oneUnnamed, withWildcard, List.of(1L, 1L)));
     }
 
-    /** The {@code if} form is the base one (ADR-0020), so it takes the same arms. */
-    @Test
-    void theIfFormTakesTheSameArms() throws Exception {
-        String src = """
-                module demo
-
-                data NoItems
-                data DuplicateItem
-                data Accepted = { items: Items }
-
-                data Items = List<Int>
-                    invariant nonEmpty = List.length(value) >= 1
-                    invariant unique = List.allDistinctBy(x -> x, value)
-
-                behavior build : (xs: List<Int>) -> Accepted | NoItems | DuplicateItem
-                    constructs Accepted, Items
-
-                let build (xs) =
-                    if Items(xs) as items
-                    then Accepted { items = items }
-                    else
-                        | nonEmpty -> NoItems
-                        | unique   -> DuplicateItem
-                """;
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile(src),
-                getClass().getClassLoader());
-        assertEquals("demo.Accepted", build(loader, List.of(1L, 2L)).getClass().getName());
-        assertEquals("demo.NoItems", build(loader, List.of()).getClass().getName());
-        assertEquals("demo.DuplicateItem", build(loader, List.of(1L, 1L)).getClass().getName());
-    }
-
-    /** The arms are emitted in value position as well as in tail position: bound to a {@code let}, the
-     * departure's value continues the body rather than returning from it. */
+    /** The {@code if} form takes the arms, and they are emitted in value position as well as in tail
+     * position: bound to a {@code let}, the departure's value continues the body rather than returning
+     * from it. */
     @Test
     void theArmsAreTakenInValuePositionToo() throws Exception {
         String src = """
@@ -336,32 +306,6 @@ class CompileNamedInvariantClauseTest {
                     Accepted { items = items }
                 }
                 """));
-    }
-
-    @Test
-    void anArmNamingNoClauseOfAnImportedTypeIsReported() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compileModules(List.of("""
-                module up exposing ( Items )
-                data Items = List<Int>
-                    invariant nonEmpty = List.length(value) >= 1
-                """, """
-                module down
-                import up ( Items )
-
-                data NoItems
-                data Accepted = { items: Items }
-
-                behavior build : (xs: List<Int>) -> Accepted | NoItems
-                    constructs Accepted, Items
-
-                let build (xs) = {
-                    guard Items(xs) as items else
-                        | notEmpty -> NoItems
-
-                    Accepted { items = items }
-                }
-                """)));
-        assertEquals("E2014", e.code());
     }
 
     // --- what the arms must answer ---

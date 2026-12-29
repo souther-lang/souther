@@ -99,9 +99,4 @@ public record SetStatement(NumericTerm.FromOnePosition term, ValuesAtLengths whe
         return new SetStatement(at, whenTrue, whenFalse, statement, origin, notShown,
                 notReached, operations);
     }
-
-    /** Whether every value the rule is asked of is shown on one side or the other. */
-    public boolean showsEveryValue() {
-        return notShown.isEmpty();
-    }
 }

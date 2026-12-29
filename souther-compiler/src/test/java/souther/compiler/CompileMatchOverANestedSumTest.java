@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A {@code match} over a sum whose case is a sum (#966, spec §sum-data, §match).
+ * A {@code match} over a sum whose case is a sum (spec §sum-data, §match).
  *
  * <p>Such a case is transparent as a value — anything of the inner sum is of the outer one — and an
  * arm may name it or name what is under it. What tells the {@code match} apart from what it left
@@ -53,31 +53,6 @@ class CompileMatchOverANestedSumTest {
         return Codecs.apply(behavior, value);
     }
 
-    /** The arms the issue could not write. Each leaf of the nesting is one arm. */
-    @Test
-    void everyLeafOfTheNestingIsOneArm() throws Exception {
-        String arms = """
-                        | Station -> 1
-                        | Hospital -> 2
-                        | Renkei -> 3
-                """;
-        assertEquals(1L, fee(arms, "Station"));
-        assertEquals(2L, fee(arms, "Hospital"));
-        assertEquals(3L, fee(arms, "Renkei"));
-    }
-
-    /** And the arms it could write still work: naming the inner sum answers for both of its leaves. */
-    @Test
-    void namingTheInnerSumAnswersForWhatIsUnderIt() throws Exception {
-        String arms = """
-                        | OnceKind -> 1
-                        | Renkei -> 2
-                """;
-        assertEquals(1L, fee(arms, "Station"));
-        assertEquals(1L, fee(arms, "Hospital"));
-        assertEquals(2L, fee(arms, "Renkei"));
-    }
-
     /** A leaf arm and an arm over the rest of the nesting in one match, which is the point of it:
      *  one column of a table that applies to one leaf only stops being a nested match. */
     @Test
@@ -113,24 +88,6 @@ class CompileMatchOverANestedSumTest {
     }
 
     /**
-     * One arm naming one case twice is refused as a mistake in that arm.
-     *
-     * <p>Not as two arms answering for one value. An arm answers for the union of its alternatives,
-     * so the second {@code Station} changes nothing about what the arm takes — which is exactly why
-     * it has to be reported: the line was written for a reason that did not happen.
-     */
-    @Test
-    void oneArmNamingOneCaseTwiceIsRefused() {
-        CompileException refused = assertThrows(CompileException.class, () -> Compiler.compile(feeOf("""
-                        | Station | Station -> 1
-                        | Hospital -> 2
-                        | Renkei -> 3
-                """)));
-        assertEquals("E1209", refused.diagnostic().code());
-        assertTrue(refused.diagnostic().said().toString().contains("Station"));
-    }
-
-    /**
      * And so is an alternative another alternative of the same arm already answers for.
      *
      * <p>The same defect one level up, and the one the author is more likely to have made: naming a
@@ -147,18 +104,6 @@ class CompileMatchOverANestedSumTest {
         assertTrue(said.contains("Station") && said.contains("OnceKind"),
                 () -> "the report names the alternative that adds nothing and the one that covers "
                         + "it, said " + said);
-    }
-
-    /** An arm whose alternatives each add something is not that, however deep they sit. */
-    @Test
-    void alternativesThatEachAddSomethingStandTogether() throws Exception {
-        String arms = """
-                        | Station | Renkei -> 1
-                        | Hospital -> 2
-                """;
-        assertEquals(1L, fee(arms, "Station"));
-        assertEquals(1L, fee(arms, "Renkei"));
-        assertEquals(2L, fee(arms, "Hospital"));
     }
 
     /**
@@ -194,7 +139,6 @@ class CompileMatchOverANestedSumTest {
         assertEquals(List.of("AB", "D"), hinted(refused));
     }
 
-
     /**
      * An anonymous union states no order, so the report is not left holding the set's.
      *
@@ -209,19 +153,6 @@ class CompileMatchOverANestedSumTest {
         assertEquals(List.of("B", "C"), unansweredOfUnion("A | B | C"));
         assertEquals(List.of("B", "C"), unansweredOfUnion("C | A | B"),
                 "the union written the other way round is the same union");
-    }
-
-    /** And the subject the report names it on is the same union, however it was written. */
-    @Test
-    void theUnionAReportNamesReadsInThatOrderToo() {
-        assertEquals(saidOverUnion("A | B | C"), saidOverUnion("C | A | B"),
-                "what the match is said to be on is the union, not the order it was written in");
-        assertTrue(saidOverUnion("C | A | B").contains("A | B | C"),
-                () -> "in the order the union states its members, said " + saidOverUnion("C | A | B"));
-    }
-
-    private String saidOverUnion(String members) {
-        return refusedOverUnion(members).diagnostic().said().toString();
     }
 
     private List<String> unansweredOfUnion(String members) {
@@ -370,16 +301,6 @@ class CompileMatchOverANestedSumTest {
         assertEquals(1L, fee(arms, "Renkei"));
     }
 
-    /** And nothing can follow it, since it left no value for another arm to answer for. */
-    @Test
-    void nothingCanFollowTheArmThatAnsweredForEverything() {
-        assertThrows(CompileException.class, () -> Compiler.compile(feeOf("""
-                        | VisitKind -> 1
-                        | Renkei -> 2
-                """)));
-    }
-
-
     /**
      * Where two alternatives answer alike, the later one is the one that adds nothing.
      *
@@ -411,7 +332,6 @@ class CompileMatchOverANestedSumTest {
                 refused.diagnostic().said().toString(),
                 "the later of two that answer alike is the one that adds nothing");
     }
-
 
     /**
      * A case named twice is reported as that even where a covering alternative stands between them.

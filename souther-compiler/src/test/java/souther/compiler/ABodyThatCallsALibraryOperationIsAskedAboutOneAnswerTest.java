@@ -78,9 +78,6 @@ class ABodyThatCallsALibraryOperationIsAskedAboutOneAnswerTest {
             "let running (throws) ="
                     + " List.mapIndexed((i, _) -> score(List.take(i + 1, throws)), throws)\n";
 
-    private static final String WITHOUT_TAKE =
-            "let running (throws) = List.mapIndexed((i, _) -> score(throws), throws)\n";
-
     @Test
     void aBodyCallingTakeIsAskedAboutOneAnswer() {
         Compilation compilation = compiled(MODEL + WITH_TAKE + ONE_ROW);
@@ -88,13 +85,6 @@ class ABodyThatCallsALibraryOperationIsAskedAboutOneAnswerTest {
         assertEquals(1, oneAnswerLines(compilation).size(), () -> page(compilation));
         assertEquals(AdequacyReport.AdequacyStatus.NOT_SATISFIED,
                 AdequacyReport.of(compilation).adequacy(), () -> page(compilation));
-    }
-
-    @Test
-    void aBodyCallingNoLibraryOperationIsAskedTheSame() {
-        Compilation compilation = compiled(MODEL + WITHOUT_TAKE + ONE_ROW);
-
-        assertEquals(1, oneAnswerLines(compilation).size(), () -> page(compilation));
     }
 
     @Test

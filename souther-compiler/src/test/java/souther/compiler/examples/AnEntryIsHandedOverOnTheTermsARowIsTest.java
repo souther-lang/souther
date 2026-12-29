@@ -14,7 +14,6 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A stand-in entry is handed to a bound implementation on the terms a row is, and by the same gate.
@@ -135,23 +134,6 @@ class AnEntryIsHandedOverOnTheTermsARowIsTest {
     }
 
     /**
-     * The control: declarations that agree hand both over.
-     *
-     * <p>The same source, compiled twice into two loaders. Same declarations and two type universes,
-     * which is the crossing without the staleness — so what the test above measured is the
-     * disagreement and not the crossing.
-     */
-    @Test
-    void anEntryIsObservedWhereTheTwoBuildsAgree() throws Exception {
-        BoundExamples examples = SoutherExamples.ofSource(MODEL)
-                .bind(builtFrom(MODEL, ANSWERS));
-
-        assertEquals(Disposition.HELD, examples.evaluate(examples.rows().get(0)).outcome().disposition());
-        assertInstanceOf(StandinObservation.AsStated.class,
-                examples.observe(examples.standinEntries().get(0)));
-    }
-
-    /**
      * A bound implementation runs on the thread that asked for it.
      *
      * <p>What it answers out of is the caller's world, and a thread is part of a world: a
@@ -189,6 +171,10 @@ class AnEntryIsHandedOverOnTheTermsARowIsTest {
      * <p>Read off the instance by name and arity, an unrelated `apply(String)` is as good a
      * candidate as the behavior's, and which one ran would depend on the order
      * {@code Class#getMethods} happens to answer in.
+     *
+     * <p>The model and the implementation are one source compiled into two loaders: declarations
+     * that agree hand the row and the entry over, so what keeps them away from an implementation of
+     * another build is the disagreement and not the crossing.
      */
     @Test
     void theApplyThatRunsIsTheOneTheBaseDeclares() throws Exception {
@@ -208,12 +194,5 @@ class AnEntryIsHandedOverOnTheTermsARowIsTest {
         URLClassLoader loader = new URLClassLoader(new URL[] {classes.toUri().toURL()},
                 SoutherExamples.class.getClassLoader());
         return loader.loadClass("example.moved.FindTodoImpl").getConstructor().newInstance();
-    }
-
-    /** Kept so a reader sees the narrowed model is a model and not a broken one: what stops the row
-     *  above is the two builds disagreeing, not a source that does not compile. */
-    @Test
-    void theNarrowedModuleCompilesOnItsOwn() {
-        assertTrue(SoutherExamples.ofSource(NARROWED).modules().contains("example.moved"));
     }
 }

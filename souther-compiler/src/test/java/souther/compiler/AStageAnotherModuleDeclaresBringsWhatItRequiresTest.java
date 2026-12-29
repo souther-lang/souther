@@ -61,33 +61,16 @@ class AStageAnotherModuleDeclaresBringsWhatItRequiresTest {
             }
             """;
 
-    /** Both modules compiled together, with a Java `rate`, once for every case that runs them: the
-     *  classes are read and nothing a case does changes them. */
-    private static final Map<String, ClassFileImage> TOGETHER = together();
-
-    private static Map<String, ClassFileImage> together() {
-        try {
-            return Map.copyOf(withRate(Compiler.compileModules(List.of(LIB, APP))));
-        } catch (Exception e) {
-            throw new ExceptionInInitializerError(e);
-        }
-    }
-
-    @Test
-    void aCompositionOfAnotherModuleIsBuiltWithWhatItsStagesRequire() throws Exception {
-        Object again = bound(TOGETHER, "app.v.again", "lib.q.rate");
-
-        assertEquals(120L, Codecs.apply(again, 3L), "rate(3) is 30, doubled by priced and again");
-    }
-
+    /** Both modules compiled together, with a Java `rate`. */
     @Test
     void aBehaviorOfAnotherModuleThatDependsOnSomethingIsBuiltWithIt() throws Exception {
-        Object billed = bound(TOGETHER, "app.v.billed", "lib.q.rate");
+        Object billed = bound(withRate(Compiler.compileModules(List.of(LIB, APP))),
+                "app.v.billed", "lib.q.rate");
 
         assertEquals(60L, Codecs.apply(billed, 3L));
     }
 
-    /** The same two, with the declaring module read off the path. What its compositions require
+    /** That one and a composition of a composition, with the declaring module read off the path. What its compositions require
      *  comes from what it published, since the stages behind them are not carried. */
     @Test
     void aModuleReadOffThePathAnswersTheSame() throws Exception {
@@ -176,25 +159,9 @@ class AStageAnotherModuleDeclaresBringsWhatItRequiresTest {
                     behavior step = charged >-> double
                     """)));
 
-    /**
-     * A module on the path built against another version of one it depends on, where the version
-     * this compilation reads no longer declares a behavior it was built requiring. Its import still
-     * resolves — `step` is there, taking and answering the same — and what it requires is not in
-     * its text, so nothing but the requirement names what went missing. A compile building on it is
-     * refused with that, and not answered with no classes.
-     */
-    @Test
-    void aRequirementBuiltAgainstAnotherVersionOfItsModuleIsSaid() {
-        Map<String, ClassFileImage> path = new HashMap<>(B_BUILT_WITH_RATE);
-        path.putAll(Compiler.compile(C_WITHOUT_RATE));
-
-        assertRefusedForRate(assertThrows(CompileException.class,
-                () -> Compiler.compileModules(List.of(BUILDS_ON_B), ModulePath.of(path))));
-    }
-
-    /** The same, with the version that no longer declares it compiled here rather than read off the
-     *  path. A module on the path does not reach one compiled here at all, so that is what is said,
-     *  and not a rebuild against it that would leave the module still not reaching it. */
+    /** The version that no longer declares it compiled here rather than read off the path. A module
+     *  on the path does not reach one compiled here at all, so that is what is said, and not a
+     *  rebuild against it that would leave the module still not reaching it. */
     @Test
     void aRequirementOfAModuleCompiledHereIsSaidAsReachingIt() {
         CompileException refused = assertThrows(CompileException.class,
@@ -206,9 +173,16 @@ class AStageAnotherModuleDeclaresBringsWhatItRequiresTest {
                 refused.diagnostics().stream().map(d -> d.said()).toList(), refused.getMessage());
     }
 
-    /** A compile that uses only what of `lib.b` requires nothing. What the module was built against
-     *  is a fact about the module, and is held for all of it: the module is refused whichever of its
-     *  behaviors anything goes on to use. */
+    /**
+     * A module on the path built against another version of one it depends on, where the version
+     * this compilation reads no longer declares a behavior it was built requiring. Its import still
+     * resolves — `step` is there, taking and answering the same — and what it requires is not in
+     * its text, so nothing but the requirement names what went missing.
+     *
+     * <p>The compile uses only what of `lib.b` requires nothing. What the module was built against
+     * is a fact about the module, and is held for all of it: the module is refused whichever of its
+     * behaviors anything goes on to use.
+     */
     @Test
     void aModuleBuiltAgainstAnotherVersionIsRefusedWhateverOfItIsUsed() {
         Map<String, ClassFileImage> path = new HashMap<>(B_BUILT_WITH_RATE);
@@ -255,36 +229,10 @@ class AStageAnotherModuleDeclaresBringsWhatItRequiresTest {
     }
 
     /**
-     * The stage `lib.b` builds still exists, takes and answers the same, and the behavior it was
-     * built requiring is still declared — and the stage now requires something else. `lib.b` links
-     * against a constructor the stage no longer has.
+     * The stage `lib.b` builds still exists, takes and answers the same, and the behaviors it was
+     * built requiring are still the ones it requires — in the other order. `lib.b` links against a
+     * constructor that would take each for the other.
      */
-    @Test
-    void aStageRequiringSomethingElseNowIsSaid() {
-        Map<String, ClassFileImage> path = builtAgainst("""
-                module lib.c exposing ( rate, double, step : Int )
-                behavior rate : (n: Int) -> Int
-                behavior double : (n: Int) -> Int
-                let double (n) = n + n
-                behavior step = rate >-> double
-                """, B_ON_STEP, """
-                module lib.c exposing ( rate, bonus, double, step : Int )
-                behavior rate : (n: Int) -> Int
-                behavior bonus : (n: Int) -> Int
-                behavior double : (n: Int) -> Int
-                let double (n) = n + n
-                behavior step = bonus >-> double
-                """);
-
-        ModuleMessage.ItWasBuiltAgainstAnotherLinkage said = assertInstanceOf(
-                ModuleMessage.ItWasBuiltAgainstAnotherLinkage.class, refusal(path, USES_ONLY_INC));
-        assertEquals("lib.b", said.module());
-        assertEquals("step", said.name());
-        assertEquals("lib.c", said.declaredIn());
-        assertEquals("built with", said.fact());
-    }
-
-    /** The same two dependencies, taken in the other order. */
     @Test
     void aStageTakingItsDependenciesInAnotherOrderIsSaid() {
         Map<String, ClassFileImage> path = builtAgainst("""
@@ -301,7 +249,9 @@ class AStageAnotherModuleDeclaresBringsWhatItRequiresTest {
 
         ModuleMessage.ItWasBuiltAgainstAnotherLinkage said = assertInstanceOf(
                 ModuleMessage.ItWasBuiltAgainstAnotherLinkage.class, refusal(path, USES_ONLY_INC));
+        assertEquals("lib.b", said.module());
         assertEquals("step", said.name());
+        assertEquals("lib.c", said.declaredIn());
         assertEquals("built with", said.fact());
     }
 
@@ -419,29 +369,6 @@ class AStageAnotherModuleDeclaresBringsWhatItRequiresTest {
                 ModuleMessage.AModuleItNeedsIsNotOnThePath.class, refused.diagnostic().said());
         assertEquals("lib.c", said.needed());
         assertEquals("lib.b", said.module());
-    }
-
-    /** A version of `lib.c` that builds everything `lib.b` builds the way it did, with something
-     *  added beside it. Nothing `lib.b` links against moved, and it is taken. */
-    @Test
-    void aVersionBuildingWhatItBuildsTheSameWayIsTaken() {
-        Map<String, ClassFileImage> path = builtAgainst("""
-                module lib.c exposing ( rate, double, step : Int )
-                behavior rate : (n: Int) -> Int
-                behavior double : (n: Int) -> Int
-                let double (n) = n + n
-                behavior step = rate >-> double
-                """, B_ON_STEP, """
-                module lib.c exposing ( rate, bonus, double, step : Int )
-                behavior rate : (n: Int) -> Int
-                behavior bonus : (n: Int) -> Int
-                behavior double : (n: Int) -> Int
-                let double (n) = n + n + 0
-                behavior step = rate >-> double
-                """);
-
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of(USES_ONLY_INC),
-                ModulePath.of(path)));
     }
 
     /** Every report a compile of {@code app} against {@code path} says, as what each says. */
@@ -588,34 +515,9 @@ class AStageAnotherModuleDeclaresBringsWhatItRequiresTest {
     }
 
     /** A behavior one behavior depends on and a composition builds as a stage. The composition was
-     *  handed what the stage requires, not the stage, so it builds it. */
-    @Test
-    void aStageAnotherBehaviorDependsOnIsStillBuilt() throws Exception {
-        Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compileModules(List.of("""
-                module one.m
-                behavior rate : (n: Int) -> Int
-                behavior x : (n: Int) -> Int depends on rate
-                let x (n, rate) = rate(n)
-                behavior a : (n: Int) -> Int depends on x
-                let a (n, x) = x(n)
-                behavior double : (n: Int) -> Int
-                let double (n) = n + n
-                behavior c = x >-> double
-                """)));
-        classes.put("one.m.RateImpl", Subclasses.compile(classes, "one.m.RateImpl", """
-                package one.m;
-                public final class RateImpl extends $Behavior.Rate {
-                    public Long apply(Long n) { return n * 10; }
-                }
-                """));
-
-        Object c = bound(classes, "one.m.c", "one.m.rate");
-
-        assertEquals(60L, Codecs.apply(c, 3L));
-    }
-
-    /** The same with two inputs, where the stage is the first one and is applied on its own class:
-     *  the one built here, and not a base Java extends. */
+     *  handed what the stage requires, not the stage, so it builds it — and, the stage being the
+     *  first one and taking two inputs, applies it on its own class: the one built here, and not a
+     *  base Java extends. */
     @Test
     void aFirstStageAnotherBehaviorDependsOnIsAppliedOnWhatWasBuilt() throws Exception {
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compileModules(List.of("""

@@ -94,17 +94,6 @@ public final class ConfinedTree {
         }
     }
 
-    /** Whether {@code relative} names a directory below the root. A name refused reads as not one. */
-    public boolean isDirectory(String relative) {
-        try {
-            Path directory = resolve(relative);
-            return Files.readAttributes(directory, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
-                    .isDirectory();
-        } catch (IOException _) {
-            return false;
-        }
-    }
-
     /**
      * What the file {@code relative} holds.
      *

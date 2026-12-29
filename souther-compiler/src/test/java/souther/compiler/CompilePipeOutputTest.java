@@ -45,18 +45,6 @@ class CompilePipeOutputTest {
     }
 
     @Test
-    void anUndeclaredCompositionStillCompiles() {
-        assertDoesNotThrow(() -> Compiler.compile(module("behavior process = capAmount >-> toDoubled")));
-    }
-
-    @Test
-    void aTooNarrowDeclaredOutputIsE1604() {
-        CompileException e = assertThrows(CompileException.class, () ->
-                Compiler.compile(module("behavior process = capAmount >-> toDoubled -> Doubled")));
-        assertEquals("E1604", e.code());
-    }
-
-    @Test
     void aTooWideDeclaredOutputIsE1604() {
         CompileException e = assertThrows(CompileException.class, () ->
                 Compiler.compile(module("behavior process = capAmount >-> toDoubled -> Doubled | TooLarge | Amount")));

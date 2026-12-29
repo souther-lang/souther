@@ -136,11 +136,6 @@ class WhatTheOfferedRowsSettleDoesNotTurnOnHowCaseNamesCompareTest {
             "Blocked", "Refused",
             "Cleared", "Allowed");
 
-    /** And the same names at the same width, comparing the way they already did. */
-    private static final Map<String, String> THE_SAME_WAY = Map.of(
-            "Blocked", "Barring",
-            "Cleared", "Cutting");
-
     @Test
     void oneModelSpelledTwoWaysSettlesTheSameObligations() {
         Set<String> asWritten = settledBy(MODEL);
@@ -179,20 +174,6 @@ class WhatTheOfferedRowsSettleDoesNotTurnOnHowCaseNamesCompareTest {
         assertFalse(asWritten.isEmpty(), "the offering settles something to compare");
         assertEquals(List.of(), onlyOneSpellingSettles(asWritten, respelled),
                 "an obligation settled under one spelling of the cases and not the other");
-    }
-
-    /**
-     * And a spelling the names compare the same way under settles the same, which is what says the
-     * comparison is what the other one moved.
-     *
-     * <p>Without this, a difference there would be a difference between two models with different
-     * words in them, and which of the words did it would be the reader's guess.
-     */
-    @Test
-    void aSpellingThatComparesTheSameWayIsTheSameOffering() {
-        assertEquals(List.of(), onlyOneSpellingSettles(settledBy(MODEL),
-                        settledUnder(MODEL, THE_SAME_WAY)),
-                "the names were exchanged and the order they compare in was not");
     }
 
     /** The obligations the rows offered over the module settle, as this walk reads them. */

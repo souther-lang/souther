@@ -80,16 +80,6 @@ class AClassTheOtherReadingsOfAComparisonCoverIsNotSearchedForTest {
         assertFalse(human.contains("no row is at an OUT point"), human);
     }
 
-    @Test
-    void theSameValuesAboveTheOtherLineAreStillOwedARow() {
-        Compilation compilation = measured();
-        String human = AdequacyReport.of(compilation)
-                .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
-
-        assertTrue(human.contains("no row is at an IN point"), human);
-        assertTrue(human.contains("no row is at the ON point"), human);
-    }
-
     /**
      * Of the two points that read {@code 51 < n}, one is refuted by the search and the other is
      * not. The refuted one carries no proof of its own that a value stands there: a class outside

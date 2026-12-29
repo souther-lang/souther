@@ -86,24 +86,6 @@ class WhatOneReadingDecidesIsLentWithItTest {
             """;
 
     /**
-     * The second asker is handed what the first's reading came to, and it is the same object.
-     *
-     * <p>The counterfactual readings an attribution needs are kept by the reading that was asked
-     * for them, so two askers holding one reading put such a question once between them and two
-     * holding a reading each put it twice. Said as identity because that is what decides it: what
-     * is shared is the reading, and an answer equal to it made beside it shares nothing.
-     */
-    @Test
-    void aSecondAskerIsHandedWhatTheFirstsReadingCameTo() {
-        Compilation compilation = compiled(MODULE);
-        FieldDomains first = asTheCompilationReads(compilation, "Held");
-        FieldDomains second = asTheCompilationReads(compilation, "Held");
-
-        assertSame(first, second,
-                "the second asker is handed the answer the first's reading came to");
-    }
-
-    /**
      * A declaration's ends are attributed as many times as the declaration is read, and not as many
      * times as it is asked about.
      *

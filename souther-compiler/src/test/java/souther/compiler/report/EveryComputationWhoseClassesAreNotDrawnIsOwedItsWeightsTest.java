@@ -65,16 +65,9 @@ class EveryComputationWhoseClassesAreNotDrawnIsOwedItsWeightsTest {
                 | (N { v = 1 }, N { v = 1 }) -> 2
             """;
 
-    /** The positions have no class from the thresholds and the document owes each its weight. */
-    @Test
-    void aPositionWithNoClassOfItsOwnIsOwedItsWeight() {
-        JsonNode partition = partitionOf(ONE_CALL + A_ROW_OFF_EVERY_BORDER);
-        assertTrue(axesPaths(partition).isEmpty(), () -> "no class from the table: " + partition);
-        assertEquals(List.of("a.v", "b.v"), positionsOf(weightsOf(partition)));
-    }
-
-    /** Where nothing was read against the computation the weights are still owed, and the
-     *  document says they are undecided rather than leaving them out. */
+    /** The positions have no class from the thresholds and the document owes each its weight. Where
+     *  nothing was read against the computation they are still owed, and the document says they are
+     *  undecided rather than leaving them out. */
     @Test
     void aComputationNothingWasReadAgainstIsStillOwedItsWeightsAndSaysUndecided() {
         JsonNode partition = partitionOf(ONE_CALL);

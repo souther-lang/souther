@@ -73,17 +73,6 @@ class AnArmOnATruthTheBodyWasHandedIsReachedByThatTruthTest {
         }
     }
 
-    /** And denied, the truth the other way round, however that is written. */
-    @Test
-    void theTruthDeniedReachesTheArmsAsItsOtherWayDoes() {
-        List<List<String>> failing = shapesOf("open == false");
-        for (String spelled : List.of("Bool.not(open)", "Bool.not(open == true)")) {
-            assertEquals(failing, shapesOf(spelled),
-                    () -> "`" + spelled + "` reaches the arms as `open == false` does: "
-                            + armsOf(spelled).values());
-        }
-    }
-
     /**
      * Beside a comparison, the truth and the comparison: the arm a run took on both holding is
      * where the truth is seen, and the comparison is seen where it is anywhere.

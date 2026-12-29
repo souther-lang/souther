@@ -44,14 +44,17 @@ class AStatementOnAPlaceNoRuleReadsWithATermLeavesTheTermItsReachTest {
     private static final String GRADES = """
             data Row = { grade: Int, lowerBound: Int }
             let table: List<Row> = [ Row { grade = 1, lowerBound = 0 },
-                                     Row { grade = 2, lowerBound = 100 },
-                                     Row { grade = 3, lowerBound = 300 } ]
+                                     Row { grade = 2, lowerBound = 100 } ]
             let gradeRowFor (m: Int): Row =
                 List.fold((acc, r) -> if r.lowerBound <= m then r else acc,
                           Row { grade = 0, lowerBound = 0 }, table)
             """;
 
-    private static final String KEPT = "List.filter(r -> r.days >= 17, [a, b, c])";
+    private static final String KEPT = keptOf("a, b, c");
+
+    private static String keptOf(String months) {
+        return "List.filter(r -> r.days >= 17, [" + months + "])";
+    }
 
     /** The places the report says nothing is read of, beside a stop nothing tells
      *  ({@link UnreadBesideItsStops}): an amount has no greatest value, and a total of three may
@@ -90,15 +93,16 @@ class AStatementOnAPlaceNoRuleReadsWithATermLeavesTheTermItsReachTest {
                 + "\n    guard List.sum(List.map(r -> r.amount, p)) >= 100 else No"));
     }
 
-    /** The shape of a grade looked up for the average of the months kept. */
+    /** The shape of a grade looked up for the average of the months kept, of two months and two
+     *  grades: an average of one month or of both, on either side of a bound that is not nought. */
     @Test
     void anAverageOverTheMonthsKeptHeldAgainstATableIsRead() {
-        List<String> unread = unread(PAY + GRADES, "let p = " + KEPT + """
+        List<String> unread = unread(PAY + GRADES, "let p = " + keptOf("a, b") + """
 
                 guard List.length(p) >= 1 else No
                 guard gradeRowFor(Rational.toInt(DOWN, List.sum(List.map(r -> r.amount, p))
                                                        / List.length(p))).grade >= 2 else No""");
-        // An amount has no greatest value, so the total of three under the quotient may pass its
+        // An amount has no greatest value, so the total of two under the quotient may pass its
         // type, and an amount is not shown to reach every value; which months are kept is read.
         assertTrue(unread.stream().allMatch(place -> place.endsWith(".amount")),
                 unread.toString());

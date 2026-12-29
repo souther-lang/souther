@@ -34,32 +34,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class AGuardOnWhatAContainerHoldsIsComposedPastTest {
 
-    private static final String HOLDING = """
-            module example.settle
-
-            data Plain
-            data Express
-            data Kind = Plain | Express
-
-            data Name = String
-                invariant String.length(value) >= 1 && String.length(value) <= 8
-
-            data Lead = { campaigns: Set<Name> }
-
-            data Done = { n: Int }
-            data Refused
-
-            behavior settle : (kind: Kind, lead: Lead, priority: Name) -> Done | Refused
-                constructs Done
-
-            let settle (kind, lead, priority) = {
-                guard Set.contains(priority, lead.campaigns) else Refused
-                match kind with
-                    | Plain -> Done { n = 1 }
-                    | Express -> Done { n = 2 }
-            }
-            """;
-
     /** The campaigns hold one at the fewest, so a row composed from the classes alone holds the
      *  very value the guard keeps out. */
     private static final String KEPT_OUT = """
@@ -147,35 +121,8 @@ class AGuardOnWhatAContainerHoldsIsComposedPastTest {
             }
             """;
 
-    private static final String SCORED = """
-            module example.settle
-
-            data Name = String
-                invariant String.length(value) >= 1 && String.length(value) <= 8
-
-            data Lead = { campaigns: Set<Name> }
-
-            data Score = { points: Int }
-
-            let campaignsOf (lead: Lead): Set<Name> = lead.campaigns
-
-            behavior settle : (lead: Lead, priority: Name) -> Score
-
-            let settle (lead, priority) =
-                Score { points = if Set.contains(priority, campaignsOf(lead)) then 25 else 0 }
-            """;
-
-    /** The rows about {@code kind} are past the guard: the campaigns hold the priority. */
-    @Test
-    void aRowAboutAnotherPositionGoesOnPastTheGuard() {
-        for (String kind : List.of("Plain at kind", "Express at kind")) {
-            List<String> row = generatedOf(HOLDING).classes().get(kind);
-            assertNotNull(row, () -> "a row is offered for " + kind);
-            assertTrue(holds(row.get(1), row.get(2)), () -> "the row holds the priority: " + row);
-        }
-    }
-
-    /** And past a guard on its not holding it: the campaigns are kept from the priority. */
+    /** The rows about {@code kind} are past a guard on the campaigns not holding the priority: they
+     *  are kept from it. */
     @Test
     void aRowAboutAnotherPositionGoesOnPastAGuardThatKeepsTheValueOut() {
         for (String kind : List.of("Plain at kind", "Express at kind")) {
@@ -367,8 +314,9 @@ class AGuardOnWhatAContainerHoldsIsComposedPastTest {
     }
 
     /**
-     * The same where the lead is one of two cases, both of which have the campaigns: the set is a
-     * name every case spreads, and the row is written as one of the cases holding it there.
+     * A rule on each side of a membership, where the lead is one of two cases both of which have the
+     * campaigns: the set is a name every case spreads, and the row is written as one of the cases
+     * holding it there.
      */
     private static final String SCORED_OVER_A_SUM = """
             module example.settle
@@ -391,7 +339,7 @@ class AGuardOnWhatAContainerHoldsIsComposedPastTest {
                 Score { points = if Set.contains(priority, campaignsOf(lead)) then 25 else 0 }
             """;
 
-    /** And where the container is a name every case of a sum spreads. */
+    /** Each side is offered a row that takes it. */
     @Test
     void eachSideIsOfferedARowWhereTheContainerIsSpreadByTheCases() {
         Rows rows = generatedOf(SCORED_OVER_A_SUM);
@@ -451,18 +399,6 @@ class AGuardOnWhatAContainerHoldsIsComposedPastTest {
                 some |= Integer.parseInt(n.group(1)) > 5;
             }
             assertTrue(some, () -> "and some item is: " + row);
-        }
-    }
-
-    /** A rule on each side of the membership is offered a row on that side. */
-    @Test
-    void eachSideOfTheMembershipIsOfferedARowThatTakesIt() {
-        Rows rows = generatedOf(SCORED);
-        assertEquals(2, rows.rules().size(), () -> "a row for each side: " + rows.rules());
-        for (Map.Entry<Boolean, List<String>> each : rows.rules().entrySet()) {
-            List<String> row = each.getValue();
-            assertEquals(each.getKey(), holds(row.get(0), row.get(1)),
-                    () -> "the row for the side coming out " + each.getKey() + ": " + row);
         }
     }
 

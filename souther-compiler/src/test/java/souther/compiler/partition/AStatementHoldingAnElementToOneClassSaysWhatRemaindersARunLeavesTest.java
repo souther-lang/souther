@@ -85,18 +85,8 @@ class AStatementHoldingAnElementToOneClassSaysWhatRemaindersARunLeavesTest {
     }
 
     @Test
-    void whereTheInputLeavesTheRemainderTheStatementsDoTheWayIsOpen() {
-        assertOpen(way(List.of(turn(N, 5), sunday(N, 7)), inputLeaves(7, 6)));
-    }
-
-    @Test
     void whicheverOrderTheCaseSaysThemInTheyAreReadTogether() {
         assertClosed(way(List.of(sunday(N, 7), turn(N, 5)), inputLeaves(7, 1)));
-    }
-
-    @Test
-    void withoutAClassTheElementIsNotPutAnywhere() {
-        assertOpen(way(List.of(sunday(N, 7)), inputLeaves(7, 1)));
     }
 
     /** A class stated on the way and not by the case may be of the binding at another

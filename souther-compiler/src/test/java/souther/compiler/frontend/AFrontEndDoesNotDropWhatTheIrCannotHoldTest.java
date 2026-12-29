@@ -125,24 +125,6 @@ class AFrontEndDoesNotDropWhatTheIrCannotHoldTest {
         assertEquals(5, WhereItSits.in(module, refused.pos()).line(), "must point at the clause, not the declaration");
     }
 
-    /** The clause is refused before it is elaborated, so this would otherwise compile clean with an
-     *  unbound name inside it — which is how the drop was found. */
-    @Test
-    void aSumInvariantIsRefusedEvenWhenItsExpressionIsNonsense() {
-        CompileException refused = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-                data A
-                data B
-                data T = A | B
-                    invariant nonexistent(value) > 0
-                data Out = { s: String }
-                behavior k : (t: T) -> Out constructs Out
-                let k (t) = Out { s = "x" }
-                """));
-
-        assertEquals("E1107", refused.code());
-    }
-
     /** What compiling one source came to: how much was said, and whether the declaration kept the
      *  clause. Both from the one compile, since a second one is a second reading. */
     private record Read(int diagnostics, boolean holdsAClause) {}

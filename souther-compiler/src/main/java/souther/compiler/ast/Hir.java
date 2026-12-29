@@ -150,22 +150,6 @@ public interface Hir {
             return written.canonical();
         }
 
-        /**
-         * Where the author wrote this name, or null where the author wrote no name at all.
-         *
-         * <p>Not the same as {@link #pos()}, which is the form the binding came from: a {@code let}
-         * statement starts at its keyword, a lambda's parameters share the lambda's start, and a
-         * name a desugaring invented — the parameter {@code .field} becomes, the value a
-         * {@code match} is held in — is written nowhere and only anchored somewhere.
-         *
-         * <p>A reader asking what is under a cursor has this and nothing else to compare against.
-         * Anchoring one of those invented names at a form the author did write would put it under a
-         * cursor on that form, and rename would then rewrite the source with a name no one can see.
-         */
-        public SourcePos namePos() {
-            return written.authored() ? written.pos() : null;
-        }
-
         /** The binding, for a reader that is asking which one this is. */
         public BindingId id() {
             return binding;
@@ -1270,11 +1254,6 @@ public interface Hir {
             return declaredIn() != null && declaredIn().equals(module);
         }
 
-        /** Where the name is written, or null where nobody wrote it. */
-        default SourcePos namePos() {
-            return written().authored() ? written().pos() : null;
-        }
-
         @Override
         SourcePos pos();
     }
@@ -1318,11 +1297,6 @@ public interface Hir {
      */
     record InvariantClause(Optional<String> name, Expr expr, SourcePos pos, Region region)
             implements Written {
-
-        /** A clause no name was written for. */
-        public static InvariantClause unnamed(Expr expr) {
-            return new InvariantClause(Optional.empty(), expr, expr.pos(), expr.region());
-        }
 
         /** The same clause over a rewritten expression — what a stage that rewrites expressions
          * produces, so a rewrite never drops the name the rest of the compiler classifies by, nor
@@ -1418,12 +1392,6 @@ public interface Hir {
             return written == null ? anchor : written.pos();
         }
 
-        /** A tuple type is the nameless form; a named ref that also carries {@code tupleElems}
-         *  (a {@code Map} carrying its key) is not a tuple. */
-        public boolean isTuple() {
-            return written == null && tupleElems != null;
-        }
-
         /** The type this stands for. */
         public Type denotes() {
             return type;
@@ -1459,12 +1427,7 @@ public interface Hir {
     /** One field an object decoder reads: the key it is found under, how the value there is read,
      *  and the name the construction below refers to it by. Built by {@code Deriver}; no source
      *  writes one. */
-    record Bind(Binder binder, String key, DecRef ref, SourcePos pos) implements Hir {
-
-        public String name() {
-            return binder.name();
-        }
-    }
+    record Bind(Binder binder, String key, DecRef ref, SourcePos pos) implements Hir {}
 
     /** The decoder referenced by a bind: a primitive, another data's {@code .decoder}, or a list. */
     sealed interface DecRef extends Hir permits DecRef.Bare, OptionDecRef {
@@ -1682,15 +1645,6 @@ public interface Hir {
         public Block(List<Binder> params, Expr body, souther.compiler.types.RuleOrigin rule,
                      SourceReferenceOrigin expandedFrom, SourcePos pos, Region region) {
             this(params, body, rule, expandedFrom, null, pos, region);
-        }
-
-        /** How the parameters were written, in order. */
-        public List<String> paramNames() {
-            List<String> names = new ArrayList<>();
-            for (Binder p : params) {
-                names.add(p.name());
-            }
-            return names;
         }
     }
 
@@ -1931,34 +1885,7 @@ public interface Hir {
                      BindingOwner application,
                      ExpansionSite at, List<Bound> bound, List<Given> given,
                      RetType declaredReturn, Expr body, SourcePos pos, Region region)
-            implements Expr {
-
-        /**
-         * The same expansion as the nested bindings it writes — for a reader whose question is only
-         * about what flows where.
-         *
-         * <p>Not every reader is asking about the signature. What an invariant may be discharged
-         * from is a question about which value reached which position, and to that reader an
-         * expansion is a name bound to an argument and a body reading it, exactly as a {@code let}
-         * the author wrote is. Reading it as one keeps those readers saying about a call what they
-         * say about the code it stands for.
-         */
-        public Expr asBindings() {
-            Expr out = body;
-            for (int i = bound.size() - 1; i >= 0; i--) {
-                Bound b = bound.get(i);
-                out = new LetIn(b.binder(), b.value(), b.declaredType(), out, pos, region);
-            }
-            return out;
-        }
-    }
-
-    /** {@code e} with every expansion in it read as the bindings it writes ({@link
-     * Expansion#asBindings}), at every depth. */
-    public static Expr asBindings(Expr e) {
-        Expr through = e instanceof Expansion ex ? ex.asBindings() : e;
-        return mapChildren(through, Hir::asBindings, name -> name);
-    }
+            implements Expr {}
 
     /** A value argument. It becomes a binding, so the body reads a name rather than the argument's
      * text, and the callee's declared type for it comes along. {@code argument} is which argument
@@ -2162,13 +2089,7 @@ public interface Hir {
      * verifies every opened layer is a newtype and that each name matches the layer it opens.
      */
     record Case(List<Name> caseTypes, Binder binding, Expr body, List<Name> unwrapAsserts,
-                SourcePos pos) implements Hir {
-
-        /** How the binding was written, or null where the arm binds nothing. */
-        public String bindingName() {
-            return binding == null ? null : binding.name();
-        }
-    }
+                SourcePos pos) implements Hir {}
 
     /**
      * {@code TypeName { ..src, field: expr, ... }} used as an expression (construction in a behavior).

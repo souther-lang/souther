@@ -168,11 +168,6 @@ public final class SourceLayout implements LaidOutText {
         return source;
     }
 
-    /** Which text this is the layout of. */
-    public Placement read() {
-        return read;
-    }
-
     /**
      * Offsets into this text as lines and columns, and back.
      *

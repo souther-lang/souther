@@ -102,16 +102,6 @@ class AMeasureIsHeldUnderThePositionItMeasuresTest {
                 "and what a report says about it comes from the position");
     }
 
-    /** While the location the rules do divide holds the measure they made of it. */
-    @Test
-    void aLocationTheRulesDivideHoldsTheMeasureOfIt() {
-        PositionMeasurements n = at("slot.n");
-
-        assertEquals(List.of("gate/slot.n"),
-                n.axes().stream().map(each -> each.id().toString()).toList());
-        assertTrue(n.hasMeasures());
-    }
-
     /**
      * Three questions about one location, and no two of them are the same question.
      *

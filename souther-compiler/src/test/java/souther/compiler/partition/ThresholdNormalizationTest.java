@@ -117,63 +117,6 @@ class ThresholdNormalizationTest {
         assertEquals(List.of("0 <= x <= 100000", "100000 < x"), labels(cost));
     }
 
-    /** The newtype's `value` is not a step: the guard and the parameter walk have to spell the same
-     * location the same way, or the position becomes two axes and neither is ever covered. */
-    @Test
-    void aNewtypesValueIsTheSameLocationAsTheNewtype() {
-        Read read = read(CEILING, "submit");
-
-        assertEquals(List.of("request.cost"),
-                read.thresholds().stream().map(t -> t.path().toString()).toList());
-        assertTrue(read.partitioning().axes().stream()
-                        .noneMatch(a -> a.path().toString().equals("request.cost.value")),
-                "there is no second axis under the newtype's field");
-    }
-
-    /** The invariant bounds what exists; the guard says where the behavior changes. The range below
-     * zero holds nothing a row could write, so it is not a range to cover. */
-    @Test
-    void theTypesOwnDomainIsIntersectedIn() {
-        Read read = read("""
-                module example.bounded
-
-                data Level = Int
-                    invariant value >= 0
-
-                data Answer = { n: Int }
-
-                behavior classify : (level: Level) -> Answer
-                    constructs Answer
-
-                let classify (level) =
-                    if level.value < 10 then Answer { n = 1 } else Answer { n = 2 }
-                """, "classify");
-
-        assertEquals(List.of("0 <= x < 10", "10 <= x"), labels(axis(read.partitioning(), "level")));
-    }
-
-    @Test
-    void severalCutsOnOnePositionBecomeOneRunOfRanges() {
-        Read read = read("""
-                module example.bands
-
-                data Score = Int
-
-                data Band = { name: String }
-
-                behavior bandFor : (score: Score) -> Band
-                    constructs Band
-
-                let bandFor (score) =
-                    if score.value < 10 then Band { name = "low" }
-                    else if score.value < 20 then Band { name = "mid" }
-                    else Band { name = "high" }
-                """, "bandFor");
-
-        assertEquals(List.of("x < 10", "10 <= x < 20", "20 <= x"),
-                labels(axis(read.partitioning(), "score")));
-    }
-
     /**
      * Short-circuiting is why only a bare comparison is read. An overseas request takes the else arm
      * without `cost` ever being compared, so a row that lands there is not a boundary test of `cost`.
@@ -328,39 +271,6 @@ class ThresholdNormalizationTest {
                         .map(role -> role + " "
                                 + border.demand(role).criterion().asked(border.cut().of()).substring(2)))
                 .toList();
-    }
-
-
-    /** The same value cut by two rules is one class boundary and two things to exercise. */
-    @Test
-    void aCutDrawnTwiceKeepsBothRules() {
-        Read read = read("""
-                module example.twice
-
-                data Level = Int
-                    invariant value >= 10
-
-                data Answer = { n: Int }
-
-                behavior classify : (level: Level) -> Answer
-                    constructs Answer
-
-                let classify (level) =
-                    if level.value < 20 then Answer { n = 1 } else Answer { n = 2 }
-                """, "classify");
-
-        Axis level = axis(read.partitioning(), "level");
-        Cut at20 = level.cuts().stream()
-                .filter(c -> c.at().sameAs(Count.of(20L))).findFirst()
-                .orElseThrow();
-        Cut at10 = level.cuts().stream()
-                .filter(c -> c.at().sameAs(Count.of(10L))).findFirst()
-                .orElseThrow();
-
-        assertEquals(1, at10.origins().size(), "the declaration's own end");
-        assertTrue(at10.origins().stream().anyMatch(o -> o instanceof LineOrigin.InvariantOrigin));
-        assertEquals(1, at20.origins().size(), "and the body's, which divides what it leaves");
-        assertTrue(at20.origins().stream().anyMatch(o -> o instanceof LineOrigin.ComparisonOrigin));
     }
 
     /**

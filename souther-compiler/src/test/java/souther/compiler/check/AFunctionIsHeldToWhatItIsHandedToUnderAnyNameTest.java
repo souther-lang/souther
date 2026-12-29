@@ -411,10 +411,14 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
     }
 
     /** A function given what it answers takes a type that would have to hold itself where it answers
-     *  a list of what it takes, and there is none. */
+     *  a list of what it takes, and there is none. One that puts what stands at one position inside
+     *  another takes more at each use too, and what it takes is a type however many uses that takes
+     *  to be known. */
     @Test
     void aFunctionWhoseTypeWouldHoldItselfIsRefused() {
         Map<String, List<String>> rows = new LinkedHashMap<>();
+        rows.put("{ let g = p -> { let (x, y, z) = p; ([ y ], [ z ], []) }; "
+                + "let (a, b, c) = g(g(g(([], [], [])))); List.length(c) }", List.of());
         for (String f : List.of("x -> [ x ]", "if n > 0 then x -> [ x ] else x -> [ x ]")) {
             rows.put("{ let f = " + f + "; List.length(f(f([]))) }", List.of("E1807"));
             rows.put("{ let f = " + f + "; let g = y -> [ y ]; "
@@ -422,17 +426,6 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
             rows.put("{ let f = " + f + "; let g = y -> [ y ]; let h = z -> [ z ]; "
                     + "List.length(h(g(f([])))) }", List.of());
         }
-
-        assertEquals(rows, said(rows, "", ""));
-    }
-
-    /** One that puts what stands at one position inside another takes more at each use, and what it
-     *  takes is a type however many uses that takes to be known. */
-    @Test
-    void aFunctionFillingOnePositionFromAnotherTakesWhatThatComesTo() {
-        Map<String, List<String>> rows = new LinkedHashMap<>();
-        rows.put("{ let g = p -> { let (x, y, z) = p; ([ y ], [ z ], []) }; "
-                + "let (a, b, c) = g(g(g(([], [], [])))); List.length(c) }", List.of());
 
         assertEquals(rows, said(rows, "", ""));
     }

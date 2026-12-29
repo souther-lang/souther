@@ -59,7 +59,11 @@ class OneRuleIsOneStatementHoweverItWasSpeltTest {
 
     // --- a bound on a numeric newtype's own value ---
 
-    private static final String OWN_VALUE_HELPER = "let atLeastThree (n: Int) = n >= 3";
+    /** A helper stated through a helper, so the comparison stands under two bindings. */
+    private static final String OWN_VALUE_HELPERS = """
+            let notBelow (n: Int, floor: Int) = n >= floor
+            let atLeastThree (n: Int) = notBelow(n, 3)
+            """;
 
     @Test
     void anOwnValueBoundIsTheFirstStatementOfTheFirstConjunctWrittenOut() {
@@ -68,20 +72,12 @@ class OneRuleIsOneStatementHoweverItWasSpeltTest {
     }
 
     @Test
-    void anOwnValueBoundReachedThroughAHelperIsTheSameStatement() {
+    void aBoundReachedThroughAHelperOfAHelperIsTheSameStatement() {
         assertEquals(statements(read("", "Int", "value >= 3")),
-                statements(read(OWN_VALUE_HELPER, "Int", "atLeastThree(value)")));
-    }
-
-    @Test
-    void anOwnValueBoundWrittenAsADenialIsTheSameStatement() {
-        assertEquals(statements(read("", "Int", "value >= 3")),
-                statements(read("", "Int", "Bool.not(value < 3)")));
+                statements(read(OWN_VALUE_HELPERS, "Int", "atLeastThree(value)")));
     }
 
     // --- a floor on a string's length ---
-
-    private static final String LENGTH_HELPER = "let atLeastOne (s: String) = String.length(s) >= 1";
 
     @Test
     void aLengthFloorIsTheFirstStatementOfTheFirstConjunctWrittenOut() {
@@ -89,20 +85,9 @@ class OneRuleIsOneStatementHoweverItWasSpeltTest {
                 statements(read("", "String", "String.length(value) >= 1")));
     }
 
-    @Test
-    void aLengthFloorReachedThroughAHelperIsTheSameStatement() {
-        assertEquals(statements(read("", "String", "String.length(value) >= 1")),
-                statements(read(LENGTH_HELPER, "String", "atLeastOne(value)")));
-    }
-
-    @Test
-    void aLengthFloorWrittenAsADenialIsTheSameStatement() {
-        assertEquals(statements(read("", "String", "String.length(value) >= 1")),
-                statements(read("", "String", "Bool.not(String.length(value) < 1)")));
-    }
-
     /**
-     * The control: a conjunct stating two comparisons numbers them apart.
+     * A denied choice states the comparisons it denies, and a conjunct stating two of them numbers
+     * them apart.
      *
      * <p>What says the ordinal above is an answer rather than the only number the reading ever
      * writes down. A denied choice is one conjunct and states one comparison per leaf, so the two

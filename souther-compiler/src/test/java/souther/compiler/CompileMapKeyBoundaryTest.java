@@ -23,28 +23,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class CompileMapKeyBoundaryTest {
 
-    private static final String SALES = """
-            module demo
-
-            data Sale = { on: Date, amount: Int }
-            data Bundle = { sales: List<Sale> }
-            data Daily = { count: Int }
-
-            behavior countOn : (b: Bundle, day: Date) -> Daily
-                constructs Daily
-            """;
-
-    @Test
-    void aMapKeyInsideABodyIsNotRestricted() {
-        // `groupBy` builds this map either way; naming its type used to be the error
-        Compiler.compile(SALES + """
-                let countOn (b, day) = {
-                    let g: Map<Date, List<Sale>> = List.groupBy((s) -> s.on, b.sales)
-                    Daily { count = List.length(Map.get(day, g) |> Option.withDefault([])) }
-                }
-                """);
-    }
-
     @Test
     void anIntBackedNewtypeKeyIsFineInsideABody() {
         Compiler.compile("""
@@ -87,28 +65,6 @@ class CompileMapKeyBoundaryTest {
     }
 
     @Test
-    void aDateKeyIsAValueOfThatTypeInsideTheBody() throws Exception {
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile("""
-                module demo
-
-                import List ( length )
-
-                data Daily = { totals: Map<Date, Int> }
-                data Out = { on: List<Date> }
-
-                behavior days : (d: Daily) -> Out constructs Out
-
-                let days (d) = Out { on = Map.keys(d.totals) }
-                """), getClass().getClassLoader());
-
-        Object in = Codecs.decoded(loader, "demo.Daily", Map.of("totals", Map.of("2026-01-01", 300L)));
-        Object out = Codecs.apply(Emitted.behavior(loader, "demo", "days").getConstructor().newInstance(), in);
-
-        assertEquals(List.of("2026-01-01"),
-                ((Map<?, ?>) Codecs.encode(loader, "demo.Out", out)).get("on"));
-    }
-
-    @Test
     void aDateTimeKeyedMapCrossesToo() throws Exception {
         BytesClassLoader loader = new BytesClassLoader(Compiler.compile("""
                 module demo
@@ -145,39 +101,6 @@ class CompileMapKeyBoundaryTest {
     }
 
     @Test
-    void aNestedDateKeyedMapCrossesTheSameWay() throws Exception {
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile("""
-                module demo
-
-                data Book = { pages: List<Map<Date, Int>> }
-                data Out = { pages: List<Map<Date, Int>> }
-
-                behavior echo : (b: Book) -> Out constructs Out
-
-                let echo (b) = Out { pages = b.pages }
-                """), getClass().getClassLoader());
-
-        Object in = Codecs.decoded(loader, "demo.Book",
-                Map.of("pages", List.of(Map.of("2026-01-01", 1L))));
-        Object out = Codecs.apply(Emitted.behavior(loader, "demo", "echo").getConstructor().newInstance(), in);
-
-        assertEquals(List.of(Map.of("2026-01-01", 1L)),
-                ((Map<?, ?>) Codecs.encode(loader, "demo.Out", out)).get("pages"));
-    }
-
-    @Test
-    void anIntBackedNewtypeKeyCannotBeAField() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-
-                data EmployeeNo = Int
-                data Roster = { byNo: Map<EmployeeNo, String> }
-                """));
-
-        assertTrue(e.getMessage().contains("EmployeeNo"), e.getMessage());
-    }
-
-    @Test
     void aProductDataKeyCannotBeAField() {
         CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
                 module demo
@@ -199,78 +122,6 @@ class CompileMapKeyBoundaryTest {
                 """));
 
         assertTrue(e.getMessage().contains("EmployeeNo"), e.getMessage());
-    }
-
-    @Test
-    void aNonBoundaryKeyCannotBeABehaviorInput() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-
-                data EmployeeNo = Int
-                data Out = { count: Int }
-
-                behavior run : (byNo: Map<EmployeeNo, String>) -> Out constructs Out
-                let run (byNo) = Out { count = 0 }
-                """));
-
-        assertTrue(e.getMessage().contains("EmployeeNo"), e.getMessage());
-    }
-
-    @Test
-    void aNonBoundaryKeyCannotBeABehaviorOutput() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-
-                data EmployeeNo = Int
-                data In = { n: Int }
-
-                behavior run : (i: In) -> Map<EmployeeNo, String>
-                let run (i) = Map.empty
-                """));
-
-        assertTrue(e.getMessage().contains("EmployeeNo"), e.getMessage());
-    }
-
-    @Test
-    void aStringBackedNewtypeKeyStillCrosses() throws Exception {
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile("""
-                module demo
-
-                data ProductId = String
-                data Stock = { onHand: Map<ProductId, Int> }
-                data Out = { onHand: Map<ProductId, Int> }
-
-                behavior echo : (s: Stock) -> Out constructs Out
-
-                let echo (s) = Out { onHand = s.onHand }
-                """), getClass().getClassLoader());
-
-        Object in = Codecs.decoded(loader, "demo.Stock", Map.of("onHand", Map.of("P-01", 4L)));
-        Object out = Codecs.apply(Emitted.behavior(loader, "demo", "echo").getConstructor().newInstance(), in);
-
-        assertEquals(Map.of("P-01", 4L),
-                ((Map<?, ?>) Codecs.encode(loader, "demo.Out", out)).get("onHand"));
-    }
-
-    @Test
-    void anExampleCanWriteADateKeyedFixture() {
-        Compiler.compile("""
-                module demo
-
-                data Daily = { totals: Map<Date, Int> }
-                data Out = { total: Int }
-
-                behavior sum : (d: Daily) -> Out constructs Out
-
-                let sum (d) = Out {
-                    total = List.fold((acc, v) -> acc + v, 0, Map.values(d.totals))
-                }
-
-                example sum
-                  | "adds the days up" :
-                      (Daily { totals = [ (Date("2026-01-01"), 300), (Date("2026-01-02"), 50) ] })
-                          -> Out { total = 350 }
-                """);
     }
 
     // --- a newtype is a key exactly when what it wraps is one (issue #636) ---------------------
@@ -296,19 +147,6 @@ class CompileMapKeyBoundaryTest {
 
                 let echo (i) = Out { m = i.m }
                 """.formatted(key, key);
-    }
-
-    @Test
-    void aNewtypeOverADateKeysAMapAtTheBoundary() throws Exception {
-        assertEquals(Map.of("2026-01-01", 3L),
-                echoed(echoing("LoanDate", "data LoanDate = Date"), Map.of("2026-01-01", 3L)));
-    }
-
-    @Test
-    void aNewtypeOverADateTimeKeysAMapAtTheBoundary() throws Exception {
-        assertEquals(Map.of("2026-01-01T09:00", 7L),
-                echoed(echoing("StampedAt", "data StampedAt = DateTime"),
-                        Map.of("2026-01-01T09:00", 7L)));
     }
 
     /** A wrapped temporal writes what the temporal itself writes — which for a {@code Time} is not

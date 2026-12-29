@@ -214,17 +214,11 @@ public record Band(BandEnd lower, BandEnd upper) {
      * whole numbers and on the decimals alike, while the value it starts at exists only on the
      * first. One spelling, so that the class a report counts and the point a border owes inside it
      * are visibly the same run.
-     */
-    public String written(BorderQuantity of) {
-        return written(of, null);
-    }
-
-    /**
-     * The same, without one value of it.
      *
-     * <p>Which is what a point away from a border asks for: the run, less the value against the
-     * line. Said as the run alone, a reader is told to write a row anywhere up to a hundred when a
-     * hundred is the one value that will not do.
+     * <p>Without the one value {@code except}, or whole where that is null. The run less the value
+     * against the line is what a point away from a border asks for: said as the run alone, a reader
+     * is told to write a row anywhere up to a hundred when a hundred is the one value that will not
+     * do.
      */
     public String written(BorderQuantity of, Level except) {
         return written(of, except, of::left);

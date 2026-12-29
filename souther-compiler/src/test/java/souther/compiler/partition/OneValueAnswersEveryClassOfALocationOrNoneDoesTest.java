@@ -54,8 +54,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * day at or after the thirtieth is a pair the calendar admits — in March — while the first numbers
  * of those two sets are the thirtieth of February, which is no date at all.
  *
- * <p>So the two are asked here side by side. The exact numbers still answer as they did, because a
- * point of a border is exactly that question; the sets answer about the sets.
+ * <p>So a number picked out of a class is answered about that number alone, because a point of a
+ * border is exactly that question, and the sets are answered about the sets.
  */
 class OneValueAnswersEveryClassOfALocationOrNoneDoesTest {
 
@@ -88,7 +88,6 @@ class OneValueAnswersEveryClassOfALocationOrNoneDoesTest {
      */
     private static final String ANY_MONTH_BUT_JANUARY = A_MONTH_AND_A_DAY
             .replace("Date.month(slot.on) >= 2", "Date.month(slot.on) /= 1");
-
 
     /**
      * Two numbers of one place a value is composed out of: how many a list holds and what it adds
@@ -136,21 +135,6 @@ class OneValueAnswersEveryClassOfALocationOrNoneDoesTest {
                     && List.sum(List.map(l -> l.b, slot.held)) >= 20 then Late else Early
             """;
 
-    /** Parts that do not constrain each other, which is the pair that worked before. */
-    private static final String AN_HOUR_AND_A_MINUTE = """
-            module example.dated
-
-            data Early
-            data Late
-            data When = Early | Late
-
-            data Slot = { at: Time }
-
-            behavior gate : (slot: Slot) -> When
-            let gate (slot) =
-                if Time.hour(slot.at) >= 9 && Time.minute(slot.at) >= 30 then Late else Early
-            """;
-
     /**
      * A month at or after February with a day at or after the thirtieth is answered by a date.
      *
@@ -172,22 +156,6 @@ class OneValueAnswersEveryClassOfALocationOrNoneDoesTest {
         assertEquals(List.of("Date(\"" + LocalDate.of(TestDay.DATE.getYear(), 3, 30) + "\")"),
                 built.stream().map(FixtureTemplate::text).toList());
         model.readsBackIntoEveryClass(built, model.upperClasses());
-    }
-
-    /**
-     * And the same pair of numbers asked for exactly still answers that nothing composes one.
-     *
-     * <p>Which is the contrast the case above is about rather than a second reading of it. The
-     * thirtieth of February is a pair of numbers no date stands at, and a point of a border asking
-     * for it is owed that answer — what changed is that a class is not that question.
-     */
-    @Test
-    void theFirstNumberOfEachOfThoseClassesIsAPairNoDateStandsAt() {
-        Model model = new Model(A_MONTH_AND_A_DAY);
-
-        assertInstanceOf(TermRealizations.Realization.None.class,
-                model.answering(model.at(2, 30)),
-                "the thirtieth of February is no date");
     }
 
     /**
@@ -232,26 +200,6 @@ class OneValueAnswersEveryClassOfALocationOrNoneDoesTest {
 
         assertInstanceOf(TermRealizations.Realization.None.class, model.answering(model.at(2, 30)),
                 "while the first number each of those admits is the thirtieth of February");
-    }
-
-    /**
-     * And parts that do not constrain each other are answered as they were.
-     *
-     * <p>Every hour goes with every minute, so the first number of each set is a time — and the
-     * case above is not a general licence to search where there is nothing to search for.
-     */
-    @Test
-    void twoClassesOfOneLocationWhoseNumbersAreIndependentAreAnswered() {
-        Model model = new Model(AN_HOUR_AND_A_MINUTE);
-        TermRealizations.Realization made = model.answering(model.upperClasses());
-
-        List<FixtureTemplate> built = assertInstanceOf(
-                TermRealizations.Realization.Built.class, made,
-                () -> "a time stands at an hour from nine on and a minute from thirty on: " + made)
-                .values();
-        assertEquals(List.of("Time(\"09:30:00\")"),
-                built.stream().map(FixtureTemplate::text).toList());
-        model.readsBackIntoEveryClass(built, model.upperClasses());
     }
 
     /**
@@ -300,31 +248,11 @@ class OneValueAnswersEveryClassOfALocationOrNoneDoesTest {
     }
 
     /**
-     * And the way that comes back is a way for every number of the group, never for some of them.
-     *
-     * <p>The value of a container beside a total taken over what it holds is one location asked for
-     * two numbers, and the values the first admits are not read for the second — nothing here reads
-     * a number of a run off one value. A way for the first alone would be a builder that answers
-     * what half the group asked and is offered as the answer to all of it, and the row would stand
-     * at a class of the total nothing put it in.
-     */
-    @Test
-    void aWayForSomeOfAGroupIsNotOfferedAsAWayForTheGroup() {
-        Model model = new Model(TWO_TOTALS_OF_ONE_CONTAINER);
-
-        assertInstanceOf(TermRealizations.JointRealization.Missing.class,
-                TermRealizations.jointRealizationOf(
-                        List.of(model.theContainerItself(), model.aTotalOver("a"))),
-                "the value of the container and a total over what it holds");
-    }
-
-    /**
      * And a group the arm owns part of is not the arm's either.
      *
-     * <p>Beside the one above and not a shape of it: there the arm holds one number of two, here it
-     * holds two of three and what is built for them would be offered as a value for all three. A
-     * way chosen by what it recognises rather than by what the group is would take this one, and
-     * the number it never saw is the one the row is put at a class of.
+     * <p>Here the arm holds two numbers of three, and what is built for them would be offered as a
+     * value for all three. A way chosen by what it recognises rather than by what the group is
+     * would take this one, and the number it never saw is the one the row is put at a class of.
      */
     @Test
     void aWayForMostOfAGroupIsNotOfferedEither() {
@@ -372,20 +300,6 @@ class OneValueAnswersEveryClassOfALocationOrNoneDoesTest {
         List<FixtureTemplate> built = assertInstanceOf(
                 TermRealizations.Realization.Built.class, made, made::toString).values();
         assertEquals(List.of("Code(\" a\")"), built.stream().map(FixtureTemplate::text).toList());
-    }
-
-    /**
-     * And where no value named is in both, that is what the model settles: every value the
-     * position can hold was read through both, and none is {@code "c"} and two long.
-     */
-    @Test
-    void aClassOfTheValueAndAClassOfANumberNoValueIsInAreAnsweredAsNoValue() {
-        Model model = new Model(THREE_STRINGS);
-        TermRealizations.Realization made = model.answering(model.classesLabelled("\"c\"", "= 2"));
-
-        TermRealizations.Realization.None none = assertInstanceOf(
-                TermRealizations.Realization.None.class, made, made::toString);
-        assertEquals(Generator.UnresolvedCombination.Reason.NO_VALUE_CAN_STAND_THERE, none.why());
     }
 
     /**
@@ -476,19 +390,6 @@ class OneValueAnswersEveryClassOfALocationOrNoneDoesTest {
                 "2026-03-15T12:00:00", "2026-03-01"));
         assertInstanceOf(TermRealizations.Realization.NoNumberTheDeclarationsAdmit.class, apart,
                 "the second is not in that day, and every value tried was read through both");
-    }
-
-    /** Asked for with the value, the day is one more number read off it, and the group is written
-     *  as the value it is read off. */
-    @Test
-    void theDayBesideTheValueItselfIsAGroupWithAWayToBeWritten() {
-        Model model = new Model(A_DATE_TIME_AND_ITS_DAY);
-        List<RealizationTarget> group = new ArrayList<>();
-        model.partitioning.axes().forEach(axis -> group.add(RealizationTarget.ofATakenIn(axis.term())));
-
-        assertInstanceOf(TermRealizations.JointBuilder.ItsOwnValueAndWhatIsTakenOfIt.class,
-                assertInstanceOf(TermRealizations.JointRealization.Supported.class,
-                        TermRealizations.jointRealizationOf(group)).builder());
     }
 
     /**

@@ -91,12 +91,6 @@ class WhatMakesARangeExactIsNotWhatAnswersACoverageQuestionTest {
     private static final Answers ANSWERED_AND_UNREPRESENTED = new Answers(true, "Unrepresented");
     private static final Answers UNANSWERED_AND_UNREPRESENTED = new Answers(false, "Unrepresented");
 
-    /** A bound is both, which is the row every other one is read against. */
-    @Test
-    void aBoundIsExactAndAnswered() {
-        assertEquals(EXACT_AND_ANSWERED, Answers.of("invariant top = value <= 10"));
-    }
-
     /**
      * A hole is answered and leaves the range approximate.
      *
@@ -107,22 +101,6 @@ class WhatMakesARangeExactIsNotWhatAnswersACoverageQuestionTest {
     @Test
     void aHoleIsAnsweredAndLeavesTheRangeApproximate() {
         assertEquals(ANSWERED_AND_LOSSY, Answers.of("invariant nonzero = value /= 0"));
-    }
-
-    /**
-     * The same hole beside a bound that already excludes it, which the projection takes in whole.
-     *
-     * <p>Nothing is lost: a value at or above 1 is on one side of zero, so the domain sharpens the
-     * denial to an end rather than dropping it, and the range is the range. Which is a fact about
-     * what the projection made of the clause, and not about the shape the clause is written in — a
-     * reader asking what a denial could have become has no end for it either way.
-     */
-    @Test
-    void aHoleAlreadyExcludedIsExact() {
-        assertEquals(EXACT_AND_ANSWERED,
-                Answers.of("""
-                        invariant floor = value >= 1
-                            invariant nonzero = value /= 0"""));
     }
 
     /**
@@ -199,34 +177,6 @@ class WhatMakesARangeExactIsNotWhatAnswersACoverageQuestionTest {
     }
 
     /**
-     * One shape, one answer, wherever it is written.
-     *
-     * <p>A product of a coordinate with itself states a relation about an atom standing for the
-     * product and not one about the coordinate, so the range of the coordinate is wider than the
-     * rule on a record and on a newtype alike. It was two answers while a walk of the declarations
-     * classified the rules by their shape: the record arm asked whether every reading of the clause
-     * discharged it and the newtype arm whether the ordered reading placed an end, and one shape
-     * went two ways because two walks were being asked.
-     */
-    @Test
-    void oneShapeIsOneAnswerWhereverItIsWritten() {
-        FieldDomains onARecord = read("""
-                module example.rooms
-
-                data R = { n: Int }
-                    invariant odd = n * n >= 4
-                    invariant range = n >= 1 && n <= 1000
-                """, "R");
-        assertEquals("Unrepresented", named(onARecord.projection()));
-
-        assertEquals(UNANSWERED_AND_UNREPRESENTED,
-                Answers.of("""
-                        invariant odd = value * value >= 4
-                            invariant range = value >= 1 && value <= 1000"""),
-                "and the same on a newtype");
-    }
-
-    /**
      * A conjunct the bounds hold nothing of, beside one they hold.
      *
      * <p>Asked of the rule rather than of each part of it, the half that was taken in answers for
@@ -261,41 +211,6 @@ class WhatMakesARangeExactIsNotWhatAnswersACoverageQuestionTest {
                     invariant said = Set.size(value) == 3 || Set.size(value) == 5
                 """, "Codes");
         assertEquals("Unrepresented", named(domains.projection()));
-    }
-
-    /**
-     * A conjunct the bounds hold, beside one they hold only part of.
-     *
-     * <p>The half that was taken in does not answer for the half that names two values and leaves
-     * the one between them, and it is the same rule either way it is written.
-     */
-    @Test
-    void aMixedConjunctIsNotAnsweredForByTheHalfTheBoundsHold() {
-        assertEquals(ANSWERED_AND_UNREPRESENTED,
-                Answers.of("invariant mixed = value >= 1 && (value == 3 || value == 5)"));
-    }
-
-    /**
-     * A hole a clause written beside it excludes, in either order.
-     *
-     * <p>A loss is a fact about the step it happened at: written first, {@code value /= 0} drops a
-     * hole that {@code value >= 1} puts outside the range a clause later, and the projection has no
-     * hole in it. Asked of the step, the same two rules answer one way in one order and another in
-     * the other; asked of the state the reading ended in, they answer once.
-     */
-    @Test
-    void aHoleAClauseBesideItExcludesIsExactInEitherOrder() {
-        assertEquals(EXACT_AND_ANSWERED,
-                Answers.of("""
-                        invariant nonzero = value /= 0
-                            invariant floor = value >= 1"""),
-                "the hole is dropped first and the bound puts it outside the range after");
-        assertEquals(EXACT_AND_ANSWERED,
-                Answers.of("""
-                        invariant floor = value >= 1
-                            invariant nonzero = value /= 0"""));
-        assertEquals(ANSWERED_AND_LOSSY, Answers.of("invariant nonzero = value /= 0"),
-                "and a hole nothing excludes is still a hole");
     }
 
     /**

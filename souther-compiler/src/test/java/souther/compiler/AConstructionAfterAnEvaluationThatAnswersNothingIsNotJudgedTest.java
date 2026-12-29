@@ -415,28 +415,17 @@ class AConstructionAfterAnEvaluationThatAnswersNothingIsNotJudgedTest {
     }
 
     /**
-     * A construction evaluated before the abort is a construction the program builds, and it is
-     * judged.
+     * The same where the arithmetic runs off one end only.
      *
-     * <p>The one row that tells an evaluation nothing leaves from a place nothing arrives at. Read
-     * as the second, the whole expression would go unwalked and this would fall silent — which is
-     * the same defect over again, written on the other side of the abort.
+     * <p>An {@code Int} at or below the smallest one is that one, so the divide answers nothing here
+     * as surely as where the guard names it — and what the quotient works out to is every number past
+     * the largest {@code Int}, a range with an end at one side and none at the other. Nothing of it
+     * is a value, and a reading that only pulled in the end it has would leave the range holding
+     * numbers no {@code Int} is, and refuse the construction by one of them.
      */
     @Test
-    void aConstructionEvaluatedBeforeTheAbortIsStillJudged() {
-        assertEquals(List.of("E2010"), reported(DECLARATIONS + """
-                behavior 割る : (a: Int, x: Int) -> Negative | Nothing
-                    constructs Negative
-                let 割る (a, x) = {
-                    guard a == %s else Nothing
-                    guard x >= 0 else Nothing
-                    let 先に = Negative(x)
-                    match Int.truncatingDivide(a, 0 - 1) with
-                        | Int as q -> 先に
-                        | DivisionByZero -> Nothing
-                }
-                """.formatted(SMALLEST)),
-                "the binding runs before the divide does, so the value it builds is one the program"
-                        + " really builds");
+    void aQuotientRunningOffOneEndOnlyLeavesTheArmsUnenteredToo() {
+        assertEquals(List.of(NOTHING_REACHES),
+                reported(dividing(guard("a <= " + SMALLEST), "0 - 1", "q")));
     }
 }

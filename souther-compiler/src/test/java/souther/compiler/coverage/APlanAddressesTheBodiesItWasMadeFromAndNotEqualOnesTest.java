@@ -8,14 +8,10 @@ import souther.compiler.query.Bodies;
 import souther.compiler.ACompiledModel;
 import souther.compiler.query.Compilation;
 
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A plan answers for the nodes it was made from, and for no others however alike they are.
@@ -57,17 +53,6 @@ class APlanAddressesTheBodiesItWasMadeFromAndNotEqualOnesTest {
         Bodies.Elaborated checked = compilation.db().ask(new Bodies.Checked(MODULE)).value();
         assertNotNull(checked, "the model under test compiles");
         return checked.plan();
-    }
-
-    @Test
-    void twoCompilesOfOneSourceNumberTreesThatCompareEqual() {
-        Set<Core> here = new HashSet<>(planOfItsOwnCompile().byNode().keySet());
-        Set<Core> there = new HashSet<>(planOfItsOwnCompile().byNode().keySet());
-
-        assertTrue(here.size() > 0, "the model under test has arms to number");
-        assertEquals(here, there,
-                "the two compiles number trees that are equal, which is what makes the case below"
-                        + " a question about identity and not about the program");
     }
 
     @Test

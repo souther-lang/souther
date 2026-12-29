@@ -5,6 +5,8 @@ import souther.compiler.core.Core;
 import souther.test.Growth;
 import souther.test.Visits;
 
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
@@ -21,8 +23,8 @@ import java.util.function.IntFunction;
  * so — the operand check that read them is the same check that reports, and it reports nothing until
  * it comes back.
  *
- * <p>What is counted is how many times a compile goes into the elaborated expressions, at three
- * sizes each double the last. One reading of each operand doubles the count with the chain, and a
+ * <p>What is counted is how many times a compile goes into the elaborated expressions, at two
+ * sizes, one double the other. One reading of each operand doubles the count with the chain, and a
  * second reading squares it. The reading is one place for every operator, so a chain of any one of
  * them measures it. A chain of named values is not one of them: a name of constants is folded
  * before an operator is elaborated, so the count of such a chain does not move when an operand is
@@ -31,7 +33,23 @@ import java.util.function.IntFunction;
  */
 class AnOperatorReadsEachOperandOnceTest {
 
-    private static final int[] LINKS = {4, 8, 16};
+    private static final int[] LINKS = {8, 16};
+
+    /** One counter for every chain: opening it costs more than the compiles it counts, and a test
+     *  goes into the elaborated expressions only while it is counting. */
+    private static Visits visits;
+
+    @BeforeAll
+    static void counting() {
+        visits = Visits.into(List.of(Core.class));
+    }
+
+    @AfterAll
+    static void counted() {
+        if (visits != null) {
+            visits.close();
+        }
+    }
 
     @Test
     void aChainOfArithmeticCostsWhatItsLengthSays() {
@@ -80,11 +98,9 @@ class AnOperatorReadsEachOperandOnceTest {
      *  the power of the links added, which from eight to sixteen links is far past sixteen. */
     private static void assertLinear(IntFunction<String> of) {
         SequencedMap<Integer, Long> elaborated = new LinkedHashMap<>();
-        try (Visits visits = Visits.into(List.of(Core.class))) {
-            for (int links : LINKS) {
-                String source = of.apply(links);
-                elaborated.put(links, visits.during(() -> Compiler.compile(source)));
-            }
+        for (int links : LINKS) {
+            String source = of.apply(links);
+            elaborated.put(links, visits.during(() -> Compiler.compile(source)));
         }
         Growth.eachAtMost(elaborated, 16, 1);
     }

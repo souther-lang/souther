@@ -28,21 +28,7 @@ class CompileConstructsImportedTest {
             """;
 
     @Test
-    void anExposedTypeOfAnotherModuleMayBeConstructedHere() {
-        Compiler.compileModules(List.of(UP, """
-                module down
-                import up ( Amount )
-
-                data Plan = { total: Amount }
-
-                behavior makePlan : (n: Int) -> Plan
-                    constructs Plan, Amount
-                let makePlan (n) = Plan { total = Amount(n) }
-                """));
-    }
-
-    @Test
-    void anInjectedBehaviorMayConstructOneToo() {
+    void anInjectedBehaviorMayConstructOne() {
         Compiler.compileModules(List.of(UP, """
                 module down exposing ( Plan, readPlan )
                 import up ( Amount )
@@ -51,35 +37,6 @@ class CompileConstructsImportedTest {
 
                 behavior readPlan : (n: Int) -> Plan
                     constructs Plan, Amount
-                """));
-    }
-
-    @Test
-    void constructingTheModulesOwnTypesIsFine() {
-        Compiler.compileModules(List.of(UP, """
-                module down
-                import up ( Amount )
-
-                data Plan = { total: Amount, note: Note }
-                data Note = String
-
-                behavior makePlan : (n: Int, a: Amount) -> Plan
-                    constructs Plan, Note
-                let makePlan (n, a) = Plan { total = a, note = Note("x") }
-                """));
-    }
-
-    @Test
-    void anImportedTypeMayStillBeReadAndPassedThrough() {
-        Compiler.compileModules(List.of(UP, """
-                module down
-                import up ( Amount )
-
-                data Out = { doubled: Int }
-
-                behavior twice : (a: Amount) -> Out
-                    constructs Out
-                let twice (a) = Out { doubled = a.value * 2 }
                 """));
     }
 

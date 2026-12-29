@@ -48,9 +48,9 @@ class TheCasesOfALineAreReadOnlyThroughTheirFoldTest {
     private static final CompiledOutputs AND_BESIDE_IT = CompiledOutputs.ofEverythingCompiledHere();
 
     /** Every method that takes the parts out of a case, outside the cases themselves. */
-    private static Set<String> whoTakesThePartsOut(CompiledOutputs outputs) {
+    private static Set<String> whoTakesThePartsOut(List<ClassModel> classes) {
         Set<String> found = new TreeSet<>();
-        for (ClassModel owner : outputs.all()) {
+        for (ClassModel owner : classes) {
             String self = owner.thisClass().asInternalName();
             if (self.equals(CASES) || self.startsWith(CASES + "$")) {
                 continue;
@@ -83,7 +83,7 @@ class TheCasesOfALineAreReadOnlyThroughTheirFoldTest {
      */
     @Test
     void onlyTheChoosingTakesThePartsOutOfACaseOutsideTheCases() {
-        assertEquals(Set.of(CHOOSING), whoTakesThePartsOut(PUBLISHED),
+        assertEquals(Set.of(CHOOSING), whoTakesThePartsOut(PUBLISHED.all()),
                 "a question asked of all the cases is asked through DecidingCase.Cases#fold,"
                         + " which works out each case once however many ways lead to it");
     }
@@ -92,14 +92,14 @@ class TheCasesOfALineAreReadOnlyThroughTheirFoldTest {
      * And a reader that does take them out is one this finds, whatever it is written to answer.
      *
      * <p>The positive control: finding the choosing alone does not say the rule could find
-     * another, and a reader written beside this test is one nobody may call.
+     * another, and a reader written beside this test is one nobody may call. Whether a method is
+     * one is read off its own class, so that reader's is the only one asked.
      */
     @Test
     void andAReaderThatTakesThePartsOutIsOneThisFinds() {
         String here = TakesThePartsOut.class.getName().replace('.', '/');
 
-        List<String> found = whoTakesThePartsOut(AND_BESIDE_IT).stream()
-                .filter(each -> each.startsWith(here + "#")).toList();
+        List<String> found = List.copyOf(whoTakesThePartsOut(List.of(AND_BESIDE_IT.read(here))));
 
         assertTrue(found.stream().anyMatch(each -> each.contains("#alternativesOf(")),
                 "a reader of the alternatives of a case was not found: " + found);

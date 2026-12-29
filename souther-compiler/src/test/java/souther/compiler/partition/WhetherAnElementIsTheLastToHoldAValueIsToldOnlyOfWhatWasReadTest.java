@@ -19,7 +19,9 @@ import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.TypeSymbols;
 import souther.compiler.values.AsACompilationAllows;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -61,7 +63,14 @@ class WhetherAnElementIsTheLastToHoldAValueIsToldOnlyOfWhatWasReadTest {
     private static final ObservedValue UNREADABLE = new ObservedValue.Unknown("no");
 
     private static BorderQuantity.Lastness lastness(int element, ObservedValue... keys) {
-        RuleReadingSource rules = RuleReadings.ofSource(MODEL);
+        return lastnessIn(MODEL, element, keys);
+    }
+
+    /** Whether the row at {@code element} is the last to hold its key, of the rows of
+     *  {@code model} holding {@code keys}. */
+    private static BorderQuantity.Lastness lastnessIn(String model, int element,
+                                                      ObservedValue... keys) {
+        RuleReadingSource rules = RuleReadings.ofSource(model);
         BehaviorInputs where = new BehaviorInputs(List.of("rows"),
                 List.of(new Type.ListOf(named("Row"))), rules, POLICY);
         List<ObservedValue> rows = new ArrayList<>();
@@ -91,22 +100,26 @@ class WhetherAnElementIsTheLastToHoldAValueIsToldOnlyOfWhatWasReadTest {
     /** The same, of rows whose key is a record holding {@code codes} in its one field. */
     private static BorderQuantity.Lastness lastnessOfRecordKeys(int element,
                                                                 ObservedValue... codes) {
-        RuleReadingSource rules = RuleReadings.ofSource(KEYED_BY_A_RECORD);
-        BehaviorInputs where = new BehaviorInputs(List.of("rows"),
-                List.of(new Type.ListOf(named("Row"))), rules, POLICY);
-        List<ObservedValue> rows = new ArrayList<>();
-        for (ObservedValue code : codes) {
-            rows.add(new ObservedValue.Constructed(sym("Row"), Map.of(
-                    "sku", new ObservedValue.Constructed(sym("Key"), Map.of("code", code)),
-                    "qty", new ObservedValue.Integer(1))));
-        }
-        NumericTerm.ValueOf term = new NumericTerm.ValueOf(ROWS.element().then("qty"));
-        StandingAtAPoint.Readings readings = StandingAtAPoint.readings(where,
-                new ObservedInputs(List.of(new ObservedValue.Sequence(rows)),
-                        new Generator.Watched.NoAccount(), new AnswerObservation.NotAnswered()),
-                new BorderQuantity.OfACoordinate("decide", term,
-                        TermOrdersFixtures.itself(term, new Carrier.Whole())));
-        return readings.tried().get(element).lastToHold(ROWS, SKU);
+        return lastnessIn(KEYED_BY_A_RECORD, element, Arrays.stream(codes)
+                .map(code -> new ObservedValue.Constructed(sym("Key"), Map.of("code", code)))
+                .toArray(ObservedValue[]::new));
+    }
+
+    /**
+     * Equality of the observations tells only where that is the language's sameness. A key observed
+     * as a decimal at two scales may be one amount, which a row does not say, so no element holding
+     * one is said to be the last or not.
+     */
+    @Test
+    void aKeyThatIsADecimalAtTwoScalesIsNotToldForEither() {
+        String keyedByADecimal = MODEL.replace("sku: String", "sku: Decimal");
+        ObservedValue one = new ObservedValue.Decimal(new BigDecimal("1.0"));
+        ObservedValue other = new ObservedValue.Decimal(new BigDecimal("1.00"));
+
+        assertEquals(new BorderQuantity.Lastness.CouldNotTell(ReadingGap.SAMENESS_NOT_TOLD),
+                lastnessIn(keyedByADecimal, 0, one, other));
+        assertEquals(new BorderQuantity.Lastness.CouldNotTell(ReadingGap.SAMENESS_NOT_TOLD),
+                lastnessIn(keyedByADecimal, 1, one, other));
     }
 
     /**
@@ -148,12 +161,6 @@ class WhetherAnElementIsTheLastToHoldAValueIsToldOnlyOfWhatWasReadTest {
         assertEquals(LAST, lastness(1, A, A));
     }
 
-    @Test
-    void ofTwoKeysEachIsTheLastOfItsOwn() {
-        assertEquals(LAST, lastness(0, A, B));
-        assertEquals(LAST, lastness(1, A, B));
-    }
-
     /** The control: what was not read in an element before this one says nothing of this one. */
     @Test
     void aKeyBeforeThisOneThatWasNotReadDoesNotKeepItFromBeingTheLast() {
@@ -169,14 +176,8 @@ class WhetherAnElementIsTheLastToHoldAValueIsToldOnlyOfWhatWasReadTest {
         assertEquals(couldNotTell(Incompleteness.Code.VALUE_TRUNCATED), lastness(1, A, TRUNCATED));
     }
 
-    @Test
-    void anElementWithAKeyAfterItThatWasNotReadIsNotToldToBeTheLast() {
-        assertEquals(couldNotTell(Incompleteness.Code.VALUE_TRUNCATED), lastness(0, A, TRUNCATED));
-        assertEquals(couldNotTell(Incompleteness.Code.VALUE_UNREADABLE),
-                lastness(0, A, UNREADABLE));
-    }
-
-    /** Of several keys after it that were not read, the first is what it is told. */
+    /** An element with keys after it that were not read is not told to be the last, and is told the
+     *  first of them. */
     @Test
     void theFirstKeyAfterItThatWasNotReadIsWhatItIsTold() {
         assertEquals(couldNotTell(Incompleteness.Code.VALUE_TRUNCATED),

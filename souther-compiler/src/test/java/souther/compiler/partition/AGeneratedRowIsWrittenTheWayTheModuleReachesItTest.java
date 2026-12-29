@@ -94,41 +94,9 @@ class AGeneratedRowIsWrittenTheWayTheModuleReachesItTest {
                 .distinct().toList();
     }
 
-    /** An import that brought the names in: they are written as they are declared. */
-    @Test
-    void aTypeAnImportBroughtInIsWrittenBare() {
-        List<String> rows = rowsFor(app("import lib ( Amount, Kind, Domestic, Overseas )",
-                "Amount", "Kind"));
-
-        assertEquals(List.of(
-                        "Req { amount = Amount(499), kind = Domestic }",
-                        "Req { amount = Amount(500), kind = Domestic }",
-                        "Req { amount = Amount(498), kind = Domestic }",
-                        "Req { amount = Amount(501), kind = Domestic }",
-                        "Req { amount = Amount(499), kind = Overseas }"),
-                rows);
-    }
-
     /**
-     * The same model reaching the same declarations through an alias. Nothing about the types
-     * changed and every name in every row did.
-     */
-    @Test
-    void aTypeReachedThroughAnAliasIsWrittenThroughIt() {
-        List<String> rows = rowsFor(app("import lib as up", "up.Amount", "up.Kind"));
-
-        assertEquals(List.of(
-                        "Req { amount = up.Amount(499), kind = up.Domestic }",
-                        "Req { amount = up.Amount(500), kind = up.Domestic }",
-                        "Req { amount = up.Amount(498), kind = up.Domestic }",
-                        "Req { amount = up.Amount(501), kind = up.Domestic }",
-                        "Req { amount = up.Amount(499), kind = up.Overseas }"),
-                rows);
-    }
-
-    /**
-     * And where the module declares an {@code Amount} of its own beside the one it reaches through
-     * the alias, which is the case a bare spelling answers wrong rather than not at all: both names
+     * A type reached through an alias is written through it, and the module declares an
+     * {@code Amount} of its own beside the one it reaches that way, which is the case a bare spelling answers wrong rather than not at all: both names
      * resolve, and only one of them is the type at the position.
      */
     @Test

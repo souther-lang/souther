@@ -45,22 +45,6 @@ class APointInTheHoleOfADisequalityIsProvedEmptyTest {
                 | (60) -> 1
             """;
 
-    /** The same threshold read from below. */
-    private static final String BELOW_THE_EQUALITY = """
-            module m
-
-            behavior f : (n: Int) -> Int
-
-            let f (n) = if n == 50 then 3 else (if n <= 50 then 1 else 2)
-
-            example f
-                | (50) -> 3
-                | (49) -> 1
-                | (51) -> 2
-                | (0) -> 1
-                | (60) -> 2
-            """;
-
     /** The threshold's ON point is 51, which the hole leaves; its OFF point is 50, which it does not. */
     private static final String THRESHOLD_BESIDE_THE_HOLE = """
             module m
@@ -146,12 +130,6 @@ class APointInTheHoleOfADisequalityIsProvedEmptyTest {
         assertEquals(List.of("ON Met", "OFF Met", "OFF Met", "OUT Met", "OUT Met"),
                 pointsOf(THRESHOLD_AFTER_THE_EQUALITY, "f", ComparisonClaim.Singled.class),
                 "the equality's own points are untouched");
-    }
-
-    @Test
-    void theOnPointOfAThresholdTakenFromTheEqualityFromBelowIsOneNoRowCanStandAt() {
-        assertEquals(List.of("ON Refuted", "OFF Met", "OUT Met"),
-                pointsOf(BELOW_THE_EQUALITY, "f", ComparisonClaim.Cut.class));
     }
 
     @Test

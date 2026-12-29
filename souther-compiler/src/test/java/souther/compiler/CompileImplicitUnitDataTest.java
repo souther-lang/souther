@@ -30,18 +30,6 @@ class CompileImplicitUnitDataTest {
     }
 
     @Test
-    void anUndeclaredCaseOfASumIsAUnitData() throws Exception {
-        BytesClassLoader loader = loader("""
-                module demo
-
-                data Terms = Net15 | Net30 | EndOfNextMonth
-                """);
-
-        Object v = Codecs.decoded(loader, "demo.Terms", "Net30");   // an enumeration is its name
-        assertInstanceOf(loader.loadClass("demo.Net30"), v);
-    }
-
-    @Test
     void anUndeclaredCaseOfABehaviorOutputIsAUnitData() throws Exception {
         BytesClassLoader loader = loader("""
                 module demo

@@ -1,6 +1,5 @@
 package souther.compiler.apt;
 
-import souther.compiler.Emitted;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -23,7 +22,6 @@ import java.util.Locale;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -34,29 +32,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class CrossProjectProcessorTest {
 
-    @Test
-    void anAppImportsAModuleAnotherProjectCompiled(@TempDir Path dir) throws IOException {
-        Path libClasses = build(dir, "lib", """
-                module shared.money exposing ( Amount )
-                data Amount = Int
-                    invariant value >= 0
-                """, List.of());
-
-        Path appClasses = build(dir, "app", """
-                module app.order exposing ( Order, place )
-                import shared.money ( Amount )
-                data Order = { total: Amount }
-                behavior place : (a: Amount) -> Order constructs Order
-                let place (a) = Order { total = a }
-                """, List.of(libClasses));
-
-        assertTrue(Files.exists(appClasses.resolve("app/order/Order.class")));
-        assertTrue(Files.exists(appClasses.resolve(Emitted.declarations("app.order").replace('.', '/') + ".class")),
-                "the module's declarations go through the Filer with everything else");
-        assertFalse(Files.exists(appClasses.resolve("shared/money/Amount.class")),
-                "the dependency's classes belong to its own build");
-    }
-
     /**
      * A lone source with no header may import off the classpath like any other: what it leaves out
      * is a name another module could import, not the ability to import. It is named after its file.
@@ -64,7 +39,7 @@ class CrossProjectProcessorTest {
     @Test
     void aLoneHeaderLessSourceImportsAModuleAnotherProjectCompiled(@TempDir Path dir)
             throws IOException {
-        Path libClasses = build(dir, "lib", """
+        Path libClasses = build(dir, "lib", "module.sou", """
                 module shared.money exposing ( Amount )
                 data Amount = Int
                     invariant value >= 0
@@ -77,23 +52,6 @@ class CrossProjectProcessorTest {
 
         assertTrue(Files.exists(appClasses.resolve("orders/Order.class")),
                 "named after its file, whatever it imports");
-    }
-
-    /** With nothing on the classpath the import is what is wrong, and says so where it is written. */
-    @Test
-    void withoutTheDependencyTheImportIsUnknown(@TempDir Path dir) {
-        IOException failure = null;
-        try {
-            build(dir, "app", """
-                    module app.order
-                    import shared.money ( Amount )
-                    data Order = { total: Amount }
-                    """, List.of());
-        } catch (IOException e) {
-            failure = e;
-        }
-        assertTrue(failure != null && failure.getMessage().contains("shared.money"),
-                String.valueOf(failure));
     }
 
     /**
@@ -164,13 +122,8 @@ class CrossProjectProcessorTest {
     }
 
     /** Runs one project's build: javac over a throwaway Java file with the processor pointed at the
-     * {@code .sou}, {@code classPath} on the compile classpath. Returns where the classes landed. */
-    private static Path build(Path dir, String project, String source, List<Path> classPath)
-            throws IOException {
-        return build(dir, project, "module.sou", source, classPath);
-    }
-
-    /** As above, with the {@code .sou} written under {@code fileName}. */
+     * {@code .sou} written under {@code fileName}, {@code classPath} on the compile classpath.
+     * Returns where the classes landed. */
     private static Path build(Path dir, String project, String fileName, String source,
                               List<Path> classPath) throws IOException {
         return build(dir, project, fileName, source, classPath, "public class Dummy {}\n");

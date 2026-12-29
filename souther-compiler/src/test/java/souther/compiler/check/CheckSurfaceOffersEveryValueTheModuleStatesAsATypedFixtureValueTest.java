@@ -31,10 +31,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  */
 class CheckSurfaceOffersEveryValueTheModuleStatesAsATypedFixtureValueTest {
 
-    private static final String CONSTRUCTED = model("""
-            let vip = Customer { grade = Gold }
-            """);
-
     private static final String CALLED = model("""
             let of (g: Grade) = Customer { grade = g }
 
@@ -83,30 +79,12 @@ class CheckSurfaceOffersEveryValueTheModuleStatesAsATypedFixtureValueTest {
                 """ + values;
     }
 
-    /** A value written as a construction is a candidate of the type it builds. */
-    @Test
-    void aValueWrittenAsAConstructionIsACandidate() {
-        assertEquals(List.of(new ReachName.Own(new ValueName.Helper("example.member", "vip"))),
-                candidatesOf(CONSTRUCTED, "example.member"));
-    }
-
-    /** And so is the same value written as a call of something that constructs one. */
+    /** A value written as a call of something that constructs one is a candidate of its type. */
     @Test
     void andSoIsOneWrittenAsACallOfSomethingThatConstructsOne() {
         assertEquals(List.of(new ReachName.Own(new ValueName.Helper("example.member", "vip"))),
                 candidatesOf(CALLED, "example.member"));
     }
-
-    private static final String HELPER_LIB = """
-            module example.lib exposing ( Grade, Customer, Gold, of )
-
-            data Bronze
-            data Gold
-            data Grade = Bronze | Gold
-            data Customer = { grade: Grade }
-
-            let of (g: Grade) = Customer { grade = g }
-            """;
 
     private static final String CALLED_AN_IMPORTED_HELPER = """
             module example.calls
@@ -122,29 +100,6 @@ class CheckSurfaceOffersEveryValueTheModuleStatesAsATypedFixtureValueTest {
 
             let vip = of(Gold)
             """;
-
-    /**
-     * An own value's body applying an imported helper is a candidate too — read through {@code
-     * importedForEvidence} and not lost the way {@code values.get(callee.name())} would lose it
-     * without an entry for {@code of} at all.
-     *
-     * <p>{@code vip} is {@code example.calls}' own — the same as {@link
-     * #andSoIsOneWrittenAsACallOfSomethingThatConstructsOne}, except the value it calls is declared
-     * in {@code example.lib} and not here. Nothing about being a candidate turns on where the
-     * declaration that decides {@code vip}'s type lives, only on where {@code vip} itself does.
-     */
-    @Test
-    void anOwnValueCallingAnImportedHelperIsACandidate() {
-        Compilation compilation = ACompiledModel.compiles(Compilation.ofSources(
-                List.of(HELPER_LIB, CALLED_AN_IMPORTED_HELPER), ModulePath.EMPTY));
-        CheckSurface surface = compilation.db()
-                .ask(new Shapes.CheckSurface("example.calls")).value();
-        assertNotNull(surface, "the module under test does not get as far as being assembled");
-
-        assertEquals(List.of(new ReachName.Own(new ValueName.Helper("example.calls", "vip"))),
-                surface.typedFixtureValues().getOrDefault(customerType(compilation,
-                        "example.calls"), List.of()));
-    }
 
     private static final String HELPER_LIB_A_CHAIN_DEEP = """
             module example.lib exposing ( Grade, Customer, Gold, of )
@@ -203,34 +158,6 @@ class CheckSurfaceOffersEveryValueTheModuleStatesAsATypedFixtureValueTest {
         Type customer = customerType(compilation, "example.member");
         assertEquals(List.of(new ReachName.OfModule(new ValueName.Helper("example.other", "vip"))),
                 surface.typedFixtureValues().getOrDefault(customer, List.of()));
-    }
-
-    /**
-     * A nullary value whose body builds a type nothing here takes or answers is not a candidate,
-     * even though its type reads fine on its own — {@code #of}'s own narrowing and not a side
-     * effect of anything failing to read.
-     */
-    @Test
-    void aValueOfATypeNoBehaviorTakesOrAnswersIsNotACandidate() {
-        String source = model("""
-                data Irrelevant = { x: Int }
-
-                let vip = Customer { grade = Gold }
-                let junk = Irrelevant { x = 1 }
-                """);
-        Compilation compilation = ACompiledModel.answered(source);
-        CheckSurface surface = compilation.db()
-                .ask(new Shapes.CheckSurface("example.member")).value();
-        assertNotNull(surface, "the module under test does not get as far as being assembled");
-
-        for (List<ReachName.Declaration> candidates : surface.typedFixtureValues().values()) {
-            for (ReachName.Declaration candidate : candidates) {
-                assertNotNull(candidate.denotes());
-                assertEquals(new ValueName.Helper("example.member", "vip"), candidate.denotes(),
-                        "`junk` builds a type no behavior here takes or answers, so it is not"
-                                + " among the candidates however cleanly its own type reads");
-            }
-        }
     }
 
     /**

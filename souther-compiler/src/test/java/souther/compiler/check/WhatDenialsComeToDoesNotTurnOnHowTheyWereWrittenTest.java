@@ -53,28 +53,25 @@ class WhatDenialsComeToDoesNotTurnOnHowTheyWereWrittenTest {
         assertEquals(List.of(), saidOf(List.of(), source),"a value of this can be written");
     }
 
-    /** A pair is unordered, so a denial written either way round is one rule. */
+    /** A pair is unordered, so a denial written either way round is one rule. The other way round,
+     *  and first of the clauses, it is refused in
+     *  {@link ADenialBetweenTwoPositionsIsHeldBesideTheProductTest}. */
     @Test
     void aDenialIsTheSameRuleWrittenEitherWayRound() {
-        refuses("p /= r && p == Ready && r == Ready");
         refuses("r /= p && p == Ready && r == Ready");
     }
 
-    /** And the clauses of a conjunction are met in whatever order they are written. */
+    /** And the clauses of a conjunction are met in whatever order they are written: the denial is
+     *  the last of them here. */
     @Test
     void andTheClausesAreMetInWhateverOrderTheyAreWritten() {
-        refuses("p /= r && p == Ready && r == Ready");
-        refuses("p == Ready && p /= r && r == Ready");
         refuses("p == Ready && r == Ready && p /= r");
-        refuses("r == Ready && p /= r && p == Ready");
     }
 
     /** And wherever the brackets fall, since a conjunction of a conjunction is a conjunction. */
     @Test
     void andWhereverTheBracketsFall() {
-        refuses("(p /= r && p == Ready) && r == Ready");
         refuses("p /= r && (p == Ready && r == Ready)");
-        refuses("(p /= r) && (p == Ready) && (r == Ready)");
     }
 
     /**

@@ -28,10 +28,6 @@ public sealed interface ElementKey {
     /** Every way along which some element's key is read: the values found there are the keys. */
     List<ElementProjection> ways();
 
-    /** The way {@code isOf}'s element is read along, the test being of its case where the key is
-     *  chosen by one; or null where no arm takes the element. */
-    ElementProjection readAlong(Predicate<CasesLeft> isOf);
-
     /** How a key is written, read from the elements at {@code elements}. */
     String spelledFrom(TermPath elements);
 
@@ -70,11 +66,6 @@ public sealed interface ElementKey {
         @Override
         public List<ElementProjection> ways() {
             return List.of(path);
-        }
-
-        @Override
-        public ElementProjection readAlong(Predicate<CasesLeft> isOf) {
-            return path;
         }
 
         @Override
@@ -157,7 +148,8 @@ public sealed interface ElementKey {
             return arms.stream().map(Arm::path).distinct().toList();
         }
 
-        @Override
+        /** The way {@code isOf}'s element is read along, the test being of its case; or null where
+         *  no arm takes the element. */
         public ElementProjection readAlong(Predicate<CasesLeft> isOf) {
             for (Arm arm : arms) {
                 if (isOf.test(arm.cases())) {

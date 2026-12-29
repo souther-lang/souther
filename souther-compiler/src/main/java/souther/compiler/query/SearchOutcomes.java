@@ -2,7 +2,6 @@ package souther.compiler.query;
 
 import souther.compiler.partition.Generator;
 import souther.compiler.partition.CompositionRepertoire;
-import souther.compiler.partition.ConditionGap;
 import souther.compiler.publish.CanonicalSelection;
 import souther.compiler.types.ModelOccurrences;
 
@@ -269,19 +268,6 @@ public record SearchOutcomes(List<Made> made) {
             }
             if (!out.contains(attempt)) {
                 out.add(attempt);
-            }
-        }
-        return List.copyOf(out);
-    }
-
-    /** Every condition on the way that none of these composed against. */
-    public List<ConditionGap> unaccountedFor() {
-        List<ConditionGap> out = new ArrayList<>();
-        for (ItemAssessment.Attempt attempt : each()) {
-            for (ConditionGap gap : attempt.unaccountedFor()) {
-                if (!out.contains(gap)) {
-                    out.add(gap);
-                }
             }
         }
         return List.copyOf(out);

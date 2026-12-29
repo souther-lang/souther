@@ -46,7 +46,8 @@ class ACountOfStatementsIsJudgedAsACountTest {
             new ConditionReportAnchor.WhereTheReadingMetIt("m",
                     new ConditionOccurrence("f", ConditionOccurrence.Reading.DIVIDING, 0));
 
-    private static final int FIELDS = 20;
+    /** As many as the largest count put to a region states something of. */
+    private static final int FIELDS = 8;
 
     private static NumericTerm term(int field) {
         return new NumericTerm.ValueOf(TermPath.of("r").then("x" + field));
@@ -202,26 +203,6 @@ class ACountOfStatementsIsJudgedAsACountTest {
         for (Reachability.Reaching way : whole.along()) {
             assertEquals(4, positives(way, Rel.GT));
             assertEquals(4, positives(way, Rel.LE));
-        }
-    }
-
-    /**
-     * The counts either side of the figure a count was once written out at, and a count past
-     * every figure there is: each is looked along the same sixteen ways, with the count whole
-     * past them.
-     */
-    @Test
-    void theNumberOfChoicesAStatementWouldWriteOutIsNoPartOfWhatIsLookedAlong() {
-        for (int[] nk : new int[][] {{10, 5}, {11, 5}, {13, 6}, {20, 10}}) {
-            Reachability.Reaching reaching = reaching(of(ofPositives(nk[0], nk[1])));
-
-            Reachability.Ways.Whole whole = assertInstanceOf(Reachability.Ways.Whole.class,
-                    reaching.ways(), () -> nk[0] + "," + nk[1] + ": " + reaching.ways());
-            assertEquals(CompositionBudget.WAYS_A_WAY_IS_LOOKED_ALONG.maximum(),
-                    whole.along().size(), () -> nk[0] + "," + nk[1]);
-            for (Reachability.Reaching way : whole.along()) {
-                assertEquals(nk[1], positives(way, Rel.GT), () -> nk[0] + "," + nk[1]);
-            }
         }
     }
 

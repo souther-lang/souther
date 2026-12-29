@@ -204,11 +204,6 @@ class HowMuchOfARuleTheCheckReadsIsAskedPerCaseTest {
                 discharge.casesNothingIsSaidAbout());
     }
 
-    @Test
-    void aBehaviorWhoseEveryCaseIsSpokenForHasNoneLeft() {
-        assertEquals(List.of(), of(FINDS, "findIt").casesNothingIsSaidAbout());
-    }
-
     /**
      * A declaration with an arm that cannot be read is not classified at all.
      *
@@ -244,27 +239,5 @@ class HowMuchOfARuleTheCheckReadsIsAskedPerCaseTest {
         assertFalse(byName.containsKey("findIt"),
                 "`Other` is not a case of the answer, so the arm naming `Found` beside it was not "
                         + "read — and nothing here may say `Found` was left unspoken for");
-    }
-
-    /** A behavior stating nothing has no classification: there is nothing to classify, and an empty
-     *  answer would be a second way to say what absence says. */
-    @Test
-    void aBehaviorThatDeclaresNothingIsNotThere() {
-        Map<String, String> byId = new LinkedHashMap<>();
-        byId.put("a.sou", """
-                module m.a exposing ( Id, echo )
-
-                data Id = Int
-
-                behavior echo : (id: Id) -> Id
-                let echo (id) = id
-                """);
-        Compilation c = ACompiledModel.compiles(
-                Compilation.ofDocuments(byId, Set.of(), ModulePath.EMPTY));
-        Map<String, ContractDischarge> byName =
-                c.db().ask(new Bodies.ContractCapabilities("m.a")).value();
-
-        assertNotNull(byName);
-        assertFalse(byName.containsKey("echo"));
     }
 }

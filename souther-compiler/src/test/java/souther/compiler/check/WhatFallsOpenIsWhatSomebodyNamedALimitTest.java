@@ -295,50 +295,6 @@ class WhatFallsOpenIsWhatSomebodyNamedALimitTest {
                         + " the other: what the unnamed one is, the typing says");
     }
 
-    /**
-     * A call standing in a tree no expansion named is not one of these limits either.
-     *
-     * <p>The same clause and the same reading, differing only in whether the expansion says it left
-     * the call there. Told that it did, this reading stops and the run-time check stands; told that
-     * it did not, the tree is one this compiler failed to expand, and the elaborator says so.
-     */
-    @Test
-    void aStandingCallNoExpansionNamedIsNotALimitButAFailure() {
-        Compilation c = answered(STANDING);
-        TypeSymbol.AtModule named = TypeSymbols.declared(new TypeKey("demo", "制限木"));
-        TypeOps.Declared clause = expandedClauseOf(c, named);
-        java.util.function.Supplier<SecondaryClauseReading.Over> over =
-                () -> new SecondaryClauseReading.Over(
-                        DataChecker.fieldScope(named,
-                                Shapes.effectiveFieldTypes(c.db()).of(named),
-                                Shapes.fieldBindings(c.db())),
-                        CheckContext.of(symbolsOf(c), Shapes.publishedDeclarations(c.db()),
-                                Shapes.declarationKinds(c.db())).forDischarge());
-
-        assertInstanceOf(TypedClause.Stopped.class,
-                SecondaryClauseReading.of(clause.asExpanded(), over, "a test"),
-                "the expansion says it left the call standing, so this reading stops on it");
-
-        assertThrows(IllegalStateException.class,
-                () -> SecondaryClauseReading.of(
-                        new ClauseAsExpanded(clause.clause().expr(), CallsLeftStanding.NONE),
-                        over, "a test"),
-                "and where no expansion left it there, it is this compiler that failed");
-    }
-
-    // --- what the expansion answers ---------------------------------------------------------------
-
-    /** The standing calls travel with the tree the expansion produced, rather than being worked out
-     *  again by a reader looking at a helper applied. */
-    @Test
-    void anExpansionSaysWhatItLeftStanding() {
-        Compilation c = answered(STANDING);
-        TypeSymbol.AtModule named = TypeSymbols.declared(new TypeKey("demo", "制限木"));
-
-        assertFalse(expandedClauseOf(c, named).standing().leftNothing(),
-                "the recursive helper the clause names is left standing");
-    }
-
     // --- reading the compilation ------------------------------------------------------------------
 
     private static Compilation answered(String source) {

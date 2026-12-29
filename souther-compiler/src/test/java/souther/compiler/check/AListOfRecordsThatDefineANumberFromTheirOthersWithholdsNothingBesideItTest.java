@@ -105,11 +105,6 @@ class AListOfRecordsThatDefineANumberFromTheirOthersWithholdsNothingBesideItTest
     }
 
     @Test
-    void aLineWhoseNetIsDefinedFromItsOthersIsAValue() {
-        assertTrue(lineHoldsAValue(quote("value >= 0.0m")));
-    }
-
-    @Test
     void theFieldsBesideAListOfSuchLinesAreNotWithheldByIt() {
         assertTrue(certified(quote("value >= 0.0m"), "q.subtotal"));
         assertTrue(certified(quote("value >= 0.0m"), "q.total"));

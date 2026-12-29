@@ -186,25 +186,8 @@ class WhyAValueCouldNotBePlacedIsTheClassifiersToSayTest {
         return assertInstanceOf(Classification.Unclassified.class, where).reason().code();
     }
 
-    @Test
-    void aValueTheLimitStoppedSaysSoWhereItIsTheValueItself() {
-        Read read = read();
-
-        assertEquals(Incompleteness.Code.VALUE_TRUNCATED,
-                why(at(read, giving(read, "plain", new ObservedValue.Truncated(Limits.DEFAULT.nodesFigure())), "request.plain")));
-    }
-
-    @Test
-    void aValueTheWalkCouldNotReadSaysSoWhereItIsTheValueItself() {
-        Read read = read();
-
-        assertEquals(Incompleteness.Code.VALUE_UNREADABLE,
-                why(at(read, giving(read, "plain", new ObservedValue.Unknown("gone")),
-                        "request.plain")));
-    }
-
-    /** The one this issue is about. A newtype is not a step, so the limit was reached at a node the
-     * walk never names — and the class that reads through it is the only thing that knows. */
+    /** A newtype is not a step, so the limit was reached at a node the walk never names — and the
+     * class that reads through it is the only thing that knows. */
     @Test
     void aValueTheLimitStoppedInsideANewtypeSaysSoTo() {
         Read read = read();

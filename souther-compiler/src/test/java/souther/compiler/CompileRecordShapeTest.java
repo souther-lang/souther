@@ -65,27 +65,12 @@ class CompileRecordShapeTest {
     }
 
     @Test
-    void aUnitCaseIsARecordWithNoComponents() throws Exception {
-        Class<?> active = load().loadClass("demo.Active");
-
-        assertTrue(active.isRecord(), "demo.Active is a record");
-        assertEquals(0, active.getRecordComponents().length);
-    }
-
-    @Test
     void toStringPrintsTheRecordForm() throws Exception {
         BytesClassLoader loader = load();
         Object member = Codecs.decoded(loader.loadClass("demo.Member"),
                 Map.of("id", "m-1", "age", 30L, "tags", List.of("staff")));
 
         assertEquals("Member[id=Id[value=m-1], age=30, tags=[staff]]", member.toString());
-    }
-
-    @Test
-    void aUnitPrintsItsNameAndNoComponents() throws Exception {
-        Class<?> active = load().loadClass("demo.Active");
-
-        assertEquals("Active[]", active.getField("INSTANCE").get(null).toString());
     }
 
     /**

@@ -118,13 +118,6 @@ final class DecisionPath {
         return passed;
     }
 
-    /** The same path, going through {@code construction} as well. */
-    DecisionPath passing(PassedConstruction construction) {
-        List<PassedConstruction> more = new ArrayList<>(passed);
-        more.add(construction);
-        return new DecisionPath(consulted, more);
-    }
-
     /** Everything a row composed along this path has to satisfy of the input: what each condition
      *  consulted states, and what getting past each construction does. */
     List<OnTheWay> stated() {

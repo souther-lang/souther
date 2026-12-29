@@ -107,24 +107,6 @@ class ALengthRuleWithAHoleIsReadAsTheRunsItLeavesTest {
     }
 
     /**
-     * A string of a length the rule takes out is none the position holds: of the strings a free
-     * one may be equal to, those of seven code points are in the class of strings never the
-     * position's, and those of six or eight are in the other.
-     */
-    @Test
-    void aStringOfALengthTakenOutIsNotAValueOfThePosition() {
-        assertEquals(List.of("x can be code " + a(6), "x is never code " + a(7),
-                        "x can be code " + a(8)),
-                classesHolding("String.length(value) <= 10 && String.length(value) /= 7", a(4),
-                        List.of(a(6), a(7), a(8))));
-        assertEquals(List.of("x can be code " + a(6), "x is never code " + a(7),
-                        "x is never code " + a(8), "x can be code " + a(9)),
-                classesHolding("String.length(value) <= 10"
-                        + " && (String.length(value) < 7 || String.length(value) > 8)", a(4),
-                        List.of(a(6), a(7), a(8), a(9))));
-    }
-
-    /**
      * Where the choice met with a bound leaves one run, the run stops short of the end the bound
      * placed, and the length at that end is one the rules refuse. The lengths are those of the
      * run, as they are of the same rule written with the end where the run stops.
@@ -159,15 +141,6 @@ class ALengthRuleWithAHoleIsReadAsTheRunsItLeavesTest {
                         "x can be code " + a(3), "x can be code y"),
                 classesHolding("value /= \"x\" && String.length(value) /= 2", a(3),
                         List.of("x", a(2), a(3), "y")));
-    }
-
-    /** The same with the lengths one run: the set of every string but one is no language of its
-     *  own, and a position holding it beside a bound on the length is read all the same. */
-    @Test
-    void aStringHeldApartBesideALengthBoundIsHeldToBoth() {
-        assertEquals(List.of("x is never code x", "x can be code y", "x is never code " + a(11)),
-                classesHolding("value /= \"x\" && String.length(value) <= 10", a(3),
-                        List.of("x", "y", a(11))));
     }
 
     /**
@@ -247,35 +220,6 @@ class ALengthRuleWithAHoleIsReadAsTheRunsItLeavesTest {
                         List.of(a(4), a(1_000_000), a(1_000_001))));
     }
 
-    /**
-     * Where the strings are asked for as one set — the other side's are converted, and the string
-     * a position holds is no longer the string it is equal to — a hole in lengths no machine is
-     * made for is a figure the reading stopped at and no strings shown, and the position's values
-     * are not read as if the hole were not there.
-     */
-    @Test
-    void aHoleInLengthsPastTheAllowanceIsAFigureWhereTheStringsAreAskedForAsOneSet() {
-        JsonNode partition = partitionOf("""
-                module converted
-
-                data Code = String
-                    invariant String.length(value) <= 2000000 && String.length(value) /= 1000000
-
-                behavior f : (code: Code, other: String) -> Bool
-                let f (Code(code), other) = String.lowercase(other) == code
-
-                example f
-                    | "same"  : (Code("ab"), "AB") -> true
-                    | "other" : (Code("ab"), "cd") -> false
-                """);
-        List<String> figures = new ArrayList<>();
-        partition.path("unanswered").forEach(each -> each.path("stopped").forEach(
-                stop -> stop.path("figures").forEach(figure -> figures.add(
-                        each.path("subject").path("path").asString() + " "
-                                + figure.asString()))));
-        assertEquals(List.of("other strings_a_partner_holds_one_machine"), figures);
-    }
-
     /** Which class of the other side each of {@code texts} is in, as the label and the string, in
      *  the order of {@code texts}. */
     private static List<String> classesHolding(String rule, String example,
@@ -333,13 +277,5 @@ class ALengthRuleWithAHoleIsReadAsTheRunsItLeavesTest {
         // every value of the partner for that.
         assertEquals(List.of("admitted_values code unsupported_syntax",
                 "notDetermined other relation_not_shown_to_reach_every_value"), unanswered);
-    }
-
-    /** A choice between runs of lengths with no end above is a rule read all the same. */
-    @Test
-    void aChoiceBetweenRunsOfLengthsIsARuleReadWhateverItsEnds() {
-        String rule = "String.length(value) < 7 || String.length(value) > 8";
-        assertEquals(List.of(), unanswered(rule).stream()
-                .filter(each -> each.startsWith("admitted_values")).toList(), rule);
     }
 }

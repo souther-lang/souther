@@ -614,11 +614,6 @@ public final class MeasuredInput {
             return measured.position();
         }
 
-        /** Every measure made here. */
-        public MeasuredAxes axes() {
-            return new MeasuredAxes(subject, measured.axes());
-        }
-
         /** The measures here that divide their number into classes. */
         public MeasuredAxes partitionAxes() {
             return new MeasuredAxes(subject, measured.partitionAxes());
@@ -720,10 +715,6 @@ public final class MeasuredInput {
 
         public Axis get(int at) {
             return axes.get(at);
-        }
-
-        public boolean isEmpty() {
-            return axes.isEmpty();
         }
 
         /**

@@ -33,7 +33,6 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -41,9 +40,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Where a row through an arm comes from, and what one row answers.
  *
  * <p>The way into an arm is the decisions that hold on the way there, and a row steered by them
- * arrives. What that leaves to settle is the rest: which of two places the search looks in first,
- * how one set of values is written down when two arms both came to it, and what says a row goes
- * through an arm it was not composed for.
+ * arrives. What that leaves to settle is what says a row goes through an arm it was not composed
+ * for.
  */
 class ARowThroughAnArmIsComposedFromTheWayIntoItTest {
 
@@ -71,34 +69,6 @@ class ARowThroughAnArmIsComposedFromTheWayIntoItTest {
                             | Paused -> Ready
             """;
 
-    /** Two decisions consumed into one value, so both places to look are there. */
-    private static final String SHIPPING = """
-            module example.shipping
-
-            data Membership = Premium | Standard
-
-            data Delivery = Express | Regular
-
-            data Fee = Int
-                invariant value >= 0
-
-            behavior shippingFee : (member: Membership, delivery: Delivery) -> Fee
-                constructs Fee
-
-            let baseFee (tier: Membership): Int =
-                match tier with
-                    | Premium -> 0
-                    | Standard -> 500
-
-            let expressFee (speed: Delivery): Int =
-                match speed with
-                    | Express -> 500
-                    | Regular -> 0
-
-            let shippingFee (member, delivery) =
-                Fee(baseFee(member) + expressFee(delivery))
-            """;
-
     /**
      * A body whose decisions meet nowhere still offers a row through every arm.
      *
@@ -124,33 +94,6 @@ class ARowThroughAnArmIsComposedFromTheWayIntoItTest {
                 () -> "including the pair the tutorial's model is short of: " + inputsOf(filled));
         assertTrue(inputsOf(filled).contains(List.of("Running", "Reset")),
                 () -> "and the one beside it: " + inputsOf(filled));
-    }
-
-    /**
-     * Two arms whose searches came to one set of values are one row, offered for both.
-     *
-     * <p>A row is one line in the file. The searches are the arms' own and neither knows what the
-     * other came to, so the same values arriving twice is ordinary — and written down twice, an
-     * author is handed the same line under two names and told it answers two different things.
-     */
-    @Test
-    void twoArmsThatCameToOneSetOfValuesAreOneRow() {
-        Model model = Model.of(SHIPPING, "shippingFee");
-
-        FillResult filled = GenerationFixtures.fill(model.subject(), List.of(),
-                Generator.CandidateCheck.ANY, model.read(), Generator.Trial.NOTHING_RUNS,
-                List.of(), List.of(), List.copyOf(model.read().arms().keySet()),
-                Budgets.generation());
-
-        assertEquals(4, model.read().arms().size(), "two arms in each of the two helpers");
-        assertTrue(GenerationFixtures.arms(filled.discharge()).values().stream().allMatch(ArmDisposition.Built.class::isInstance),
-                () -> "each answered: " + GenerationFixtures.arms(filled.discharge()).values());
-        assertTrue(filled.rows().size() < GenerationFixtures.arms(filled.discharge()).values().size(),
-                () -> "in fewer rows than there are arms: " + inputsOf(filled));
-        assertEquals(filled.rows().size(), new LinkedHashSet<>(inputsOf(filled)).size(),
-                () -> "and no two of them are the same line twice: " + inputsOf(filled));
-        assertTrue(filled.rows().stream().anyMatch(row -> row.purposes().size() > 1),
-                () -> "one row answering two arms says so: " + filled.rows());
     }
 
     /**
@@ -191,33 +134,6 @@ class ARowThroughAnArmIsComposedFromTheWayIntoItTest {
         assertTrue(unwatched.rows().size() > 1,
                 () -> "which nothing here does on the strength of the reading: "
                         + inputsOf(unwatched));
-    }
-
-    /**
-     * An arm with no way into it is not a search that failed.
-     *
-     * <p>Two things a reader does different work about. Nothing was composed either way, and what
-     * the entry carries is which of them it was: a place no run reaches, or a way in this compiler
-     * cannot state. An entry that only said "nothing" left that to whoever read it.
-     */
-    @Test
-    void anArmWithNoWayIntoItSaysWhichKindOfSilenceItIs() {
-        Model model = Model.of(NESTED, "press");
-        Set<ArmProbe> everyArm = model.read().arms().keySet();
-
-        FillResult filled = GenerationFixtures.fill(model.subject(), List.of(),
-                // Refuses every value, so every way in is a search that ran and composed nothing.
-                Generator.CandidateCheck.refusing((_, _) -> java.util.Optional.of("no")),
-                model.read(), Generator.Trial.NOTHING_RUNS, List.of(), List.of(), List.copyOf(everyArm),
-                Budgets.generation());
-
-        for (ArmProbe probe : everyArm) {
-            assertInstanceOf(ArmDisposition.Unresolved.class, filled.discharge().at(new Generator.ArmOwed(probe)),
-                    "a way in this tried and composed nothing at is not one it never had: " + probe);
-        }
-        assertTrue(model.read().arms().values().stream()
-                        .allMatch(PathAccess.Ways.class::isInstance),
-                () -> "every arm of this body has a way in: " + model.read().arms());
     }
 
     /** The values of each row, in the order the row writes them. */

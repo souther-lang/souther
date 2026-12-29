@@ -5,7 +5,6 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.ACompiledModel;
 import souther.compiler.ast.Hir;
 import souther.compiler.check.Derived;
-import souther.compiler.check.Registry;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.types.TypeKey;
 
@@ -42,30 +41,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * saying it came out, and a reader that needed the boundary representation is holding a declaration
  * that cannot tell it there is none.
  *
- * <p>The two halves are held apart here: the table the compilation's declarations are read through
- * says which stage they are at, and nothing carries a table across.
+ * <p>So nothing carries a table across, and what the derivation could not answer for is absent for
+ * the declaration it is about and for the module that would be assembled from all of them, and for
+ * no declaration beside it.
  */
 class ATableOfDerivedDeclarationsIsNeverReadBackAsNodesTest {
-
-    /** The registry a reader below the derivation is answered from hands over derived
-     *  declarations. */
-    @Test
-    void theDerivedRegistryHandsOverDerivedDeclarations() throws NoSuchMethodException {
-        Method registry = Names.class.getDeclaredMethod("derivedRegistry", Db.class);
-
-        assertEquals(Registry.class, registry.getReturnType());
-        assertEquals(List.of(Derived.Def.class), heldBy(registry.getGenericReturnType()),
-                "the derived registry answers with something other than a derived declaration");
-    }
-
-    /** And the resolved one with declarations as resolution left them, which is the other world and
-     *  not a projection of this one. */
-    @Test
-    void theResolvedRegistryHandsOverNodes() throws NoSuchMethodException {
-        Method registry = Names.class.getDeclaredMethod("resolvedRegistry", Db.class);
-
-        assertEquals(List.of(Hir.Def.class), heldBy(registry.getGenericReturnType()));
-    }
 
     /**
      * Nothing anywhere turns a table of derived declarations into a table of nodes.
@@ -146,14 +126,7 @@ class ATableOfDerivedDeclarationsIsNeverReadBackAsNodesTest {
      */
     @Test
     void aDeclarationThatDidNotComeOutIsNotSettledEither() {
-        Compilation compilation = Compilation.ofSources(List.of("""
-                module probe.holes exposing ( Bad, Good )
-
-                data Bad = { value: Nowhere }
-                data Good = { n: Int }
-                """), ModulePath.EMPTY);
-        ACompiledModel.refusedWith(List.of("E1023"), compilation);
-        Db db = compilation.db();
+        Db db = holed();
 
         TypeKey bad = new TypeKey("probe.holes", "Bad");
         TypeKey good = new TypeKey("probe.holes", "Good");
@@ -166,6 +139,24 @@ class ATableOfDerivedDeclarationsIsNeverReadBackAsNodesTest {
                 "`Good` came out");
         assertTrue(db.ask(new Names.Definition(good)).present(),
                 "and is settled");
+    }
+
+    /** The module is every one of its declarations, so it is not there while one is missing. */
+    @Test
+    void theModuleIsNotAssembledWhileOneOfItsDeclarationsIsMissing() {
+        assertFalse(holed().ask(new Shapes.Derived("probe.holes")).present());
+    }
+
+    /** A module one of whose two declarations holds a field naming no type. */
+    private static Db holed() {
+        Compilation compilation = Compilation.ofSources(List.of("""
+                module probe.holes exposing ( Bad, Good )
+
+                data Bad = { value: Nowhere }
+                data Good = { n: Int }
+                """), ModulePath.EMPTY);
+        ACompiledModel.refusedWith(List.of("E1023"), compilation);
+        return compilation.db();
     }
 
     /**

@@ -1017,11 +1017,6 @@ public sealed interface ElementValue {
             return total;
         }
 
-        /** Whether this rounds anywhere. */
-        public boolean rounds() {
-            return form.coefs().keySet().stream().anyMatch(term -> term.rounding() != null);
-        }
-
         /** A sum of products is made of the element and is not a field of it. */
         @Override
         public ElementProjection asAPlace() {

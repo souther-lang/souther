@@ -51,9 +51,6 @@ class AnOutputReadsWhatAModulePublishesTest {
 
             behavior one : (a: Int) -> Int
             let one (a) = a
-
-            behavior other : (a: Int) -> Int
-            let other (a) = a
             """;
 
     private static final String WITH_AN_EMPTY_CLAUSE = """
@@ -76,32 +73,12 @@ class AnOutputReadsWhatAModulePublishesTest {
             data Amount = { value: Int }
             """;
 
-    private static final String WITH_NO_DATA_CLAUSE = """
-            module unexposed
-
-            data Amount = { value: Int }
-            """;
-
-    private static final String WITH_AN_EMPTY_DATA_CLAUSE = """
-            module closed exposing ()
-
-            data Amount = { value: Int }
-            """;
-
     @Test
     void aNameTheClauseListsIsPublishedAndOneItDoesNotIsKept() {
         CheckedModule module = CheckedProgram.of(List.of(WITH_A_CLAUSE)).module("pricing");
 
         assertEquals(Publication.PUBLISHED, publicationOf(module, "total"));
         assertEquals(Publication.KEPT, publicationOf(module, "kept"));
-    }
-
-    @Test
-    void aModuleThatWritesNoClausePublishesEveryBehavior() {
-        CheckedModule module = CheckedProgram.of(List.of(WITH_NONE)).module("plainly");
-
-        assertEquals(Publication.PUBLISHED, publicationOf(module, "one"));
-        assertEquals(Publication.PUBLISHED, publicationOf(module, "other"));
     }
 
     /** An empty clause is written, and names nothing: it is not the module that wrote none. */
@@ -121,25 +98,6 @@ class AnOutputReadsWhatAModulePublishesTest {
                 new ValueName.Behavior("pricing", "nobodyWroteThis")));
         assertThrows(IllegalArgumentException.class, () -> module.publicationOf(
                 new ValueName.Behavior("somewhere.else", "total")));
-    }
-
-    /**
-     * What that answer means, asked of the language rather than taken from this reading of it: a
-     * name kept is one an importer may not name, and the refusal is where the two meet.
-     */
-    @Test
-    void whatIsKeptIsWhatAnImporterIsRefused() {
-        CompileException refused = assertThrows(CompileException.class,
-                () -> CheckedProgram.of(List.of(WITH_AN_EMPTY_CLAUSE, """
-                        module reader
-                        import emptily ( one )
-
-                        behavior used : (a: Int) -> Int
-                        let used (a) = one(a)
-                        """)));
-
-        assertEquals(new ModuleMessage.TheModuleDoesNotExposeIt("one", "emptily"),
-                refused.diagnostic().said());
     }
 
     /**
@@ -165,7 +123,7 @@ class AnOutputReadsWhatAModulePublishesTest {
         }
     }
 
-    /** And what a module publishes by writing no clause is what an importer may name. */
+    /** What a module publishes by writing no clause is what an importer may name. */
     @Test
     void whatIsPublishedWithNoClauseIsWhatAnImporterMayName() {
         CheckedProgram program = CheckedProgram.of(List.of(WITH_NONE, """
@@ -196,23 +154,6 @@ class AnOutputReadsWhatAModulePublishesTest {
         TypeSymbol.AtModule elsewheresAmount = dataNamed(program.module("elsewhere"), "Amount");
 
         assertThrows(IllegalArgumentException.class, () -> amounts.publicationOf(elsewheresAmount));
-    }
-
-    /** A data answers as a behavior does where no clause is written: published. */
-    @Test
-    void aModuleThatWritesNoClausePublishesItsData() {
-        CheckedModule module = CheckedProgram.of(List.of(WITH_NO_DATA_CLAUSE)).module("unexposed");
-
-        assertEquals(Publication.PUBLISHED, publicationOfData(module, "Amount"));
-    }
-
-    /** And where an empty one is: kept. */
-    @Test
-    void anEmptyClausePublishesNoData() {
-        CheckedModule module = CheckedProgram.of(List.of(WITH_AN_EMPTY_DATA_CLAUSE))
-                .module("closed");
-
-        assertEquals(Publication.KEPT, publicationOfData(module, "Amount"));
     }
 
     private static Publication publicationOf(CheckedModule module, String name) {

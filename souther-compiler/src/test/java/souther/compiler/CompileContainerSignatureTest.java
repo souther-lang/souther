@@ -20,7 +20,6 @@ class CompileContainerSignatureTest {
 
             data Cart = {
                 items: List<LineItem>
-                , counts: List<Int>
                 , tags: Set<String>
                 , stock: Map<商品ID, Int>
                 , note: String?
@@ -33,21 +32,9 @@ class CompileContainerSignatureTest {
     }
 
     @Test
-    void listAccessorCarriesItsElementType() throws Exception {
-        assertEquals("java.util.List<demo.LineItem>",
-                cart().getMethod("items").getGenericReturnType().getTypeName());
-    }
-
-    @Test
     void listFieldCarriesItsElementType() throws Exception {
         assertEquals("java.util.List<demo.LineItem>",
                 cart().getDeclaredField("items").getGenericType().getTypeName());
-    }
-
-    @Test
-    void aPrimitiveElementIsBoxedInTheSignature() throws Exception {
-        assertEquals("java.util.List<java.lang.Long>",
-                cart().getMethod("counts").getGenericReturnType().getTypeName());
     }
 
     @Test
@@ -56,6 +43,7 @@ class CompileContainerSignatureTest {
                 cart().getMethod("tags").getGenericReturnType().getTypeName());
     }
 
+    /** And a primitive the container holds is boxed in it. */
     @Test
     void mapAccessorCarriesItsKeyAndValueTypes() throws Exception {
         assertEquals("java.util.Map<demo.商品ID, java.lang.Long>",

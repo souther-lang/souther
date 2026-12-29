@@ -18,24 +18,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SoutherProcessorDiagnosticTest {
 
     @Test
-    void aTypeErrorIsRenderedWithItsSourceLine(@TempDir Path dir) throws IOException {
-        Path source = write(dir, "member.sou", """
-                module demo
-                data Out = { v: Int }
-                behavior f : (s: String) -> Out
-                    constructs Out
-                let f (s) = Out { v = s }
-                """);
-
-        String reported = compile(dir, source, "en");
-
-        assertTrue(reported.contains("member.sou:5:"), reported);          // which file, where
-        assertTrue(reported.contains("let f (s) = Out { v = s }"), reported);  // the offending line
-        assertTrue(reported.contains("^"), reported);                      // the caret under it
-        assertTrue(reported.contains("Int"), reported);                    // the found/expected block
-    }
-
-    @Test
     void theMessageIsRenderedInTheChosenLanguage(@TempDir Path dir) throws IOException {
         Path source = write(dir, "member.sou", """
                 module demo

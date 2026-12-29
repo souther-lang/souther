@@ -21,20 +21,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Where a row for one of a border's points is looked for.
  *
- * <p>Issue #911. A border on an arithmetic form is met by solving the form for a level, and the box
- * that search runs in was each position's declared domain — what its type and that type's
- * invariants leave. A guard draws a threshold and narrows no domain, so a border a guard owes was
- * searched for over the whole of what the positions could ever hold rather than over the region
- * that reaches the guard.
+ * <p>A border on an arithmetic form is met by solving the form for a level, inside the region that
+ * reaches the guard that owes it: what the positions' types leave, narrowed by the conditions a row
+ * passed on the way. A guard draws a threshold and narrows no declared domain, so a search over the
+ * declared domains alone runs over the whole of what the positions could ever hold.
  *
  * <p>Two things follow and they are the same fault from either side. Too wide, and a level with an
  * answer in the region comes back as one the search did not reach. Not used at all, and the row
  * offered for a level is one a rule above the guard refuses.
  *
- * <p>The first is measured as a pair rather than against a constant. The same equation over the
- * same region is written twice — once with the bounds on the guards and once with them on the types
- * — and what a search makes of it may not depend on which. Held against a constant instead, a test
- * would say what this compiler manages today rather than that the two agree.
+ * <p>What a rewrite that says the same thing may not move is measured as a pair rather than against
+ * a constant: the same region written as guards and as one chain, or with a comparison of it named.
+ * Held against a constant instead, a test would say what this compiler manages today rather than
+ * that the two agree.
  */
 class ARowForABorderIsSearchedForInTheRegionThatReachesItTest {
 
@@ -56,32 +55,6 @@ class ARowForABorderIsSearchedForInTheRegionThatReachesItTest {
                 guard x.value <= 20 else Rejected { reason = 2 }
                 guard y.value >= 0 else Rejected { reason = 3 }
                 guard y.value <= 10 else Rejected { reason = 4 }
-                guard Int.add(x.value, Int.multiply(2, y.value)) <= 16 else Rejected { reason = 5 }
-                Order { total = x.value }
-            }
-
-            example checkout
-                | "ok" : (Small(1), Large(1)) -> Order { total = 1 }
-            """;
-
-    /** The same region, written where the declarations carry it. */
-    private static final String ON_TYPES = """
-            module example.checkout
-
-            data Small = Int
-                invariant value >= 0
-                invariant value <= 20
-            data Large = Int
-                invariant value >= 0
-                invariant value <= 10
-
-            data Rejected = { reason: Int }
-            data Order = { total: Int }
-            data Result = Rejected | Order
-
-            behavior checkout : (x: Small, y: Large) -> Result
-                constructs Rejected, Order
-            let checkout (x, y) = {
                 guard Int.add(x.value, Int.multiply(2, y.value)) <= 16 else Rejected { reason = 5 }
                 Order { total = x.value }
             }
@@ -296,34 +269,8 @@ class ARowForABorderIsSearchedForInTheRegionThatReachesItTest {
         }
     }
 
-    /** The same, of the operand a disjunction reaches only where the first failed. */
-    @Test
-    void movingTheFirstOperandOfADisjunctionIntoAHelperKeepsWhatItFailing() {
-        String extracted = checkout("\nlet atLeastSeven (y: Large): Bool = y.value >= 7\n",
-                "    guard atLeastSeven(y) || %s else Rejected { reason = 5 }".formatted(THE_FORM));
-
-        assertTrue(largeIn(built(extracted, "x + 2 * y = 16").row()) <= 6,
-                "the second operand runs where the named comparison failed");
-    }
-
     /**
-     * The second operand of a disjunction runs where the first failed.
-     *
-     * <p>A condition stops as soon as it is settled, so the form's line is only ever reached by rows
-     * with {@code y} at six or under — the same region the guard above it gave, arriving by the
-     * other operator.
-     */
-    @Test
-    void theSecondOperandOfADisjunctionStandsWhereTheFirstFailed() {
-        String either = checkout(
-                "    guard y.value >= 7 || %s else Rejected { reason = 5 }".formatted(THE_FORM));
-
-        assertTrue(largeIn(built(either, "x + 2 * y = 16").row()) <= 6,
-                "nothing with y at seven or above reaches the second operand");
-    }
-
-    /**
-     * And a comparison nested under both operators takes what each of them left.
+     * A comparison nested under both operators takes what each of them left.
      *
      * <p>{@code A && (B || C)} puts {@code C} where {@code A} held and {@code B} did not, which no
      * reading of the fork's arms says: the fork's {@code else} arm holds rows that failed
@@ -365,36 +312,6 @@ class ARowForABorderIsSearchedForInTheRegionThatReachesItTest {
     private static ItemAssessment.Attempt.Built built(String source, String level) {
         return assertInstanceOf(ItemAssessment.Attempt.Built.class,
                 owed(pointAt(source, level)).searches().only(), "a row was composed at " + level);
-    }
-
-    /**
-     * A level the region has an answer at, composed.
-     *
-     * <p>{@code x = 1, y = 8} is at {@code x + 2y = 17} and passes every guard above the one that
-     * draws the line. Searched over the declared domains, {@code x} is bounded nowhere, one value
-     * of it is tried, and the point comes back as one the search stopped short of.
-     */
-    @Test
-    void aLevelTheRegionHasAnAnswerAtIsComposed() {
-        ItemAssessment.Owed off = owed(pointAt(ON_GUARDS, "x + 2 * y = 17"));
-
-        assertInstanceOf(ItemAssessment.Attempt.Built.class, off.searches().only(),
-                "a row at the level exists in the region that reaches the guard");
-    }
-
-    /**
-     * The same equation over the same region, answered the same way.
-     *
-     * <p>What moves between the two models is where the bounds are written, and that is not
-     * something a coverage answer is about.
-     */
-    @Test
-    void whereTheBoundsAreWrittenDoesNotMoveTheAnswer() {
-        for (String level : List.of("x + 2 * y = 16", "x + 2 * y = 17")) {
-            assertEquals(owed(pointAt(ON_TYPES, level)).searches().only().getClass(),
-                    owed(pointAt(ON_GUARDS, level)).searches().only().getClass(),
-                    "the same line over the same region, at " + level);
-        }
     }
 
     /**

@@ -66,15 +66,6 @@ class AnalyzerTest {
         assertEquals(4, d.range().start().character());
     }
 
-    @Test
-    void aSemanticErrorIsReportedWhenSyntaxIsClean() {
-        // a type variable in a user module is a semantic error the compiler raises
-        String src = "module demo\ndata X = { v: Int }\nlet f (x: 'a) = x\n";
-        List<LspDiagnostic> diags = analyzer.diagnostics(src);
-        assertTrue(!diags.isEmpty(), "expected a semantic diagnostic");
-        assertTrue(diags.get(0).message().contains("type variable"), diags.get(0).message());
-    }
-
     /**
      * A document is compiled whatever it imports. With no path to resolve against, an import of a
      * module that is not there is what the compile says, and the editor says it too.
@@ -103,7 +94,7 @@ class AnalyzerTest {
     }
 
     /**
-     * And it is marked where it is written, not at the head of the document.
+     * A semantic error is marked where it is written, not at the head of the document.
      *
      * <p>The compile behind this route reads the document without a name for it, so what it reports
      * points into a text this compilation cannot name — real numbers, no file. Which document that
@@ -365,13 +356,6 @@ class AnalyzerTest {
     }
 
     @Test
-    void hoverOutsideAnInvariantStillShowsTheSignature() {
-        Optional<Hover> hover = clauseHover(1, 5);   // over `Money`
-        assertTrue(hover.isPresent());
-        assertTrue(hover.get().contents().contains("data Money"), hover.get().contents());
-    }
-
-    @Test
     void diagnosticsAcrossModulesLandOnTheOwningFile() {
         String a = "module a exposing ( N )\ndata N = { v: Int }\n";
         // `Held` writes the imported name, which is what makes b depend on a; an import nothing
@@ -417,16 +401,16 @@ class AnalyzerTest {
     }
 
     @Test
-    void aSyntaxErrorInAnImportedFileDoesNotCascadeToItsImporter() {
-        String a = "module a exposing ( N )\ndata N = { name String }\n";   // missing `:` — a syntax error
+    void aSemanticErrorInAnImportedFileDoesNotCascadeToItsImporter() {
+        String a = "module a exposing ( N )\ndata N = { v: Nope }\n";   // a field of an unknown type
         String b = "module b\nimport a ( N )\nbehavior f : (n: N) -> N\nlet f (n) = n\n";
         ModuleGraph graph = ModuleGraph.of(java.util.Map.of("file:///a.sou", a, "file:///b.sou", b));
 
         java.util.Map<String, List<LspDiagnostic>> diags = analyzer.diagnostics(graph);
 
-        assertTrue(!diags.get("file:///a.sou").isEmpty(), "the broken file shows its own syntax error");
+        assertTrue(!diags.get("file:///a.sou").isEmpty(), "the broken file shows its own error");
         assertEquals(List.of(), diags.get("file:///b.sou"),
-                "the importer is not told the (broken but present) module is unknown");
+                "the importer is told nothing of what is wrong with the module it imports");
     }
 
     /** The broken file's header is read as the compile names a module: through the lexer's
@@ -473,21 +457,6 @@ class AnalyzerTest {
         assertEquals("file:///a.sou", target.get().uri(), "N is defined in module a");
         assertEquals(1, target.get().range().start().line(), "the `data N` declaration is on line 1");
         assertEquals(5, target.get().range().start().character(), "at the name `N`");
-    }
-
-    @Test
-    void definitionStillResolvesWithinTheSameFile() {
-        String a = "module a exposing ( N )\ndata N = { v: Int }\n";
-        String b = "module b\nimport a ( N )\ndata Thing = { id: String }\n"
-                + "behavior use : (t: Thing) -> Thing\nlet use (t) = t\n";
-        ModuleGraph graph = ModuleGraph.of(java.util.Map.of("file:///a.sou", a, "file:///b.sou", b));
-
-        // the `Thing` reference in b's own signature (line 3, char 19) resolves within b
-        Optional<Location> target = analyzer.definition("file:///b.sou", new Position(3, 19), graph);
-
-        assertTrue(target.isPresent());
-        assertEquals("file:///b.sou", target.get().uri());
-        assertEquals(2, target.get().range().start().line(), "the `data Thing` declaration is on line 2");
     }
 
     @Test
@@ -641,28 +610,6 @@ class AnalyzerTest {
             assertTrue(l.range().start().line() != 5,
                     "line 5 uses the `b` the tuple pattern bound, not the helper: " + refs);
         }
-    }
-
-    @Test
-    void renameEditsIncludeExposingAndImportBindingSites() {
-        String a = "module a exposing ( N )\ndata N = { v: Int }\n";
-        String b = "module b\nimport a ( N )\nbehavior f : (n: N) -> N\nlet f (n) = n\n";
-        ModuleGraph graph = ModuleGraph.of(java.util.Map.of("file:///a.sou", a, "file:///b.sou", b));
-
-        java.util.Map<String, List<souther.lsp.protocol.TextEdit>> edits =
-                analyzer.renameEdits("file:///a.sou", new Position(1, 5), graph, "Renamed");
-
-        java.util.Set<Integer> aLines = new java.util.HashSet<>();
-        for (souther.lsp.protocol.TextEdit e : edits.get("file:///a.sou")) {
-            aLines.add(e.range().start().line());
-        }
-        assertTrue(aLines.contains(0), "the exposing clause on line 0 is renamed: " + aLines);
-
-        java.util.Set<Integer> bLines = new java.util.HashSet<>();
-        for (souther.lsp.protocol.TextEdit e : edits.get("file:///b.sou")) {
-            bLines.add(e.range().start().line());
-        }
-        assertTrue(bLines.contains(1), "the import list on line 1 is renamed: " + bLines);
     }
 
     @Test

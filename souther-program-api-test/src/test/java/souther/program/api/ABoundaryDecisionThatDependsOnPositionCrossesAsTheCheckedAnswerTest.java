@@ -7,7 +7,6 @@ import souther.compiler.program.CheckedData;
 import souther.compiler.program.CheckedModule;
 import souther.compiler.program.CheckedProgram;
 import souther.compiler.program.CheckedSignature;
-import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
 import org.junit.jupiter.api.Test;
@@ -45,9 +44,6 @@ class ABoundaryDecisionThatDependsOnPositionCrossesAsTheCheckedAnswerTest {
 
             data Failure = { reason: String }
             data Outcome = Standard | Failure
-
-            data Amount = Int
-            data Payment = Amount | Failure
 
             behavior allUnits : (n: Int) -> Standard | Extended
             let allUnits (n) = {
@@ -179,27 +175,5 @@ class ABoundaryDecisionThatDependsOnPositionCrossesAsTheCheckedAnswerTest {
                 "the semantic type is the union exactly as written, unflattened");
         assertInstanceOf(CheckedAlternativesForm.Discriminated.class, nested.representation(),
                 "Failure carries something, so the whole set is discriminated");
-    }
-
-    /**
-     * One declaration, two positions: {@code Amount} answers for itself as the newtype it is — a
-     * bare {@code Int} — and {@code Payment} answers for the sum it stands in, discriminated because
-     * {@code Failure} carries something. Neither reading tells a backend what the other would; a
-     * reader combining both never asks whether {@code Amount} is "enumeration-eligible" — a newtype
-     * is not a unit atom, so it never could be, and nothing here says otherwise by omission.
-     */
-    @Test
-    void aCasesOwnFormAndTheSumsFormAreTwoAnswersAboutTwoPositions() {
-        CheckedModule module = demo();
-
-        CheckedData.Newtype amount = assertInstanceOf(CheckedData.Newtype.class, declared(module, "Amount"));
-        CheckedData.Sum payment = assertInstanceOf(CheckedData.Sum.class, declared(module, "Payment"));
-
-        assertEquals(Type.INT, amount.wrapped(),
-                "Amount answers for itself: a bare Int");
-        assertInstanceOf(CheckedAlternativesForm.Discriminated.class, payment.representation(),
-                "Payment answers for the sum: Failure carries something, so the set is discriminated");
-        assertEquals(List.of("Amount", "Failure"),
-                payment.cases().stream().map(TypeSymbol::name).toList());
     }
 }

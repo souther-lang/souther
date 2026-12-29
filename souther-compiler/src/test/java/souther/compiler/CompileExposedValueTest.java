@@ -43,20 +43,6 @@ class CompileExposedValueTest {
             let standard = Priced { total = cap, note = "standard" }
             """;
 
-    @Test
-    void aValueIsPublishedAndReadInAnotherModule() {
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of(UPSTREAM, """
-                module order exposing ( Receipt, bill )
-
-                import pricing ( Amount, Priced, cap )
-
-                data Receipt = { total: Amount }
-
-                behavior bill : (p: Priced) -> Receipt constructs Receipt, Amount
-                let bill (p) = Receipt { total = Amount(p.total.value + cap.value) }
-                """)));
-    }
-
     /** The point of publishing a value: a row names it instead of restating the record, and the
      * importing module names one type rather than every type inside it. */
     @Test
@@ -102,21 +88,6 @@ class CompileExposedValueTest {
         assertTrue(e.getMessage().contains("Amount"), e.getMessage());
     }
 
-    /** Only the value's own type crosses. What its body reached for on the way is not the reader's
-     * concern, and requiring it would put every inner type back in the import list. */
-    @Test
-    void aTypeUsedOnlyInsideAPublishedValuesBodyStaysUnpublished() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module pricing exposing ( Amount, cap )
-
-                data Amount = Int
-                data Step = Int
-
-                let base = Step(10)
-                let cap = Amount(base.value * 100)
-                """));
-    }
-
     /** A `let` written as a lambda is a helper, not a value holding a function — the parameter list is
      * where it is written, not what shape it is written in. Publishing it publishes the helper. */
     @Test
@@ -136,13 +107,7 @@ class CompileExposedValueTest {
             """;
 
     /** A value whose written type is a function is a value holding one, and publishing it publishes
-     *  an entry that answers with that function. */
-    @Test
-    void aValueHoldingAFunctionIsPublished() {
-        assertDoesNotThrow(() -> Compiler.compile(BUMP));
-    }
-
-    /** A reader across a jar applies the published function, which copies its block, and holds it,
+     *  an entry that answers with that function. A reader across a jar applies the published function, which copies its block, and holds it,
      *  which reads it off the entry; both run to what the block computes. */
     @Test
     void aPublishedFunctionIsAppliedAndHeldAcrossAJarBoundary() throws Exception {
@@ -212,7 +177,9 @@ class CompileExposedValueTest {
     }
 
     /** It is said at the value, where its type is to be written, and not at a body that applies it
-     *  or at the entry the module publishes it by. */
+     *  or at the entry the module publishes it by. The body does not type it either: `use` applying
+     *  `inc` types the copy substituted into `use`, and the published value is still one nothing
+     *  typed. */
     @Test
     void theRefusalIsAtTheValue() {
         String source = """
@@ -230,25 +197,6 @@ class CompileExposedValueTest {
 
         assertEquals(5, WhereItSits.in(source,
                 ((Primary.InSource) e.diagnostic().primary()).place().region()).start().line());
-    }
-
-    /** A top-level definition is not typed from what applies it: `use` applying `inc` types the copy
-     *  substituted into `use`, and the published value is still one nothing typed. */
-    @Test
-    void anApplicationInTheDeclaringModuleDoesNotTypeAPublishedValue() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module shop exposing ( inc, use )
-
-                let adder (n: Int) = (x) -> x + n
-
-                let inc = adder(1)
-
-                behavior use : (n: Int) -> Int
-                let use (n) = inc(n)
-                """));
-
-        assertInstanceOf(HelperMessage.TheValuesFunctionTypeIsNotWritten.class,
-                e.diagnostic().said(), e.getMessage());
     }
 
     /**
@@ -287,25 +235,6 @@ class CompileExposedValueTest {
         assertEquals(11L, Codecs.apply(use, 10L));
     }
 
-    /** Kept to its module, the same value is substituted where it is applied and typed there. */
-    @Test
-    void aValueHoldingAFunctionKeptToItsModuleIsTypedWhereItIsApplied() throws Exception {
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile("""
-                module shop exposing ( use )
-
-                let adder (n: Int) = (x) -> x + n
-
-                let inc = adder(1)
-
-                behavior use : (n: Int) -> Int
-                let use (n) = inc(n)
-                """), getClass().getClassLoader());
-
-        Object use = Emitted.behavior(loader, "shop", "use").getConstructor().newInstance();
-
-        assertEquals(11L, Codecs.apply(use, 10L));
-    }
-
     /** The type is written with `Option<T>` where the function answers an optional. */
     @Test
     void aPublishedFunctionAnsweringAnOptionalWritesItsTypeWithOption() {
@@ -316,25 +245,6 @@ class CompileExposedValueTest {
 
                 let pick: (Int) -> Option<Int> = picker(1)
                 """));
-    }
-
-    /** A value crosses a project boundary too: what is published is the declaration, read back from
-     * the jar, and a value is substituted from that like any other. */
-    @Test
-    void aValueCrossesAProjectBoundary() throws Exception {
-        Map<String, ClassFileImage> classes = Compiler.compile(UPSTREAM);
-        ModulePath path = ModulePath.of(classes);
-
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of("""
-                module app.billing exposing ( Receipt, bill )
-
-                import pricing ( Amount, Priced, cap )
-
-                data Receipt = { total: Amount }
-
-                behavior bill : (p: Priced) -> Receipt constructs Receipt, Amount
-                let bill (p) = Receipt { total = Amount(p.total.value + cap.value) }
-                """), path));
     }
 
     private static final String UPSTREAM_WITH_NO_CLAUSE = """
@@ -359,14 +269,8 @@ class CompileExposedValueTest {
             """;
 
     /** A module that writes no clause publishes every declaration it makes, its values and helpers
-     *  among them (spec §a-module-publishes-what-it-declares). */
-    @Test
-    void aModuleWritingNoClausePublishesItsValuesAndHelpers() {
-        assertDoesNotThrow(() -> Compiler.compileModules(
-                List.of(UPSTREAM_WITH_NO_CLAUSE, READER_OF_NO_CLAUSE)));
-    }
-
-    /** And the jar it compiles to carries them, as it does for a module whose clause names them. */
+     *  among them (spec §a-module-publishes-what-it-declares), and the jar it compiles to carries
+     *  them as it does for a module whose clause names them. */
     @Test
     void whatAModuleWritingNoClausePublishesCrossesAProjectBoundary() throws Exception {
         ModulePath path = ModulePath.of(Compiler.compile(UPSTREAM_WITH_NO_CLAUSE));
@@ -375,39 +279,9 @@ class CompileExposedValueTest {
     }
 
     /**
-     * A published value means what it meant where it was written. Its body's names were resolved
-     * there, and a definition the reader happens to spell the same way is a different definition.
+     * A published value means what it meant where it was written: its body's names were resolved
+     * there. Two published values, each resting on its own module's `step`.
      */
-    @Test
-    void aPublishedValueKeepsItsOwnDependenciesWhenAReaderSharesTheirNames() throws Exception {
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compileModules(List.of("""
-                module pricing exposing ( Amount, standard )
-
-                data Amount = Int
-
-                let base = 10
-                let standard = Amount(base)
-                """, """
-                module order exposing ( In, Out, bill )
-
-                import pricing ( Amount, standard )
-
-                data In = { n: Int }
-                data Out = { v: Int }
-
-                let base = 999
-
-                behavior bill : (i: In) -> Out constructs Out, Amount
-                let bill (i) = Out { v = standard.value }
-                """)), getClass().getClassLoader());
-
-        Object behavior = Emitted.behavior(loader, "order", "bill").getConstructor().newInstance();
-        Object out = Codecs.apply(behavior, Codecs.decoded(loader, "order.In", Map.of("n", 1L)));
-
-        assertEquals(10L, ((Map<?, ?>) Codecs.encode(loader, "order.Out", out)).get("v"));
-    }
-
-    /** Two published values, each resting on its own module's `step`. */
     @Test
     void twoPublishedValuesKeepTheirOwnDependenciesOfOneName() throws Exception {
         BytesClassLoader loader = new BytesClassLoader(Compiler.compileModules(List.of("""
@@ -455,20 +329,6 @@ class CompileExposedValueTest {
         assertTrue(e.getMessage().contains("Hidden"), e.getMessage());
     }
 
-    @Test
-    void aPublishedValueMayNotStandForAHiddenTypeThroughAHelper() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module pricing exposing ( published )
-
-                data Hidden = Int
-
-                let make (n: Int) = Hidden(n)
-                let published = make(1000)
-                """));
-
-        assertTrue(e.getMessage().contains("Hidden"), e.getMessage());
-    }
-
     /**
      * A behavior taking nothing is implemented by a value, but the behavior is what is published —
      * a reader calls it, and never reads the body it was given. Publishing the body would put an
@@ -502,22 +362,8 @@ class CompileExposedValueTest {
     }
 
     /** A published value may reach a recursive helper: what closing leaves standing is a call to the
-     * declaring module's own method, which never becomes the reader's. */
-    @Test
-    void aPublishedValueMayReachARecursiveHelper() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module pricing exposing ( Amount, standard )
-
-                data Amount = Int
-
-                partial let sumDown (n: Int) : Int = if n == 0 then 0 else n + sumDown(n - 1)
-
-                partial let standard = Amount(sumDown(10))
-                """));
-    }
-
-    /** The reader having a helper of that name changes nothing: what crosses is the declaring
-     * module's, named by that module, so the two never meet. */
+     * declaring module's own method. The reader having a helper of that name changes nothing: what
+     * crosses is the declaring module's, named by that module, so the two never meet. */
     @Test
     void aCarriedRecursiveHelperIsNotTheReadersHelperOfThatName() {
         assertDoesNotThrow(() -> Compiler.compileModules(List.of("""

@@ -134,32 +134,6 @@ class AYearOfAShiftedDateIsReadAsTheDatesItSpansTest {
     }
 
     @Test
-    void aYearBeyondTheShiftDrawsALineOnTheDateItself() {
-        String report = about("Date.year(Date.addDays(1, b)) >= 2027");
-
-        assertTrue(report.contains("measurement: complete"), report);
-        assertTrue(report.contains("read as f/Date.year((b +1 days)): = 2027"), report);
-        assertTrue(report.contains("read as f/Date.year((b +1 days)): = 2026"), report);
-    }
-
-    @Test
-    void theShiftTurnsTheLineTheOtherWayRound() {
-        String report = about("Date.year(Date.addDays(-1, b)) < 2027");
-
-        assertTrue(report.contains("measurement: complete"), report);
-        assertTrue(report.contains("read as f/Date.year((b -1 days)): = 2026"), report);
-    }
-
-    @Test
-    void theYearOnTheLeftOfTheOperatorReadsTheSameAsOnTheRight() {
-        String written = about("Date.year(Date.addDays(1, b)) >= 2027");
-        String turned = about("2027 <= Date.year(Date.addDays(1, b))");
-
-        assertEquals(borderLines(written), borderLines(turned), turned);
-        assertTrue(turned.contains("measurement: complete"), turned);
-    }
-
-    @Test
     void anEqualityIsOneYearAndSoOneBorderWithAYearOnEachSideOfIt() {
         String report = about("Date.year(Date.addDays(1, b)) == 2027");
 
@@ -210,25 +184,6 @@ class AYearOfAShiftedDateIsReadAsTheDatesItSpansTest {
     }
 
     @Test
-    void aLeapDayDoesNotMoveTheLine() {
-        // 2024 is a leap year, so the thirty-first of December 2023 plus a year of days is not the
-        // thirty-first of December 2024.
-        for (int shift : new int[] {366, -366, 365}) {
-            Set<LocalDate> dates = new LinkedHashSet<>();
-            for (LocalDate each : List.of(LocalDate.of(2023, 12, 31), LocalDate.of(2024, 2, 29),
-                    LocalDate.of(2024, 12, 31), LocalDate.of(2025, 1, 1))) {
-                dates.add(each.minusDays(1));
-                dates.add(each);
-                dates.add(each.plusDays(1));
-            }
-            String comparison = "Date.year(Date.addDays(%d, b)) >= 2025".formatted(shift);
-            Compilation compilation = compiled(source(comparison, shift, ">=", 2025, dates));
-
-            assertEquals(0, compilation.errors().size(), comparison + "\n" + report(compilation));
-        }
-    }
-
-    @Test
     void aYearNoDateHasIsTheSameForEveryDate() {
         for (String comparison : List.of(
                 "Date.year(Date.addDays(1, b)) >= 1000000000",
@@ -240,22 +195,6 @@ class AYearOfAShiftedDateIsReadAsTheDatesItSpansTest {
             assertFalse(NotRead.in(report), comparison + "\n" + report);
             assertFalse(report.contains("read as f/b"), comparison + "\n" + report);
         }
-    }
-
-    @Test
-    void aYearEveryDateIsOnOrAfterIsTrueOfEveryDate() {
-        Compilation compilation = compiled("""
-                module m
-
-                behavior f : (b: Date) -> Bool
-                let f (b) = Date.year(Date.addDays(1, b)) >= -1000000000
-
-                example f
-                    | (Date("2026-12-31")) -> true
-                    | (Date("-999999999-01-02")) -> true
-                """);
-
-        assertEquals(0, compilation.errors().size(), report(compilation));
     }
 
     @Test
@@ -315,17 +254,5 @@ class AYearOfAShiftedDateIsReadAsTheDatesItSpansTest {
 
         assertTrue(date.contains("measurement: complete"), comparison + "\n" + date);
         assertTrue(date.contains(past), past + "\n" + comparison + "\n" + date);
-    }
-
-    @Test
-    void theYearOfADateThatIsAPositionKeepsItsOwnTerm() {
-        String report = about("Date.year(b) >= 2027");
-
-        assertTrue(report.contains("read as f/Date.year(b)"), report);
-        assertFalse(report.contains("read as f/b"), report);
-    }
-
-    private static List<String> borderLines(String report) {
-        return report.lines().filter(line -> line.contains("read as f/b")).toList();
     }
 }

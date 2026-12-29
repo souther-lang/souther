@@ -240,14 +240,6 @@ public sealed interface ReadMeaning {
             return new Occurrence(value, List.of(), OptionalInt.empty(), List.of(), written);
         }
 
-        /** The same occurrence, kept also where every one of {@code more} holds — those decided
-         *  first. */
-        public Occurrence keptAlsoWhere(List<Kept> more) {
-            List<Kept> all = new ArrayList<>(more);
-            all.addAll(keptWhere);
-            return new Occurrence(value, all, answered, within, written);
-        }
-
         /**
          * What an occurrence was kept by ({@link ElementsWrittenOut.Kept}), read where it was
          * decided. What it states is not this reading's to say: a reader of conditions says it,

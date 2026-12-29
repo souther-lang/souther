@@ -85,10 +85,6 @@ public record CheckContext(Symbols symbols, DeclarationAccess declarations,
 
     // Each question asked of the declarations, for a reader that asks one of them.
 
-    public PublishedDeclarations published() {
-        return declarations.published();
-    }
-
     public DeclarationKinds kinds() {
         return declarations.kinds();
     }

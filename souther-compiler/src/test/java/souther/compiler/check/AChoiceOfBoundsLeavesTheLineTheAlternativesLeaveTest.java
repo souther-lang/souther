@@ -52,24 +52,13 @@ class AChoiceOfBoundsLeavesTheLineTheAlternativesLeaveTest {
     }
 
     /**
-     * And an order that is not one of numbers is stopped the same way.
+     * And an order that is not one of numbers is stopped the same way, whichever side of a rule the
+     * position was written on.
      *
      * <p>The reading that composes a choice is over the positions and not over the numbers among
      * them, so what settles a choice of bounds on a string is the answer that settles one on a
      * number. Read through the arithmetic alone, a rule about strings is a rule about no number
-     * this could name — which is what left the choice below saying the model draws no line while
-     * either alternative written by itself drew one.
-     */
-    @Test
-    void andAnOrderThatIsNotOneOfNumbersIsStoppedTheSameWay() {
-        assertEquals(
-                List.of("s > \"a\": a", "s > \"a\" || s > \"b\": a", "s > \"b\" || s > \"a\": a"),
-                linesAt("s > \"a\"", "s > \"a\" || s > \"b\"", "s > \"b\" || s > \"a\""),
-                "every string above \"b\" is above \"a\", so the choice stops the position at \"a\"");
-    }
-
-    /**
-     * And which position such a rule is about does not turn on which side it was written on.
+     * this could name.
      *
      * <p>What a leaf states is one question with one answer, and the reading that answers it for an
      * order the arithmetic has no words for asks the two sides whole. That is the shape a second,

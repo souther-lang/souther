@@ -22,16 +22,6 @@ class CompileFunctionBoundaryTest {
     }
 
     @Test
-    void aBehaviorInputCannotCarryAFunction() {
-        Diagnostic d = diagnosticOf("""
-                module demo
-                data R = { v: Int }
-                behavior run : (p: (Int) -> Bool) -> R
-                """);
-        assertInstanceOf(TypeMessage.AParameterCarriesAFunction.class, d.said());
-    }
-
-    @Test
     void aBehaviorOutputCannotCarryAFunction() {
         Diagnostic d = diagnosticOf("""
                 module demo

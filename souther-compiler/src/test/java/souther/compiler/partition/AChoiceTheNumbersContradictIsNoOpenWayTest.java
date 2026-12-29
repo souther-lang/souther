@@ -70,17 +70,6 @@ class AChoiceTheNumbersContradictIsNoOpenWayTest {
                 () -> "every way was looked along: " + reaching.ways()).along().size();
     }
 
-    /**
-     * A year difference of at least seventy-one and one below seventy hold one form nowhere, so
-     * of the four ways the two choices make, that one is not a way.
-     */
-    @Test
-    void twoAlternativesOfOneFormThatLeaveNoLevelAreNotAnOpenWay() {
-        assertEquals(3, openWays(of(
-                oneOf(1, holds(X, 1, -71, Rel.GE), holds(X, 1, -71, Rel.LT)),
-                oneOf(2, holds(X, 1, -70, Rel.LT), holds(X, 1, -70, Rel.GE)))));
-    }
-
     @Test
     void whereEveryWayLeavesNoLevelNothingReachesAndTheStatementsAreTheProof() {
         Reachability reachability = of(

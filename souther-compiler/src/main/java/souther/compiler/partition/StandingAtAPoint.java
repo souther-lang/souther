@@ -190,30 +190,6 @@ public final class StandingAtAPoint {
         }
     }
 
-    /**
-     * The first of {@code rows} that stands there, or why none was found.
-     *
-     * <p>Takes the line as one measurement's reading of it, so that the walk a row's values are
-     * found by is the one the line was measured against. Handed the quantity beside a walk, a
-     * caller could put a line drawn at one reading to the rows of a behavior read at another —
-     * which two behaviors taking a parameter spelled the same way is all it takes.
-     *
-     * @param watched every place a run through the comparison a row has to have got an answer out
-     *             of is recorded, for a rule that meeting takes more than standing at the level.
-     *             Empty where standing there is the whole of it. The places a run is written down
-     *             and not which comparison it is, because what this asks them of is a run's own
-     *             record.
-     *             <p>Several where one rule is written into the tree that runs more than once, and
-     *             a run that got an answer out of any of them got one out of the rule: they are
-     *             one comparison the author wrote, and which of its copies ran is the operation's
-     *             business rather than the model's
-     */
-    public static Met met(MeasuredInput.BorderReading line,
-                          List<ObservedInputs> observed, Criterion criterion,
-                          List<ConditionOutcomeSite> watched) {
-        return putToRows(line, watched).met(observed, criterion);
-    }
-
     /** What a statement comes to at one row, read over the whole row. */
     enum AtTheRow { HOLDS, FAILS, COULD_NOT_TELL }
 
@@ -286,7 +262,20 @@ public final class StandingAtAPoint {
      * decides and which elements a run meets its rule on are read once, and not once for every
      * point a row is tried against.
      *
-     * @param watched as {@link #met} takes it
+     * <p>Takes the line as one measurement's reading of it, so that the walk a row's values are
+     * found by is the one the line was measured against. Handed the quantity beside a walk, a
+     * caller could put a line drawn at one reading to the rows of a behavior read at another —
+     * which two behaviors taking a parameter spelled the same way is all it takes.
+     *
+     * @param watched every place a run through the comparison a row has to have got an answer out
+     *             of is recorded, for a rule that meeting takes more than standing at the level.
+     *             Empty where standing there is the whole of it. The places a run is written down
+     *             and not which comparison it is, because what this asks them of is a run's own
+     *             record.
+     *             <p>Several where one rule is written into the tree that runs more than once, and
+     *             a run that got an answer out of any of them got one out of the rule: they are
+     *             one comparison the author wrote, and which of its copies ran is the operation's
+     *             business rather than the model's
      */
     public static AtALine putToRows(MeasuredInput.BorderReading line,
                                     List<ConditionOutcomeSite> watched) {
@@ -356,7 +345,8 @@ public final class StandingAtAPoint {
                             Optional.of(new AsAClass(holds, otherReadings)));
         }
 
-        /** {@link StandingAtAPoint#met}, of this line. */
+        /** The first of {@code observed} that stands at {@code criterion}'s point of this line, or
+         *  why none was found. */
         public Met met(List<ObservedInputs> observed, Criterion criterion) {
             return StandingAtAPoint.met(line, decides, reached, observed, criterion,
                     new Arrival(watched, asAClass));
@@ -727,15 +717,9 @@ public final class StandingAtAPoint {
      * quietly would leave more lines standing than the rows allow. It is gone without, and this says
      * so.
      *
-     * @param watched every place a run through the comparison this line's rule was read from is
-     *                recorded, empty where standing at the value is the whole of reaching it
+     * @param at the point the readings have to stand at to be read ({@link AtALine#valuesAt}), or
+     *           empty where every reading is
      */
-    public static RowsRead valuesOf(MeasuredInput.BorderReading line,
-                                    List<ObservedInputs> observed,
-                                    List<ConditionOutcomeSite> watched) {
-        return putToRows(line, watched).valuesOf(observed);
-    }
-
     private static RowsRead valuesOf(MeasuredInput.BorderReading line,
                                      Optional<WhereAPartDecides.AskedOfRows> decides,
                                      MetOnARow reached, List<ObservedInputs> observed,

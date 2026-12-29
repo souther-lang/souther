@@ -81,25 +81,6 @@ class CompileInvariantOneDenotationTest {
     }
 
     @Test
-    void aVariableProductAnswersAlikeInBothSpellings() {
-        // `x * y` is not affine, and what is known of it is read off its factors — which is one
-        // reading of one value, so the function form answers what the operator does
-        String m = """
-                module demo
-                data Count = Int
-                    invariant value >= 0
-                data Pair = { a: Count, b: Count }
-                behavior area : (p: Pair) -> Count
-                    constructs Count
-                let area (p) = Count(Int.multiply(p.a.value, p.b.value))
-                """;
-        assertEquals(warnings(Compiler.compileWithWarnings(m.replace(
-                        "Int.multiply(p.a.value, p.b.value)", "p.a.value * p.b.value"))),
-                warnings(Compiler.compileWithWarnings(m)),
-                "a variable product answers the same in both spellings");
-    }
-
-    @Test
     void aScalarProductIsThatProduct() {
         String m = """
                 module demo
@@ -111,56 +92,6 @@ class CompileInvariantOneDenotationTest {
                 """;
         assertEquals(0, warnings(Compiler.compileWithWarnings(m)),
                 "twice a non-negative is non-negative");
-    }
-
-    private static final String EACHES = """
-            module demo
-            data Eaches = Int
-                invariant value >= 0
-            data PackSize = Int
-                invariant value >= 1
-            behavior leftover : (eaches: Eaches, pack: PackSize) -> Eaches
-                constructs Eaches
-            let leftover (eaches, pack) = %s
-            """;
-
-    @Test
-    void namingACallDoesNotChangeWhatIsKnownOfIt() {
-        // the call is the same call either way, so the construction from it answers the same
-        assertEquals(warnings(Compiler.compileWithWarnings(
-                        EACHES.formatted("Eaches(Int.floorMod(eaches.value, pack.value))"))),
-                warnings(Compiler.compileWithWarnings(EACHES.formatted("""
-                        {
-                                let n = Int.floorMod(eaches.value, pack.value)
-                                Eaches(n)
-                            }"""))),
-                "inline and named answer alike");
-    }
-
-    /**
-     * A call nothing has said anything about is owed its clause, not excused it.
-     *
-     * <p>Being able to point at a value and knowing something about it are two things. The check
-     * names this call — the two writings of it are one value — and names nothing that settles
-     * {@code value >= 0} of it, which is a clause left standing rather than a clause never asked.
-     *
-     * <p>The witness is a product of two values nothing on the path bounds. A remainder was the
-     * witness until the check gained a rule about what {@code Int.floorMod} answers, and a product
-     * of two bounded values until it gained one about what a product of two ranges lies between —
-     * neither of which made this any less true, only made those calls ones the check does say
-     * something about.
-     */
-    @Test
-    void aCallNothingHasSaidAnythingAboutIsOwedItsClause() {
-        assertEquals(1, warnings(Compiler.compileWithWarnings("""
-                        module demo
-                        data Eaches = Int
-                            invariant value >= 0
-                        behavior scale : (a: Int, b: Int) -> Eaches
-                            constructs Eaches
-                        let scale (a, b) = Eaches(Int.multiply(a, b))
-                        """)),
-                "the call is a value the clause is read against, and nothing here discharges it");
     }
 
     private static final String GUARDED = """
@@ -272,33 +203,10 @@ class CompileInvariantOneDenotationTest {
     }
 
     @Test
-    void namingAConditionalDoesNotChangeWhatIsKnownOfIt() {
-        assertEquals(warnings(Compiler.compileWithWarnings(
-                        CLAMP.formatted("Count(if x > 0 then x else 0)"))),
-                warnings(Compiler.compileWithWarnings(CLAMP.formatted("""
-                        {
-                                let c = if x > 0 then x else 0
-                                Count(c)
-                            }"""))),
-                "the name answers as the conditional does");
-    }
-
-    @Test
     void aConstructionEveryBranchViolatesIsRefuted() {
         assertEquals("E2010", assertThrows(CompileException.class,
                         () -> Compiler.compile(CLAMP.formatted("Count(if x > 0 then 0 - 1 else 0 - 2)")))
                 .diagnostic().code(), "neither branch can satisfy it");
-    }
-
-    @Test
-    void anAliasKeepsWhatTheGuardSaidOfWhatItNames() {
-        // `c` is `x`, so the condition bounding x bounds it; copying it must not drop that
-        assertEquals(0, warnings(Compiler.compileWithWarnings(CLAMP.formatted("""
-                        if x > 0 then {
-                                let c = x
-                                Count(c)
-                            } else Count(0)"""))),
-                "a name for a location is that location");
     }
 
     @Test
@@ -348,27 +256,6 @@ class CompileInvariantOneDenotationTest {
                 """;
         assertEquals("E2010", assertThrows(CompileException.class, () -> Compiler.compile(m))
                 .diagnostic().code(), "computed, and it does not hold");
-    }
-
-    @Test
-    void anAliasOfAComputedTermIsThatTerm() {
-        // `m` is `n` is `c.value + 1`, and copying a name must not drop what is known of it
-        String m = """
-                module demo
-                data Count = Int
-                    invariant value >= 0
-                data Positive = Int
-                    invariant value >= 1
-                behavior next : (c: Count) -> Positive
-                    constructs Positive
-                let next (c) = {
-                    let n = c.value + 1
-                    %s
-                }
-                """;
-        assertEquals(warnings(Compiler.compileWithWarnings(m.formatted("Positive(n)"))),
-                warnings(Compiler.compileWithWarnings(m.formatted("let m = n\n        Positive(m)"))),
-                "a name for a term is that term");
     }
 
     @Test

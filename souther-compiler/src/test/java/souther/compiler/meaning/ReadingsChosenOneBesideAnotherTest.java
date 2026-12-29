@@ -132,18 +132,6 @@ class ReadingsChosenOneBesideAnotherTest {
     }
 
     /**
-     * Two readings each chosen on one part of its own, made together: their choices multiply,
-     * and that is what is told. What the readings would come to declared as a behavior is
-     * another compilation, which nothing here asks.
-     */
-    @Test
-    void readingsEachChosenOnOnePartMultiplyAndAreNamed() {
-        DecidingCase.Cases next = anyOf(one("h2a"), not("h2a"));
-        assertEquals(Map.of("H", List.of("h1", "h2")),
-                found(anyOf(together(one("h1a"), next), together(not("h1a"), next))));
-    }
-
-    /**
      * Three alternatives each followed by the same choice of {@code h2}: told apart by {@code h1}
      * where the first two are compared, and by {@code h2} only where the third is one of the two.
      * Some two of them are told apart by {@code h1} alone, and the choice after them is of
@@ -239,13 +227,6 @@ class ReadingsChosenOneBesideAnotherTest {
                 anyOf(one("h2a"), one("h2b"), one("h2c")))));
     }
 
-    @Test
-    void aChoiceMadeAgainPastEveryAlternativeOfAnotherMultipliesWithIt() {
-        DecidingCase.Cases next = anyOf(one("h2a"), one("h2b"));
-        assertEquals(Map.of("H", List.of("h1", "h2")),
-                found(anyOf(together(one("h1a"), next), together(one("h1b"), next))));
-    }
-
     /** Held past each alternative by cases of its own, it is one choice by what it chooses
      *  among. */
     @Test
@@ -253,11 +234,6 @@ class ReadingsChosenOneBesideAnotherTest {
         assertEquals(Map.of("H", List.of("h1", "h2")),
                 found(anyOf(together(one("h1a"), anyOf(one("h2a"), one("h2b"))),
                         together(one("h1b"), anyOf(one("h2a"), one("h2c"))))));
-    }
-
-    @Test
-    void readingsChosenAmongAsAlternativesAddAndMultiplyNothing() {
-        assertEquals(Map.of(), found(anyOf(one("h1a"), one("h2a"))));
     }
 
     @Test

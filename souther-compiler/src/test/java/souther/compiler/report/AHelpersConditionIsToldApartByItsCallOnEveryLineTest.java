@@ -1,5 +1,6 @@
 package souther.compiler.report;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import souther.compiler.ACompiledModel;
 import souther.compiler.diag.SourceRendering;
@@ -18,7 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 /**
  * A condition a helper writes is told apart by the call of the helper on every line of the page that
  * names it: a line the comparison draws, a rule of it nothing turned into a line, and what a search
- * went without on the way to another line.
+ * went without. What a search went without on the way to another line is
+ * {@link AWayThroughACallsCodeNamesThatCallTest}'s.
  *
  * <p>The helper's comparison is one place in the source, and the body calls the helper twice, over
  * two lists. Each call is its own reading of the comparison and its own condition on the way to the
@@ -51,7 +53,7 @@ class AHelpersConditionIsToldApartByItsCallOnEveryLineTest {
 
     @Test
     void aRuleOfTheHelperNothingTurnedIntoALineNamesTheCallItWasReadAt() {
-        List<String> lines = page().lines().filter(line -> line.contains("no line: ")).toList();
+        List<String> lines = page.lines().filter(line -> line.contains("no line: ")).toList();
         assertFalse(lines.isEmpty(), "the helper's comparison draws no line at either call");
         for (String line : lines) {
             String expected = line.contains("xs[*]") ? call("xs") : call("ys");
@@ -62,7 +64,7 @@ class AHelpersConditionIsToldApartByItsCallOnEveryLineTest {
 
     @Test
     void aReadingOfTheHelpersLineNamesTheCallItWasReadAt() {
-        List<String> lines = page().lines()
+        List<String> lines = page.lines()
                 .filter(line -> line.contains("· read as f/List.sum(")).toList();
         assertFalse(lines.isEmpty(), "the helper's comparison is read at both calls");
         for (String line : lines) {
@@ -74,20 +76,8 @@ class AHelpersConditionIsToldApartByItsCallOnEveryLineTest {
     }
 
     @Test
-    void whatTheWayToAnotherLineWentWithoutNamesEveryCallItWasMetAt() {
-        List<String> lines = page().lines().filter(line -> line.contains("· read as f/n:"))
-                .toList();
-        assertFalse(lines.isEmpty(), "the guard after the calls is read");
-        for (String line : lines) {
-            String left = line.substring(line.indexOf("not every condition on the way"));
-            assertEquals(Set.of(call("xs"), call("ys")), callsIn(left),
-                    () -> "the condition left out is the helper's at both calls: " + line);
-        }
-    }
-
-    @Test
     void whatASearchOfARuleWentWithoutNamesEveryCallItWasMetAt() {
-        List<String> lines = page().lines()
+        List<String> lines = page.lines()
                 .filter(line -> line.contains("· not composed against: ")).toList();
         assertFalse(lines.isEmpty(), "the rules nothing settled went without the helper's"
                 + " condition");
@@ -119,11 +109,14 @@ class AHelpersConditionIsToldApartByItsCallOnEveryLineTest {
         return out;
     }
 
-    private static String page() {
-        Compilation compilation = Compilation.ofSource(MODEL, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
-        ACompiledModel.compiles(compilation);
-        return AdequacyReport.of(compilation)
+    /** The page of the model, which every test reads different lines of. */
+    private static String page;
+
+    @BeforeAll
+    static void measureTheModel() {
+        Compilation compilation =
+                ACompiledModel.measured(MODEL, Adequacy.Asked.fullReport());
+        page = AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
     }
 }

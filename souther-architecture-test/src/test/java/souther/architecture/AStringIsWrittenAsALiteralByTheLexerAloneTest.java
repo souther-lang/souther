@@ -9,7 +9,6 @@ import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.classfile.instruction.InvokeDynamicInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.constant.ConstantDesc;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -51,7 +50,7 @@ class AStringIsWrittenAsALiteralByTheLexerAloneTest {
 
     @Test
     void noWriterButTheLexerPutsAValueBetweenTwoQuotes() {
-        assertEquals(List.of(), spellingALiteral(),
+        assertEquals(List.of(), spelling().stream().filter(each -> !each.equals(THE_LEXER)).toList(),
                 "a literal spelled by hand writes a value holding a quote, a backslash or a line"
                         + " break as source that reads back as something else; write it with"
                         + " CstLexer.literalOf");
@@ -61,25 +60,27 @@ class AStringIsWrittenAsALiteralByTheLexerAloneTest {
      *  quote. Without it the assertion above would hold of a walk that read nothing. */
     @Test
     void theLexersWriterIsSeenByTheSameWalk() {
-        assertTrue(spelling(false).contains(THE_LEXER),
+        assertTrue(spelling().contains(THE_LEXER),
                 () -> "the walk did not see " + THE_LEXER + " hand a builder a quote");
     }
 
-    private static List<String> spellingALiteral() {
-        return spelling(true);
+    /** What {@link #spelling} found, worked out once for the two tests that ask. */
+    private static List<String> found;
+
+    /** Every member that spells a literal by hand, the lexer's writer among them. */
+    private static synchronized List<String> spelling() {
+        if (found == null) {
+            found = whoSpellsOne();
+        }
+        return found;
     }
 
-    /** Every member that spells a literal by hand, the lexer's writer left out where
-     *  {@code butTheLexer} says so. */
-    private static List<String> spelling(boolean butTheLexer) {
+    private static List<String> whoSpellsOne() {
         TreeSet<String> out = new TreeSet<>();
         for (ClassModel owner : COMPILED.all()) {
             String name = owner.thisClass().asInternalName();
             for (MethodModel method : owner.methods()) {
                 String member = name + "#" + method.methodName().stringValue();
-                if (butTheLexer && member.equals(THE_LEXER)) {
-                    continue;
-                }
                 List<Instruction> code = instructionsOf(method);
                 for (int i = 0; i < code.size(); i++) {
                     if (betweenQuotes(code.get(i))
@@ -89,7 +90,7 @@ class AStringIsWrittenAsALiteralByTheLexerAloneTest {
                 }
             }
         }
-        return new ArrayList<>(out);
+        return List.copyOf(out);
     }
 
     /** Whether {@code instruction} concatenates a value between two quotes. */

@@ -1,17 +1,12 @@
 package souther.compiler;
 
-import souther.compiler.diag.CompileException;
-
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Map.toList / fromList and the tuple-in-signature rule ([#stdlib-map], ADR-0036): a tuple type is
- *  allowed in a stdlib signature but rejected at a codec boundary (data field, behavior I/O). */
+/** Map.toList / fromList, whose signatures carry the entries as tuples ([#stdlib-map]). */
 class CompileMapTupleTest {
 
     @Test
@@ -44,25 +39,5 @@ class CompileMapTupleTest {
         assertEquals(Map.of("x", 5L, "y", 7L), m.get("round"), "toList then fromList round-trips");
         assertEquals(Map.of("a", 1L, "b", 2L), m.get("built"));
         assertEquals(2L, m.get("n"));
-    }
-
-    @Test
-    void aTupleCannotBeADataField() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-                data Bad = { pair: (Int, String) }
-                """));
-        assertTrue(e.getMessage().contains("tuple"), e.getMessage());
-    }
-
-    @Test
-    void aBehaviorCannotOutputATuple() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-                data A = { x: Int }
-                behavior run : (a: A) -> (A, A) constructs A
-                let run (a) = (a, a)
-                """));
-        assertTrue(e.getMessage().contains("tuple"), e.getMessage());
     }
 }

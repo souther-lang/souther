@@ -12,10 +12,15 @@ import souther.compiler.query.Compilation;
 import souther.compiler.report.AdequacyReport;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -34,19 +39,43 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class AMembershipIsReadAsTheComparisonOfEachElementTest {
 
-    private static final String SOURCE = """
-            module m
+    /** What a body here may name, and the type of each. */
+    private static final Map<String, String> TYPES = new LinkedHashMap<>();
 
-            data E = String invariant String.length(value) <= 254
-            data Rec = { tags: List<String>, label: String }
+    static {
+        TYPES.put("email", "String");
+        TYPES.put("emails", "List<String>");
+        TYPES.put("sset", "Set<String>");
+        TYPES.put("n", "Int");
+        TYPES.put("ns", "List<Int>");
+        TYPES.put("ds", "Set<Int>");
+        TYPES.put("mp", "Map<String, Int>");
+        TYPES.put("ks", "List<String>");
+        TYPES.put("rec", "Rec");
+        TYPES.put("rs", "List<Rec>");
+        TYPES.put("e", "E");
+        TYPES.put("es", "List<E>");
+        TYPES.put("d", "Date");
+        TYPES.put("dates", "List<Date>");
+        TYPES.put("ms", "List<Int>");
+    }
 
-            behavior f : (email: String, emails: List<String>, sset: Set<String>, n: Int,
-                          ns: List<Int>, ds: Set<Int>, mp: Map<String, Int>, ks: List<String>,
-                          rec: Rec, rs: List<Rec>, e: E, es: List<E>, d: Date,
-                          dates: List<Date>, b: Bool, ms: List<Int>) -> Bool
-            let f (email, emails, sset, n, ns, ds, mp, ks, rec, rs, e, es, d, dates, b, ms) =
-                %s
-            """;
+    /** A behavior answering {@code body}, which takes what the body names and nothing else. */
+    private static String modelOf(String body) {
+        Set<String> written = new HashSet<>(Arrays.asList(body.split("[^A-Za-z]+")));
+        List<String> named = TYPES.keySet().stream().filter(written::contains).toList();
+        return """
+                module m
+
+                data E = String invariant String.length(value) <= 254
+                data Rec = { tags: List<String>, label: String }
+
+                behavior f : (%s) -> Bool
+                let f (%s) =
+                    %s
+                """.formatted(named.stream().map(each -> each + ": " + TYPES.get(each))
+                        .collect(Collectors.joining(", ")), String.join(", ", named), body);
+    }
 
     private static final Map<String, String> REPORTS = new ConcurrentHashMap<>();
 
@@ -61,8 +90,8 @@ class AMembershipIsReadAsTheComparisonOfEachElementTest {
     }
 
     private static String reportMadeOf(String body) {
-        Compilation model = Compilation.ofSource(SOURCE.formatted(body), "Main");
-        model.measure(Adequacy.Asked.reportOnly(Adequacy.Level.WITNESS));
+        Compilation model = Compilation.ofSource(modelOf(body), "Main");
+        model.measure(Adequacy.Asked.NOTHING);
         ACompiledModel.compiles(model);
         JsonNode report = new ObjectMapper().readTree(AdequacyReport.of(model)
                 .json(SourceRendering.namedByIdentity(SourceLayouts.NONE)));
@@ -122,9 +151,8 @@ class AMembershipIsReadAsTheComparisonOfEachElementTest {
         for (String value : List.of("n", "n + 1", "Int.floorMod(n, 7)", "List.length(ns)")) {
             sameAs("List.contains(" + value + ", ns)",
                     "List.any(own -> own == " + value + ", ns)");
-            sameAs("Set.contains(" + value + ", ds)",
-                    "List.any(own -> own == " + value + ", Set.toList(ds))");
         }
+        sameAs("Set.contains(n, ds)", "List.any(own -> own == n, Set.toList(ds))");
         sameAs("List.contains(Date.addDays(1, d), dates)",
                 "List.any(own -> own == Date.addDays(1, d), dates)");
         sameAs("List.contains(d, dates)", "List.any(own -> own == d, dates)");

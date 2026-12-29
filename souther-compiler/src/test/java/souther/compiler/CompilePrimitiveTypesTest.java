@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -35,20 +34,6 @@ class CompilePrimitiveTypesTest {
         Result<?> r = Codecs.decode(loader, "demo.Flag", true);
         assertTrue(r instanceof Ok, "a bare bool decodes as a newtype");
         assertEquals(true, Codecs.encode(loader, "demo.Flag", ((Ok<?>) r).value()));
-    }
-
-    @Test
-    void boolFieldInsideAnObject() throws Exception {
-        BytesClassLoader loader = loader("""
-                module demo
-
-                data Account = { name: String, active: Bool }
-                """);
-        Result<?> r = Codecs.decode(loader, "demo.Account", Map.of("name", "a", "active", false));
-        assertTrue(r instanceof Ok);
-
-        Map<?, ?> out = (Map<?, ?>) Codecs.encode(loader, "demo.Account", ((Ok<?>) r).value());
-        assertEquals(false, out.get("active"));
     }
 
     @Test

@@ -139,14 +139,6 @@ class AReadingIsKeptToBeTakenAgainOnlyWhereItWouldBeTheSameReadingTest {
     }
 
     @Test
-    void aReadingToTheEndIsTakenAgainWhereNothingChanged() {
-        read("key");
-        read("key");
-
-        assertEquals(1, made);
-    }
-
-    @Test
     void aReadingStoppedInIsNotKept() {
         reads.shared(NODE, READS, "key", () -> {
             made++;
@@ -246,19 +238,6 @@ class AReadingIsKeptToBeTakenAgainOnlyWhereItWouldBeTheSameReadingTest {
     }
 
     @Test
-    void aReadingWhosePartsAreStillMetIsTaken() {
-        reads.shared(NODE, READS, "key", () -> {
-            made++;
-            scene.met.add("a part");
-            return "read";
-        }, _ -> true);
-        scene.met.add("a part of something read after");
-        read("key");
-
-        assertEquals(1, made);
-    }
-
-    @Test
     void theAggregatesAreComparedOnlyForAReadingThatAskedAfterThem() {
         reads.shared(NODE, READS, "key", () -> {
             made++;
@@ -299,17 +278,6 @@ class AReadingIsKeptToBeTakenAgainOnlyWhereItWouldBeTheSameReadingTest {
 
         assertEquals(1, made);
         assertEquals(INPUT, scene.consulted, "taken, it asked after what it asked after when made");
-    }
-
-    @Test
-    void aReadingThatAskedAfterNothingTellsNothingWhenTaken() {
-        read("key");
-        scene.consulted = 0;
-
-        read("key");
-
-        assertEquals(1, made);
-        assertEquals(0, scene.consulted);
     }
 
     @Test

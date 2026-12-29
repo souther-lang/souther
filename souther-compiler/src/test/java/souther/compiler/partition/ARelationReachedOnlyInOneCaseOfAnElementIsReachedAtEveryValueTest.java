@@ -60,75 +60,41 @@ class ARelationReachedOnlyInOneCaseOfAnElementIsReachedAtEveryValueTest {
             behavior keptApart : (meetings: Apart, owner: UserId) -> List<Meeting>
 
             let keptApart (meetings, owner) = List.filter(m -> m.owner == owner, meetings.value)
-
-            data ByMail = { email: String }
-            data ByPhone = { phone: String }
-            data Reach = ByMail | ByPhone
-            data Contact = { id: String, reach: Reach }
-
-            data FreeBook = List<Contact>
-
-            data Book = List<Contact>
-                invariant different = List.allDistinctBy(.id, value)
-
-            let mailOf (r: Reach): List<String> =
-                match r with
-                    | ByMail { email } -> [ email ]
-                    | ByPhone { phone } -> []
-
-            let isMailedTo (mail: String, r: Reach): Bool =
-                match r with
-                    | ByMail { email = own } -> own == mail
-                    | ByPhone { phone } -> false
-
-            data NotApart = List<Contact>
-                invariant List.allDistinctBy(.id, value) == false
-
-            data ApartOrMany = List<Contact>
-                invariant List.allDistinctBy(.id, value) || List.length(value) >= 3
-
-            data ApartAndTwo = List<Contact>
-                invariant List.allDistinctBy(.id, value) && List.length(value) >= 2
-
-            data ApartAndFew = List<Contact>
-                invariant List.allDistinctBy(.id, value) && List.length(value) <= 5
-
-            behavior throughNotApart : (reach: Reach, contacts: NotApart) -> List<Contact>
-
-            let throughNotApart (reach, NotApart(rows)) =
-                List.flatMap(mail -> List.filter(c -> isMailedTo(mail, c.reach), rows),
-                        mailOf(reach))
-
-            behavior throughApartOrMany : (reach: Reach, contacts: ApartOrMany) -> List<Contact>
-
-            let throughApartOrMany (reach, ApartOrMany(rows)) =
-                List.flatMap(mail -> List.filter(c -> isMailedTo(mail, c.reach), rows),
-                        mailOf(reach))
-
-            behavior throughApartAndTwo : (reach: Reach, contacts: ApartAndTwo) -> List<Contact>
-
-            let throughApartAndTwo (reach, ApartAndTwo(rows)) =
-                List.flatMap(mail -> List.filter(c -> isMailedTo(mail, c.reach), rows),
-                        mailOf(reach))
-
-            behavior throughApartAndFew : (reach: Reach, contacts: ApartAndFew) -> List<Contact>
-
-            let throughApartAndFew (reach, ApartAndFew(rows)) =
-                List.flatMap(mail -> List.filter(c -> isMailedTo(mail, c.reach), rows),
-                        mailOf(reach))
-
-            behavior throughFree : (reach: Reach, contacts: FreeBook) -> List<Contact>
-
-            let throughFree (reach, FreeBook(rows)) =
-                List.flatMap(mail -> List.filter(c -> isMailedTo(mail, c.reach), rows),
-                        mailOf(reach))
-
-            behavior throughBook : (reach: Reach, contacts: Book) -> List<Contact>
-
-            let throughBook (reach, Book(rows)) =
-                List.flatMap(mail -> List.filter(c -> isMailedTo(mail, c.reach), rows),
-                        mailOf(reach))
             """;
+
+    /**
+     * A lead's contacts on the mail of the reach given, the contacts held to {@code rule}. Every
+     * model of a rule on the contacts is this one with its rule in it.
+     */
+    private static String contactsHeldTo(String rule) {
+        return """
+                module example.contacts
+
+                data ByMail = { email: String }
+                data ByPhone = { phone: String }
+                data Reach = ByMail | ByPhone
+                data Contact = { id: String, reach: Reach }
+
+                data Book = List<Contact>
+                    %s
+
+                let mailOf (r: Reach): List<String> =
+                    match r with
+                        | ByMail { email } -> [ email ]
+                        | ByPhone { phone } -> []
+
+                let isMailedTo (mail: String, r: Reach): Bool =
+                    match r with
+                        | ByMail { email = own } -> own == mail
+                        | ByPhone { phone } -> false
+
+                behavior through : (reach: Reach, contacts: Book) -> List<Contact>
+
+                let through (reach, Book(rows)) =
+                    List.flatMap(mail -> List.filter(c -> isMailedTo(mail, c.reach), rows),
+                            mailOf(reach))
+                """.formatted(rule);
+    }
 
     /** Said at each of the two places the comparison reads. */
     private static final List<BlockReason.RuleWithoutLineReason> RELATES_TWO_VALUES = List.of(
@@ -157,9 +123,11 @@ class ARelationReachedOnlyInOneCaseOfAnElementIsReachedAtEveryValueTest {
 
     @Test
     void aListOfOneElementIsApartFromNothingSoTheRuleKeepingElementsApartDoesNotStopTheRun() {
-        assertEquals(List.of(), notReachedAtEveryValue("throughFree"),
+        assertEquals(List.of(),
+                notReachedUnderTheRule(""),
                 "the control: the elements are held by nothing");
-        assertEquals(List.of(), notReachedAtEveryValue("throughBook"),
+        assertEquals(List.of(),
+                notReachedUnderTheRule("invariant List.allDistinctBy(.id, value)"),
                 "a run that reaches the comparison holds one element, which no rule keeping"
                         + " elements apart refuses");
     }
@@ -173,13 +141,20 @@ class ARelationReachedOnlyInOneCaseOfAnElementIsReachedAtEveryValueTest {
      */
     @Test
     void aRuleOnTheListLeavesTheComparisonReachedWhateverItSaysBesideTheCall() {
-        assertEquals(List.of(), notReachedAtEveryValue("throughNotApart"),
+        assertEquals(List.of(),
+                notReachedUnderTheRule("invariant List.allDistinctBy(.id, value) == false"),
                 "the elements are held not to be apart, which a list of one is not");
-        assertEquals(List.of(), notReachedAtEveryValue("throughApartOrMany"),
+        assertEquals(List.of(),
+                notReachedUnderTheRule("invariant List.allDistinctBy(.id, value)"
+                        + " || List.length(value) >= 3"),
                 "the call is one way to meet the rule and not the only one");
-        assertEquals(List.of(), notReachedAtEveryValue("throughApartAndTwo"),
+        assertEquals(List.of(),
+                notReachedUnderTheRule("invariant List.allDistinctBy(.id, value)"
+                        + " && List.length(value) >= 2"),
                 "a list of one holds fewer than the rule asks");
-        assertEquals(List.of(), notReachedAtEveryValue("throughApartAndFew"),
+        assertEquals(List.of(),
+                notReachedUnderTheRule("invariant List.allDistinctBy(.id, value)"
+                        + " && List.length(value) <= 5"),
                 "the call is needed and the rest of the rule is met by a list of one");
     }
 
@@ -271,13 +246,14 @@ class ARelationReachedOnlyInOneCaseOfAnElementIsReachedAtEveryValueTest {
                 "an attempt refused takes the other arm and holds at most one element");
     }
 
-    /** The places a relation is read at that the run is not shown to get to at every value. */
-    private static List<String> notReachedAtEveryValue(String behavior) {
-        return notReachedAtEveryValue(DECLARED, behavior);
+    /** {@link #notReachedAtEveryValue}, of the contacts held to {@code rule}. */
+    private static List<String> notReachedUnderTheRule(String rule) {
+        return notReachedAtEveryValue(contactsHeldTo(rule), "through");
     }
 
+    /** The places a relation is read at that the run is not shown to get to at every value. */
     private static List<String> notReachedAtEveryValue(String source, String behavior) {
-        Compilation compilation = ACompiledModel.measured(source, Adequacy.Asked.fullReport());
+        Compilation compilation = ACompiledModel.measured(source, Adequacy.Asked.NOTHING);
         PartitionEvidence evidence = compilation.db()
                 .ask(new Adequacy.Coverage(compilation.modules().get(0))).value().get(behavior);
         assertNotNull(evidence, "the model under test compiles");
@@ -289,8 +265,7 @@ class ARelationReachedOnlyInOneCaseOfAnElementIsReachedAtEveryValueTest {
 
     /** The reasons for which a rule of {@code behavior} came to no line, one for each place. */
     private static List<BlockReason.RuleWithoutLineReason> whyNoLine(String behavior) {
-        Compilation compilation =
-                ACompiledModel.measured(DECLARED, Adequacy.Asked.fullReport());
+        Compilation compilation = ACompiledModel.measured(DECLARED, Adequacy.Asked.NOTHING);
         PartitionEvidence evidence = compilation.db()
                 .ask(new Adequacy.Coverage(compilation.modules().get(0))).value().get(behavior);
         assertNotNull(evidence, "the model under test compiles");

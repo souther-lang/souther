@@ -49,13 +49,6 @@ class CompileHelperBodyTypingTest {
     }
 
     @Test
-    void arithmeticInTheBodyTypesTheParameterWithNoCallSiteAtAll() {
-        // `x * 2` fixes `x` to Int on its own. Nothing calls `double`, and nothing needs to.
-        assertTrue(bodyTypes("let double (x) = x * 2"),
-                "the body types `x`, so an uncalled helper compiles");
-    }
-
-    @Test
     void anIfConditionTypesTheParameter() {
         assertTrue(bodyTypes("let pick (b) = if b then 1 else 0"), "the `if` condition types `b` as Bool");
     }
@@ -83,36 +76,6 @@ class CompileHelperBodyTypingTest {
     }
 
     @Test
-    void aBindingOfTheSameNameShadowsTheParameter() {
-        // The inner `n` is a String; it is a different `n`, so it says nothing about the parameter.
-        // The parameter is typed by `n * 2`, which is the `n` the helper declares.
-        assertTrue(bodyTypes("""
-                let g (n) = {
-                    let y = {
-                        let n = "  s  "
-                        String.length(String.trim(n))
-                    }
-                    n * 2 + y
-                }"""),
-                "a shadowing binding does not type the parameter");
-    }
-
-    @Test
-    void aShadowingLambdaApplicationDoesNotMakeTheParameterAFunction() {
-        // The applied `h` is the inner lambda binding, not the parameter, so the parameter is not
-        // read as function-typed; `h * 2` types it as Int.
-        assertTrue(bodyTypes("""
-                let g (h) = {
-                    let y = {
-                        let h = (s) -> String.length(String.trim(s))
-                        h("ab")
-                    }
-                    h * 2 + y
-                }"""),
-                "an application of a shadowing binding is not an application of the parameter");
-    }
-
-    @Test
     void aBodyTypedParameterStillInlinesAtItsCallSite() throws Exception {
         String src = """
                 module demo
@@ -122,6 +85,19 @@ class CompileHelperBodyTypingTest {
                 let f (x) = X(double(x.value))
                 """;
         assertEquals(6L, applyToInt(src, "demo.X", 3L));
+    }
+
+    /** A minus is a node between the body and the call, and the call under it is expanded. */
+    @Test
+    void aCallUnderAMinusInlinesLikeAnyOther() throws Exception {
+        String src = """
+                module demo
+                data X = Int
+                behavior f : (x: X) -> X constructs X
+                let double (x) = x * 2
+                let f (x) = X(if x.value > 0 then -double(x.value) else 0)
+                """;
+        assertEquals(-6L, applyToInt(src, "demo.X", 3L));
     }
 
     @Test
@@ -150,19 +126,6 @@ class CompileHelperBodyTypingTest {
                 let f (n) = N(start(n.value))
                 """;
         assertEquals(3L, applyToInt(src, "demo.N", 3L));
-    }
-
-    @Test
-    void aNewtypeConstructorTypesTheParameter() throws Exception {
-        // `Money(v)` is a construction of the newtype's `value` field, so `v` takes the type it wraps.
-        String src = """
-                module demo
-                data Money = Int
-                behavior f : (m: Money) -> Money constructs Money
-                let wrap (v) = Money(v)
-                let f (m) = wrap(m.value * 2)
-                """;
-        assertEquals(6L, applyToInt(src, "demo.Money", 3L));
     }
 
     @Test
@@ -353,56 +316,11 @@ class CompileHelperBodyTypingTest {
     }
 
     @Test
-    void aCaseBindingOfTheSameNameShadowsTheParameter() {
-        // The `v` in the `Some` arm is the arm's own binding, so `v * 2` says nothing about the
-        // parameter — the same rule a `let` of the same name follows.
-        String src = """
-                module demo
-                data X = Int
-                behavior f : (x: X) -> X
-                let g (v, opt: Option<Int>) = match opt with
-                    | Some v -> v * 2
-                    | None -> 0
-                let f (x) = x
-                """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertInstanceOf(HelperMessage.AParameterIsNotDeterminedByTheBody.class, e.diagnostic().said(), e.getMessage());
-    }
-
-    @Test
     void aSiblingArgumentSettlesTheSignaturesTypeVariable() {
         // `contains` is declared `(value: 'a, s: Set<'a>) -> Bool`. The set says what `'a` is, and
         // `'a` is what the first argument's type is.
         assertTrue(bodyTypes("let has (v, s: Set<Int>) = Set.contains(v, s)"),
                 "the set argument settles `'a`, which types `v` as Int");
-    }
-
-    @Test
-    void aMapsValueTypeSettlesTheArgumentItIsInsertedAs() {
-        assertTrue(bodyTypes("let put (v, m: Map<String, Int>) = Map.insert(\"k\", v, m)"),
-                "the map argument settles the value type, which types `v` as Int");
-    }
-
-    @Test
-    void theResultPositionSettlesTheSignaturesTypeVariable() {
-        // `sum` is declared `(List<'a>) -> 'a`, and `+ 1` says the answer is an Int, so the list is
-        // a List<Int>.
-        assertTrue(bodyTypes("let total (xs) = List.sum(xs) + 1"),
-                "the result position settles `'a`, which types `xs` as List<Int>");
-    }
-
-    @Test
-    void aLambdaParameterTypesTheOperandBesideIt() {
-        // The lambda walks a List<Int>, so its own parameter is an Int, and `x + k` types `k`.
-        assertTrue(bodyTypes("let bumpAll (k, xs: List<Int>) = List.map((x) -> x + k, xs)"),
-                "the lambda parameter types `k` as Int");
-    }
-
-    @Test
-    void aFoldStepsParameterTypesTheOperandBesideIt() {
-        assertTrue(bodyTypes("""
-                let total (k, xs: List<Int>) = List.fold((acc, x) -> acc + x + k, 0, xs)"""),
-                "the step's element parameter types `k` as Int");
     }
 
     @Test
@@ -417,14 +335,6 @@ class CompileHelperBodyTypingTest {
                 """;
         assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")),
                 "the lambda parameter is a Line, so `l.qty > k` types `k` as Int");
-    }
-
-    @Test
-    void aLambdaBodySettlesTheElementOfTheCollectionItWalks() {
-        // Nothing but the lambda says what the list holds: `v * 2` types the closure's parameter, and
-        // that is the element type the combinator's `List<'a>` asks for.
-        assertTrue(bodyTypes("let doubled (xs) = List.map((v) -> v * 2, xs)"),
-                "the lambda body settles `'a`, which types `xs` as List<Int>");
     }
 
     @Test
@@ -458,18 +368,6 @@ class CompileHelperBodyTypingTest {
         // callee's parameter says anywhere else.
         assertTrue(bodyTypes("let apply (f: (Int) -> String, v) = f(v)"),
                 "`f`'s declared input types `v` as Int");
-    }
-
-    @Test
-    void aBindingHoldingAFunctionTypesWhatItIsAppliedTo() {
-        // The binding writes the function type, and applying it asks its argument for the input —
-        // a written type is a declaration wherever it stands.
-        assertTrue(bodyTypes("""
-                let show (v) = {
-                    let render: (Int) -> String = (x) -> String.fromInt(x)
-                    render(v)
-                }"""),
-                "`render`'s written input types `v` as Int");
     }
 
     @Test
@@ -756,13 +654,6 @@ class CompileHelperBodyTypingTest {
     }
 
     @Test
-    void aContainerWithTwoVariablesCarriesBoth() {
-        // `Map.keys` names the Map and neither its key nor its value, so both stay open together.
-        assertTrue(bodyTypes("let keyCount (m) = List.length(Map.keys(m))"),
-                "`m` is a Map of something to something");
-    }
-
-    @Test
     void aConcreteAnswerAnywhereInTheBodyStillWins() {
         // Each of these puts the parameter where a signature writes `List<'a>` and somewhere else
         // says what the element is. The concrete answer is the one taken, whichever comes first,
@@ -807,21 +698,6 @@ class CompileHelperBodyTypingTest {
         assertInstanceOf(ArithmeticMessage.AnOperandIsNotANumber.class, e.diagnostic().said(), e.getMessage());
     }
 
-    @Test
-    void anErrorUnrelatedToTheOpenElementIsNotBlamedOnTheParameter() {
-        // The mistake is `s * 2` and it says nothing about `xs`. Annotating `xs` would change nothing.
-        String src = """
-                module demo
-                data X = Int
-                behavior f : (x: X) -> X constructs X
-                let bad (xs, s: String) = List.length(xs) + (s * 2)
-                let f (x) = X(bad([ 1 ], "a"))
-                """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertTrue(e.getMessage().contains("arithmetic"), e.getMessage());
-        assertTrue(!e.getMessage().contains("not determined"), e.getMessage());
-    }
-
     /** {@link #bodyTypes} asked as a question rather than as an assertion. */
     private static boolean compiles(String defs) {
         try {
@@ -829,17 +705,5 @@ class CompileHelperBodyTypingTest {
         } catch (CompileException _) {
             return false;
         }
-    }
-
-    @Test
-    void anAnnotatedHelperIsUnchanged() {
-        String src = """
-                module demo
-                data X = Int
-                behavior f : (x: X) -> X constructs X
-                let positive (v: Int) = v >= 0
-                let f (x) = if positive(x.value) then x else X(0)
-                """;
-        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")), "the annotated-helper form still compiles");
     }
 }

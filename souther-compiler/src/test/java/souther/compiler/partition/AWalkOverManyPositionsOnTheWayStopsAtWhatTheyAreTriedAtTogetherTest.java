@@ -88,23 +88,9 @@ class AWalkOverManyPositionsOnTheWayStopsAtWhatTheyAreTriedAtTogetherTest {
     }
 
     /**
-     * Asked under several congruences, the question is one question: the values tried under
-     * each are counted together, so asking it seven ways tries no more than asking it once.
-     */
-    @Test
-    void theCongruencesOfOneQuestionAreTriedUnderOneFigure() {
-        Walked seven = walked(5, BigInteger.valueOf(7));
-
-        NumericWitness.Standing.NotFound notFound =
-                assertInstanceOf(NumericWitness.Standing.NotFound.class, seven.standing());
-        assertTrue(notFound.met().figures().contains(TOGETHER), () -> notFound.met().toString());
-        assertTrue(seven.offered() <= TOGETHER.maximum(),
-                () -> "offered under one figure for all seven: " + seven.offered());
-    }
-
-    /**
-     * And the congruences left once the figure is spent are not walked, and are said as left at
-     * it. Over one position each congruence is tried at the values a position is tried at and no
+     * Asked under several congruences, the question is one question: the values tried under each
+     * are counted together, and the congruences left once the figure is spent are not walked, and
+     * are said as left at it. Over one position each congruence is tried at the values a position is tried at and no
      * more, so the figure is spent at the end of a walk that was refused nothing, and what says
      * it is the congruences left after it.
      */

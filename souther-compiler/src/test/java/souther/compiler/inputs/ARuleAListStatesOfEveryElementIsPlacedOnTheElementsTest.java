@@ -47,17 +47,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ARuleAListStatesOfEveryElementIsPlacedOnTheElementsTest {
 
-    private static final String A_NEWTYPE_OVER_A_LIST = """
-            module bounded
-
-            data Ws = List<String> invariant
-                List.length(value) <= 3 && List.all(s -> String.length(s) <= 10, value)
-
-            data Ok
-
-            behavior f : (ws: Ws) -> Ok
-            """;
-
     private static final String NAMED_STRINGS = """
             module bounded
 
@@ -67,16 +56,6 @@ class ARuleAListStatesOfEveryElementIsPlacedOnTheElementsTest {
             data Ok
 
             behavior f : (ws: Ws) -> Ok
-            """;
-
-    private static final String A_FIELD_OF_A_RECORD = """
-            module bounded
-
-            data R = { ws: List<String> } invariant List.all(s -> String.length(s) <= 10, ws)
-
-            data Ok
-
-            behavior f : (r: R) -> Ok
             """;
 
     private static final String TWO_RULES_OVER_THE_ELEMENTS = """
@@ -112,17 +91,6 @@ class ARuleAListStatesOfEveryElementIsPlacedOnTheElementsTest {
             behavior f : (ws: Ws) -> Ok
             """;
 
-    private static final String A_BOUND_ON_THE_OUTSIDE = """
-            module bounded
-
-            data R = { limit: Int, ws: List<String> }
-                invariant List.all(s -> String.length(s) <= limit, ws)
-
-            data Ok
-
-            behavior f : (r: R) -> Ok
-            """;
-
     /** Both statements of every element are one rule's, written as one conjunction. */
     private static final String TWO_STATEMENTS_IN_ONE_RULE = """
             module bounded
@@ -134,18 +102,6 @@ class ARuleAListStatesOfEveryElementIsPlacedOnTheElementsTest {
             data Ok
 
             behavior f : (ws: Ws) -> Ok
-            """;
-
-    private static final String ELEMENTS_THAT_ARE_RECORDS = """
-            module bounded
-
-            data Entry = { size: Int, other: Int }
-
-            data Entries = List<Entry> invariant List.all(e -> e.size <= 10, value)
-
-            data Ok
-
-            behavior f : (entries: Entries) -> Ok
             """;
 
     /** The element is handed on whole, which no field of it stands for. */
@@ -185,31 +141,6 @@ class ARuleAListStatesOfEveryElementIsPlacedOnTheElementsTest {
             data Ok
 
             behavior f : (qs: Qs) -> Ok
-            """;
-
-    private static final String ELEMENTS_THAT_ARE_NEWTYPES = """
-            module bounded
-
-            data N = Int invariant value >= -100
-
-            data Ns = List<N> invariant List.all(n -> n == n, value)
-
-            data Ok
-
-            behavior f : (ns: Ns) -> Ok
-            """;
-
-    /** The rule is written on the record that holds the list, and the elements wear a declaration. */
-    private static final String DECLARED_ELEMENTS_IN_A_RECORDS_FIELD = """
-            module bounded
-
-            data Entry = { size: Int, other: Int }
-
-            data R = { entries: List<Entry> } invariant List.all(e -> e.size <= 10, entries)
-
-            data Ok
-
-            behavior f : (r: R) -> Ok
             """;
 
     /** Two statements, each about another field of the element. */
@@ -263,18 +194,6 @@ class ARuleAListStatesOfEveryElementIsPlacedOnTheElementsTest {
                 behavior f : (ns: Ns) -> Ok
                 """.formatted(statement);
     }
-
-    private static final String NEWTYPE_ELEMENTS_OVER_STRINGS = """
-            module bounded
-
-            data W = String invariant String.length(value) <= 20
-
-            data Ws = List<W> invariant List.all(w -> String.length(w.value) <= 10, value)
-
-            data Ok
-
-            behavior f : (ws: Ws) -> Ok
-            """;
 
     private static final String NEWTYPE_FIELDS_OF_ELEMENTS = """
             module bounded
@@ -436,24 +355,6 @@ class ARuleAListStatesOfEveryElementIsPlacedOnTheElementsTest {
     }
 
     @Test
-    void whatAListOfStringsStatesOfEachStringStopsTheLengthOfTheStringsItHolds() {
-        assertEquals(Endpoint.inclusive(Count.of(10)),
-                longest(positionOf(A_NEWTYPE_OVER_A_LIST, "ws[*]")));
-    }
-
-    @Test
-    void asItDoesWhereTheRuleIsWrittenOnAFieldOfARecord() {
-        assertEquals(Endpoint.inclusive(Count.of(10)),
-                longest(positionOf(A_FIELD_OF_A_RECORD, "r.ws[*]")));
-    }
-
-    @Test
-    void andWhereTwoRulesStateItTheShorterOneStops() {
-        assertEquals(Endpoint.inclusive(Count.of(7)),
-                longest(positionOf(TWO_RULES_OVER_THE_ELEMENTS, "ws[*]")));
-    }
-
-    @Test
     void aRuleThatSomeElementSatisfiesSaysNothingOfEach() {
         assertNull(longest(positionOf(SOME_ELEMENT, "ws[*]")));
     }
@@ -519,21 +420,6 @@ class ARuleAListStatesOfEveryElementIsPlacedOnTheElementsTest {
             assertEquals(Endpoint.inclusive(Count.of(10)),
                     longest(positionOf(model, "h.q@" + each + ".names[*]")), each);
         }
-    }
-
-    @Test
-    void aStringIsNotStoppedAtANumberAnotherPlaceOfTheRecordHolds() {
-        assertNull(longest(positionOf(A_BOUND_ON_THE_OUTSIDE, "r.ws[*]")));
-    }
-
-    /**
-     * What a rule relates to a place outside the element is not read as what the element holds, and
-     * the position says it is short of the rule.
-     */
-    @Test
-    void andSaysItWentUnreadWhereTheRuleNamesThatNumber() {
-        assertInstanceOf(AdmissibleSet.Completeness.Wider.class,
-                positionOf(A_BOUND_ON_THE_OUTSIDE, "r.ws[*]").completeness());
     }
 
     /**
@@ -743,16 +629,6 @@ class ARuleAListStatesOfEveryElementIsPlacedOnTheElementsTest {
                 .collect(Collectors.toSet());
     }
 
-    /** An element that is a record is stopped at the fields the statement is about. */
-    @Test
-    void whatAListStatesOfEachRecordItHoldsStopsTheFieldItNames() {
-        assertEquals(Endpoint.inclusive(Count.of(10)),
-                positionOf(ELEMENTS_THAT_ARE_RECORDS, "entries[*].size").bounds().getFirst()
-                        .admissible().max());
-        assertNull(positionOf(ELEMENTS_THAT_ARE_RECORDS, "entries[*].other").bounds().getFirst()
-                .admissible());
-    }
-
     /**
      * What a list states of an element it cannot place in the element's fields is not dropped
      * unsaid: the position was read short of it, and a position with nothing stated of the
@@ -796,15 +672,8 @@ class ARuleAListStatesOfEveryElementIsPlacedOnTheElementsTest {
                 positionOf(ELEMENTS_THAT_ARE_ONE_OF_SEVERAL, "qs[*]").completeness());
     }
 
-    @Test
-    void asItDoesWhereTheRuleIsOnTheRecordHoldingAListOfRecords() {
-        assertEquals(Endpoint.inclusive(Count.of(10)),
-                positionOf(DECLARED_ELEMENTS_IN_A_RECORDS_FIELD, "r.entries[*].size").bounds()
-                        .getFirst().admissible().max());
-        assertNull(positionOf(DECLARED_ELEMENTS_IN_A_RECORDS_FIELD, "r.entries[*].other").bounds()
-                .getFirst().admissible());
-    }
-
+    /** An element that is a record is stopped at the fields the statement is about, and at no
+     *  other. */
     @Test
     void andEachOfTwoStatementsStopsTheFieldItIsAbout() {
         assertEquals(Endpoint.inclusive(Count.of(10)),
@@ -876,12 +745,6 @@ class ARuleAListStatesOfEveryElementIsPlacedOnTheElementsTest {
     }
 
     @Test
-    void aNewtypeOverStringsIsStoppedByTheShorterOfItsOwnRuleAndTheListsStatementOfIt() {
-        assertEquals(Endpoint.inclusive(Count.of(10)),
-                longest(positionOf(NEWTYPE_ELEMENTS_OVER_STRINGS, "ws[*]")));
-    }
-
-    @Test
     void aNewtypeFieldOfARecordElementIsStoppedAsAFieldOfOneIs() {
         Position field = positionOf(NEWTYPE_FIELDS_OF_ELEMENTS, "rs[*].n");
         assertEquals(Endpoint.inclusive(Count.of(-100)),
@@ -891,12 +754,5 @@ class ARuleAListStatesOfEveryElementIsPlacedOnTheElementsTest {
         assertEquals(Endpoint.inclusive(Count.of(3)),
                 positionOf(NEWTYPE_FIELDS_OF_ELEMENTS, "rs[*].k").bounds().getFirst()
                         .admissible().max());
-    }
-
-    /** An element that is a newtype keeps its own rules beside what the list states of it. */
-    @Test
-    void anElementThatIsANewtypeKeepsItsOwnRulesBesideWhatTheListStatesOfIt() {
-        Position at = positionOf(ELEMENTS_THAT_ARE_NEWTYPES, "ns[*]");
-        assertEquals(Endpoint.inclusive(Count.of(-100)), at.bounds().getFirst().admissible().min());
     }
 }

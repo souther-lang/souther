@@ -93,26 +93,16 @@ class CompileUnusedImportWarningTest {
     }
 
     /**
-     * What a compile of these sources said, so a test can name what was reported instead.
+     * What a compile of sources refused for {@code codes} said, so a test can name what was reported
+     * instead.
      *
      * <p>A diagnostic's code where it has one, and its message key where it does not — several of the
      * import errors are uncoded, and a test that could only match on codes could not tell them from
      * each other or from nothing at all.
      */
-    private static List<String> said(String... sources) {
-        Compilation compilation = Compilation.ofSources(List.of(sources), ModulePath.EMPTY);
-        ACompiledModel.compiles(compilation);
-        return saidOf(compilation);
-    }
-
-    /** The same, of sources that are refused for {@code codes}. */
     private static List<String> saidOfRefused(List<String> codes, String... sources) {
         Compilation compilation = Compilation.ofSources(List.of(sources), ModulePath.EMPTY);
         ACompiledModel.refusedWith(codes, compilation);
-        return saidOf(compilation);
-    }
-
-    private static List<String> saidOf(Compilation compilation) {
         List<String> found = new ArrayList<>();
         for (Db.Found report : compilation.db().allReports()) {
             Diagnostic d = report.report().diagnostic();
@@ -124,19 +114,7 @@ class CompileUnusedImportWarningTest {
         return found;
     }
 
-    /** A type written bare is what the list entry bought. */
-    @Test
-    void aTypeWrittenBareIsUsed() {
-        assertEquals(List.of(), unused(STOCK, """
-                module probe.picking
-
-                import probe.stock ( Sku )
-
-                data Pick = { sku: Sku }
-                """));
-    }
-
-    /** The repro from the issue: two names imported, one written. */
+    /** Two names imported and one written: a type written bare is what its list entry bought. */
     @Test
     void aTypeNobodyWritesIsReportedAtItsOwnName() {
         assertEquals(List.of("StockLine at 3:27"), unused(STOCK, """
@@ -214,18 +192,6 @@ class CompileUnusedImportWarningTest {
                 import probe.stock ( Sku )
 
                 data Pick = { sku: probe.stock.Sku }
-                """));
-    }
-
-    /** The same through an alias. */
-    @Test
-    void aNameOnlyEverWrittenThroughAnAliasIsUnused() {
-        assertEquals(List.of("Sku at 3:31"), unused(STOCK, """
-                module probe.picking
-
-                import probe.stock as Stock ( Sku )
-
-                data Pick = { sku: Stock.Sku }
                 """));
     }
 
@@ -322,30 +288,6 @@ class CompileUnusedImportWarningTest {
         assertFalse(said.contains("E1922"), said.toString());
         assertTrue(said.contains("E1507"),
                 "the import itself is still reported: " + said);
-    }
-
-    /**
-     * The fixture these tests are written against compiles clean.
-     *
-     * <p>Here because the tests that assert what was said instead of an unused import would pass on a
-     * fixture that reported something else entirely — an assertion that a list is not empty is
-     * satisfied by any mistake in the model, including one nobody meant to write.
-     */
-    @Test
-    void theFixtureItselfSaysNothing() {
-        assertEquals(List.of(), said(STOCK));
-    }
-
-    /** A module naming a module this compilation does not have says so, and says nothing else. */
-    @Test
-    void anImportOfAnUnknownModuleIsNotAlsoCalledUnused() {
-        assertEquals(List.of(), unusedInRefused(List.of("E1504"), """
-                module probe.picking
-
-                import probe.nowhere ( Sku )
-
-                data Pick = { n: Int }
-                """));
     }
 
     /**

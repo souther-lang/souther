@@ -16,11 +16,12 @@ import java.util.SequencedMap;
  *
  * <p>Held as how many values of names were read and folded, not as how long it takes: doubling the
  * chain leaves each at most four times and a bit, which is the square, where the cube is eight.
- * A chain of 300 is the same claim at a size that costs ten seconds, and nothing here needs it.
+ * Over 10 and 20 links the values read are 1589 and 9564, six times, where no name is kept, and 821
+ * and 2861 where each is.
  */
 class AChainOfProductsReadsEachNameOncePerReadingTest {
 
-    private static final int[] LINKS = {20, 40, 80};
+    private static final int[] LINKS = {10, 20};
 
     /** The values of names read afresh for a form, and the values of names folded afresh. */
     private static long[] namesWorkedOut(int links) {

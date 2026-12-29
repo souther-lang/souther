@@ -5,7 +5,6 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.ACompiledModel;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
-import souther.compiler.query.BorderAssessment;
 
 import java.util.List;
 
@@ -31,36 +30,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class WhatAnOptionalHoldsIsOwedAndOfferedARowTest {
 
-    private static final String TAGGED = """
-            module example.tagged
-
-            data Tag = String
-                invariant String.length(value) >= 1
-
-            data Query = { tag: Tag?, other: Tag }
-            data Page = { count: Int }
-
-            behavior readArticles : (query: Query) -> Page
-
-            example readArticles
-                | "no filter" : (Query { other = Tag("x") }) -> Page { count = 0 }
-                | "a tag"     : (Query { tag = Tag("dragons"), other = Tag("x") }) -> Page { count = 1 }
-            """;
-
-    /** The line the type behind the `?` draws is owed where the optional holds a value. */
-    @Test
-    void theLineBehindTheQuestionMarkIsOwed() {
-        List<String> read = linesRead(TAGGED);
-
-        assertTrue(read.contains("String.length(query.tag@Some) = 1"),
-                "the invariant of what the optional holds draws its line at the narrowing: "
-                        + read);
-        assertTrue(read.contains("String.length(query.other) = 1"),
-                "as it does at the field holding the same type outright: " + read);
-    }
-
     /**
-     * And the row offered for it holds a value there.
+     * The line the type behind the {@code ?} draws is owed where the optional holds a value, and
+     * the row offered for it holds a value there.
      *
      * <p>Read off what was composed and not off the label it was composed under. What went wrong
      * was exactly a row that carried the label and not the value, so a test that read the label
@@ -80,12 +52,12 @@ class WhatAnOptionalHoldsIsOwedAndOfferedARowTest {
     }
 
     /**
-     * The same, with nothing else carrying the type.
+     * An optional field, and nothing else carrying its type.
      *
      * <p>The line is the declaration's and is owed once over every reading of it, so where a record
-     * holds a second `Tag` outright the row is composed at whichever reading the search reached
-     * first (issue #1076). What this is about is what a row composed under the narrowing holds,
-     * which takes the narrowing being where it is composed.
+     * holds a second `Tag` outright the row is composed at whichever reading the search reaches
+     * first. What this is about is what a row composed under the narrowing holds, which takes the
+     * narrowing being where it is composed.
      */
     private static final String ONLY_TAGGED = """
             module example.filter
@@ -105,13 +77,6 @@ class WhatAnOptionalHoldsIsOwedAndOfferedARowTest {
 
     private static Compilation measured(String source) {
         return ACompiledModel.measured(source, Adequacy.Asked.fullReport());
-    }
-
-    /** Where each line the behaviors' positions met is, as each reading names it. */
-    private static List<String> linesRead(String source) {
-        Compilation compilation = measured(source);
-        return Adequacy.boundariesOf(compilation.db(), compilation.modules().get(0)).values()
-                .stream().flatMap(List::stream).map(BorderAssessment::label).toList();
     }
 
     private static List<String> offeredFor(String point, String source) {

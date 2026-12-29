@@ -4,8 +4,10 @@ import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -35,22 +37,55 @@ class ADateMovedByMonthsIsOneOfTheCasesItIsReadInTest {
         };
     }
 
-    /** The cases that hold of {@code date}. */
+    /** A date and its numbers, worked out once for the many cases asked of it. */
+    private static final class Dated {
+
+        private final LocalDate date;
+
+        private final Map<MonthMoveCases.Of, Long> numbers =
+                new EnumMap<>(MonthMoveCases.Of.class);
+
+        Dated(LocalDate date) {
+            this.date = date;
+            for (MonthMoveCases.Of each : MonthMoveCases.Of.values()) {
+                numbers.put(each, numberOf(each, date));
+            }
+        }
+
+        LocalDate date() {
+            return date;
+        }
+
+        long number(MonthMoveCases.Of of) {
+            return numbers.get(of);
+        }
+
+        boolean isIn(MonthMoveCases.Case one) {
+            for (MonthMoveCases.Stand stand : one.given()) {
+                if (!stand.holds(number(stand.of()))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    /** The cases that hold of {@code dated}. */
     private static List<MonthMoveCases.Case> holdingOf(List<MonthMoveCases.Case> cases,
-                                                        LocalDate date) {
+                                                        Dated dated) {
         List<MonthMoveCases.Case> out = new ArrayList<>();
         for (MonthMoveCases.Case each : cases) {
-            if (each.given().stream().allMatch(stand -> stand.holds(numberOf(stand.of(), date)))) {
+            if (dated.isIn(each)) {
                 out.add(each);
             }
         }
         return out;
     }
 
-    private static long answeredAt(MonthMoveCases.Case one, LocalDate date) {
+    private static long answeredAt(MonthMoveCases.Case one, Dated dated) {
         long answer = one.constant();
         for (Map.Entry<MonthMoveCases.Of, Long> weight : one.weights().entrySet()) {
-            answer += weight.getValue() * numberOf(weight.getKey(), date);
+            answer += weight.getValue() * dated.number(weight.getKey());
         }
         return answer;
     }
@@ -60,8 +95,8 @@ class ADateMovedByMonthsIsOneOfTheCasesItIsReadInTest {
      *  two years either side, so three each side leaves every year it lands in a neighbour. */
     private static final int[] AROUND = {0, 1900, 2000};
 
-    private static List<LocalDate> datesRoundTheLeapYears(boolean onlyTheFirst) {
-        List<LocalDate> out = new ArrayList<>();
+    private static List<Dated> datesRoundTheLeapYears(boolean onlyTheFirst) {
+        List<Dated> out = new ArrayList<>();
         for (int around : AROUND) {
             for (int year = around - 3; year <= around + 3; year++) {
                 addTheDatesOf(year, onlyTheFirst, out);
@@ -70,13 +105,13 @@ class ADateMovedByMonthsIsOneOfTheCasesItIsReadInTest {
         return out;
     }
 
-    private static void addTheDatesOf(int year, boolean onlyTheFirst, List<LocalDate> out) {
+    private static void addTheDatesOf(int year, boolean onlyTheFirst, List<Dated> out) {
         for (int month = 1; month <= 12; month++) {
             LocalDate first = LocalDate.of(year, month, 1);
             for (int day = 1; day <= first.lengthOfMonth(); day++) {
                 // The days a month's length and its neighbours' make a difference at.
                 if (onlyTheFirst ? day == 1 : day == 1 || day >= 27 || day == 15) {
-                    out.add(first.withDayOfMonth(day));
+                    out.add(new Dated(first.withDayOfMonth(day)));
                 }
             }
         }
@@ -86,15 +121,17 @@ class ADateMovedByMonthsIsOneOfTheCasesItIsReadInTest {
      *  the day count and the day of the month and the year of the date moved. */
     @Test
     void eachDateIsInOneCaseAndItsAnswerIsTheRuntimes() {
-        List<LocalDate> dates = datesRoundTheLeapYears(false);
+        List<Dated> dates = datesRoundTheLeapYears(false);
         for (long months = -MonthMoveCases.MOST_MONTHS; months <= MonthMoveCases.MOST_MONTHS;
                 months++) {
             for (MonthMoveCases.Asked asked : MonthMoveCases.Asked.values()) {
                 List<MonthMoveCases.Case> cases = MonthMoveCases.of(months, asked, false);
-                for (LocalDate date : dates) {
-                    LocalDate landed = CalendarMonths.movedBy(months, date);
-                    List<MonthMoveCases.Case> holding = holdingOf(cases, date);
-                    String where = asked + " of " + date + " moved by " + months;
+                for (Dated dated : dates) {
+                    LocalDate landed = CalendarMonths.movedBy(months, dated.date());
+                    List<MonthMoveCases.Case> holding = holdingOf(cases, dated);
+                    long by = months;
+                    Supplier<String> where =
+                            () -> asked + " of " + dated.date() + " moved by " + by;
                     assertEquals(1, holding.size(), where);
                     long expected = switch (asked) {
                         case DAY_NUMBER -> landed.toEpochDay();
@@ -102,7 +139,7 @@ class ADateMovedByMonthsIsOneOfTheCasesItIsReadInTest {
                         case YEAR -> landed.getYear();
                         case MONTH -> landed.getMonthValue();
                     };
-                    assertEquals(expected, answeredAt(holding.getFirst(), date), where);
+                    assertEquals(expected, answeredAt(holding.getFirst(), dated), where);
                 }
             }
         }
@@ -113,7 +150,7 @@ class ADateMovedByMonthsIsOneOfTheCasesItIsReadInTest {
      *  does, answering what the runtime does. */
     @Test
     void theFirstOfAMonthIsInOneCaseThatStatesNoDay() {
-        List<LocalDate> dates = datesRoundTheLeapYears(true);
+        List<Dated> dates = datesRoundTheLeapYears(true);
         for (long months = -MonthMoveCases.MOST_MONTHS; months <= MonthMoveCases.MOST_MONTHS;
                 months++) {
             for (MonthMoveCases.Asked asked : MonthMoveCases.Asked.values()) {
@@ -124,10 +161,12 @@ class ADateMovedByMonthsIsOneOfTheCasesItIsReadInTest {
                 assertTrue(cases.stream().noneMatch(one -> one.weights()
                                 .containsKey(MonthMoveCases.Of.DAY_OF_MONTH)),
                         asked + " by " + months);
-                for (LocalDate date : dates) {
-                    LocalDate landed = CalendarMonths.movedBy(months, date);
-                    List<MonthMoveCases.Case> holding = holdingOf(cases, date);
-                    String where = asked + " of " + date + " moved by " + months;
+                for (Dated dated : dates) {
+                    LocalDate landed = CalendarMonths.movedBy(months, dated.date());
+                    List<MonthMoveCases.Case> holding = holdingOf(cases, dated);
+                    long by = months;
+                    Supplier<String> where =
+                            () -> asked + " of " + dated.date() + " moved by " + by;
                     assertEquals(1, holding.size(), where);
                     long expected = switch (asked) {
                         case DAY_NUMBER -> landed.toEpochDay();
@@ -135,7 +174,7 @@ class ADateMovedByMonthsIsOneOfTheCasesItIsReadInTest {
                         case YEAR -> landed.getYear();
                         case MONTH -> landed.getMonthValue();
                     };
-                    assertEquals(expected, answeredAt(holding.getFirst(), date), where);
+                    assertEquals(expected, answeredAt(holding.getFirst(), dated), where);
                 }
             }
         }

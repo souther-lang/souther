@@ -5,12 +5,10 @@ import souther.compiler.coverage.ControlClaim;
 import souther.compiler.coverage.ControlPlace;
 import souther.compiler.coverage.CoverageSites;
 import souther.compiler.partition.DecisionCondition;
-import souther.compiler.partition.DecisionReading;
 import souther.compiler.partition.ShownBy;
 import souther.compiler.types.SourceConstructOrigin;
 import souther.compiler.types.StepOfACopy;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -157,22 +155,6 @@ public sealed interface DecisionRuleReading {
         public AForkIsNotPlaced {
             Objects.requireNonNull(fork, "an arm is an arm of some fork");
         }
-    }
-
-    /**
-     * Every condition of {@code ruled}, in the order the author wrote them.
-     *
-     * <p>One reading per condition and never fewer. The arms are resolved against the plan that
-     * numbered the sites, which is where a fork of the model and a place a run is recorded at are
-     * already related; a fork the plan has no site for is said as a condition nothing shows rather
-     * than left out, so the count of what a reader is told matches the rule.
-     */
-    static List<DecisionRuleReading> of(DecisionReading.Ruled ruled, Places places) {
-        List<DecisionRuleReading> out = new ArrayList<>();
-        for (ShownBy each : ruled.shownBy()) {
-            out.add(of(each, places));
-        }
-        return List.copyOf(out);
     }
 
     /** One place a rule's way consulted a condition at, as a reader is told of it. */

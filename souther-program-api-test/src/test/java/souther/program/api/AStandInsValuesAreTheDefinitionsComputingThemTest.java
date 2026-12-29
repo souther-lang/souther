@@ -72,7 +72,6 @@ class AStandInsValuesAreTheDefinitionsComputingThemTest {
             example rateFor
                 | "listed" : (Individual { name = "ada" }) -> 1
                 | "owed" : (Individual { name = "cy" }) -> <?>
-                | "the rest" : (Corporation { company = "acme" }) -> 2
                 | "on the row" : (Corporation { company = "acme" }) with tierOf = Retail { rate = 3 } -> 3
 
             example partnered
@@ -142,23 +141,13 @@ class AStandInsValuesAreTheDefinitionsComputingThemTest {
     }
 
     /**
-     * Each entry is computed by the definitions of the row it is, and not of the row beside it: the
-     * table lists two, answering different cases.
-     */
-    @Test
-    void eachEntryIsComputedByTheDefinitionsOfItsOwnRow() {
-        CheckedProgram program = CheckedProgram.of(List.of(MODULE, ATTACHED));
-        List<StandsIn.Entry> entries = standingIn(program, "rateFor", "listed").entries();
-
-        assertEquals(List.of(declared("Retail"), declared("Wholesale")),
-                entries.stream().map(it -> caseStandingAs(it.answerDefinition().body(), "Tier"))
-                        .toList());
-    }
-
-    /**
      * A row whose answer is owed hands over what stands in for its dependency as a row stating one
      * does: an output running it to find the answer runs it against what the row states the
      * dependency answers.
+     *
+     * <p>Each entry is computed by the definitions of the row it is, and not of the row beside it:
+     * the table lists two, answering different cases. What it answers for the rest is computed by
+     * the definition of its {@code _} row.
      */
     @Test
     void aRowWhoseAnswerIsOwedHandsOverWhatStandsIn() {
@@ -175,16 +164,6 @@ class AStandInsValuesAreTheDefinitionsComputingThemTest {
                         .map(it -> caseStandingAs(it.answerDefinition().body(), "Tier")).toList());
         assertEquals(declared("Wholesale"),
                 caseStandingAs(computingTheRest(standsIn).body(), "Tier"));
-    }
-
-    /** What a table answers for the rest is computed by the definition of its {@code _} row. */
-    @Test
-    void theAnswerForTheRestIsTheDefaultRowsDefinition() {
-        CheckedProgram program = CheckedProgram.of(List.of(MODULE, ATTACHED));
-
-        assertEquals(declared("Wholesale"),
-                caseStandingAs(computingTheRest(standingIn(program, "rateFor", "the rest")).body(),
-                        "Tier"));
     }
 
     /**

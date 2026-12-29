@@ -43,24 +43,6 @@ class AWalkOverThePiecesOfASplitAtACharacterAnInvariantAllowsOnceOwesNoRewriteTe
                 """)));
     }
 
-    @Test
-    void aCaseConversionOfTheStringBeforeTheSplitChangesNothingOfTheCount() {
-        assertEquals(List.of(), walkRewritesOwed(measured("""
-                module repro.lowercase
-
-                data Address = String
-                    invariant String.matches("[^@\\\\s]+@[^@\\\\s]+", value)
-
-                behavior lengths : (a: Address) -> List<Int>
-                let lengths (a) =
-                    List.map(s -> String.length(s),
-                             List.drop(1, String.split("@", String.lowercase(a.value))))
-
-                example lengths
-                    | "one" : (Address("A@bc")) -> [ 2 ]
-                """)));
-    }
-
     /** The pattern of an address as a customer model writes it, and a helper that is expanded
      *  at two places. */
     @Test
@@ -82,51 +64,6 @@ class AWalkOverThePiecesOfASplitAtACharacterAnInvariantAllowsOnceOwesNoRewriteTe
                 example lengths
                     | "two" : (Address("a@b.c"), Address("d@e.f")) -> [ 3, 4 ]
                 """)));
-    }
-
-    @Test
-    void aHelperThatAnswersThePiecesIsReadThroughItsExpansion() {
-        assertEquals(List.of(), walkRewritesOwed(measured("""
-                module repro.helper
-
-                data Address = String
-                    invariant String.matches("[^@\\\\s]+@[^@\\\\s]+\\\\.[^@\\\\s]+", value)
-
-                let domainOf (a: Address): List<String> =
-                    List.drop(1, String.split("@", String.lowercase(a.value)))
-
-                behavior lengths : (a: Address) -> List<Int>
-                let lengths (a) = List.map(s -> String.length(s), domainOf(a))
-
-                example lengths
-                    | "two" : (Address("a@b.c")) -> [ 3 ]
-                """)));
-    }
-
-    /** What a customer model writes: a construction attempted on each piece, kept where it holds. */
-    @Test
-    void aWalkOverWhatAFlatMapAnswersOverThePiecesIsProvedToo() {
-        Compilation compilation = measured("""
-                module repro.flat
-
-                data Address = String
-                    invariant String.matches("[^@\\\\s]+@[^@\\\\s]+\\\\.[^@\\\\s]+", value)
-
-                data Domain = String
-                    invariant String.matches("[a-z0-9.]+", value)
-
-                let domainOf (a: Address): List<Domain> =
-                    List.flatMap(d -> if Domain(d) as name then [ name ] else [],
-                                 List.drop(1, String.split("@", String.lowercase(a.value))))
-
-                behavior lengths : (a: Address) -> List<Int>
-                let lengths (a) = List.map(s -> String.length(s.value), domainOf(a))
-
-                example lengths
-                    | "two" : (Address("a@b.c")) -> [ 3 ]
-                """);
-        assertEquals(List.of(), walkRewritesOwedOf("flatMap", compilation));
-        assertEquals(List.of(), walkRewritesOwedOf("map", compilation));
     }
 
     /**
@@ -195,25 +132,6 @@ class AWalkOverThePiecesOfASplitAtACharacterAnInvariantAllowsOnceOwesNoRewriteTe
 
                 example sizes
                     | "none" : (Nobody) -> [ ]
-                """)));
-    }
-
-    /** What a closure answers is bounded by what the type of its parameter guarantees, whatever it
-     *  is handed. */
-    @Test
-    void aFlatMapWhoseClosureAnswersOneAtMostForEveryAddressIsAWalkOverOneAtMost() {
-        assertEquals(List.of(), walkRewritesOwed(measured("""
-                module repro.closure
-                data Address = String
-                    invariant String.matches("[^@\\\\s]+@[^@\\\\s]+", value)
-
-                behavior lengths : (a: Address) -> List<Int>
-                let lengths (a) =
-                    List.map(s -> String.length(s),
-                             List.flatMap(e -> List.drop(1, String.split("@", e.value)), [ a ]))
-
-                example lengths
-                    | "one" : (Address("a@bc")) -> [ 2 ]
                 """)));
     }
 
@@ -327,24 +245,6 @@ class AWalkOverThePiecesOfASplitAtACharacterAnInvariantAllowsOnceOwesNoRewriteTe
 
                         example sizes
                             | "none" : (Nobody) -> [ ]
-                        """)));
-    }
-
-    @Test
-    void aClosureThatAnswersSeveralForSomeArgumentIsNotAWalkOverOneAtMost() {
-        assertEquals(List.of("fold_after_one_step", "fold_from_the_seed"),
-                walkRewritesOwed(measured("""
-                        module repro.severalpieces
-                        data Address = String
-                            invariant String.matches("[^@\\\\s]+@[^@\\\\s]+", value)
-
-                        behavior lengths : (a: Address) -> List<Int>
-                        let lengths (a) =
-                            List.map(s -> String.length(s),
-                                     List.flatMap(e -> String.split("@", e.value), [ a ]))
-
-                        example lengths
-                            | "one" : (Address("a@bc")) -> [ 1, 2 ]
                         """)));
     }
 

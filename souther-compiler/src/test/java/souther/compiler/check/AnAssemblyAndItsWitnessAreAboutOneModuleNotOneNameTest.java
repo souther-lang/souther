@@ -63,13 +63,6 @@ class AnAssemblyAndItsWitnessAreAboutOneModuleNotOneNameTest {
                         + " agreeing on a name is all it took");
     }
 
-    /** And the pair that does belong together is made, so the refusal is about the pairing and not
-     *  about the values being unreachable. */
-    @Test
-    void theTwoBuiltFromOneModuleDoPair() {
-        assertNotNull(Prepared.prepare(declarationsOf(ONE), assemblyOf(ONE)));
-    }
-
     /**
      * One settling, and declarations read against two sets of names, do not pair either.
      *

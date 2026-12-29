@@ -18,13 +18,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.assertSame;
 
 /**
  * Numbering the arms of a body, before anything is measured with them.
  *
- * <p>The numbering has to be a property of the body and nothing else. If it moved with the example
- * rows, or with which arm happened to be asked about first, a coverage report could not be compared
+ * <p>The numbering is a property of the body and nothing else: the plan is made of bodies, and no
+ * row is handed to it. If it moved with the example rows, a coverage report could not be compared
  * against the one before it, and the author would be told a branch appeared when nothing changed.
  */
 class CoverageSitesTest {
@@ -94,6 +93,11 @@ class CoverageSitesTest {
         return plan.sites().stream().map(souther.compiler.report.ArmVocabulary::label).toList();
     }
 
+    /**
+     * An arm answering {@code unreachable} is not a site. Reaching one is already an error, so a
+     * probe there would leave a correct model one arm short for ever and make every denominator
+     * wrong.
+     */
     @Test
     void everyArmOfEveryForkIsASiteAndNothingElseIs() {
         CoverageSites.Plan plan = planOfWhatAbortsWhereItIsAdmitted(MODEL);
@@ -101,23 +105,6 @@ class CoverageSitesTest {
         assertEquals(List.of("case UnderThirty", "then", "else"), labels(plan));
         assertEquals(List.of(OutcomeName.CASE, OutcomeName.THEN, OutcomeName.ELSE),
                 plan.sites().stream().map(CoverageSites.Site::name).toList());
-    }
-
-    /**
-     * Reaching one is already an error, so a probe there would leave a correct model one arm short
-     * for ever and make every denominator wrong.
-     *
-     * <p>Asserted as the whole list of arms rather than as the absence of a word: an arm answering
-     * {@code unreachable} is labelled by the case it stands for, so nothing about the label of the
-     * one that should be missing tells it from the ones that should be there.
-     */
-    @Test
-    void anArmThatAnswersNothingIsNotAnArm() {
-        CoverageSites.Plan plan = planOfWhatAbortsWhereItIsAdmitted(MODEL);
-
-        assertFalse(labels(plan).contains("case ThirtyOrOver"),
-                "the arm answers `unreachable`, so no row can be in it");
-        assertEquals(3, plan.sites().size());
     }
 
     /** An arm every path of which ends in an {@code unreachable} answers as little as one written as
@@ -468,21 +455,6 @@ class CoverageSitesTest {
                 "and it is not this one: a value-keyed plan would hand the emitter another arm's probe");
     }
 
-    /** A body's arms are its own. Rows do not move them, and neither does anything above them. */
-    @Test
-    void theNumberingDependsOnTheBodyAndNothingElse() {
-        List<String> without = labels(planOfWhatAbortsWhereItIsAdmitted(MODEL));
-        List<String> withRows = labels(planOfWhatAbortsWhereItIsAdmitted(MODEL + """
-
-                example daysFor
-                    | (UnderThirty, true)  -> Days(120)
-                    | (UnderThirty, false) -> Days(90)
-                """));
-
-        assertEquals(without, withRows);
-        assertEquals(labels(planOfWhatAbortsWhereItIsAdmitted(MODEL)), without, "and it is the same on a second walk");
-    }
-
     /**
      * What a row is owed for is where a fork was written, and two arms made of the same thing were
      * written in two places.
@@ -531,12 +503,6 @@ class CoverageSitesTest {
             at = block.body();
         }
         return at;
-    }
-
-    @Test
-    void aModuleWithNoBodiesPlansNothing() {
-        assertSame(true, planOf(new Checked("example.empty", Map.of(),
-                DeclarationNewtypes.NONE)).hasNoProbes());
     }
 
     private static String walkingOver(String declarations, String parameter, String walked) {

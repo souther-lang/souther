@@ -77,9 +77,4 @@ public final class BoundValues {
         }
         return null;
     }
-
-    /** Whether nothing at all is in force, which is what a reader handed a root has. */
-    public boolean isEmpty() {
-        return binding == null && outer == null;
-    }
 }

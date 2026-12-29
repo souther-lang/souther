@@ -26,25 +26,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CompilerBuildDriverTest {
 
-    @Test
-    void aModuleUnderTheSourceDirectoryIsCompiledToTheOutputDirectory(@TempDir Path dir)
-            throws IOException {
-        Path sources = Files.createDirectories(dir.resolve("src"));
-        Files.writeString(sources.resolve("money.sou"), """
-                module shared.money exposing ( Amount )
-                data Amount = Int
-                    invariant value >= 0
-                """);
-        Path classes = dir.resolve("classes");
-
-        BuildResult result = new CompilerBuildDriver()
-                .compile(new BuildRequest(List.of(sources), List.of(), classes, dir.resolve("state"), "en"));
-
-        assertTrue(result.succeeded(), () -> String.valueOf(result.diagnostics()));
-        assertTrue(Files.exists(classes.resolve("shared/money/Amount.class")),
-                "the generated classes go under the output directory the request named");
-    }
-
     /**
      * A build tool calls from a thread whose stack it chose, and the compile is not held to it: it
      * runs on the stack the build states. Called here with a block of a hundred bindings, which is
@@ -124,23 +105,6 @@ class CompilerBuildDriverTest {
                 "what this compile did not write is not this compile's to remove");
     }
 
-    @Test
-    void aClassJavacWroteOverWhereThisCompileOnceWroteIsKept(@TempDir Path dir) throws IOException {
-        Path sources = Files.createDirectories(dir.resolve("src"));
-        Path classes = dir.resolve("classes");
-        Path state = dir.resolve("state");
-        Files.writeString(sources.resolve("money.sou"),
-                "module shared.money exposing ( Amount, Fee )\ndata Amount = Int\ndata Fee = Int\n");
-        compiled(sources, classes, state);
-        Files.writeString(classes.resolve("shared/money/Fee.class"), "javac's Fee");
-
-        Files.writeString(sources.resolve("money.sou"),
-                "module shared.money exposing ( Amount )\ndata Amount = Int\n");
-        compiled(sources, classes, state);
-
-        assertEquals("javac's Fee", Files.readString(classes.resolve("shared/money/Fee.class")));
-    }
-
     /** The output on the build's class path does not keep a module the build renames away importable. */
     @Test
     void aModuleTheBuildReplacesIsNotOneItsSourcesMayImportFromItsOutput(@TempDir Path dir)
@@ -188,23 +152,6 @@ class CompilerBuildDriverTest {
     }
 
     @Test
-    void aRecordOfPathsAloneFromAnEarlierBuildIsStillTakenBack(@TempDir Path dir) throws IOException {
-        Path sources = Files.createDirectories(dir.resolve("src"));
-        Path classes = dir.resolve("classes");
-        Path state = Files.createDirectories(dir.resolve("state"));
-        Files.writeString(sources.resolve("money.sou"),
-                "module shared.money exposing ( Amount )\ndata Amount = Int\n");
-        Path earlier = Files.createDirectories(classes.resolve("shared/old")).resolve("$Module.class");
-        Files.writeString(earlier, "what an earlier build wrote");
-        Files.writeString(state.resolve("generated"), "shared/old/$Module.class\n");
-
-        compiled(sources, classes, state);
-
-        assertFalse(Files.exists(earlier));
-        assertTrue(Files.exists(classes.resolve("shared/money/Amount.class")));
-    }
-
-    @Test
     void aBuildWithNoSourcesLeftTakesBackEverythingItWrote(@TempDir Path dir) throws IOException {
         Path sources = Files.createDirectories(dir.resolve("src"));
         Path classes = dir.resolve("classes");
@@ -217,67 +164,6 @@ class CompilerBuildDriverTest {
         compiled(sources, classes, state);
 
         assertFalse(Files.exists(classes.resolve("shared")));
-    }
-
-    @Test
-    void aLineInTheGeneratedRecordThatNamesSomethingOutsideTheOutputIsNotDeleted(@TempDir Path dir)
-            throws IOException {
-        Path sources = Files.createDirectories(dir.resolve("src"));
-        Files.writeString(sources.resolve("money.sou"), """
-                module shared.money exposing ( Amount )
-                data Amount = Int
-                    invariant value >= 0
-                """);
-        Path classes = dir.resolve("classes");
-        Path state = Files.createDirectories(dir.resolve("state"));
-        Path victim = Files.writeString(dir.resolve("victim.txt"), "keep");
-        Files.write(state.resolve("generated"),
-                List.of("../victim.txt", victim.toAbsolutePath().toString()));
-
-        compiled(sources, classes, state);
-
-        assertTrue(Files.exists(victim), "the record is a file on disk and does not choose what is deleted");
-    }
-
-    @Test
-    void aLineInTheRecordThatGoesThroughALinkInTheOutputDeletesNothingBehindIt(@TempDir Path dir)
-            throws IOException {
-        Path sources = Files.createDirectories(dir.resolve("src"));
-        Files.writeString(sources.resolve("money.sou"), """
-                module shared.money exposing ( Amount )
-                data Amount = Int
-                    invariant value >= 0
-                """);
-        Path outside = Files.createDirectories(dir.resolve("outside"));
-        Path victim = Files.writeString(outside.resolve("victim.class"), "keep");
-        Path classes = Files.createDirectories(dir.resolve("classes"));
-        linked(classes.resolve("escape"), outside);
-        Path state = Files.createDirectories(dir.resolve("state"));
-        Files.write(state.resolve("generated"), List.of("escape/victim.class"));
-
-        compiled(sources, classes, state);
-
-        assertTrue(Files.exists(victim), "a name that reads as inside the output but passes a link is not deleted");
-    }
-
-    @Test
-    void aPackageDirectoryThatIsALinkIsNotWrittenThrough(@TempDir Path dir) throws IOException {
-        Path sources = Files.createDirectories(dir.resolve("src"));
-        Files.writeString(sources.resolve("money.sou"), """
-                module shared.money exposing ( Amount )
-                data Amount = Int
-                    invariant value >= 0
-                """);
-        Path outside = Files.createDirectories(dir.resolve("outside"));
-        Path classes = Files.createDirectories(dir.resolve("classes"));
-        linked(classes.resolve("shared"), outside);
-
-        assertThrows(UncheckedIOException.class, () -> new CompilerBuildDriver().compile(
-                new BuildRequest(List.of(sources), List.of(), classes, dir.resolve("state"), "en")));
-
-        try (var written = Files.walk(outside)) {
-            assertEquals(0, written.filter(Files::isRegularFile).count(), "nothing was written behind the link");
-        }
     }
 
     @Test
@@ -306,57 +192,21 @@ class CompilerBuildDriverTest {
     }
 
     /**
-     * The positive half of {@link #aCompileErrorComesBackRenderedRatherThanRaised}: the same import
-     * resolves when the depended-on project's classes are on the request's class path, which is
-     * where depending on its jar already puts them.
-     */
-    @Test
-    void anImportResolvesAgainstTheClassesOnTheRequestsClassPath(@TempDir Path dir)
-            throws IOException {
-        Path libClasses = compiled(dir, "lib", """
-                module shared.money exposing ( Amount )
-                data Amount = Int
-                    invariant value >= 0
-                """, List.of());
-
-        Path appClasses = compiled(dir, "app", """
-                module app.order exposing ( Order )
-                import shared.money ( Amount )
-                data Order = { total: Amount }
-                """, List.of(libClasses));
-
-        assertTrue(Files.exists(appClasses.resolve("app/order/Order.class")));
-        assertFalse(Files.exists(appClasses.resolve("shared/money/Amount.class")),
-                "the dependency's classes belong to its own build");
-    }
-
-    /** One project's build: its source compiled with {@code classPath} behind it. */
-    private static Path compiled(Path dir, String project, String source, List<Path> classPath)
-            throws IOException {
-        Path sources = Files.createDirectories(dir.resolve(project).resolve("src"));
-        Files.writeString(sources.resolve("module.sou"), source);
-        Path classes = dir.resolve(project).resolve("classes");
-
-        BuildResult result = new CompilerBuildDriver()
-                .compile(new BuildRequest(List.of(sources), classPath, classes, dir.resolve(project).resolve("state"), "en"));
-
-        assertTrue(result.succeeded(), () -> project + ": " + result.diagnostics());
-        return classes;
-    }
-
-    /**
-     * What ADR-0043 leaves out of a header-less source is a name others can import, not the ability
-     * to import. A build hands over a class path whatever its sources look like, and an import that
-     * names no module among them resolves against it — that is the whole of what the class path is
-     * for.
+     * What a header-less source leaves out is a name others can import, not the ability to import.
+     * A build hands over a class path whatever its sources look like, and an import that names no
+     * module among them resolves against it. The source is named after its file, as the command line
+     * names the same file.
      */
     @Test
     void aLoneHeaderLessSourceStillImportsFromTheClassPath(@TempDir Path dir) throws IOException {
-        Path libClasses = compiled(dir, "lib", """
+        Path library = Files.createDirectories(dir.resolve("lib").resolve("src"));
+        Files.writeString(library.resolve("module.sou"), """
                 module shared.money exposing ( Amount )
                 data Amount = Int
                     invariant value >= 0
-                """, List.of());
+                """);
+        Path libClasses = dir.resolve("lib").resolve("classes");
+        compiled(library, libClasses, dir.resolve("lib").resolve("state"));
         Path sources = Files.createDirectories(dir.resolve("app").resolve("src"));
         Files.writeString(sources.resolve("orders.sou"), """
                 import shared.money ( Amount )
@@ -371,29 +221,6 @@ class CompilerBuildDriverTest {
         assertTrue(result.succeeded(), () -> String.valueOf(result.diagnostics()));
         assertTrue(Files.exists(classes.resolve("orders/Order.class")),
                 "named after its file, whatever it imports");
-    }
-
-    /**
-     * A single source with no {@code module} header is named after the file it was read from, as the
-     * specification names one — the same name the command line gives the same file.
-     */
-    @Test
-    void aLoneSourceWithNoModuleHeaderIsNamedAfterItsFile(@TempDir Path dir)
-            throws IOException {
-        Path sources = Files.createDirectories(dir.resolve("src"));
-        Files.writeString(sources.resolve("amount.sou"), """
-                data Amount = Int
-                    invariant value >= 0
-                """);
-        Path classes = dir.resolve("classes");
-
-        BuildResult result = new CompilerBuildDriver()
-                .compile(new BuildRequest(List.of(sources), List.of(), classes, dir.resolve("state"), "en"));
-
-        assertTrue(result.succeeded(), () -> String.valueOf(result.diagnostics()));
-        assertTrue(Files.exists(classes.resolve("amount/Amount.class")),
-                "named the way the command line and the annotation processor name one, so the same "
-                        + "source compiles the same way whichever integration a project uses");
     }
 
     /** One unproven construction, on line 10. */

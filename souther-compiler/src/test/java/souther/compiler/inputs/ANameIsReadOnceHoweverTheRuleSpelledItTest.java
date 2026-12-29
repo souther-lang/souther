@@ -107,23 +107,6 @@ class ANameIsReadOnceHoweverTheRuleSpelledItTest {
     }
 
     /**
-     * One name under two values is two names.
-     *
-     * <p>A clause is not written across a narrowing, so what a {@code Q} calls {@code limit} and
-     * what an {@code A} calls {@code limit} are written in different declarations. Held as the name
-     * alone, a rule of one case would answer for the same field of every other.
-     */
-    @Test
-    void oneKeyUnderTwoValuesIsTwoAddresses() {
-        InputDomain read = reading(SHARED, "read");
-        TermPath sum = TermPath.of("q");
-        TermPath aCase = sum.refine(narrowingTo(read, sum, "A"));
-
-        assertNotEquals(new RuleAddress(sum, RuleKey.of("limit")),
-                new RuleAddress(aCase, RuleKey.of("limit")));
-    }
-
-    /**
      * A path no rule of the value can name places nothing, and is not a placement that reached
      * nowhere.
      *

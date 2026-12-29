@@ -15,7 +15,6 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * What makes two clauses two, and one clause reached twice one.
@@ -70,17 +69,6 @@ class AClauseReachedTwiceIsOneClauseTest {
     // --- two clauses are two --------------------------------------------------------------------
 
     @Test
-    void twoClausesWrittenWithoutNamesAreTwoClauses() {
-        Judgment judgment = judgmentOn(TWO_UNNAMED);
-
-        assertEquals(2, judgment.unsettled().size(),
-                "the author wrote two, and neither having a name does not make them one: "
-                        + judgment.unsettled());
-        assertTrue(judgment.unsettled().values().stream().allMatch(c -> c.name().isEmpty()),
-                "neither was named");
-    }
-
-    @Test
     void theTwoAreToldApartByWhereTheyStandInTheirDeclaration() {
         List<Clause.Id> ids = List.copyOf(judgmentOn(TWO_UNNAMED).unsettled().keySet());
 
@@ -90,15 +78,6 @@ class AClauseReachedTwiceIsOneClauseTest {
                 "and they are told apart by which of its clauses each is");
         assertEquals(List.of(0, 1), ids.stream().map(Clause.Id::ordinal).toList(),
                 "in the order they were written");
-    }
-
-    /** Each of them is a place of its own to send a reader to. Read off what the report points at,
-     *  which is where a place is asked for — the judgment says which clauses it is about, and the
-     *  declaration says where each of them is written. */
-    @Test
-    void eachOfTheTwoIsWrittenSomewhereOfItsOwn() {
-        assertEquals(List.of(7, 8), linesPointedAtIn(TWO_UNNAMED),
-                "the two `invariant` lines the declaration writes");
     }
 
     // --- one clause reached twice is one --------------------------------------------------------

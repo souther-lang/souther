@@ -28,21 +28,6 @@ final class Collect {
         return out;
     }
 
-    /** The values that stand as what an operation, a closure or a sameness is handed — the ones a
-     *  statement holding of every value is worth asking of. */
-    static Set<Value> handed(LawProposition<Value> holds) {
-        Set<Value> out = new LinkedHashSet<>();
-        visit(holds, value -> {
-            switch (value) {
-                case Value.Made(var _, var args) -> out.addAll(args);
-                case Value.AppliedTo(var _, var args) -> out.addAll(args);
-                default -> { }
-            }
-        });
-        sameness(holds, out);
-        return out;
-    }
-
     /** The values {@code holds} asks whether another is the same as, leaving out the element a
      *  statement about some element of a container is about — which stands for each of them and
      *  is no one value. */

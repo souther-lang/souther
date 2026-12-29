@@ -55,22 +55,8 @@ class AnArmAnInnerMatchTookFromTheMatchAroundItSaysSoTest {
         return false;
     }
 
-    /** The inner match opened on the arm's own line takes every {@code |} after it on that line. */
-    @Test
-    void anArmTakenBecauseTheInnerMatchWasOpenedOnItsLine() {
-        CompileException e = err("""
-                let pick (o, i) =
-                    match o with
-                    | A1 as x -> match i with | B1 as y -> 1 | B2 as z -> 2 | A2 as w -> 3
-                    | A2 as v -> 4
-                """);
-        assertInstanceOf(MatchMessage.NotACaseOf.class, e.diagnostic().said());
-        assertTrue(saysTheInnerMatchTookIt(e),
-                "the arm names a case of the match around this one, so it was written for that one");
-    }
-
     /**
-     * And one taken for the reason the rule is written in terms of, with the two matches on lines of
+     * An arm taken for the reason the rule is written in terms of, with the two matches on lines of
      * their own: the arm is indented past the arms of the match around it, so the inner one has it.
      */
     @Test

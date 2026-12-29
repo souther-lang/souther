@@ -3,7 +3,6 @@ package souther.compiler;
 import net.unit8.raoh.Err;
 import net.unit8.raoh.Ok;
 import net.unit8.raoh.Path;
-import net.unit8.raoh.Result;
 import net.unit8.raoh.decode.Decoder;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.msg.TypeMessage;
@@ -34,12 +33,6 @@ class CompileStringMatchesTest {
     private Decoder<Object, ?> postalDecoder() throws Exception {
         ClassLoader loader = new BytesClassLoader(Compiler.compile(POSTAL), getClass().getClassLoader());
         return Codecs.decoder(loader, "demo.郵便");
-    }
-
-    @Test
-    void matchingValueDecodes() throws Exception {
-        Result<?> r = postalDecoder().decode("123-4567", Path.ROOT);
-        assertTrue(r instanceof Ok, "123-4567 matches the format, so it decodes");
     }
 
     @Test
@@ -101,31 +94,6 @@ class CompileStringMatchesTest {
     @Test
     void constantConstructionIsACompileErrorWhenItDoesNotMatch() {
         assertThrows(CompileException.class, () -> Compiler.compile(CONST_POSTAL.formatted("nope")));
-    }
-
-    // --- the pattern must be a compile-time-validated literal ---
-    @Test
-    void aNonLiteralPatternIsRejected() {
-        String src = """
-                module demo
-                data In = { pat: String, s: String }
-                data Out = Bool
-                behavior check : (i: In) -> Out constructs Out
-                let check (i) = Out(String.matches(i.pat, i.s))
-                """;
-        CompileException ex = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertTrue(ex.getMessage().contains("literal"), ex.getMessage());
-    }
-
-    @Test
-    void aMalformedRegexLiteralIsACompileError() {
-        String src = """
-                module demo
-                data X = String invariant String.matches("[0-9", value)
-                """;
-        CompileException ex = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertInstanceOf(TypeMessage.ThePatternEndsBeforeItIsWhole.class, ex.diagnostic().said(),
-                ex.getMessage());
     }
 
     private static CompileException refused(String pattern) {

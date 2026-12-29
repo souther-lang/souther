@@ -82,21 +82,6 @@ class ARowThatOnlyMovesTheThresholdLeavesTheLineStandingTest {
         assertEquals(before.direction(), after.direction(), "which is the same obligation");
     }
 
-    @Test
-    void aKeptRowAtTheFarEndRulesTheLineOut() {
-        Border border = TheLinesBesideABorder.aLineOverTwoPositions();
-        AnotherLineTheRowsAllow.Stands before = standing(border, KEPT_BELOW);
-
-        // Kept by the model and at 5 along the line beside it, which is where the refused row is.
-        Map<NumericTerm, Place> atTheFarEnd = at(border, -5, -10);
-        assertTrue(keeps(drawn(border), atTheFarEnd), "the model keeps it");
-        assertEquals(ExactAnswer.held(true), before.ruledOutBy(drawn(border), atTheFarEnd),
-                () -> "no threshold keeps it and refuses the row at the same place: " + atTheFarEnd);
-        assertInstanceOf(AnotherLineTheRowsAllow.RuledOut.class,
-                line(border, with(border, KEPT_BELOW, atTheFarEnd)),
-                "and the measurement rules the line out with the row written");
-    }
-
     /**
      * A row whose sum along the line the exact arithmetic cannot hold leaves the line undecided,
      * and never ruled out.

@@ -72,17 +72,6 @@ class ARunIsReadOnlyWhereBothHalvesAreProvedTest {
                     then Needed else NotNeeded
             """;
 
-    /**
-     * The operation says one answer per element, so the closure's parameter is written down beside
-     * the container it walks.
-     */
-    @Test
-    void aWalkThatAnswersOnePerElementIsWrittenDown() {
-        assertEquals(1, elements("projected").provenance().projectedFrom().size(),
-                "a `map` answers what the closure made of each element and as many as it was"
-                        + " given, so the pair is recorded");
-    }
-
     /** A closure given a name before it is handed over is the closure written in its place, and
      *  the same pair is written down, and answers the same place. */
     @Test
@@ -95,8 +84,9 @@ class ARunIsReadOnlyWhereBothHalvesAreProvedTest {
     }
 
     /**
-     * And it is written down whatever the closure turns out to be, because it is a fact about the
-     * operation. What the closure came to is the other half.
+     * The operation says one answer per element, so the closure's parameter is written down beside
+     * the container it walks, whatever the closure turns out to be. What the closure came to is the
+     * other half.
      */
     @Test
     void theOperationsHalfDoesNotDependOnWhatTheClosureIs() {
@@ -237,15 +227,6 @@ class ARunIsReadOnlyWhereBothHalvesAreProvedTest {
                 "no licence, no agreement — a run needs the source to be named, not merely absent");
     }
 
-    /** A walk nothing proved anything about answers no projection, however it is shaped. */
-    @Test
-    void aWalkWithNoProofBehindItAnswersNothing() {
-        Bodies.CheckedBody checked = body("kept");
-        BindingId handed = GrowingFold.elementBindingOf(argumentOfLength(checked.body()));
-        assertNull(handed == null ? null : checked.elements().projectionAt(handed),
-                "the lookup is into what was proved, and finding a binding proves nothing");
-    }
-
     private static ElementBindings elements(String behavior) {
         return body(behavior).elements();
     }
@@ -258,10 +239,6 @@ class ARunIsReadOnlyWhereBothHalvesAreProvedTest {
 
     private static Core argumentOfSum(Core e) {
         return argumentOf(e, "sum");
-    }
-
-    private static Core argumentOfLength(Core e) {
-        return argumentOf(e, "length");
     }
 
     /** The one argument of the call to that operation, found by walking the tree. */

@@ -293,11 +293,6 @@ final class ReducedRules<A> {
         return rules;
     }
 
-    /** {@code form + constant}, as a goal to put over the free positions. */
-    Goal<A> goalOf(CanonicalForm<A> form, ExactRatio constant) {
-        return new Goal<>(said(form), constant);
-    }
-
     /** {@code goal} over the free positions, or null where the arithmetic could not hold it. */
     Goal<A> put(Goal<A> goal) {
         Map<A, ExactRatio> coefs = new LinkedHashMap<>(goal.coefs());

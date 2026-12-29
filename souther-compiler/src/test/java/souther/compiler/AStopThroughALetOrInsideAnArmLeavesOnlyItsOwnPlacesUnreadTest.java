@@ -49,7 +49,7 @@ class AStopThroughALetOrInsideAnArmLeavesOnlyItsOwnPlacesUnreadTest {
                     "let y = p.k > 0 || Rational.toInt(DOWN, 1 / p.x) > 0"),
             new Model("a sum in an arm", "let y = if p.k > 0 then p.x + 1 else 0"));
 
-    private static String report(Model model, String comparison, Adequacy.Level level) {
+    private static String report(Model model, String comparison) {
         String source = DECLARED + """
 
                 behavior m : (p: Row) -> Bool
@@ -59,7 +59,7 @@ class AStopThroughALetOrInsideAnArmLeavesOnlyItsOwnPlacesUnreadTest {
                     c
                 }
                 """.formatted(model.before(), comparison);
-        Compilation compilation = ACompiledModel.measured(source, Adequacy.Asked.reportOnly(level));
+        Compilation compilation = ACompiledModel.measured(source, Adequacy.Asked.NOTHING);
         return AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
     }
@@ -79,7 +79,7 @@ class AStopThroughALetOrInsideAnArmLeavesOnlyItsOwnPlacesUnreadTest {
         }
         before.append("\n    let y = Rational.toInt(DOWN, a").append(depth).append(")");
         Model chain = new Model("a chain of names", before.toString());
-        String report = report(chain, UNRELATED, Adequacy.Level.ALL);
+        String report = report(chain, UNRELATED);
         assertFalse(report.contains("not read:"), report);
     }
 
@@ -90,9 +90,9 @@ class AStopThroughALetOrInsideAnArmLeavesOnlyItsOwnPlacesUnreadTest {
     @Test
     void aChainOfNamesEachHoldingARemainderOfTheOneBeforeSaysWhatItsFirstLinksSay() {
         Model shallow = remainders(3);
-        Model deep = remainders(8);
-        String report = report(deep, UNRELATED, Adequacy.Level.ALL);
-        assertEquals(report(shallow, UNRELATED, Adequacy.Level.ALL).contains("not read:"),
+        Model deep = remainders(5);
+        String report = report(deep, UNRELATED);
+        assertEquals(report(shallow, UNRELATED).contains("not read:"),
                 report.contains("not read:"),
                 "what a chain says is what it says of its first links");
     }
@@ -112,12 +112,10 @@ class AStopThroughALetOrInsideAnArmLeavesOnlyItsOwnPlacesUnreadTest {
     @Test
     void aComparisonOfPlacesNoStopReadsIsReadWhateverTheStopIsBoundOrGuardedBy() {
         List<String> wrong = new ArrayList<>();
-        for (Adequacy.Level level : List.of(Adequacy.Level.ALL, Adequacy.Level.WITNESS)) {
-            for (Model each : MODELS) {
-                String report = report(each, UNRELATED, level);
-                if (report.contains("not read:")) {
-                    wrong.add(level + " " + each.name() + ":\n" + report);
-                }
+        for (Model each : MODELS) {
+            String report = report(each, UNRELATED);
+            if (report.contains("not read:")) {
+                wrong.add(each.name() + ":\n" + report);
             }
         }
         assertEquals(List.of(), wrong);

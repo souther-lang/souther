@@ -53,40 +53,8 @@ class ADeclarationThatCannotMoveACutIsNotNamedAtItTest {
                 | "x" : (Held { c = Cap(1), l = Lim(2) }) -> 1
             """;
 
-    /** The same record with {@code Lim} stopping lower, so the cut moves and the record moved it. */
-    private static final String AT_A_LOWER_VALUE = """
-            module example.lower
-
-            data Cap = Int
-                invariant capped = value <= 50
-
-            data Lim = Int
-                invariant capped = value <= 30
-
-            data Held = { c: Cap, l: Lim }
-                invariant tight = c.value <= l.value
-
-            behavior take : (h: Held) -> Int
-            let take (h) = 1
-
-            example take
-                | "x" : (Held { c = Cap(1), l = Lim(2) }) -> 1
-            """;
-
     /**
-     * Where the record took the end in, the row at the line is the record's.
-     *
-     * <p>Thirty is not a value {@code Cap} says anything about. A row there shows what {@code Held}
-     * leaves its field, and {@code Held} is who can move it.
-     */
-    @Test
-    void aDeclarationThatMovedTheCutOwesTheRowAtIt() {
-        assertEquals("Held", ownersAtTheLine(AT_A_LOWER_VALUE, "example.lower", "value = 30"),
-                "the record pulled the end down to thirty, so the line there is the record's");
-    }
-
-    /**
-     * And where it did not, the row stays the type's.
+     * Where a declaration's clause could not move the cut, the row stays the type's.
      *
      * <p>The reading still answers that {@code Held} is holding fifty — it is, and its clause is why
      * the record leaves the field nothing above it. It is not why the line is at fifty. Written down

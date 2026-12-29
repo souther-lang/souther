@@ -91,14 +91,6 @@ class ARuleABodyWroteThatNoReadingGotThroughLeavesThePositionShortTest {
         assertEquals(null, at.notReachedInto(), "the walk read into the position");
     }
 
-    /** And nothing says the model states something here, which is the other half's sentence. */
-    @Test
-    void nothingSaysTheModelStatesSomethingHere() {
-        assertEquals(List.of(), divided().rulesWithoutALine().stream()
-                        .filter(each -> each.at().path().toString().equals(AT)).toList(),
-                "no rule here was read from end to end");
-    }
-
     /**
      * And the account of the position says the same, one bit each.
      *

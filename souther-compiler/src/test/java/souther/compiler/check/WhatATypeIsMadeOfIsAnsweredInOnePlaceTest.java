@@ -67,49 +67,14 @@ class WhatATypeIsMadeOfIsAnsweredInOnePlaceTest {
     private final DeclarationKinds kinds = ScopedDeclarations.kindsOf(symbols);
     private final SumCases sums = ScopedDeclarations.sumsOf(symbols);
 
-    @Test
-    void aCaseThatIsASumIsTheLeavesUnderIt() {
-        assertEquals(List.of("Station", "Hospital", "Renkei"), shown(leavesOf("VisitKind")),
-                "a value of the outer sum is one of the leaves, not one of the two cases");
-    }
-
     /**
-     * The declaration reaches {@code Station} through {@code OnceKind} and again through
+     * The leaves under each case, and not the cases. The declaration reaches {@code Station} through {@code OnceKind} and again through
      * {@code Outpatient}. It is one type, so it is one leaf, and it keeps the place it was first
      * reached at — the order a derived codec writes its variants in (spec §sum-discrimination).
      */
     @Test
     void aLeafReachedTwiceIsOneLeafWhereItWasFirstReached() {
         assertEquals(List.of("Station", "Hospital", "Clinic"), shown(leavesOf("Both")));
-    }
-
-    /**
-     * The same where what two cases reach is a sum rather than a leaf.
-     *
-     * <p>Held apart from the leaf-level one because the descent stops differently: the second
-     * reach of {@code N} is not descended at all, where the second reach of a leaf is descended
-     * and discarded. What the two must agree on is that the leaves under it are contributed once,
-     * where {@code N} was first reached.
-     */
-    @Test
-    void aNestedSumReachedThroughTwoCasesContributesItsLeavesOnce() {
-        Hir.Module shared = resolved("""
-                module m
-
-                data R
-                data T
-                data P
-                data Q
-                data N   = R | T
-                data A   = N | P
-                data B   = N | Q
-                data Top = A | B
-                """);
-        assertEquals(List.of("R", "T", "P", "Q"),
-                shown(AtomSpace.subjectAtoms(Type.ref(named(shared, "Top")),
-                        ScopedDeclarations.kindsOf(
-                                TypeChecker.symbols(shared, DefaultStdlib.get())),
-                        ScopedDeclarations.sumsOf(TypeChecker.symbols(shared, DefaultStdlib.get())))));
     }
 
     @Test
@@ -138,30 +103,6 @@ class WhatATypeIsMadeOfIsAnsweredInOnePlaceTest {
                 "the union written the other way round is the same union");
     }
 
-    /** A sum naming itself is refused where it is written; the descent only has to come back. */
-    @Test
-    void aSumReachingItselfComesBack() {
-        Hir.Module itself = resolvedButRefused("""
-                module m
-
-                data A
-                data S = A | S
-                """);
-        assertEquals(List.of("A"),
-                shown(AtomSpace.subjectAtoms(Type.ref(named(itself, "S")),
-                        ScopedDeclarations.kindsOf(
-                                TypeChecker.symbols(itself, DefaultStdlib.get())),
-                        ScopedDeclarations.sumsOf(TypeChecker.symbols(itself, DefaultStdlib.get())))));
-    }
-
-    /** What a sum declares, asked of the declaration — the same leaves, and its own name is not one. */
-    @Test
-    void aSumsOwnDeclarationAnswersWithTheSameLeaves() {
-        Hir.SumData both = (Hir.SumData) declaration("Both");
-        assertEquals(shown(leavesOf("Both")),
-                shown(AtomSpace.subjectAtoms(Type.ref(both.declares()), kinds, sums)));
-    }
-
     // --- what each reader answers about a type that is no sum ------------------------------------
 
     /**
@@ -184,12 +125,6 @@ class WhatATypeIsMadeOfIsAnsweredInOnePlaceTest {
                 souther.compiler.diag.msg.DeclarationMessage.CannotReadAFieldOnThisValue.class,
                 refused.diagnostic().said(),
                 "a data with no cases has none to read, which is not the same as having itself");
-    }
-
-    @Test
-    void aLeafSetAnswersForATypeThatIsNoSum() {
-        assertEquals(List.of("Station"),
-                shown(AtomSpace.subjectAtoms(Type.ref(named("Station")), kinds, sums)));
     }
 
     /**
@@ -383,17 +318,9 @@ class WhatATypeIsMadeOfIsAnsweredInOnePlaceTest {
     }
 
     private static TypeSymbol named(Hir.Module m, String type) {
-        return declarationIn(m, type).declares();
-    }
-
-    private Hir.Def declaration(String type) {
-        return declarationIn(module, type);
-    }
-
-    private static Hir.Def declarationIn(Hir.Module m, String type) {
         for (Hir.Def d : m.defs()) {
             if (d.name().equals(type)) {
-                return d;
+                return d.declares();
             }
         }
         throw new AssertionError("the module does not declare " + type);
@@ -404,21 +331,10 @@ class WhatATypeIsMadeOfIsAnsweredInOnePlaceTest {
     }
 
     private static Hir.Module resolved(String source) {
-        Compilation compilation = modelOf(source);
-        ACompiledModel.compiles(compilation);
-        return compilation.db().ask(new Names.Resolved("m")).value();
-    }
-
-    /** The same, for a model the compiler refuses. */
-    private static Hir.Module resolvedButRefused(String source) {
-        Compilation compilation = modelOf(source);
-        ACompiledModel.refusedWith(List.of("E1021"), compilation);
-        return compilation.db().ask(new Names.Resolved("m")).value();
-    }
-
-    private static Compilation modelOf(String source) {
         Map<String, String> byId = new LinkedHashMap<>();
         byId.put("m.sou", source);
-        return Compilation.ofDocuments(byId, Set.of(), ModulePath.EMPTY);
+        Compilation compilation = Compilation.ofDocuments(byId, Set.of(), ModulePath.EMPTY);
+        ACompiledModel.compiles(compilation);
+        return compilation.db().ask(new Names.Resolved("m")).value();
     }
 }

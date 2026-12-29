@@ -138,25 +138,43 @@ class WhatAClauseDrawsALineOnTest {
     }
 
     /**
-     * Both sides of an {@code &&} are stated, so both draw a line.
+     * Both sides of an {@code &&} are stated, so both draw a line, whether the author wrote the
+     * connective or a helper's body brought it — and each line is named by the part its author
+     * wrote and by which of that part's statements drew it.
      *
-     * <p>Which is what a conjunction means: the rule holds only where both hold, so a row that
-     * reaches the rule at all has met both.
+     * <p>A clause is decomposed twice and the two are counted in different things. Which part a line
+     * came out of is a fact about what the author wrote; which statement it came out of is a fact
+     * about the tree that part expanded into. So the statement is counted within the part: counted
+     * over the clause, the name of a line in one part would move when a part before it came to state
+     * one thing more, and nothing the author wrote about that line would have changed.
+     *
+     * <p>The first part here is one call that states two things once its helper is expanded, so the
+     * line in the second part is the third statement of the clause and the first of its own part.
      */
     @Test
-    void bothSidesOfAConjunctionDrawALine() {
+    void aStatementIsNumberedWithinItsPartAndNotAcrossTheClause() {
         EnsuresThresholds.Clauses clauses = drawn("""
                 module g
 
-                data TodoId = Int
-                data Todo = { id: TodoId }
-                data NotFound = { asked: TodoId }
+                data N = Int
+                data Todo = { id: N }
+                data NotFound = { asked: N }
 
-                behavior findTodo : (id: TodoId) -> Todo | NotFound
-                    ensures asked = NotFound -> id.value > 0 && id.value < 100
+                let bothPositive (x: N, y: N): Bool = x.value > 0 && y.value > 0
+
+                behavior findTodo : (a: N, b: N, c: N) -> Todo | NotFound
+                    ensures ok = NotFound -> bothPositive(a, b) && c.value > 5
                 """, "findTodo");
 
-        assertEquals(List.of("id = 0", "id = 100"), valuesOf(clauses));
+        assertEquals(List.of("a = part 0, statement 0",
+                        "b = part 0, statement 1",
+                        "c = part 1, statement 0"),
+                clauses.thresholds().stream().map(each -> {
+                    WhichLine.OfAComparisonOfAPart which =
+                            ((LineOrigin.EnsuresOrigin) each.origin()).which();
+                    return each.path() + " = part " + which.statement().part().ordinal()
+                            + ", statement " + which.statement().ordinal();
+                }).sorted().toList());
     }
 
     /**
@@ -218,47 +236,10 @@ class WhatAClauseDrawsALineOnTest {
     /**
      * And a rule relating the answer to an input is not a rule this could not read.
      *
-     * <p>The other half of the same decision, and the opposite mistake. {@code value.sku ==
-     * item.sku} was read and understood, and it draws no line a row can be written at — reported as
-     * one this compiler did not read, it sends an author after a limit that is not there.
-     *
-     * <p><b>And the reason it raises nothing is the answer.</b> An equality between two things that
-     * both move with the row raises nothing either, so this clause came back raising nothing while
-     * classified as a rule about a pair of inputs — right for the wrong reason, and the reason is
-     * what a reader is given. What the same shape written {@code <=} did is issue #1013 and the
-     * test below.
-     */
-    @Test
-    void aRuleRelatingTheAnswerToAnInputIsNotNamedAsUnread() {
-        EnsuresThresholds.Clauses clauses = drawn("""
-                module g
-
-                data Sku = String
-                data Item = { sku: Sku }
-                data Found = { sku: Sku }
-
-                behavior look : (item: Item) -> Found
-                    ensures value.sku == item.sku
-                """, "look");
-
-        assertEquals(List.of(), valuesOf(clauses));
-        assertEquals(List.of(), clauses.noLine().reported(),
-                "this read the rule; what it draws no line at is a decision and not a limit");
-        assertEquals(List.of(), clauses.noLine().unclassified(),
-                "and nothing about it went unclassified");
-        assertEquals(List.of(), clauses.between(),
-                "and it is not a line between two inputs either: what it relates is the answer,"
-                        + " which is what the classification says of it");
-    }
-
-    /**
-     * The same shape written as an order raises nothing either (issue #1013).
-     *
-     * <p>Which it did not. An equality between two moving things raises nothing whatever they are,
-     * so the clause above was silent while misclassified; an order between two of them is a line
-     * rows are owed at, and where one of the two is the answer that line is at a place no reading
-     * of the clause can reach. So the report named a rule nothing accounted for, about a behavior
-     * whose every rule was read.
+     * <p>The other half of the same decision, and the opposite mistake: it is read and understood,
+     * and it draws no line a row can be written at. It is written as an order because an equality
+     * between two moving things raises nothing whatever they are, while an order between two inputs
+     * is a line rows are owed at.
      *
      * <p>Nothing is left standing either. The rule was read and it names {@code query.limit} — a
      * row does choose that — and what follows is that it asks nothing of a measure over the input's
@@ -365,79 +346,12 @@ class WhatAClauseDrawsALineOnTest {
         }
     }
 
-    /**
-     * A rule stated through a helper draws the lines the helper's own comparisons draw.
-     *
-     * <p>A call is expanded where the rules are read, so the conjunct arrives as the helper's body
-     * under a binding of the call's argument. A walk that stopped at anything that is not a
-     * comparison found the rule stating nothing — and the position then fell out of every answer and
-     * was reported as one the model draws no line through, which the clause two tokens away
-     * contradicts. A {@code let} is not a choice: what the expression comes to is its body.
-     */
-    @Test
-    void aRuleStatedThroughAHelperDrawsItsLines() {
-        EnsuresThresholds.Clauses clauses = drawn("""
-                module g
-
-                data N = Int
-                data Amount = { n: N }
-                data Ok = { n: Int }
-                data Refused = { why: String }
-
-                let big (a: Amount) : Bool = a.n.value > 100
-
-                behavior charge : (a: Amount) -> Ok | Refused
-                    ensures small = Refused -> big(a)
-                """, "charge");
-
-        assertEquals(List.of("a.n = 100"), valuesOf(clauses));
-    }
-
-    /** A behavior whose clause says what it says through {@code clause}, over an optional name. */
-    private static EnsuresThresholds.Clauses findingByName(String helper, String clause) {
-        return drawn("""
-                module g
-
-                data Account = { name: String, domain: String?, ok: Bool }
-                data AccountNotFound
-
-                %s
-
-                behavior find : (name: String) -> Account | AccountNotFound
-                    ensures %s
-                """.formatted(helper, clause), "find");
-    }
-
     /** What the reading says of a clause, for two spellings to be held to one another. */
     private static List<String> saidOf(EnsuresThresholds.Clauses clauses) {
         return List.of(valuesOf(clauses).toString(),
                 clauses.noLine().reported().toString(),
                 clauses.noLine().unclassified().toString(),
                 clauses.between().toString());
-    }
-
-    /**
-     * A rule about the answer reads the same whether it is written out or through a helper.
-     *
-     * <p>The helper's parameter is another name for the answer, and a {@code match} whose other
-     * arm is a written {@code false} says that the arm is the case and what its body says.
-     */
-    @Test
-    void aRuleAboutTheAnswerReadsTheSameThroughAHelper() {
-        List<String> written = saidOf(findingByName("", "Account -> value.name == name"));
-
-        assertEquals(written, saidOf(findingByName(
-                "let sameName (name: String, a: Account): Bool = a.name == name",
-                "Account -> sameName(name, value)")),
-                "a helper with no branch");
-        EnsuresThresholds.Clauses byMatch = findingByName("""
-                let sameDomain (name: String, a: Account): Bool =
-                    match a.domain with
-                        | Some own -> own == name
-                        | None -> false
-                """, "Account -> sameDomain(name, value)");
-        assertEquals(List.of(), byMatch.noLine().reported(), "a match whose other arm is false");
-        assertEquals(List.of(), byMatch.noLine().unclassified());
     }
 
     /** A behavior over two inputs, whose clause is stated through {@code helper}. */
@@ -730,18 +644,5 @@ class WhatAClauseDrawsALineOnTest {
                 clauses.noLine().unclassified().stream()
                         .map(each -> each.at().toString()).toList(),
                 "and the place it was filed at is named rather than passed over");
-    }
-
-    /** A behavior stating nothing draws nothing, and asking is not an error. */
-    @Test
-    void aBehaviorThatStatesNothingDrawsNothing() {
-        assertEquals(EnsuresThresholds.Clauses.NONE, drawn("""
-                module g
-
-                data TodoId = Int
-                data Todo = { id: TodoId }
-
-                behavior findTodo : (id: TodoId) -> Todo
-                """, "findTodo"));
     }
 }

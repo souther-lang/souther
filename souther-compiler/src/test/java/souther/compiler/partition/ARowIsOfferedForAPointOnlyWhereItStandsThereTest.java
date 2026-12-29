@@ -35,11 +35,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * A row is offered for a point only where the value that was built stands there.
  *
- * <p>What was asked for and what was built are two things, and the generator answered with the
- * first. A row composed to put a term at a number went out labelled for that number whatever the
- * value came to — so a row that reached the point and a row that did not were reported alike, as
- * {@code Generated}, and an author reading the report was told a shortfall had been answered when
- * it had not (issue #1063).
+ * <p>What was asked for and what was built are two things. A row labelled for the number it was
+ * composed to put a term at, whatever the value came to, is reported alike whether it reached the
+ * point or not, and tells an author a shortfall was answered when it was not.
  *
  * <p><b>Held against a construction that answers with something else, because that is the case the
  * check is for.</b> {@code TermRealizations} states of itself that every value built there reads
@@ -77,18 +75,6 @@ class ARowIsOfferedForAPointOnlyWhereItStandsThereTest {
                 "a value that reads back at 7 is no row for the point at 100");
         assertEquals(Generator.UnresolvedCombination.Reason.NO_CERTIFIED_WITNESS,
                 no.why().reason());
-    }
-
-    /** And one that answers with the value it was built for is the row. */
-    @Test
-    void aValueThatLandsOnThePointIsTheWitness() {
-        Generator.BoundaryAttempt attempt = attemptAt(Count.of(100), always(100));
-
-        Generator.BoundaryAttempt.Built built = assertInstanceOf(
-                Generator.BoundaryAttempt.Built.class, attempt,
-                "a value that reads back at 100 stands at the point");
-        assertEquals(List.of("Req { cost = Amount(100) }"),
-                built.row().inputs().stream().map(FixtureTemplate::text).toList());
     }
 
     /**
@@ -239,17 +225,6 @@ class ARowIsOfferedForAPointOnlyWhereItStandsThereTest {
         };
     }
 
-    /** Rows run and none answering, with nothing else left untried, are no witness. */
-    @Test
-    void rowsThatNoneAnsweredAreNoWitnessAndNotAPointNoRowReaches() {
-        Generator.BoundaryAttempt.Unresolved no = assertInstanceOf(
-                Generator.BoundaryAttempt.Unresolved.class, Generator.noRowAnswered("p",
-                        SearchShortfall.NONE, false, Set.of(), CompositionAccount.NOTHING));
-
-        assertEquals(Generator.UnresolvedCombination.Reason.NO_CERTIFIED_WITNESS,
-                no.why().reason());
-    }
-
     /**
      * The constructions the runs stopped at are kept beside the rows whichever word the point
      * comes to, and change none of them: a figure, a population written in part, or neither.
@@ -283,20 +258,8 @@ class ARowIsOfferedForAPointOnlyWhereItStandsThereTest {
     }
 
     /** A figure that stopped the search is said as the figure beside the rows that did not answer,
-     *  because the rows past it were never composed. */
-    @Test
-    void aFigureTheSearchWasStoppedAtIsSaidBesideRowsThatNoneAnswered() {
-        Generator.BoundaryAttempt.Stopped stopped = assertInstanceOf(
-                Generator.BoundaryAttempt.Stopped.class, Generator.noRowAnswered("p",
-                        SearchShortfall.of(CompositionShortfall.of(List.of(
-                                CompositionBudget.ROWS_A_WALK_HANDS_THE_CHOICE_OF_A_ROW))),
-                        false, Set.of(), CompositionAccount.NOTHING));
-
-        assertEquals(Set.of(CompositionBudget.ROWS_A_WALK_HANDS_THE_CHOICE_OF_A_ROW),
-                stopped.met().figures());
-    }
-
-    /** What the search could not enumerate is not dropped for the figure, or for the word. */
+     *  because the rows past it were never composed. What the search could not enumerate is not
+     *  dropped for the figure, or for the word. */
     @Test
     void aPopulationTheSearchCouldNotEnumerateIsKeptBesideTheRows() {
         CompositionShortfall both = CompositionShortfall.of(

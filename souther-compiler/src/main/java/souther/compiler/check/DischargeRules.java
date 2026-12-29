@@ -422,17 +422,12 @@ final class DischargeRules {
     }
 
     /**
-     * The containers {@code e}'s result is no smaller than, in the order the rule names them.
+     * The containers {@code applied}'s result is no smaller than, in the order the rule names them.
      *
      * <p>Read of the operation applied in whatever shape it is ({@link AnOperationApplied}): the
      * operator {@code a ++ b} is the append of what it joins, and what is true of that operation is
      * true of the operator.
      */
-    static List<Core> noSmallerThan(Core standing) {
-        return noSmallerThan(AnOperationApplied.of(standing));
-    }
-
-    /** The same, of an application however it was found. */
     static List<Core> noSmallerThan(AnOperationApplied applied) {
         if (applied == null) {
             return List.of();

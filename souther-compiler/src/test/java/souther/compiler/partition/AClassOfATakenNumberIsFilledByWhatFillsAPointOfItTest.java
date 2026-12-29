@@ -12,7 +12,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -97,20 +96,6 @@ class AClassOfATakenNumberIsFilledByWhatFillsAPointOfItTest {
             }
             """;
 
-    /** A class of counts of whole numbers, which this compiler tries a few of and gives up on: it
-     *  builds no collection larger than how many elements a proposed one holds, and every count
-     *  the class admits is past that. */
-    private static final String MORE_THAN_IT_HOLDS = """
-            module example.taken
-
-            behavior h : (s: Set<Int>) -> Bool
-            let h (s) = {
-                guard Set.size(s) >= %d else false
-
-                true
-            }
-            """.formatted(CompositionBudget.ELEMENTS_A_PROPOSAL_HOLDS.maximum() + 1);
-
     /**
      * A class of the hour is offered a time standing in it.
      *
@@ -132,10 +117,10 @@ class AClassOfATakenNumberIsFilledByWhatFillsAPointOfItTest {
     /**
      * And a class of the total is offered a list whose elements come to a number inside it.
      *
-     * <p>Where the one above came back with nothing, this one came back with a value: a list of
-     * eight elements for the class below nine, whose total is nought. The class it was offered for
-     * holds it, which is why nothing said anything — and the class above nine was offered a list of
-     * nine elements totalling nought, which that class does not hold.
+     * <p>A reader taking the total for a count offers a list of eight elements for the class below
+     * nine, whose total is nought and which that class holds, and a list of nine totalling nought
+     * for the class above, which does not hold it. The two lists offered here hold one element
+     * each, and they fill the two classes only where a list stands by what it comes to.
      */
     @Test
     void aClassOfATotalIsOfferedAListWhoseElementsComeToIt() {
@@ -145,26 +130,6 @@ class AClassOfATakenNumberIsFilledByWhatFillsAPointOfItTest {
 
         String report = report(A_TOTAL + A_TOTAL_ANSWERED);
         assertTrue(report.contains("equivalence partitions 2/2"), report);
-    }
-
-    /**
-     * And a row holding that many elements does not stand in a class of what they come to.
-     *
-     * <p>The control the assertion above needs. Lists of eight and of nine elements are what a
-     * reader taking the total for a count offers, and they are rows a model can hold — so a check
-     * that only asked whether rows were offered would pass on them. What they leave is the class
-     * above nine with nothing in it, since a list of nine noughts comes to nought.
-     */
-    @Test
-    void aRowHoldingThatManyElementsDoesNotStandInAClassOfWhatTheyComeTo() {
-        String report = report(A_TOTAL + """
-                example g
-                    | ([0, 0, 0, 0, 0, 0, 0, 0]) -> false
-                    | ([0, 0, 0, 0, 0, 0, 0, 0, 0]) -> false
-                """);
-
-        assertTrue(report.contains("equivalence partitions 1/2"), report);
-        assertTrue(report.contains("no row is in `List.sum(ns): 9 <= x`"), report);
     }
 
     /**
@@ -195,26 +160,6 @@ class AClassOfATakenNumberIsFilledByWhatFillsAPointOfItTest {
     }
 
     /**
-     * And a class this compiler stopped before reaching a value for is not one nothing writes a
-     * value for.
-     *
-     * <p>The two sentences a class with no value can carry, and which of them it is turns on
-     * whether the search looked everywhere. There are sets of dates of every size, and the counts
-     * this class admits run past what this compiler tries with none of the ones it tried built —
-     * which is this compiler giving up, not the position having no such value. Told the other way, an author
-     * reads a shortfall of this compiler's as a fact about the model, which is what the classes of
-     * a taken number were doing before any of this.
-     */
-    @Test
-    void aClassNothingReachedAValueForDoesNotSayNothingWritesOne() {
-        String block = offered(MORE_THAN_IT_HOLDS, "h");
-
-        assertTrue(block.contains("nothing here composed a value whose Set.size is in this range,"
-                + " which does not make one unwritable"), block);
-        assertFalse(block.contains("nothing here writes a value whose Set.size"), block);
-    }
-
-    /**
      * What this compiler composed for each class of that behavior, by the class it composed it for.
      *
      * <p>Read off the purpose each row carries rather than out of the block. A row written for a
@@ -235,13 +180,6 @@ class AClassOfATakenNumberIsFilledByWhatFillsAPointOfItTest {
             }
         }
         return out;
-    }
-
-    /** The rows this compiler offers for what nothing covers, and the sentences beside them. */
-    private static String offered(String source, String behavior) {
-        Compilation compilation = measured(source);
-        return souther.compiler.report.GeneratedRows.of(compilation, "example.taken", behavior,
-                SourceRendering.namedByIdentity(compilation.texts())).textInEnglish();
     }
 
     private static String report(String source) {

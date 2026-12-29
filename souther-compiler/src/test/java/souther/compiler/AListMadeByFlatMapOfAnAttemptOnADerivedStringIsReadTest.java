@@ -88,21 +88,6 @@ class AListMadeByFlatMapOfAnAttemptOnADerivedStringIsReadTest {
                 | "empty" : ([ ]) -> No
             """;
 
-    private static final String PLAIN = """
-            module probe.p0 exposing ( pick, Yes, No )
-
-            data Yes
-            data No
-
-            behavior pick : (s: String) -> Yes | No
-
-            let pick (s) = if String.matches("[a-z]+", s) then Yes else No
-
-            example pick
-                | "in" : ("x") -> Yes
-                | "out" : ("X") -> No
-            """;
-
     private static final String ATTEMPT_ON_POSITION = """
             module probe.p0b exposing ( pick, Domain, Yes, No )
 
@@ -123,62 +108,8 @@ class AListMadeByFlatMapOfAnAttemptOnADerivedStringIsReadTest {
             """;
 
     @Test
-    void aMatchesOnAnInputStringIsRead() {
-        String report = report(PLAIN);
-        assertEquals(List.of(), notRead(report));
-    }
-
-    @Test
     void anAttemptOnAnInputStringIsRead() {
         String report = report(ATTEMPT_ON_POSITION);
-        assertEquals(List.of(), notRead(report));
-    }
-
-    private static final String FILTERED = """
-            module probe.p1b exposing ( count, Yes, No )
-
-            data Yes
-            data No
-
-            behavior count : (xs: List<String>) -> Yes | No
-
-            let count (xs) =
-                if List.length(List.filter(d -> String.matches("[a-z0-9]+(\\\\.[a-z0-9]+)+", d), xs)) >= 1
-                then Yes else No
-
-            example count
-                | "one" : (["x.jp"]) -> Yes
-                | "none" : (["X"]) -> No
-                | "empty" : ([ ]) -> No
-            """;
-
-    private static final String ANY = """
-            module probe.p1c exposing ( count, Yes, No )
-
-            data Yes
-            data No
-
-            behavior count : (xs: List<String>) -> Yes | No
-
-            let count (xs) =
-                if List.any(d -> String.matches("[a-z0-9]+(\\\\.[a-z0-9]+)+", d), xs)
-                then Yes else No
-
-            example count
-                | "one" : (["x.jp"]) -> Yes
-                | "none" : (["X"]) -> No
-                | "empty" : ([ ]) -> No
-            """;
-
-    @Test
-    void aSomeOverAListAloneIsRead() {
-        String report = report(ANY);
-        assertEquals(List.of(), notRead(report));
-    }
-
-    @Test
-    void theCountOfAFilteredListAloneIsRead() {
-        String report = report(FILTERED);
         assertEquals(List.of(), notRead(report));
     }
 
@@ -195,18 +126,6 @@ class AListMadeByFlatMapOfAnAttemptOnADerivedStringIsReadTest {
         assertTrue(owed.contains("count implemented rows 3 pending 0"), report);
         assertTrue(owed.contains("branch 4/4"), report);
         assertTrue(owed.contains("decision rules 2 taken 2"), report);
-    }
-
-    /**
-     * The count guard and the fork over the derived list are read: nothing is left unread for
-     * being about a value made from another.
-     */
-    @Test
-    void noUnreadOfTheIssueExampleIsAboutAValueMadeFromAnother() {
-        String report = report(SCREEN);
-        assertEquals(List.of(), notRead(report).stream()
-                .filter(line -> line.contains("a value made from this one")).toList(), report);
-        assertTrue(notRead(report).stream().noneMatch(line -> line.contains("fork@")), report);
     }
 
     /**

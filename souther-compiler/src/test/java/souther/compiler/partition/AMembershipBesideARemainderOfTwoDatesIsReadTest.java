@@ -123,10 +123,10 @@ class AMembershipBesideARemainderOfTwoDatesIsReadTest {
      */
     @Test
     void eachOfTwoNumbersASumStopsOverTakesEveryValueByChoosingTheOtherAtNought() {
+        JsonNode report = reportOf(compiled("d: Int, n: Int, s: Int, hs: Set<Int>",
+                "Int.floorMod(d + n - s, 7) >= 1 && Set.contains(d + n, hs)"));
         for (String at : List.of("d", "n", "hs[*]")) {
-            assertTrue(reasonsAt("d: Int, n: Int, s: Int, hs: Set<Int>",
-                    "Int.floorMod(d + n - s, 7) >= 1 && Set.contains(d + n, hs)", at)
-                    .contains(READ), at);
+            assertTrue(reasonsIn(report, at).contains(READ), at);
         }
     }
 
@@ -138,12 +138,11 @@ class AMembershipBesideARemainderOfTwoDatesIsReadTest {
     @Test
     void aDateMovedByDaysIsReadBesideTheRemainderOfItsDaysToASunday() {
         for (String days : List.of("3", "n")) {
+            JsonNode report = reportOf(compiled("sun: Date, from: Date, n: Int, hs: Set<Date>",
+                    "Int.floorMod(Date.daysBetween(sun, Date.addDays(" + days + ", from)), 7) >= 1"
+                            + " && Bool.not(Set.contains(Date.addDays(" + days + ", from), hs))"));
             for (String at : List.of("from", "hs[*]")) {
-                assertTrue(reasonsAt("sun: Date, from: Date, n: Int, hs: Set<Date>",
-                        "Int.floorMod(Date.daysBetween(sun, Date.addDays(" + days
-                                + ", from)), 7) >= 1"
-                                + " && Bool.not(Set.contains(Date.addDays(" + days
-                                + ", from), hs))", at).contains(READ), days + " " + at);
+                assertTrue(reasonsIn(report, at).contains(READ), days + " " + at);
             }
         }
     }
@@ -158,10 +157,10 @@ class AMembershipBesideARemainderOfTwoDatesIsReadTest {
     @Test
     void twoSidesTheRunsFirstSumStopsOverAreNotReadAsIfEveryPairOfThemWasThere() {
         for (String relation : List.of("d == n", "d < n")) {
+            JsonNode report = reportOf(compiled("d: Int, n: Int, s: Int, hs: Set<Int>",
+                    "Int.floorMod(d + n - s, 7) >= 1 && " + relation));
             for (String at : List.of("d", "n")) {
-                assertFalse(reasonsAt("d: Int, n: Int, s: Int, hs: Set<Int>",
-                        "Int.floorMod(d + n - s, 7) >= 1 && " + relation, at).contains(READ),
-                        relation + " " + at);
+                assertFalse(reasonsIn(report, at).contains(READ), relation + " " + at);
             }
         }
     }
@@ -169,13 +168,12 @@ class AMembershipBesideARemainderOfTwoDatesIsReadTest {
     /** The other held off nought at an end of its type is not one the choice sets at nought. */
     @Test
     void aSumWhoseOtherNumberCannotBeNoughtIsNotShownToTakeEveryValue() {
-        for (String at : List.of("d", "hs[*]")) {
-            assertFalse(reasonsAt("d: Int, n: Int, s: Int, hs: Set<Int>",
-                    "n >= 1 && Int.floorMod(d + n - s, 7) >= 1 && Set.contains(d + n, hs)", at)
-                    .contains(READ), at);
-            assertFalse(reasonsAt("d: Int, n: Int, s: Int, hs: Set<Int>",
-                    "n <= -1 && Int.floorMod(d + n - s, 7) >= 1 && Set.contains(d + n, hs)", at)
-                    .contains(READ), at);
+        for (String offNought : List.of("n >= 1", "n <= -1")) {
+            JsonNode report = reportOf(compiled("d: Int, n: Int, s: Int, hs: Set<Int>",
+                    offNought + " && Int.floorMod(d + n - s, 7) >= 1 && Set.contains(d + n, hs)"));
+            for (String at : List.of("d", "hs[*]")) {
+                assertFalse(reasonsIn(report, at).contains(READ), offNought + " " + at);
+            }
         }
     }
 
@@ -271,8 +269,13 @@ class AMembershipBesideARemainderOfTwoDatesIsReadTest {
 
     /** Every reason the report gives {@code position}, each once. */
     private static List<String> reasonsAt(String parameters, String condition, String position) {
+        return reasonsIn(reportOf(compiled(parameters, condition)), position);
+    }
+
+    /** Every reason {@code report} gives {@code position}, each once. */
+    private static List<String> reasonsIn(JsonNode report, String position) {
         List<String> out = new ArrayList<>();
-        reasons(reportOf(compiled(parameters, condition)), position, out);
+        reasons(report, position, out);
         return out.stream().distinct().toList();
     }
 

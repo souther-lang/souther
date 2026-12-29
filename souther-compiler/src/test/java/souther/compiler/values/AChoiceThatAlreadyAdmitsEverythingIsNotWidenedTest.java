@@ -60,18 +60,8 @@ class AChoiceThatAlreadyAdmitsEverythingIsNotWidenedTest {
      *  told to the answer once it is one. */
     private static final Set<String> OPENED_AT_VALUE = Set.of(VALUE);
 
-    /** Two alternatives that cover the position between them leave nothing to widen. */
-    @Test
-    void twoAlternativesCoveringThePositionLeaveNothingForAnUnreadOneToWiden() {
-        AdmissibleValues<String> either =
-                opened(is5().joinLive(not5()).joinLive(unread()), OPENED_AT_VALUE);
-
-        assertEquals(ValueSet.ANY, either.at(VALUE));
-        assertTrue(either.speaksFor(VALUE),
-                "the two readable alternatives admit every value, so the choice does");
-    }
-
-    /** And the same however the alternatives are bracketed. */
+    /** Two alternatives that cover the position between them leave nothing to widen, with one of
+     *  them joined to the unread one first. */
     @Test
     void theSameHoweverTheAlternativesAreBracketed() {
         AdmissibleValues<String> either =

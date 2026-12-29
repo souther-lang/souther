@@ -98,24 +98,4 @@ class AGeneratedFixtureSaysWhatItsNamesDenoteTest {
 
         assertEquals(List.of(), unanswered);
     }
-
-    /**
-     * And each of them answers what it reaches, which is the question every table in the compiler is
-     * asked with. A name that denotes something and reaches nothing cannot be built at all, so this
-     * is the pair being present rather than a second reading of the first.
-     */
-    @Test
-    void everyNameInARowAnswersWhatItReaches() {
-        List<String> reached = new ArrayList<>();
-        for (Hir.Expr node : everyNodeOfEveryRow()) {
-            if (node instanceof Hir.Var.Denoting name) {
-                reached.add(name.reaches());
-            }
-        }
-
-        assertEquals(List.of("Date", "None", "up.Amount", "up.Domestic", "up.Overseas", "up.When"),
-                reached.stream().distinct().sorted().toList(),
-                "the module's declarations through its alias, the language's own vocabulary as"
-                        + " itself, and nothing under a declaration's own spelling");
-    }
 }

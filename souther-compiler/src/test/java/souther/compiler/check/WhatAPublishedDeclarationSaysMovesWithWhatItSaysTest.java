@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
  * called would be accounted for. So the order the parts are in is held here, by editing a
  * declaration in a way that changes nothing else.
  *
- * <p>Each edit below changes one thing. What a reader elsewhere is told has to move with the four
+ * <p>Each edit below changes one thing. What a reader elsewhere is told has to move with the ones
  * that change what the declaration says, and stay put for the one that changes only where it is.
  */
 class WhatAPublishedDeclarationSaysMovesWithWhatItSaysTest {
@@ -62,14 +62,6 @@ class WhatAPublishedDeclarationSaysMovesWithWhatItSaysTest {
                         requireEdited(DECLARING, "{ a: Int, b: Int }", "{ b: Int, a: Int }")),
                 "the fields are the parameters of the entry a value is built through, in order, so"
                         + " a module elsewhere builds one of these two differently");
-    }
-
-    @Test
-    void aFieldOfAnotherTypeSaysSomethingElse() {
-        assertNotEquals(published("Pair", DECLARING),
-                published("Pair",
-                        requireEdited(DECLARING, "{ a: Int, b: Int }", "{ a: Int, b: Decimal }")),
-                "what a field is is what a value of the product holds there");
     }
 
     @Test

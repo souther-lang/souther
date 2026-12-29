@@ -20,7 +20,11 @@ import org.junit.jupiter.api.Test;
  *  depths (tail boundary 32, root overflow, and multi-level tries). */
 class PersistentVectorTest {
 
-    private static final int[] SIZES = {0, 1, 31, 32, 33, 63, 64, 65, 1023, 1024, 1025, 100_000};
+    /** Either side of a tail, of a second leaf and of the first full node; and past where a third
+     *  level goes above the root, at 32 * 1024 + 32 + 1, by enough that the subtree begun there
+     *  takes a second leaf and then a second node of leaves. */
+    private static final int[] SIZES = {0, 1, 31, 32, 33, 63, 64, 65, 1023, 1024, 1025,
+            32 * 1024 + 1024 + 65};
 
     @Test
     void appendGetSizeMatchArrayList() {

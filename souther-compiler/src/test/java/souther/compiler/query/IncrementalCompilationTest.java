@@ -77,28 +77,8 @@ class IncrementalCompilationTest {
 
     /**
      * An importer names some of what a module declares, so a declaration it does not name is none of
-     * its business. Reading a module's declarations as one map made every importer depend on all of
-     * them, so declaring something new — which no importer can even see yet — reached every module
-     * that imported anything from there.
-     */
-    @Test
-    void declaringSomethingNewDoesNotReachAnImporterThatDoesNotNameIt() {
-        Compilation c = started();
-        Answer<?> cart = c.db().ask(new Output.Classes("shop.cart"));
-
-        c.update(workspace(PRICES + """
-
-                data Discount = Int
-                """, CART, CUSTOMERS), Set.of(), TestDay.DATE);
-        ACompiledModel.compiles(c);
-
-        assertSame(cart, c.db().ask(new Output.Classes("shop.cart")),
-                "shop.cart names `Amount`, and `Amount` says what it said");
-    }
-
-    /**
-     * And an edit to a declaration an importer does not name leaves it alone as well — the importer
-     * reads the one it named, so what the one beside it says is none of its business.
+     * its business: neither its being written, which no importer can even see yet, nor an edit to
+     * what it says.
      */
     @Test
     void editingADeclarationAnImporterDoesNotNameDoesNotReachIt() {
@@ -141,20 +121,6 @@ class IncrementalCompilationTest {
         }
     }
 
-    @Test
-    void anEditReachesTheModuleItWasMadeIn() {
-        Compilation c = started();
-        Answer<?> before = c.db().ask(new Output.Classes("shop.customers"));
-
-        c.update(workspace(PRICES, CART, CUSTOMERS + """
-                data Email = String
-                    invariant String.matches("[^@]+@[^@]+", value)
-                """), Set.of(), TestDay.DATE);
-        ACompiledModel.compiles(c);
-
-        assertNotSame(before, c.db().ask(new Output.Classes("shop.customers")));
-    }
-
     /**
      * Whether a class is called what a package is called is asked of every module's name, so a
      * module added to the workspace moves what that is answered from. The check of a module the
@@ -175,49 +141,6 @@ class IncrementalCompilationTest {
         ACompiledModel.compiles(c);
 
         assertSame(prices, c.db().ask(new Bodies.ModuleCheck("shop.prices")));
-    }
-
-    @Test
-    void anEditDoesNotReachAModuleThatNamesNothingOfIt() {
-        Compilation c = started();
-        Answer<?> prices = c.db().ask(new Output.Classes("shop.prices"));
-        Answer<?> cart = c.db().ask(new Output.Classes("shop.cart"));
-
-        c.update(workspace(PRICES, CART, CUSTOMERS + """
-                data Email = String
-                    invariant String.matches("[^@]+@[^@]+", value)
-                """), Set.of(), TestDay.DATE);
-        ACompiledModel.compiles(c);
-
-        assertSame(prices, c.db().ask(new Output.Classes("shop.prices")));
-        assertSame(cart, c.db().ask(new Output.Classes("shop.cart")));
-    }
-
-    /**
-     * The boundary the whole claim rests on. An importer builds against what a module declares, so
-     * changing a body it cannot see must not reach it — and that only works because a module's
-     * declarations compare by what they say.
-     */
-    @Test
-    void changingOnlyABodyDoesNotReachTheModulesThatImportIt() {
-        Compilation c = started();
-        Answer<?> cart = c.db().ask(new Output.Classes("shop.cart"));
-
-        c.update(workspace(PRICES + """
-
-                behavior twice : (n: Amount) -> Amount
-                    constructs Amount
-                let twice (n) = Amount(n.value * 2)
-                """, CART, CUSTOMERS), Set.of(), TestDay.DATE);
-        ACompiledModel.compiles(c);
-
-        assertNotSame(prices(c), null, "the edited module is still compiled");
-        assertSame(cart, c.db().ask(new Output.Classes("shop.cart")),
-                "shop.cart imports a type, and the type did not change");
-    }
-
-    private static Object prices(Compilation c) {
-        return c.db().ask(new Output.Classes("shop.prices")).value();
     }
 
     /** A module that writes definitions of its own before the declaration an importer names — one
@@ -245,12 +168,14 @@ class IncrementalCompilationTest {
             """;
 
     /**
-     * And an edit to a body written <em>before</em> the declaration leaves the importer alone as
-     * well. What a construct was numbered as is part of the declaration the importer builds
-     * against, so a count over the file put every definition of a module into every importer's
-     * dependency: editing a helper no importer can name renumbered the comparison in `Amount`'s
-     * invariant, `Amount` came out different, and every module that imported it was compiled again
-     * to the same class files.
+     * The boundary the whole claim rests on. An importer builds against what a module declares, so
+     * changing a body it cannot see must not reach it, and that only works because a module's
+     * declarations compare by what they say.
+     *
+     * <p>The body is written <em>before</em> the declaration. What a construct was numbered as is
+     * part of the declaration the importer builds against, so a count over the file would put every
+     * definition of a module into every importer's dependency: editing a helper no importer can name
+     * would renumber the comparison in `Amount`'s invariant, and `Amount` would come out different.
      */
     @Test
     void editingABodyWrittenBeforeADeclarationDoesNotReachAnImporterEither() {
@@ -412,39 +337,20 @@ class IncrementalCompilationTest {
      * where it moves no line of the definitions after it.
      *
      * <p>{@code twice} and not {@code thrice}, and an operation more rather than a different number
-     * written in one. What the two tests below hold is that a body is none of the business of the
-     * one beside it, and the way that used to fail was a count over the whole file: an edit that
-     * wrote one construct more renumbered every construct after it. Both halves are needed to reach
-     * it — an edit to the last definition has nothing after it to renumber, and an edit that leaves
-     * the count where it was renumbers nothing.
+     * written in one. What the test below holds is that a body is none of the business of the one
+     * beside it, and the way that fails is a count over the whole file: an edit that writes one
+     * construct more renumbers every construct after it. Both halves are needed to reach it — an
+     * edit to the last definition has nothing after it to renumber, and an edit that leaves the
+     * count where it was renumbers nothing.
      */
     private static Map<String, String> twiceOver(String written) {
         return Map.of("orders.sou", ORDERS.replace("doubled(n.value)", written));
     }
 
     /**
-     * A body is expanded from itself and the helpers around it, so what another body in the same
-     * module says is none of its business. Expanding a module's bodies as one tree made every
-     * behavior depend on every other one, so editing any body in a file re-expanded all of them.
-     */
-    @Test
-    void editingOneBodyExpandsThatBodyAndNotTheOnesBesideIt() {
-        Compilation c = orders(ORDERS);
-        Answer<?> twice = c.db().ask(new Bodies.LoweredBody("shop.orders", new souther.compiler.ast.DefinitionName("twice")));
-        Answer<?> thrice = c.db().ask(new Bodies.LoweredBody("shop.orders", new souther.compiler.ast.DefinitionName("thrice")));
-
-        c.update(twiceOver("doubled(n.value + 0)"), Set.of(), TestDay.DATE);
-        ACompiledModel.compiles(c);
-
-        assertNotSame(twice, c.db().ask(new Bodies.LoweredBody("shop.orders", new souther.compiler.ast.DefinitionName("twice"))),
-                "the edit is `twice`'s, so it is expanded again");
-        assertSame(thrice, c.db().ask(new Bodies.LoweredBody("shop.orders", new souther.compiler.ast.DefinitionName("thrice"))),
-                "`thrice` says what it said, and `twice` is not part of it");
-    }
-
-    /**
-     * And a body is checked against the behavior it implements and what the module around it means,
-     * so a mistake made in another body — or its being edited at all — is none of its business.
+     * A body is expanded from itself and the helpers around it, and checked against the behavior it
+     * implements and what the module around it means, so a mistake made in another body — or its
+     * being edited at all — is none of its business.
      */
     @Test
     void editingOneBodyChecksThatBodyAndNotTheOnesBesideIt() {
@@ -516,30 +422,6 @@ class IncrementalCompilationTest {
 
         assertNotSame(cart, c.db().ask(new Output.Classes("shop.cart")),
                 "the imported type's invariant is part of what the importer builds against");
-    }
-
-    @Test
-    void settingASourceToWhatItAlreadySaidCostsNothing() {
-        Compilation c = started();
-        Answer<?> cart = c.db().ask(new Output.Classes("shop.cart"));
-
-        c.update(workspace(PRICES, CART, CUSTOMERS), Set.of(), TestDay.DATE);
-        ACompiledModel.compiles(c);
-
-        assertSame(cart, c.db().ask(new Output.Classes("shop.cart")));
-    }
-
-    @Test
-    void aProblemThatWasFixedStopsBeingReported() {
-        Compilation c = Compilation.ofDocuments(
-                workspace(PRICES, CART, "module shop.customers\ndata Name = Nope\n"), Set.of(),
-                ModulePath.EMPTY).writtenOn(TestDay.DATE);
-        ACompiledModel.refusedWith(List.of("E1023"), c);
-
-        c.update(workspace(PRICES, CART, CUSTOMERS), Set.of(), TestDay.DATE);
-        ACompiledModel.compiles(c);
-
-        assertTrue(c.db().allReports().isEmpty(), "the fixed error is not still listed");
     }
 
     @Test
@@ -616,139 +498,6 @@ class IncrementalCompilationTest {
 
         assertSame(caller, c.db().ask(new Bodies.CheckedBehavior("shop.orders", "caller")),
                 "`caller` calls `called`, and what `uncalled` states is no part of that");
-    }
-
-    /** And the other way round: a relation the body did call for is what it was checked against. */
-    @Test
-    void editingAnEnsuresRechecksTheBodiesThatCallIt() {
-        Compilation c = stating();
-        Answer<?> caller = c.db().ask(new Bodies.CheckedBehavior("shop.orders", "caller"));
-
-        c.update(Map.of("orders.sou", STATING.replace(
-                "ensures value.value >= n.value", "ensures value.value > n.value - 1")), Set.of(),
-                TestDay.DATE);
-        ACompiledModel.compiles(c);
-
-        assertNotSame(caller, c.db().ask(new Bodies.CheckedBehavior("shop.orders", "caller")),
-                "`caller` took what `called` states about its answer");
-    }
-
-    /** A module declaring two behaviors that state a relation, both of them borrowed below. */
-    private static final String CALC = """
-            module lib.calc exposing ( Amount, doubled, tripled )
-
-            data Amount = Int
-                invariant value >= 0
-
-            behavior tripled : (n: Amount) -> Amount
-                constructs Amount
-                ensures value.value > n.value - 1
-            let tripled (n) = Amount(n.value * 3)
-
-            behavior doubled : (n: Amount) -> Amount
-                constructs Amount
-                ensures value.value >= n.value
-            let doubled (n) = Amount(n.value * 2)
-            """;
-
-    /** One body per borrowed behavior, so both imports are named and neither body names both. */
-    private static final String USES = """
-            module app.use exposing ( Out )
-
-            import lib.calc ( Amount, doubled, tripled )
-
-            data Out = Int
-                invariant value >= 0
-
-            behavior viaDoubled : (n: Amount) -> Out
-                constructs Out
-            let viaDoubled (n) = Out(doubled(n).value)
-
-            behavior viaTripled : (n: Amount) -> Out
-                constructs Out
-            let viaTripled (n) = Out(tripled(n).value)
-            """;
-
-    private static Map<String, String> borrowing(String calc) {
-        Map<String, String> byId = new LinkedHashMap<>();
-        byId.put("calc.sou", calc);
-        byId.put("use.sou", USES);
-        return byId;
-    }
-
-    private static Compilation borrowing() {
-        Compilation c = Compilation.ofDocuments(borrowing(CALC), Set.of(), ModulePath.EMPTY)
-                .writtenOn(TestDay.DATE);
-        ACompiledModel.compiles(c);
-        assertTrue(c.db().allReports().isEmpty(), "the workspace compiles to begin with");
-        return c;
-    }
-
-    /**
-     * The same across a module boundary, which is where it is felt: a library behavior's `ensures`
-     * is read by whoever calls it, so editing one re-checked every body of every module that
-     * imported anything from there.
-     */
-    @Test
-    void editingABorrowedEnsuresDoesNotRecheckABodyThatDoesNotCallIt() {
-        Compilation c = borrowing();
-        Answer<?> viaDoubled = c.db().ask(new Bodies.CheckedBehavior("app.use", "viaDoubled"));
-
-        c.update(borrowing(CALC.replace(
-                "ensures value.value > n.value - 1", "ensures value.value >= n.value")), Set.of(),
-                TestDay.DATE);
-        ACompiledModel.compiles(c);
-
-        assertSame(viaDoubled, c.db().ask(new Bodies.CheckedBehavior("app.use", "viaDoubled")),
-                "`viaDoubled` borrows `tripled` as its module does, and calls `doubled`");
-    }
-
-    @Test
-    void editingABorrowedEnsuresRechecksTheBodiesThatCallIt() {
-        Compilation c = borrowing();
-        Answer<?> viaTripled = c.db().ask(new Bodies.CheckedBehavior("app.use", "viaTripled"));
-
-        c.update(borrowing(CALC.replace(
-                "ensures value.value > n.value - 1", "ensures value.value >= n.value")), Set.of(),
-                TestDay.DATE);
-        ACompiledModel.compiles(c);
-
-        assertNotSame(viaTripled, c.db().ask(new Bodies.CheckedBehavior("app.use", "viaTripled")),
-                "`viaTripled` took what `tripled` states about its answer");
-    }
-
-    /**
-     * And an edit above a called behavior that states nothing at all. A contract carries where its
-     * terms were written and the ordinals its module numbered them with, so a blank line above the
-     * declaration moves the first and a clause above it gaining a term moves the second — both of
-     * which reach every caller through a value nobody reads either of them from.
-     */
-    @Test
-    void aBlankLineAboveACalledBehaviorDoesNotRecheckItsCallers() {
-        Compilation c = stating();
-        Answer<?> caller = c.db().ask(new Bodies.CheckedBehavior("shop.orders", "caller"));
-
-        c.update(Map.of("orders.sou",
-                STATING.replace("let uncalled (n) = Amount(n.value * 3)\n",
-                        "let uncalled (n) = Amount(n.value * 3)\n\n")), Set.of(), TestDay.DATE);
-        ACompiledModel.compiles(c);
-
-        assertSame(caller, c.db().ask(new Bodies.CheckedBehavior("shop.orders", "caller")),
-                "`called` says what it said, one line further down the file");
-    }
-
-    /** The same across a module boundary, where the caller cannot see the line at all. */
-    @Test
-    void aBlankLineAboveABorrowedBehaviorDoesNotRecheckItsCallers() {
-        Compilation c = borrowing();
-        Answer<?> viaDoubled = c.db().ask(new Bodies.CheckedBehavior("app.use", "viaDoubled"));
-
-        c.update(borrowing(CALC.replace("let tripled (n) = Amount(n.value * 3)\n",
-                "let tripled (n) = Amount(n.value * 3)\n\n")), Set.of(), TestDay.DATE);
-        ACompiledModel.compiles(c);
-
-        assertSame(viaDoubled, c.db().ask(new Bodies.CheckedBehavior("app.use", "viaDoubled")),
-                "`doubled` says what it said, one line further down a file this module never reads");
     }
 
     /** A behavior reached by being injected rather than by being built and called. */

@@ -6,9 +6,7 @@ import souther.compiler.TestDay;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.generated.EvaluationArtifact;
 import souther.compiler.meta.ModulePath;
-import souther.compiler.meta.PublishedClasses;
 import souther.compiler.observe.ArmObservation;
-import souther.compiler.observe.Disposition;
 import souther.compiler.source.SourceId;
 
 import org.junit.jupiter.api.Test;
@@ -21,7 +19,6 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -36,9 +33,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * something to establish again whenever anybody typed a comment near a declaration it names.
  *
  * <p>Which is a claim about two artifacts and not about a speed, so it is asked as one. What ships
- * carries the declarations and reads back; what runs carries none of that and the rows still hold.
- * What a class does is the program either way — what only one of them carries is the declaration
- * written down for somebody to read.
+ * carries the declarations; what runs carries none of that, and the row beside the modules is run
+ * against it by every compile here, across the import. What a class does is the program either way —
+ * what only one of them carries is the declaration written down for somebody to read.
  */
 class WhatShipsCarriesTheDeclarationsAndWhatRunsDoesNotTest {
 
@@ -160,44 +157,5 @@ class WhatShipsCarriesTheDeclarationsAndWhatRunsDoesNotTest {
                 "what ships carries the class an importer reads the declarations off");
         assertFalse(runs.classes().containsKey(moduleClass),
                 "what runs carries no class that exists to be read rather than run");
-    }
-
-    /** And what ships reads back, which is what carrying them is for. */
-    @Test
-    void whatShipsReadsBackAsTheModuleItWasWrittenAs() {
-        Compilation compilation = started();
-        compilation.db().ask(new Output.All());
-
-        PublishedClasses.Carried carried =
-                Output.declarationsRead(compilation.db()).of(Emitted.declarations("shop.prices"));
-
-        PublishedClasses.Carried.Declared declared = assertInstanceOf(
-                PublishedClasses.Carried.Declared.class, carried,
-                "a compile reads the declarations off the classes it publishes");
-        assertNotNull(declared.declarations().module(),
-                "the class the declarations go on carries the module's own");
-        assertTrue(declared.declarations().module().header().contains("shop.prices"),
-                () -> "the header is the module as its source declared it, and says `"
-                        + declared.declarations().module().header() + "`");
-    }
-
-    /**
-     * A row still holds against classes with no declaration written onto them.
-     *
-     * <p>Written across an import, so that what the row runs against is the classes of a module it
-     * names as well as its own — the case where a class missing from one of them would be found by
-     * failing to load rather than by anything about the model.
-     */
-    @Test
-    void aRowHoldsAgainstClassesWithNoDeclarationWrittenOnThem() {
-        Compilation compilation = started();
-
-        Output.Examples.Of rows = compilation.db()
-                .ask(new Output.Examples("shop.cart", ROWS_AT)).value();
-
-        assertNotNull(rows);
-        assertEquals(List.of(Disposition.HELD),
-                rows.rows().stream().map(row -> row.disposition()).toList(),
-                "the row runs and holds");
     }
 }

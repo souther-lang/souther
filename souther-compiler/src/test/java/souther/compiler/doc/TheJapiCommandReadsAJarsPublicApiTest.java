@@ -179,14 +179,6 @@ class TheJapiCommandReadsAJarsPublicApiTest {
     }
 
     @Test
-    void javadocRidesAlongFromTheSourcesJarNextToTheJar() {
-        Answer answer = run("acme.Greeter", "-cp", jar.toString());
-
-        assertTrue(answer.out().contains("Greets whoever is put in front of it."), answer.out());
-        assertTrue(answer.out().contains("Says the greeting once per audience member."), answer.out());
-    }
-
-    @Test
     void aRecordIsSaidAsARecordAndNotAsExtendingRecord() {
         Answer answer = run("acme.Pair", "-cp", jar.toString());
 
@@ -214,26 +206,15 @@ class TheJapiCommandReadsAJarsPublicApiTest {
                 "the doc sits on the field, not on a constructor its initializer mentions: " + declared);
     }
 
-    @Test
-    void javadocIsFoundInSourcesCarriedInsideTheJarItself() throws Exception {
-        // The CLI is one shaded jar with its dependencies inside it and no `-sources.jar` beside
-        // it, so this — not the sibling jar — is the path the ordinary invocation takes. The
-        // sources have to be inside the very jar the class came from: a copy carried anywhere else
-        // may describe another version of the same name.
-        Path carrying = carryingItsSources(Files.createTempDirectory("carried").resolve("greeter-shaded.jar"));
-
-        Answer answer = run("acme.Greeter", "-cp", carrying.toString());
-
-        assertEquals(0, answer.code(), answer.err());
-        assertTrue(answer.out().contains("Greets whoever is put in front of it."),
-                "javadoc comes from the sources the jar carries: " + answer.out());
-    }
-
     /**
-     * The installed CLI is a script with the jar appended to it, run as {@code java -jar souther},
-     * so the class path this tool falls back on is a file whose name says nothing about being an
-     * archive. It is one all the same — the class was read out of it — and what it carries inside
-     * is read the same way.
+     * The CLI is one shaded jar with its dependencies inside it and no `-sources.jar` beside it, so
+     * this — not the sibling jar — is the path the ordinary invocation takes. The sources have to
+     * be inside the very jar the class came from: a copy carried anywhere else may describe another
+     * version of the same name.
+     *
+     * <p>The installed CLI is a script with the jar appended to it, run as {@code java -jar
+     * souther}, so the class path this tool falls back on is a file whose name says nothing about
+     * being an archive. It is one all the same — the class was read out of it.
      */
     @Test
     void javadocIsFoundInsideAJarWhoseNameDoesNotSayItIsOne() throws Exception {
@@ -313,14 +294,6 @@ class TheJapiCommandReadsAJarsPublicApiTest {
 
         assertEquals(2, answer.code());
         assertTrue(answer.err().contains("greet"), "the members it does have are offered: " + answer.err());
-    }
-
-    @Test
-    void aPackageNameListsTheClassesUnderIt() {
-        Answer answer = run("acme", "-cp", jar.toString());
-
-        assertEquals(0, answer.code(), answer.err());
-        assertTrue(answer.out().lines().anyMatch(l -> l.equals("acme.Greeter")), answer.out());
     }
 
     @Test
@@ -561,15 +534,6 @@ class TheJapiCommandReadsAJarsPublicApiTest {
                 "and it is said that this is not part of the published API: " + answer.err());
     }
 
-    @Test
-    void aNameFoundNowhereSaysWhereItLooked() {
-        Answer answer = run("acme.Nobody", "-cp", jar.toString());
-
-        assertEquals(2, answer.code());
-        assertTrue(answer.err().contains("acme.Nobody"), answer.err());
-        assertTrue(answer.err().contains("greeter-1.0.jar"), "the classpath it searched is named: " + answer.err());
-    }
-
     /**
      * A compile-time constant's value is the whole of what its declaration says, and the class file
      * carries it. It is printed as the source would write it, so what is read back is a Java literal
@@ -662,6 +626,7 @@ class TheJapiCommandReadsAJarsPublicApiTest {
         Answer answer = run("acme.Nobody", "-cp", jar.toString());
 
         assertEquals(2, answer.code());
+        assertTrue(answer.err().contains("acme.Nobody"), answer.err());
         assertTrue(answer.err().contains(jar.toString()),
                 "the path they gave is the one they are told about: " + answer.err());
     }

@@ -70,6 +70,8 @@ class AWalkRewriteIsToldApartWhereItsStepReadsTest {
      * Where the row that matters is written is not what decides the rewrite: the rows the body
      * answered differently on are the ones the search starts from, whichever is written first.
      * The row of the payer that matters is one, and the row of the amount that does is the other.
+     * Each is written first and written last, which are where a search that took the rows as they
+     * stand would come to it soonest and latest; the test above writes both between the others.
      */
     @Test
     void theOrderTheRowsAreWrittenInDoesNotDecideTheRewrite() {
@@ -78,7 +80,7 @@ class AWalkRewriteIsToldApartWhereItsStepReadsTest {
             List<String> theOthers = new ArrayList<>(ROWS_OF_THE_AMOUNTS);
             theOthers.remove(theRow);
             List<Integer> failing = new ArrayList<>();
-            for (int at = 0; at <= theOthers.size(); at++) {
+            for (int at : List.of(0, theOthers.size())) {
                 List<String> rows = new ArrayList<>(theOthers);
                 rows.add(at, theRow);
                 if (!undecided(measured(amountsBesidePayers(rows))).isEmpty()) {

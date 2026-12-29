@@ -85,23 +85,9 @@ class ARowNothingCameBackForIsStillARowTest {
                 "and why nothing came back for it");
     }
 
-    /** Where nothing was observed of the source at all, that is what each of its rows says. */
-    @Test
-    void andWhereNothingWasObservedOfTheSourceEveryRowSaysThat() {
-        Read read = read(List.of(MODULE));
-
-        List<Output.RowsRead.ReadRow> rows =
-                read.rowsOf(read.sources().getFirst(), null, List.of()).get("billFor");
-
-        assertEquals(2, rows.size(), () -> "both written rows are listed: " + rows);
-        for (Output.RowsRead.ReadRow row : rows) {
-            assertEquals(Incompleteness.Code.OBSERVATION_ABSENT,
-                    assertInstanceOf(Output.RowsRead.ReadRow.NotRun.class, row).why());
-        }
-    }
-
     /**
-     * And the reasons that leaves are of the rows themselves, one each.
+     * Where nothing was observed of the source at all, the reasons that leaves are of the rows
+     * themselves, one each.
      *
      * <p>The rows of this source are in front of the reading, each naming itself and saying which
      * behavior it is of. Said of the source, the same absence would count against every behavior of

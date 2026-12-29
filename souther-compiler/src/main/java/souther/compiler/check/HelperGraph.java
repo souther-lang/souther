@@ -3,14 +3,10 @@ package souther.compiler.check;
 import souther.compiler.types.ReachName;
 
 import java.util.AbstractList;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
-import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.RandomAccess;
@@ -157,20 +153,6 @@ public record HelperGraph(Map<ReachName.Declaration, Set<ReachName.Declaration>>
      * table reaches. */
     public Set<ReachName.Declaration> calls(ReachName.Declaration reference) {
         return callsOf.getOrDefault(reference, Set.of());
-    }
-
-    /** Everything reachable from {@code seeds} through call edges, the seeds included. */
-    public Set<ReachName.Declaration> reachedFrom(Collection<ReachName.Declaration> seeds) {
-        Set<ReachName.Declaration> reached = new LinkedHashSet<>(seeds);
-        Deque<ReachName.Declaration> work = new ArrayDeque<>(seeds);
-        while (!work.isEmpty()) {
-            for (ReachName.Declaration called : calls(work.poll())) {
-                if (reached.add(called)) {
-                    work.add(called);
-                }
-            }
-        }
-        return reached;
     }
 
     /**

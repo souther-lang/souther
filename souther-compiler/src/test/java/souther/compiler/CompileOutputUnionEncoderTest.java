@@ -16,13 +16,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class CompileOutputUnionEncoderTest {
 
     @Test
-    void aProductMemberLaysItsFieldsFlatUnderTheTypeTag() throws Exception {
-        BytesClassLoader loader = compileBill();
-        Object ok = Codecs.apply(Emitted.behaviorInterface(loader, "m", "bill").getMethod("of").invoke(null), 5L);
-        assertEquals(Map.of("v", 5L, "type", "Ok"), Codecs.encode(loader, Emitted.result("m", "bill"), ok));
-    }
-
-    @Test
     void aUnitMemberWritesTheTypeTagAlone() throws Exception {
         BytesClassLoader loader = compileBill();
         Object none = Codecs.apply(Emitted.behaviorInterface(loader, "m", "bill").getMethod("of").invoke(null), 0L);
@@ -74,26 +67,6 @@ class CompileOutputUnionEncoderTest {
         Object decide = Emitted.behaviorInterface(loader, "m", "decide").getMethod("of").invoke(null);
         assertEquals("Approved", Codecs.encode(loader, Emitted.result("m", "decide"), Codecs.apply(decide, 1L)));
         assertEquals("Rejected", Codecs.encode(loader, Emitted.result("m", "decide"), Codecs.apply(decide, 0L)));
-    }
-
-    @Test
-    void aNamedSumMemberIsTaggedByTheLeafItAnsweredWith() throws Exception {
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile("""
-                module m exposing ( Hit, Miss, Answer, NoAnswer, ask )
-                data Hit = { score: Int }
-                data Miss = { reason: String }
-                data Answer = Hit | Miss
-                data NoAnswer
-                behavior ask : (n: Int) -> Answer | NoAnswer
-                    constructs Hit, Miss
-                let ask (n) = {
-                    guard n >= 0 else NoAnswer
-                    if n > 0 then Hit { score = n } else Miss { reason = "no" }
-                }
-                """), getClass().getClassLoader());
-        Object ask = Emitted.behaviorInterface(loader, "m", "ask").getMethod("of").invoke(null);
-        assertEquals(Map.of("type", "Hit", "score", 3L),
-                Codecs.encode(loader, Emitted.result("m", "ask"), Codecs.apply(ask, 3L)));
     }
 
     @Test

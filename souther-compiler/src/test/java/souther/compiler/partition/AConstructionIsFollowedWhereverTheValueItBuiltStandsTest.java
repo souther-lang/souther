@@ -10,15 +10,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * A value written in a body is followed to wherever the number a rule compares against was written.
  *
- * <p>The seven spellings a rule can be written in are one line to a reader and one witness to this
- * compiler. What reads them is a relation rather than a list: an occurrence resolves through the
- * names the reading licenses and through the eliminations written against what those names hold,
- * and it does so as far as the writing goes. Crossing one construction and stopping reads all seven
- * of them, so nothing in the seven says which of the two was built.
+ * <p>However the number is reached, the rule is one line to a reader and one witness to this
+ * compiler. What reads it is a relation rather than a list of spellings: an occurrence resolves
+ * through the names the reading licenses and through the eliminations written against what those
+ * names hold, and it does so as far as the writing goes.
  *
- * <p>These say it. A construction inside a construction and a name given the value halfway are two
- * spellings a single crossing does not reach; a helper's parameter is what says the value is
- * followed under the environment the construction was written in and not under the one the
+ * <p>Which is more than crossing one construction and stopping. A construction inside a
+ * construction and a name given the value halfway are two spellings a single crossing does not
+ * reach, and what a single crossing reaches is a part of each; a helper's parameter is what says
+ * the value is followed under the environment the construction was written in and not under the one the
  * projection was; a number wrapped in arithmetic is what says the wrapping is taken off by this
  * grammar rather than recognised by a carrier as a value written out.
  *

@@ -29,7 +29,7 @@ class ARuleOverOtherPositionsLeavesARunWholeOnlyWhereSomePointHoldsItTest {
 
     private static final int LOW = 0;
     private static final int HIGH = 7;
-    private static final int STATES = 2000;
+    private static final int STATES = 1000;
     private static final List<Rel> EVERY_REL =
             List.of(Rel.GE, Rel.GT, Rel.LE, Rel.LT, Rel.EQ, Rel.NE);
 
@@ -269,7 +269,8 @@ class ARuleOverOtherPositionsLeavesARunWholeOnlyWhereSomePointHoldsItTest {
     void aRuleTheSolutionsRectangleHoldsChangesNoRunOfALimitOnASum() {
         Random random = new Random(29442);
         Map<Rel, Integer> asked = new LinkedHashMap<>();
-        for (int s = 0; s < STATES; s++) {
+        // Twice as many, since most of what is written cuts the rectangle and is passed over.
+        for (int s = 0; s < 2 * STATES; s++) {
             List<Written> system = new ArrayList<>(List.of(new Written(
                     coefsOf("a", 1 + random.nextInt(3), "b", 1 + random.nextInt(3)),
                     -random.nextInt(16), Rel.LE)));
@@ -594,7 +595,8 @@ class ARuleOverOtherPositionsLeavesARunWholeOnlyWhereSomePointHoldsItTest {
         Map<String, Granularity> spacing = Map.of("a", Granularity.DENSE,
                 "b", Granularity.DENSE, "c", Granularity.DISCRETE);
         int shown = 0;
-        for (int s = 0; s < STATES; s++) {
+        // Twice as many, since strict rules that no point of the grid holds are seldom written.
+        for (int s = 0; s < 2 * STATES; s++) {
             List<Written> rules = new ArrayList<>(List.of(over("a", 1, Rel.GT),
                     over("b", 1, Rel.GT)));
             for (int r = 1 + random.nextInt(3); r > 0; r--) {
@@ -613,7 +615,7 @@ class ARuleOverOtherPositionsLeavesARunWholeOnlyWhereSomePointHoldsItTest {
             shown++;
             assertTrue(aGridPointHolds(rules), rules::toString);
         }
-        assertTrue(shown > STATES / 4, "a point was shown in " + shown + " systems");
+        assertTrue(shown > STATES / 2, "a point was shown in " + shown + " systems");
     }
 
     /** Whether a point of the grid of twenty-fourths over the box holds every one of

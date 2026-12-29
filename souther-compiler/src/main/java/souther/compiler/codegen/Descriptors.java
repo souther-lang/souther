@@ -393,9 +393,6 @@ final class Descriptors {
     static final MethodTypeDesc MTD_Rdecoder = MethodTypeDesc.of(CD_RDecoder);
     static final MethodTypeDesc MTD_Rencoder = MethodTypeDesc.of(CD_REncoder);
     static final MethodTypeDesc MTD_leafString = MethodTypeDesc.of(CD_StringDecoder);
-    /** {@code Strings.admit(String):String}, text let into the domain, lifted into a
-     *  {@code Function} at the call site that reaches for one. */
-    static final MethodTypeDesc MTD_admit = MethodTypeDesc.of(CD_String, CD_String);
     /** What asking whether text is a {@code String} answers ({@code Strings.admission}) and the
      *  two refusals a decoder says apart. */
     static final ClassDesc CD_TextAdmission = ClassDesc.of("souther.runtime.TextAdmission");

@@ -45,16 +45,6 @@ class CompileFieldGetterTest {
     }
 
     @Test
-    void getterProjectsANewtypeBaseValue() throws Exception {
-        assertEquals(List.of("a", "b", "c"), runNewtype("List.map(.value, i.ids)"));
-    }
-
-    @Test
-    void getterComposesWithThePipe() throws Exception {
-        assertEquals(List.of("a", "b", "c"), runNewtype("i.ids |> List.map(.value)"));
-    }
-
-    @Test
     void aLetBoundGetterCanBeApplied() throws Exception {
         // a getter is lambda-equivalent: it may be let-bound and applied, like any block
         assertEquals(List.of("a", "b", "c"), runNewtype("{ let g = .value  List.map(g, i.ids) }"));

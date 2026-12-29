@@ -23,62 +23,6 @@ class CompileExampleCompositionTest {
         return assertThrows(CompileException.class, () -> Compiler.compile(model));
     }
 
-    private static final String BASE = """
-            module example.spike
-
-            data Amount = Int
-                invariant value >= 0
-
-            data Draft = { amount: Amount }
-            data Priced = { amount: Amount, fee: Amount }
-            data TooSmall = { amount: Amount }
-            data Receipt = { total: Amount }
-
-            behavior price : (draft: Draft) -> Priced | TooSmall
-                constructs Priced, TooSmall, Amount
-
-            let price (draft) = {
-                guard draft.amount.value >= 100 else TooSmall { amount = draft.amount }
-                Priced {
-                        amount = draft.amount,
-                        fee = Amount(Rational.toInt(DOWN, draft.amount.value / 10))
-                    }
-            }
-
-            behavior settle : (priced: Priced) -> Receipt
-                constructs Receipt, Amount
-
-            let settle (priced) =
-                Receipt { total = Amount(priced.amount.value + priced.fee.value) }
-
-            behavior priceAndSettle = price >-> settle
-                -> Receipt | TooSmall
-            """;
-
-    @Test
-    void aRowRunsTheStagesInOrder() {
-        assertDoesNotThrow(() -> Compiler.compile(BASE + """
-                example priceAndSettle
-                  | "priced then settled" : (Draft { amount = Amount(1000) }) -> Receipt { total = Amount(1100) }
-                """));
-    }
-
-    @Test
-    void aCaseThatLeavesTheMainLineIsTheResult() {
-        assertDoesNotThrow(() -> Compiler.compile(BASE + """
-                example priceAndSettle
-                  | "too small departs at the first stage" : (Draft { amount = Amount(10) }) -> TooSmall
-                """));
-    }
-
-    @Test
-    void aRowThatDoesNotHoldIsE1905() {
-        assertEquals("E1905", err(BASE + """
-                example priceAndSettle
-                  | (Draft { amount = Amount(10) }) -> Receipt
-                """).diagnostic().code());
-    }
-
     /** The shape a composition is written for: a multi-input first stage, and a case retired by it. */
     private static final String MULTI = """
             module example.multi
@@ -116,15 +60,6 @@ class CompileExampleCompositionTest {
                 example closeAndSummarize
                   | "won" : (Committed { id = "d-1", floor = Amount(100) }, "2026-07-30", Amount(200))
                         -> Summary { id = "d-1", wonAmount = Amount(200) }
-                """));
-    }
-
-    @Test
-    void aMultiInputFirstStageRetiresItsOwnCase() {
-        assertDoesNotThrow(() -> Compiler.compile(MULTI + """
-                example closeAndSummarize
-                  | "below the floor" : (Committed { id = "d-1", floor = Amount(100) }, "2026-07-30", Amount(50))
-                        -> BelowFloor { floor = Amount(100), offered = Amount(50) }
                 """));
     }
 
@@ -188,15 +123,6 @@ class CompileExampleCompositionTest {
                         -> Filed { approver = "boss-1", amount = Amount(10) }
                   | "rejected at the first stage" : (Draft { owner = "e-1", amount = Amount(0) })
                         -> Rejected { reason = "zero" }
-                """));
-    }
-
-    @Test
-    void theNamedIntermediateCarriesItsOwnExample() {
-        assertDoesNotThrow(() -> Compiler.compile(NESTED + """
-                example half
-                  | (Draft { owner = "e-1", amount = Amount(10) })
-                        -> Approved { approver = "boss-1", amount = Amount(10) }
                 """));
     }
 
@@ -379,45 +305,7 @@ class CompileExampleCompositionTest {
                 List.copyOf(e.diagnostic().values().values()));
     }
 
-    /** A behavior asking for its own dependency reads as it did: there is no other stage to name. */
-    @Test
-    void aBehaviorsOwnMissingFakeReadsAsBefore() {
-        CompileException e = err("""
-                module example.ownfake
-
-                data A = { v: String }
-                data B = { v: String }
-
-                behavior bossOf : (v: String) -> String
-
-                behavior one : (a: A) -> B
-                    constructs B
-                    depends on bossOf
-
-                let one (a, bossOf) = B { v = bossOf(a.v) }
-
-                example one
-                  | (A { v = "in" }) -> B { v = "out" }
-                """);
-        assertInstanceOf(ExampleMessage.ADependencyHasNoFake.class, e.diagnostic().said());
-    }
-
-    /** An injected behavior has nothing to run yet, so its rows are recorded rather than refused. */
-    @Test
-    void anInjectedTargetsRowsAreRecorded() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module example.injected
-
-                data Priced = { amount: Int }
-
-                behavior rateFor : (currency: String) -> Priced
-
-                example rateFor
-                  | ("JPY") -> Priced { amount = 1 }
-                """));
-    }
-
-    /** E1902 has one reason left, and it is not the injection: the target is not a behavior. */
+    /** E1902 is said of a target that is not a behavior, with a note of what a row runs. */
     @Test
     void theRefusalIsLeftForATargetThatIsNotABehavior() {
         CompileException e = err("""

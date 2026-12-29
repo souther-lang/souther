@@ -24,9 +24,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * it does not type-check — the last row here is what says so.
  *
  * <p>What discharges the construction is one rule: a dividend at or above nought over a
- * positive divisor answers at or above nought (spec §invariant-discharge-arithmetic). The guard,
- * the construction and the divisor are the same in every row, and only the way the value is handed
- * on changes.
+ * positive divisor answers at or above nought (spec §invariant-discharge-arithmetic). A quotient
+ * handed back from a helper, and one built from in the arm that binds it, are held to that by
+ * {@link AQuotientIsHeldAgainstWhatItDividedTest}; here it is given a name first.
  */
 class ATruncatingQuotientIsReadHoweverItsValueReachesTheConstructionTest {
 
@@ -58,23 +58,7 @@ class ATruncatingQuotientIsReadHoweverItsValueReachesTheConstructionTest {
                 .toList();
     }
 
-    /** The division inside a helper that opens the value case and answers what it bound. The
-     * helper is expanded into the body, so what reaches the construction is the arm's binding. */
-    @Test
-    void aHelperThatOpensTheValueCaseIsRead() {
-        assertEquals(List.of(), reported("硬貨枚数(商(額, 10))"));
-    }
-
-    /** The arm's binding read straight into the construction. */
-    @Test
-    void theValueCaseOpenedAtTheConstructionIsRead() {
-        assertEquals(List.of(), reported("""
-                match Int.truncatingDivide(額, 10) with
-                        | Int as n -> 硬貨枚数(n)
-                        | DivisionByZero -> 硬貨枚数(0)"""));
-    }
-
-    /** The same, given a name first. Naming a value does not change what is known of it. */
+    /** The arm's binding, given a name first. Naming a value does not change what is known of it. */
     @Test
     void theValueCaseGivenANameIsRead() {
         assertEquals(List.of(), reported("""
@@ -88,7 +72,7 @@ class ATruncatingQuotientIsReadHoweverItsValueReachesTheConstructionTest {
 
     /**
      * The control. Nothing puts the dividend at or above nought, so the quotient runs either way and
-     * the construction is owed its clause — which is what says the rows above are the rule being read
+     * the construction is owed its clause — which is what says the row above is the rule being read
      * and not a reader that discharges whatever it is handed.
      */
     @Test

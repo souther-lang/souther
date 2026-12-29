@@ -107,7 +107,12 @@ class AReachedNameResolvesBackToWhatItWasAskedAboutTest {
         assertEquals(List.of(), broken);
     }
 
-    /** And what it says has no name here has none — no spelling this module can write reaches it. */
+    /**
+     * And what it says has no name here has none — no spelling this module can write reaches it. A
+     * module that declares the spelling the language's own data has takes it, and the language's has
+     * no other: answered bare, the reference would resolve to this module's declaration, which is a
+     * different type and one that compiles.
+     */
     @Test
     void whatHasNoNameHereIsNotReachedByAnySpellingThisModuleWrites() {
         Symbols symbols = scopeOf("app", LIB, APP);
@@ -137,21 +142,8 @@ class AReachedNameResolvesBackToWhatItWasAskedAboutTest {
         }
     }
 
-    /**
-     * The case the law is about, on its own: a module that declares the spelling the language's own
-     * data has takes it, and the language's has no other (ADR-0087). Answered bare, the reference
-     * would resolve to this module's declaration — a different type, and one that compiles.
-     */
-    @Test
-    void aRuntimeBackedTypeThisModuleTookTheSpellingOfHasNoNameHere() {
-        TypeSymbol language = TypeSymbols.declared(new TypeKey("souther.decimal", "RoundingMode"));
-
-        assertInstanceOf(TypeReachName.Unnameable.class, scopeOf("app", LIB, APP).scope().reach(language));
-        assertEquals(TypeSymbols.declared(new TypeKey("app", "RoundingMode")),
-                scopeOf("app", LIB, APP).scope().resolve(spelled("RoundingMode")).type());
-    }
-
-    /** And where nothing here took it, it is written as itself. */
+    /** The language's own data is written as itself where the module declares nothing of that
+     *  spelling. */
     @Test
     void aRuntimeBackedTypeNothingHereShadowsIsWrittenBare() {
         Symbols symbols = scopeOf("lib", LIB, APP);

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
 import souther.compiler.Compiler;
+import souther.compiler.TestDay;
 import souther.compiler.ast.Hir;
 import souther.compiler.check.Prepared;
 import souther.compiler.conformance.ConformanceCorpus;
@@ -293,8 +294,9 @@ class APositionIsUnderivableOnlyWhereSomethingStandsAtItTest {
         }
     }
 
-    /** Each model analysed once for the class: the tests here read what an analysis answered, and
-     *  several ask the same one. */
+    /** Each model analysed once for the class: the tests here read what an analysis answered of how
+     *  the rules divide a position, which nothing measured of a row says, and several ask the same
+     *  one. */
     private static final ACompiledModel.Shared SHARED = new ACompiledModel.Shared();
 
     /** And given back when the class is done with them: a fork keeps its JVM, so what is held
@@ -307,7 +309,7 @@ class APositionIsUnderivableOnlyWhereSomethingStandsAtItTest {
     private static Compilation analysed(String source) {
         return SHARED.refusedWith(REFUSED.getOrDefault(source, List.of()), source,
                 () -> Compiler.analyzedModules(List.of(source), ModulePath.EMPTY, new ArrayList<>(),
-                        Adequacy.Asked.fullReport()));
+                        Adequacy.Asked.NOTHING));
     }
 
     /** What a model here is refused with: a rule nothing satisfies leaves its position with no
@@ -319,6 +321,7 @@ class APositionIsUnderivableOnlyWhereSomethingStandsAtItTest {
      *  refused with. */
     private static Compilation analysed(ConformanceCorpus corpus) {
         return SHARED.refusedWith(corpus.refusedWith(), "corpus " + corpus.name(),
-                () -> corpus.analyse().answered());
+                () -> Compiler.analyzedModules(corpus.sources(), ModulePath.EMPTY, new ArrayList<>(),
+                        Adequacy.Asked.NOTHING, TestDay.terms()));
     }
 }

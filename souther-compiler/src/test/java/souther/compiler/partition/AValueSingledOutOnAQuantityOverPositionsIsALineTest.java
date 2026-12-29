@@ -183,37 +183,9 @@ class AValueSingledOutOnAQuantityOverPositionsIsALineTest {
      *
      * <p>Between a rule at three and one at five there is only four, which is the nearest value to
      * each of them and their own point, so neither has a run on the side facing the other. Read
-     * past the next line, a row there would be a row of another class, counted for this one.
+     * past the next line, a row there would be a row of another class, counted for this one. With a
+     * third line on the quantity, each run stops at whichever line is next to it.
      */
-    @Test
-    void aRunBesideALineStopsAtTheNextLineOnTheSameQuantity() {
-        Map<Integer, Map<Towards, String>> sets = regionsByLine("""
-                module m
-
-                data Service = Insurance | Support | Security
-
-                behavior both : (a: Set<Service>, b: Set<Service>) -> Int
-                let both (a, b) = if Set.size(a) + Set.size(b) == 3 then 1
-                    else if Set.size(a) + Set.size(b) == 5 then 2 else 0
-                """, AValueSingledOutOnAQuantityOverPositionsIsALineTest::sizes);
-        assertEquals(REFUSED, sets.get(3).get(Towards.ABOVE), () -> "" + sets);
-        assertEquals(REFUSED, sets.get(5).get(Towards.BELOW), () -> "" + sets);
-        assertTrue(sum(sets.get(3).get(Towards.BELOW)) < 2, () -> "below the nearest: " + sets);
-
-        Map<Integer, Map<Towards, String>> ints = regionsByLine("""
-                module m
-
-                behavior both : (a: Int, b: Int) -> Int
-                let both (a, b) = if a + b == 3 then 1 else if a + b < 5 then 2 else 0
-                """, AValueSingledOutOnAQuantityOverPositionsIsALineTest::added);
-        assertEquals(REFUSED, ints.get(3).get(Towards.ABOVE), () -> "" + ints);
-        assertEquals(REFUSED, ints.get(5).get(Towards.BELOW),
-                () -> "the order's run below stops at the value singled out: " + ints);
-        assertTrue(sum(ints.get(3).get(Towards.BELOW)) < 2, () -> "below the nearest: " + ints);
-        assertTrue(sum(ints.get(5).get(Towards.ABOVE)) > 5, () -> "above the line: " + ints);
-    }
-
-    /** And with a third line on the quantity, each run stops at whichever line is next to it. */
     @Test
     void aRunStopsAtTheNextLineWhereThereAreSeveral() {
         Map<Integer, Map<Towards, String>> ints = regionsByLine("""

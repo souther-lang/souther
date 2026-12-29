@@ -2,13 +2,16 @@ package souther.compiler;
 
 import org.junit.jupiter.api.Test;
 
-import souther.compiler.diag.SourceRendering;
 import souther.compiler.query.Adequacy;
+import souther.compiler.query.ArmSummary;
 import souther.compiler.query.Compilation;
-import souther.compiler.report.AdequacyReport;
+import souther.compiler.query.RowObservation;
+import souther.compiler.report.ArmVocabulary;
 
 import java.time.LocalDate;
+import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -24,16 +27,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ThePartOfAShiftedDateIsNotThePartOfTheDateTest {
 
-    private static final String OWED = "no row goes through `else`";
+    /** The arm behind the guard, as a report names it. */
+    private static final String OWED = "else";
 
-    private static String report(String guard) {
-        return report(guard, LocalDate.of(2026, 6, 15));
+    private static List<String> armsOwed(String guard) {
+        return armsOwed(guard, LocalDate.of(2026, 6, 15));
     }
 
-    /** The report of a behavior guarded by {@code guard}, with one row at {@code day}, which is a
-     *  date the guard is expected to hold of. */
-    private static String report(String guard, LocalDate day) {
-        Compilation compilation = ACompiledModel.measured("""
+    /** The arms no row goes through of a behavior guarded by {@code guard}, with one row at
+     *  {@code day}, which is a date the guard is expected to hold of. Read off the account of the
+     *  arms, which takes the rows recording where they went and no row composed. */
+    private static List<String> armsOwed(String guard, LocalDate day) {
+        Compilation compilation = Compilation.ofSource("""
                 module m
 
                 data Yes = { v: Int }
@@ -50,15 +55,19 @@ class ThePartOfAShiftedDateIsNotThePartOfTheDateTest {
 
                 example f
                     | "r" : (Date("%s")) -> Yes { v = 1 }
-                """.formatted(guard, day), Adequacy.Asked.fullReport());
-        return AdequacyReport.of(compilation)
-                .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
+                """.formatted(guard, day), "Main");
+        compilation.observe(RowObservation.RECORD_ARMS);
+        ACompiledModel.compiles(compilation);
+        ArmSummary arms = compilation.db().ask(new Adequacy.BranchCoverage("m")).value().get("f")
+                .arms();
+        assertEquals(1, arms.covered(), "the row goes through the arm the guard holds in: " + guard);
+        return arms.unmet().stream().map(arm -> ArmVocabulary.label(arm.display())).toList();
     }
 
     /** It fails on 31 December 2026 alone: the year is 2026 before the move and 2027 after it. */
     @Test
     void aGuardThatFailsWhereTheMoveCrossesALineKeepsItsArm() {
-        assertTrue(report("Date.year(d) >= 2027 || Date.year(Date.addDays(1, d)) < 2027")
+        assertTrue(armsOwed("Date.year(d) >= 2027 || Date.year(Date.addDays(1, d)) < 2027")
                 .contains(OWED));
     }
 
@@ -67,7 +76,7 @@ class ThePartOfAShiftedDateIsNotThePartOfTheDateTest {
      * together, a guard that some date fails keeps its arm.
      *
      * <p>Asked of the dates themselves: the window holds the turn of a year, of every month and
-     * of a month's last day, so a guard the calendar fails on is found failing here, and the report
+     * of a month's last day, so a guard the calendar fails on is found failing here, and the account
      * is held to owing the arm for it. The converse is not asked, since a guard no date in the
      * window fails may still fail outside it.
      */
@@ -91,7 +100,7 @@ class ThePartOfAShiftedDateIsNotThePartOfTheDateTest {
                         // The row is the date the guard holds of, so it does not cover the arm
                         // itself; a guard no date holds of has no such row to write.
                         if (fails != null && holds != null) {
-                            assertTrue(report(guard, holds).contains(OWED), guard);
+                            assertTrue(armsOwed(guard, holds).contains(OWED), guard);
                         }
                     }
                 }
@@ -131,7 +140,7 @@ class ThePartOfAShiftedDateIsNotThePartOfTheDateTest {
         for (String guard : new String[] {
                 "Date.year(d) < 2027 || Date.year(d) >= 2027",
                 "Date.month(d) < 7 || Date.month(d) >= 7"}) {
-            assertFalse(report(guard).contains(OWED), guard);
+            assertFalse(armsOwed(guard).contains(OWED), guard);
         }
     }
 
@@ -139,14 +148,14 @@ class ThePartOfAShiftedDateIsNotThePartOfTheDateTest {
      *  nothing is said of it: the arm behind a guard on it stays owed rather than dropped. */
     @Test
     void thePartOfAMovedDateSaysNothingOfItsEnds() {
-        assertTrue(report("Date.year(Date.addDays(1, d)) < 2030").contains(OWED));
-        assertTrue(report("Date.year(Date.addDays(1, d)) < 1000000000").contains(OWED));
+        assertTrue(armsOwed("Date.year(Date.addDays(1, d)) < 2030").contains(OWED));
+        assertTrue(armsOwed("Date.year(Date.addDays(1, d)) < 1000000000").contains(OWED));
     }
 
     /** The first year a date is written at, from the other end. */
     @Test
     void theFirstYearADateHasEndsTheYearsFromBelow() {
-        assertFalse(report("Date.year(d) > -1000000000").contains(OWED));
-        assertTrue(report("Date.year(d) > -999999999").contains(OWED));
+        assertFalse(armsOwed("Date.year(d) > -1000000000").contains(OWED));
+        assertTrue(armsOwed("Date.year(d) > -999999999").contains(OWED));
     }
 }

@@ -104,24 +104,8 @@ class ASearchThatStoppedSaysSoRatherThanNamingItsLastRefusalTest {
     }
 
     /**
-     * A combination whose candidates were all tried says the candidates were not witnesses.
-     *
-     * <p>Which is something about the model, and it may be said because nothing was left untried
-     * behind it.
-     */
-    @Test
-    void aCombinationEveryCandidateMissedSaysTheCandidatesWereNotWitnesses() {
-        Model model = Model.of(ONE_FREE, "shippingFee");
-        FillResult filled = fill(model, _ -> missed(model));
-
-        assertEquals(Generator.UnresolvedCombination.Reason.NO_CERTIFIED_WITNESS,
-                reasonFor(filled, List.of("Premium at member", "Express at delivery")),
-                "one position left to choose, and both of its values were run: "
-                        + filled.unresolved());
-    }
-
-    /**
-     * A run already watched at some values costs nothing, so a search that ends on them is complete.
+     * A run already watched at some values costs nothing, so a search that ends on them is complete,
+     * and says the candidates were not witnesses.
      *
      * <p>{@code Premium at member} leaves two positions to choose, which is four sets of values — more
      * than the three a reading may be run for. By the time this combination is looked in, every one

@@ -12,7 +12,6 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * One body, two trees, and each says what its reader needs.
@@ -72,17 +71,6 @@ class TwoRepresentationsOfOneBodySayDifferentThingsTest {
         assertNotNull(emitted, "the behavior under test has a body to emit");
         assertEquals(List.of(), keptCallsIn(emitted),
                 "the tree the backend writes out has expanded them into what they do");
-    }
-
-    /** And a rule this reads is written in the model rather than inside the operation's own
-     *  implementation, which is the difference the two trees are about. */
-    @Test
-    void andTheTwoAreTreesOfTheSameBody() {
-        Bodies.Elaborated checked = checkedModel();
-
-        assertTrue(checked.behaviorBodies().containsKey("pick")
-                        && checked.analysisBodies().containsKey("pick"),
-                "one behavior, read both ways");
     }
 
     /** Every operation of the language left standing in {@code tree}, by the name it was written

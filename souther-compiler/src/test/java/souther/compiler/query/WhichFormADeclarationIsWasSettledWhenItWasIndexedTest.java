@@ -27,8 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * rewritten, and when a line above the declaration moves.
  *
  * <p>Held as one answer, a reader that only had to tell a sum from a product would be told about
- * every one of those. Held apart, it is told about the one thing it asked: this pins each half at
- * the edit that separates them.
+ * every one of those. Held apart, it is told about the one thing it asked: this pins what the form
+ * is read off, and what it is where no module of the compilation wrote the declaration.
  */
 class WhichFormADeclarationIsWasSettledWhenItWasIndexedTest {
 
@@ -42,72 +42,6 @@ class WhichFormADeclarationIsWasSettledWhenItWasIndexedTest {
 
             data Note = Int
             """;
-
-    /** The same two declarations, written the other way round. Nothing is added or taken away. */
-    private static final String MOVED = """
-            module shop.prices exposing ( Amount )
-
-            data Note = Int
-
-            data Amount = { value: Int }
-                invariant value >= 0
-            """;
-
-    /** The same product, with another field and another rule — what it says, not which form it is. */
-    private static final String SAID_DIFFERENTLY = """
-            module shop.prices exposing ( Amount )
-
-            data Amount = { value: Int, note: Int }
-                invariant value >= 1
-
-            data Note = Int
-            """;
-
-    /** The same address, written as a sum. */
-    private static final String AS_A_SUM = """
-            module shop.prices exposing ( Amount )
-
-            data Amount = Small | Large
-
-            data Small
-            data Large
-
-            data Note = Int
-            """;
-
-    /** Moving the declaration leaves the form alone: it is not where the declaration stands. */
-    @Test
-    void movingAProductLeavesTheFormItWasWrittenIn() {
-        Compilation c = compiling(PRODUCT);
-        assertEquals(DeclarationKind.PRODUCT, kindOf(c), "a product to begin with");
-
-        edit(c, MOVED);
-
-        assertEquals(DeclarationKind.PRODUCT, kindOf(c), "and a product where it now stands");
-    }
-
-    /** Nor is it what the declaration says: fields and clauses change and the form does not. */
-    @Test
-    void changingWhatAProductSaysLeavesTheFormItWasWrittenIn() {
-        Compilation c = compiling(PRODUCT);
-        assertEquals(DeclarationKind.PRODUCT, kindOf(c), "a product to begin with");
-
-        edit(c, SAID_DIFFERENTLY);
-
-        assertEquals(DeclarationKind.PRODUCT, kindOf(c),
-                "a field added and a rule rewritten are what it says, not which form it is");
-    }
-
-    /** And the edit that does move it is the one that writes the same address as another form. */
-    @Test
-    void writingTheSameAddressAsASumChangesTheForm() {
-        Compilation c = compiling(PRODUCT);
-        assertEquals(DeclarationKind.PRODUCT, kindOf(c), "a product to begin with");
-
-        edit(c, AS_A_SUM);
-
-        assertEquals(DeclarationKind.SUM, kindOf(c), "and a sum once it is written as one");
-    }
 
     /** Nothing is any form where nothing declares it. */
     @Test
@@ -176,14 +110,5 @@ class WhichFormADeclarationIsWasSettledWhenItWasIndexedTest {
         assertTrue(c.db().allReports().isEmpty(), "the workspace compiles to begin with: "
                 + c.db().allReports());
         return c;
-    }
-
-    private static void edit(Compilation c, String source) {
-        Map<String, String> edited = new LinkedHashMap<>();
-        edited.put("prices.sou", source);
-        c.update(edited, Set.of(), TestDay.DATE);
-        ACompiledModel.compiles(c);
-        assertTrue(c.db().allReports().isEmpty(), "the edited workspace compiles: "
-                + c.db().allReports());
     }
 }

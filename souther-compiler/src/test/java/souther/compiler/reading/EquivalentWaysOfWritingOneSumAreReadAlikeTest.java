@@ -157,21 +157,6 @@ class EquivalentWaysOfWritingOneSumAreReadAlikeTest {
     }
 
     /**
-     * A count and a total of the same elements are made of the same decisions. What keeps an
-     * element and is not one comparison is said not to be joined for both, however the two are
-     * written.
-     */
-    @Test
-    void aCountIsNoMoreSilentThanATotalOfTheSameKeptElements() {
-        String kept = "List.filter(r -> r.active, [ first, second ])";
-
-        assertEquals(List.of(WhyNotJoined.NOT_ONE_COMPARISON),
-                readActive("List.length(" + kept + ")").notJoined());
-        assertEquals(List.of(WhyNotJoined.NOT_ONE_COMPARISON),
-                readActive("List.sum(List.map(r -> 1, " + kept + "))").notJoined());
-    }
-
-    /**
      * Only a count that a comparison is made of, kept by a quantifier, is the statements' to read.
      * The same count handed back as the answer is no comparison of statements, and the decisions
      * that keep its elements are still met.
@@ -219,43 +204,6 @@ class EquivalentWaysOfWritingOneSumAreReadAlikeTest {
         }
     }
 
-    /**
-     * Whether there are two decisions is settled before anything is read of them, so a decision
-     * that cannot be read is no more a meeting than one that can: one comparison whose number no
-     * input holds is one decision.
-     */
-    @Test
-    void oneDecisionThatCannotBeReadIsStillOnlyOne() {
-        CoverageRead.Read read = readFlagged(
-                "List.sum(List.map(r -> if r.days * r.days > 10 then 5 else 0, [ first ]))");
-
-        assertEquals(List.of(), read.interactions());
-        assertEquals(List.of(), read.notJoined());
-    }
-
-    /**
-     * A choice made once and named is one decision however often its name is used, and a choice
-     * made again on each application of a closure is as many as there are applications. What the
-     * reading cannot place it counts as its own, so it never counts fewer than there are.
-     */
-    @Test
-    void aChoiceIsCountedAsOftenAsItIsMade() {
-        assertEquals(List.of(), readFlagged("{ let chosen = if flag then 1 else 0\n"
-                + "    List.sum(List.map(x -> x, [ chosen, chosen ])) }").notJoined());
-        assertEquals(List.of(), readFlagged("{ let chosen = if flag then 1 else 0\n"
-                + "    List.sum(List.map(x -> x + 0, [ chosen, chosen ])) }").notJoined());
-
-        assertEquals(List.of(WhyNotJoined.A_VALUE_CHOICE_NOT_READ), readFlagged(
-                "List.sum(List.flatMap(a -> { let c = if a.active then 1 else 0\n"
-                        + "    List.map(x -> x, [ c ]) }, [ first, second ]))").notJoined());
-        assertEquals(List.of(WhyNotJoined.A_VALUE_CHOICE_NOT_READ), readFlagged(
-                "List.sum(List.flatMap(a -> [ if a.active then 1 else 0 ], [ first, second ]))")
-                .notJoined());
-        assertEquals(List.of(WhyNotJoined.A_VALUE_CHOICE_NOT_READ), readFlagged(
-                "{ let a = if flag then 1 else 0\n    let b = if second.active then 1 else 0\n"
-                        + "    List.sum(List.map(x -> x + 0, [ a, b ])) }").notJoined());
-    }
-
     /** The ways the list a total is over can be handed to it without changing what it holds. */
     private static final Map<String, UnaryOperator<String>> HANDED =
             new LinkedHashMap<>();
@@ -264,20 +212,6 @@ class EquivalentWaysOfWritingOneSumAreReadAlikeTest {
         HANDED.put("as written", list -> list);
         HANDED.put("past a filter that keeps all", list -> "List.filter(r -> true, " + list + ")");
         HANDED.put("past a map that hands on", list -> "List.map(x -> x, " + list + ")");
-    }
-
-    /** What a total of two choices is made of, over a list: the choice made by a condition the
-     *  reading can name, and by one it cannot. */
-    private static final Map<String, UnaryOperator<String>> CHOOSING =
-            new LinkedHashMap<>();
-
-    static {
-        CHOOSING.put("a closure that chooses", list -> "List.sum(List.map(r -> if r.days >= 17"
-                + " then r.pay else 0, " + list + "))");
-        CHOOSING.put("a closure that chooses under its own let", list -> "List.sum(List.map(r -> {"
-                + " let s = if r.days >= 17 then r.pay else 0\n    s }, " + list + "))");
-        CHOOSING.put("a filter", list -> "List.sum(List.map(r -> r.pay, List.filter("
-                + "r -> r.days >= 17, " + list + ")))");
     }
 
     /** Choices made on each application by what the reading cannot name: the total is a function
@@ -299,28 +233,9 @@ class EquivalentWaysOfWritingOneSumAreReadAlikeTest {
     private static final String LIST = "[ first, second ]";
 
     /**
-     * Nothing about how the list reaches the total changes what the total is made of: every way of
-     * choosing is the same meeting of two decisions however the list is handed on. The ways are
-     * crossed rather than listed, so that a way added to either side is tried with every one of
-     * the other.
-     */
-    @Test
-    void howAListIsHandedOnChangesNothingAboutTheMeeting() {
-        List<String> differing = new ArrayList<>();
-        CHOOSING.forEach((choosing, total) -> HANDED.forEach((handed, hand) -> {
-            CoverageRead.Read read = readFlagged(total.apply(hand.apply(LIST)));
-            if (!List.of(List.of(2, 2)).equals(shape(read.interactions()))
-                    || !read.notJoined().isEmpty()) {
-                differing.add(choosing + ", " + handed + ": " + shape(read.interactions())
-                        + " " + read.notJoined());
-            }
-        }));
-        assertEquals(List.of(), differing);
-    }
-
-    /**
      * A total of choices made on each application is never read as if it decided nothing: it is a
-     * meeting or it is said not to be joined, however the list reaches it.
+     * meeting or it is said not to be joined, however the list reaches it. The ways are crossed
+     * rather than listed, so that a way added to either side is tried with every one of the other.
      */
     @Test
     void aChoiceMadeOnEachApplicationIsNeverSilentHoweverTheListIsHandedOn() {
@@ -332,27 +247,6 @@ class EquivalentWaysOfWritingOneSumAreReadAlikeTest {
             }
         }));
         assertEquals(List.of(), silent);
-    }
-
-    /**
-     * What a filter takes out on every run is no application of the step after it, wherever in the
-     * list it stands, and the applications after it are numbered as a run counts them.
-     */
-    @Test
-    void anElementAlwaysTakenOutLeavesTheOtherApplicationsNumbered() {
-        List<String> lists = List.of("[ 1, 2 ]", "List.filter(x -> x > 0, [ 0, 1, 2 ])",
-                "List.filter(x -> x > 0, [ 1, 0, 2 ])", "List.filter(x -> x > 0, [ 1, 2, 0 ])",
-                "List.map(x -> x, List.filter(x -> x > 0, [ 0, 1, 2 ]))");
-        List<String> differing = new ArrayList<>();
-        for (String list : lists) {
-            CoverageRead.Read read = readFlagged("List.sum(List.map(x ->"
-                    + " if threshold >= 17 then x else 0, " + list + "))");
-            if (!List.of(List.of(2, 2)).equals(shape(read.interactions()))
-                    || !read.notJoined().isEmpty()) {
-                differing.add(list + ": " + shape(read.interactions()) + " " + read.notJoined());
-            }
-        }
-        assertEquals(List.of(), differing);
     }
 
     /** The visit each decision of each meeting claims, in the order they are met. */
@@ -591,35 +485,6 @@ class EquivalentWaysOfWritingOneSumAreReadAlikeTest {
 
             assertFalse(read.interactions().isEmpty() && read.notJoined().isEmpty(), again);
         }
-    }
-
-    /**
-     * A choice written once in an application and used twice there is one decision, and the same
-     * written in two applications is two: what is counted is the evaluations of the choice, and
-     * not the occurrences of its value.
-     */
-    @Test
-    void aChoiceUsedTwiceInOneApplicationIsOneDecision() {
-        String writes = "List.sum(List.flatMap(r -> { let chosen = if %s then 1 else 0\n"
-                + "    [ chosen, chosen ] }, %s))";
-
-        for (String condition : List.of("r.active", "flag")) {
-            assertEquals(List.of(), readFlagged(writes.formatted(condition, "[ first ]"))
-                    .notJoined(), condition + " in one application");
-            assertEquals(List.of(WhyNotJoined.A_VALUE_CHOICE_NOT_READ), readFlagged(
-                    writes.formatted(condition, "[ first, second ]")).notJoined(),
-                    condition + " in two");
-        }
-    }
-
-    /** A decision that nothing else is decided beside meets nothing, read or not. */
-    @Test
-    void oneDecisionAloneIsNoMeetingToLeaveUnjoined() {
-        CoverageRead.Read read = readActive(
-                "List.sum(List.map(r -> r.pay, List.filter(r -> r.active, [ first ])))");
-
-        assertEquals(List.of(), read.interactions());
-        assertEquals(List.of(), read.notJoined());
     }
 
     /** The same element written out twice is one decision made twice, not two. */

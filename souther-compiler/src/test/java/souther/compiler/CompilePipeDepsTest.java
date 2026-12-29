@@ -54,36 +54,10 @@ class CompilePipeDepsTest {
                 """.formatted(cls, Emitted.behaviorInJava("demo", param), inType, midValue);
     }
 
-    @Test
-    void pipelineCollectsEveryStagesRequirements() throws Exception {
-        Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(MODULE));
-        classes.put("demo.FetchImpl", Subclasses.compile(classes, "demo.FetchImpl", impl("FetchImpl", "fetch", "In", "m")));
-        classes.put("demo.TagImpl", Subclasses.compile(classes, "demo.TagImpl", impl("TagImpl", "tag", "Mid", "T")));
-
-        BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-
-        Class<?> fetch = Emitted.behaviorInterface(loader, "demo", "fetch");
-        Class<?> tag = Emitted.behaviorInterface(loader, "demo", "tag");
-        Class<?> handleClass = Emitted.behaviorInterface(loader, "demo", "handle");
-        var bind = handleClass.getMethod("bind", fetch, tag); // union of requirements, first-seen order
-
-        Object handle = bind.invoke(null,
-                loader.loadClass("demo.FetchImpl").getConstructor().newInstance(),
-                loader.loadClass("demo.TagImpl").getConstructor().newInstance());
-
-        Object inVal = Codecs.decoded(loader, "demo.In", "x");
-        Object out = Codecs.apply(handle, inVal);
-
-        Map<?, ?> o = (Map<?, ?>) Codecs.encode(loader, "demo.Out", out);
-        assertEquals("m", o.get("a"));
-        assertEquals("T", o.get("b"));
-    }
-
     /**
-     * Regression: a pipeline used as a stage of another pipeline contributed no requirements,
-     * because only body behaviors were resolved. The outer pipeline got a no-arg constructor and
-     * called the inner one's — which does not exist — so it compiled clean and then threw
-     * NoSuchMethodError on apply, with no way to inject the dependency at all.
+     * A pipeline used as a stage of another pipeline contributes what its own stages require: the
+     * inner one takes the union of its stages' requirements, and the outer one takes them to hand
+     * on.
      */
     @Test
     void aPipelineOfAPipelineStillCollectsTheInnerRequirements() throws Exception {

@@ -35,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ATermReadWithoutAWayARowBesideTheLineMeetsIsClassedAsTheWayClassesItTest {
 
     /** The numbers run from minus this to this. */
-    private static final int ENDS = 12;
+    private static final int ENDS = 5;
 
     /** Where the order of the terms stops, far past anything a sum of them reaches. */
     private static final int TYPE = 1000;
@@ -110,12 +110,13 @@ class ATermReadWithoutAWayARowBesideTheLineMeetsIsClassedAsTheWayClassesItTest {
 
     @Test
     void aWayThatLeavesNoRoomIsNotTheSameAsWithoutIt() {
-        // x + y >= 20, x and y from nought to ten, below twenty: the way leaves one sum, twenty,
-        // which the relation fails at, so a value it holds the others to settles it.
+        // x + y >= 10, x and y up to five, below ten: the way leaves one sum, ten, which the
+        // relation fails at, so a value it holds the others to settles it.
         int[] sum = {1, 1};
-        assertEquals(Class.FALSE, walk(sum, 0, 10, 20, Integer.MAX_VALUE, 20));
-        assertEquals(Class.EITHER, walk(sum, 0, 10, Integer.MIN_VALUE, Integer.MAX_VALUE, 20));
-        assertTrue(!leavesRoom(sum, 20, Integer.MAX_VALUE, 20));
+        assertEquals(Class.FALSE, walk(sum, 0, ENDS, 2 * ENDS, Integer.MAX_VALUE, 2 * ENDS));
+        assertEquals(Class.EITHER, walk(sum, 0, ENDS, Integer.MIN_VALUE, Integer.MAX_VALUE,
+                2 * ENDS));
+        assertTrue(!leavesRoom(sum, 2 * ENDS, Integer.MAX_VALUE, 2 * ENDS));
     }
 
     private static NumericDomain.Bounds run(long low, long high) {

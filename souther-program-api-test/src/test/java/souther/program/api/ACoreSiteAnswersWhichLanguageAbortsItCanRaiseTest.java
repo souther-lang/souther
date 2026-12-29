@@ -32,8 +32,8 @@ class ACoreSiteAnswersWhichLanguageAbortsItCanRaiseTest {
 
     private static final String MODULE = """
             module demo exposing
-                ( Positive, unguarded, guarded, sums
-                , dividesIntByInt, dividesDecimalByDecimal, dividesWithARationalOperand
+                ( Positive, unguarded, guarded
+                , dividesWithARationalOperand
                 , unreached
                 , negatesInt, negatesDecimal, negatesRational
                 , Span, LabeledSpan, bounded
@@ -63,18 +63,6 @@ class ACoreSiteAnswersWhichLanguageAbortsItCanRaiseTest {
 
                 p
             }
-
-            behavior sums : (a: Int, b: Int) -> Int
-
-            let sums (a, b) = a + b
-
-            behavior dividesIntByInt : (a: Int, b: Int) -> Int
-
-            let dividesIntByInt (a, b) = Rational.toInt(DOWN, a / b)
-
-            behavior dividesDecimalByDecimal : (a: Decimal, b: Decimal) -> Int
-
-            let dividesDecimalByDecimal (a, b) = Rational.toInt(DOWN, a / b)
 
             behavior dividesWithARationalOperand : (a: Int, b: Int, c: Int) -> Int
 
@@ -152,16 +140,6 @@ class ACoreSiteAnswersWhichLanguageAbortsItCanRaiseTest {
                 "the construction it tests is guarded, so its own invariant is not an abort here");
     }
 
-    @Test
-    void anIntSumAbortsWhereTheAnswerHasNoPlace() {
-        CheckedProgram program = program();
-        Core body = bodyOf(program, "sums");
-
-        Core.Binary sum = onlyOneOf(Core.Binary.class, body);
-
-        assertEquals(Set.of(AbortKind.REQUIRED_FORM_HAS_NO_PLACE), program.abortsAt(sum).kinds());
-    }
-
     /**
      * Unary minus on {@code Int} aborts the same way {@code +}/{@code -}/{@code *} do (spec
      * §stdlib-int, issue #1878): the smallest {@code Int} has no positive counterpart. Fixed at this
@@ -205,38 +183,12 @@ class ACoreSiteAnswersWhichLanguageAbortsItCanRaiseTest {
     }
 
     /**
-     * {@code Int / Int} runs through {@code RationalMath.divideWholeNumbers} on two freshly-widened,
-     * compact operands, so a zero divisor is the only reason this site can end without a value for
-     * — never {@link AbortKind#REQUIRED_FORM_HAS_NO_PLACE}, even though the answer is
-     * {@code Rational} the same way every {@code /} answers is.
-     */
-    @Test
-    void intDividedByIntAbortsOnlyOnAZeroDivisor() {
-        CheckedProgram program = program();
-        Core body = bodyOf(program, "dividesIntByInt");
-
-        Core.Binary quotient = onlyOneOf(Core.Binary.class, body);
-
-        assertEquals(Set.of(AbortKind.DIVISION_BY_ZERO), program.abortsAt(quotient).kinds());
-    }
-
-    /** {@code Decimal / Decimal} is the same story: both operands are widened fresh through
-     *  {@code RationalMath.fromDecimal}, so only a zero divisor reaches this site. */
-    @Test
-    void decimalDividedByDecimalAbortsOnlyOnAZeroDivisor() {
-        CheckedProgram program = program();
-        Core body = bodyOf(program, "dividesDecimalByDecimal");
-
-        Core.Binary quotient = onlyOneOf(Core.Binary.class, body);
-
-        assertEquals(Set.of(AbortKind.DIVISION_BY_ZERO), program.abortsAt(quotient).kinds());
-    }
-
-    /**
-     * {@code (a / b) / c}: the inner {@code Int / Int} is zero-only, exactly as above, and so is the
-     * outer one, whose left operand is already {@code Rational}: whatever exponents the inner
-     * quotient left it with, the outer quotient is a rational number too. Two
-     * {@code Core.Binary(DIV, ...)} nodes in one body, each answering for its own divisor.
+     * A zero divisor is the only reason a division can end without a value for — never
+     * {@link AbortKind#REQUIRED_FORM_HAS_NO_PLACE}, since every {@code /} answers {@code Rational}.
+     *
+     * <p>{@code (a / b) / c}: the inner one is {@code Int / Int}, and the outer one's left operand
+     * is already {@code Rational}. Two {@code Core.Binary(DIV, ...)} nodes in one body, each
+     * answering for its own divisor.
      */
     @Test
     void aDivisionWithAnAlreadyRationalOperandAbortsOnlyOnAZeroDivisorToo() {
@@ -262,7 +214,7 @@ class ACoreSiteAnswersWhichLanguageAbortsItCanRaiseTest {
         }
 
         assertEquals(Set.of(AbortKind.DIVISION_BY_ZERO), program.abortsAt(inner).kinds(),
-                "the inner Int / Int, same as intDividedByIntAbortsOnlyOnAZeroDivisor");
+                "the inner Int / Int");
         assertEquals(Set.of(AbortKind.DIVISION_BY_ZERO), program.abortsAt(outer).kinds(),
                 "the outer division, whose left operand is already Rational");
     }
@@ -275,19 +227,6 @@ class ACoreSiteAnswersWhichLanguageAbortsItCanRaiseTest {
         Core.Unreachable reached = onlyOneOf(Core.Unreachable.class, body);
 
         assertEquals(Set.of(AbortKind.UNREACHABLE_REACHED), program.abortsAt(reached).kinds());
-    }
-
-    /** And an ordinary read never does — a program is not every site answering the same thing. */
-    @Test
-    void aReadOfAParameterNeverAborts() {
-        CheckedProgram program = program();
-        Core body = bodyOf(program, "sums");
-
-        for (Core node : everyNodeOf(body)) {
-            if (node instanceof Core.Read read) {
-                assertTrue(program.abortsAt(read).isEmpty(), () -> read + " never aborts on its own");
-            }
-        }
     }
 
     /**

@@ -135,9 +135,10 @@ class AStringBesideAPieceOfItIsReadWhereTheWayStatesTheTwoTest {
             }
             """;
 
+    /** What the reading of {@code source} leaves unread, with no row looked for. */
     private static List<String> unreadIn(String source) {
         Compilation compilation = Compilation.ofSource(source, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
+        compilation.measure(Adequacy.Asked.reportOnly(Adequacy.Level.OFF));
         ACompiledModel.compiles(compilation);
         String page = AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));

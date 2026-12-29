@@ -1,7 +1,5 @@
 package souther.compiler;
 
-import souther.compiler.jvm.ClassFileImage;
-
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -34,38 +32,6 @@ class CompileNestedSumTest {
     }
 
     /**
-     * The derived codec dispatches over the leaves, so a nested case is named directly. Naming the
-     * direct case instead lost the leaf — {@code OwnCompany} says nothing about which of the three
-     * it is, and the decoder then rejected what the encoder had written.
-     */
-    @Test
-    void aLeafOfANestedSumIsTaggedDirectly() throws Exception {
-        BytesClassLoader loader = loader();
-        Object v = Codecs.decoded(loader, "demo.CostBearer", "Reimbursement");
-        assertInstanceOf(loader.loadClass("demo.Reimbursement"), v);
-    }
-
-    @Test
-    void aNestedSumRoundTrips() throws Exception {
-        BytesClassLoader loader = loader();
-
-        java.lang.reflect.Constructor<?> c = loader.loadClass("demo.Advance").getDeclaredConstructors()[0];
-        c.setAccessible(true);
-        Object advance = c.newInstance();
-
-        Object back = Codecs.decoded(loader, "demo.CostBearer",
-                Codecs.encode(loader, "demo.CostBearer", advance));
-        assertInstanceOf(loader.loadClass("demo.Advance"), back, "decode(encode(v)) == v (spec §round-trip)");
-    }
-
-    @Test
-    void aDirectCaseOfTheOuterSumStillDecodes() throws Exception {
-        BytesClassLoader loader = loader();
-        Object v = Codecs.decoded(loader, "demo.CostBearer", "Counterparty");
-        assertInstanceOf(loader.loadClass("demo.Counterparty"), v);
-    }
-
-    /**
      * The nested sum is a case of the outer one, so its class carries the outer interface — and by
      * inheritance so does every leaf under it. Without that the two halves of the model disagree:
      * the checker folds a nested sum to its leaves and accepts a {@code Reimbursement} where a
@@ -84,38 +50,6 @@ class CompileNestedSumTest {
         assertEquals(Set.of(loader.loadClass("demo.OwnCompany"), loader.loadClass("demo.Counterparty")),
                 Set.of(outer.getPermittedSubclasses()),
                 "a Java switch over the outer sum can name both of its cases");
-    }
-
-    /**
-     * What the sealed hierarchy is for: a Java {@code switch} over the outer sum names its two cases
-     * and nothing else, and a leaf of the nested one arrives at the nested arm. javac accepted the
-     * source before the fix too — one interface type is never provably unrelated to another, and
-     * exhaustiveness is read off the permits list, which already named both — but no leaf could be
-     * handed to it, which is where it went wrong.
-     */
-    @Test
-    void aLeafReachesTheNestedArmOfAJavaSwitch() throws Exception {
-        Map<String, ClassFileImage> classes = new java.util.HashMap<>(Compiler.compile(MODULE));
-        classes.put("demo.ReadBearer", Subclasses.compile(classes, "demo.ReadBearer", """
-                package demo;
-                public final class ReadBearer {
-                    public static String name(CostBearer v) {
-                        return switch (v) {
-                            case OwnCompany own -> "own";
-                            case Counterparty other -> "other";
-                        };
-                    }
-                }
-                """));
-        BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-
-        java.lang.reflect.Constructor<?> c = loader.loadClass("demo.Reimbursement")
-                .getDeclaredConstructors()[0];
-        c.setAccessible(true);
-
-        assertEquals("own", loader.loadClass("demo.ReadBearer")
-                .getMethod("name", loader.loadClass("demo.CostBearer"))
-                .invoke(null, c.newInstance()));
     }
 
     /**

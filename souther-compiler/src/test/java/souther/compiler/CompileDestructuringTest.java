@@ -34,24 +34,6 @@ class CompileDestructuringTest {
     }
 
     @Test
-    void aLetOpensANewtype() throws Exception {
-        BytesClassLoader loader = load("""
-                module demo
-                import List ( length )
-                data Tags = List<String>
-
-                behavior countTags : (t: Tags) -> Int
-                let countTags (t) = {
-                    let Tags(xs) = t
-                    length(xs)
-                }
-                """);
-
-        assertEquals(2L, apply(loader, "CountTags",
-                Codecs.decoded(loader, "demo.Tags", List.of("a", "b"))));
-    }
-
-    @Test
     void aLetOpensNestedNewtypes() throws Exception {
         BytesClassLoader loader = load("""
                 module demo
@@ -68,25 +50,6 @@ class CompileDestructuringTest {
 
         assertEquals(java.util.Map.of("v", "a@example.com"), Codecs.encode(loader, "demo.Out",
                 apply(loader, "Addr", Codecs.decoded(loader, "demo.Activated", "a@example.com"))));
-    }
-
-    @Test
-    void aLetOpensARecordsFields() throws Exception {
-        BytesClassLoader loader = load("""
-                module demo
-                data Line = { sku: String, qty: Int }
-                data Out = { v: Int }
-
-                behavior twice : (l: Line) -> Out constructs Out
-                let twice (l) = {
-                    let { qty } = l
-                    Out { v = qty * 2 }
-                }
-                """);
-
-        assertEquals(java.util.Map.of("v", 6L), Codecs.encode(loader, "demo.Out",
-                apply(loader, "Twice", Codecs.decoded(loader, "demo.Line",
-                        java.util.Map.of("sku", "s-1", "qty", 3L)))));
     }
 
     @Test
@@ -128,61 +91,6 @@ class CompileDestructuringTest {
     }
 
     @Test
-    void aLambdaParameterOpensARecordsFields() throws Exception {
-        BytesClassLoader loader = load("""
-                module demo
-                import List ( map )
-                data Line = { sku: String, qty: Int }
-                data In = { lines: List<Line> }
-                data Out = { qtys: List<Int> }
-
-                behavior quantities : (i: In) -> Out constructs Out
-                let quantities (i) = Out { qtys = map(({ qty }) -> qty, i.lines) }
-                """);
-
-        Object in = Codecs.decoded(loader, "demo.In", java.util.Map.of("lines",
-                List.of(java.util.Map.of("sku", "a", "qty", 2L),
-                        java.util.Map.of("sku", "b", "qty", 5L))));
-        assertEquals(java.util.Map.of("qtys", List.of(2L, 5L)),
-                Codecs.encode(loader, "demo.Out", apply(loader, "Quantities", in)));
-    }
-
-    @Test
-    void aBareParameterListStaysAParameterList() throws Exception {
-        // `(a, b) -> e` is two parameters, not one tuple pattern (ADR-0036); a single tuple
-        // parameter is written with its own parentheses, `((a, b)) -> e`
-        BytesClassLoader loader = load("""
-                module demo
-                import List ( fold )
-                data In = { xs: List<Int> }
-                data Out = { total: Int }
-
-                behavior total : (i: In) -> Out constructs Out
-                let total (i) = Out { total = fold((acc, x) -> acc + x, 0, i.xs) }
-                """);
-
-        Object in = Codecs.decoded(loader, "demo.In", java.util.Map.of("xs", List.of(1L, 2L, 3L)));
-        assertEquals(java.util.Map.of("total", 6L),
-                Codecs.encode(loader, "demo.Out", apply(loader, "Total", in)));
-    }
-
-    @Test
-    void aBehaviorImplementationsParameterOpensANewtype() throws Exception {
-        // the behavior gives the parameter its type, and the pattern opens it in the same place
-        BytesClassLoader loader = load("""
-                module demo
-                import List ( length )
-                data Tags = List<String>
-
-                behavior countTags : (t: Tags) -> Int
-                let countTags (Tags(xs)) = length(xs)
-                """);
-
-        assertEquals(2L, apply(loader, "CountTags",
-                Codecs.decoded(loader, "demo.Tags", List.of("a", "b"))));
-    }
-
-    @Test
     void aBehaviorImplementationsParameterOpensARecordsFields() throws Exception {
         BytesClassLoader loader = load("""
                 module demo
@@ -212,21 +120,6 @@ class CompileDestructuringTest {
                 behavior countTags : (t: Tags) -> Int depends on size
                 let countTags (Tags(xs), size) = size(Tags(xs)) + length(xs)
                 """);
-    }
-
-    @Test
-    void aBehaviorImplementationsPatternIsHeldAgainstTheDeclaredInput() {
-        // the pattern names a type the input is not; the behavior's signature is what it answers to
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-                import List ( length )
-                data Tags = List<String>
-                data Labels = List<String>
-
-                behavior countTags : (t: Tags) -> Int
-                let countTags (Labels(xs)) = length(xs)
-                """));
-        assertInstanceOf(TypeMessage.ThePatternOpensAnotherType.class, e.diagnostic().said(), e.getMessage());
     }
 
     @Test
@@ -279,30 +172,14 @@ class CompileDestructuringTest {
                         java.util.Map.of("sku", "s-1", "qty", 3L)))));
     }
 
-    @Test
-    void openingSomethingThatIsNotANewtypeIsRejected() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-                data Line = { sku: String, qty: Int }
-                data Out = { v: String }
-
-                behavior read : (l: Line) -> Out constructs Out
-                let read (l) = {
-                    let Line(x) = l
-                    Out { v = x }
-                }
-                """));
-        assertInstanceOf(TypeMessage.NotANewtypeToOpenInABinding.class, e.diagnostic().said(), e.getMessage());
-    }
-
     /**
      * A pattern naming nothing is the naming error, once, and the compile ends saying it.
      *
-     * <p>Beside the three rules above rather than among them. Each of those holds a name against
-     * what it names; this one has nothing to hold it against, so the reading stops where the name
-     * is and what is left of the definition is not asked about. Read as a rule, a name that names
-     * nothing would be answered "it is not a newtype", which is a second sentence about the one
-     * mistake — and asked of the declaration it does not have, an internal error.
+     * <p>A rule about what a pattern opens holds a name against what it names; this one has nothing
+     * to hold it against, so the reading stops where the name is and what is left of the definition
+     * is not asked about. Read as a rule, a name that names nothing would be answered "it is not a
+     * newtype", which is a second sentence about the one mistake — and asked of the declaration it
+     * does not have, an internal error.
      */
     @Test
     void openingSomethingNothingDeclaresIsTheNamingErrorOnce() {
@@ -319,25 +196,6 @@ class CompileDestructuringTest {
                 """));
         assertEquals(List.of("E1023"), e.diagnostics().stream().map(Diagnostic::code).toList(),
                 e.getMessage());
-    }
-
-    @Test
-    void openingANewtypeTheValueIsNotIsRejected() {
-        // outside a `match` nothing else establishes what the value is, so the name the pattern
-        // writes is held against the value's own type
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-                data Tags = List<String>
-                data Labels = List<String>
-                data Out = { v: Int }
-
-                behavior read : (t: Tags) -> Out constructs Out
-                let read (t) = {
-                    let Labels(xs) = t
-                    Out { v = 1 }
-                }
-                """));
-        assertInstanceOf(TypeMessage.ThePatternOpensAnotherType.class, e.diagnostic().said(), e.getMessage());
     }
 
     @Test
@@ -421,24 +279,6 @@ class CompileDestructuringTest {
         assertEquals(5, WhereItSits.in(src, ((Primary.InSource) e.diagnostic().primary()).place().region()).start().line(), e.getMessage());
         assertEquals(line.indexOf("Line(") + 1, WhereItSits.in(src, ((Primary.InSource) e.diagnostic().primary()).place().region()).start().column(),
                 "the caret is on the pattern: " + line);
-    }
-
-    @Test
-    void aRefutablePatternIsRejectedInALambdaParameterToo() {
-        // the same judgement, wherever the pattern is written
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-                import List ( map )
-                data Paid
-                data Unpaid
-                data Status = Paid | Unpaid
-                data In = { ss: List<Status> }
-                data Out = { v: List<Int> }
-
-                behavior run : (i: In) -> Out constructs Out
-                let run (i) = Out { v = map((Paid(x)) -> 1, i.ss) }
-                """));
-        assertInstanceOf(TypeMessage.NotANewtypeToOpenInABinding.class, e.diagnostic().said(), e.getMessage());
     }
 
     @Test

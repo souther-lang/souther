@@ -81,10 +81,6 @@ public final class BoundUnderEvaluation {
                 EvaluationContext.checkpoint());
     }
 
-    public static String admit(String text) {
-        return Strings.admit(text, EvaluationContext.checkpoint());
-    }
-
     public static <T> List<T> held(List<T> decoded) {
         return Lists.held(decoded, EvaluationContext.checkpoint());
     }

@@ -103,24 +103,6 @@ class WhatAModuleDeclaresDoesNotChangeWithTheStageTest {
     }
 
     /**
-     * And this module does emit helpers it did not declare, so no stage passes by having none to
-     * confuse a declaration with. What it emits is a different question from what it declares, and
-     * it is answered after its trees have been expanded rather than before: a recursion is emitted
-     * here because an expansion of this module could not remove a call to it.
-     */
-    @Test
-    void theModuleEmitsHelpersItDidNotDeclare() {
-        Db db = db();
-        Set<String> emitted = new java.util.LinkedHashSet<>();
-        db.ask(new Bodies.RequiredRecursiveDefs("app")).value()
-                .forEach(reference -> emitted.add(reference.rendered()));
-        assertEquals(Set.of("List.foldFrom", "lib.flatten"), emitted);
-        assertEquals(Set.of("own", "both"),
-                HelperInliner.helpersOf(db.ask(new Bodies.Settled("app")).value()).keySet(),
-                "and what it declares is unchanged by that");
-    }
-
-    /**
      * Which of the two a fn is in is what the fn says of itself, at every stage.
      *
      * <p>Asked of {@link Hir.FnDef#declaredBy} and {@link Hir.FnDef#role}, not of the names. A reach

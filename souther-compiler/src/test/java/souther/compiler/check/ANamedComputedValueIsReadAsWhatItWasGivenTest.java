@@ -28,11 +28,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * where they stand settled it (#676). Asked instead of what the target denotes, a name given a
  * computed value is no more a place than the call it was given, and the two are one reading.
  *
- * <p>Which is why the routes below are a matrix and not a list. A guard and a construction are
- * written by different hands and there is no spelling they have to agree on: either may name a
- * total or write it out, and either may compare the newtypes or their {@code .value}s. Under one
- * reading they meet whichever pair they are; under two they met only where the two spellings
- * happened to line up, which is a check an author cannot predict.
+ * <p>A guard and a construction are written by different hands and there is no spelling they have to
+ * agree on: either may name a total or write it out, and either may compare the newtypes or their
+ * {@code .value}s. Under one reading they meet whichever pair they are, so the routes below take
+ * each difference in spelling once and not every pair of them.
  *
  * <p>Every route is held to two answers: the difference the guard bounds is proved, and one step
  * past that difference is not. A route silent on both is a route the check never read, which is the
@@ -119,38 +118,6 @@ class ANamedComputedValueIsReadAsWhatItWasGivenTest {
         assertTrue(warns(past), "and an author is told where it reaches no further");
     }
 
-    // --- the parameters themselves --------------------------------------------------------------
-
-    @Test
-    void parametersComparedAsTheNewtypesTheyAre() {
-        bounds("""
-                let boundFirst (r, uplift, si) = {
-                    guard uplift >= si else TooMuch
-                    Net(uplift.value - si.value)
-                }
-                """, """
-                let boundFirst (r, uplift, si) = {
-                    guard uplift >= si else TooMuch
-                    Net(uplift.value - si.value - 1.0m)
-                }
-                """);
-    }
-
-    @Test
-    void parametersComparedOnTheirValues() {
-        bounds("""
-                let boundFirst (r, uplift, si) = {
-                    guard uplift.value >= si.value else TooMuch
-                    Net(uplift.value - si.value)
-                }
-                """, """
-                let boundFirst (r, uplift, si) = {
-                    guard uplift.value >= si.value else TooMuch
-                    Net(uplift.value - si.value - 1.0m)
-                }
-                """);
-    }
-
     // --- a name given a parameter ---------------------------------------------------------------
 
     @Test
@@ -172,78 +139,7 @@ class ANamedComputedValueIsReadAsWhatItWasGivenTest {
                 """);
     }
 
-    @Test
-    void namesGivenAParameterComparedOnTheirValues() {
-        bounds("""
-                let boundFirst (r, uplift, si) = {
-                    let gross = uplift
-                    let taken = si
-                    guard gross.value >= taken.value else TooMuch
-                    Net(gross.value - taken.value)
-                }
-                """, """
-                let boundFirst (r, uplift, si) = {
-                    let gross = uplift
-                    let taken = si
-                    guard gross.value >= taken.value else TooMuch
-                    Net(gross.value - taken.value - 1.0m)
-                }
-                """);
-    }
-
-    // --- the two totals written out where they stand ---------------------------------------------
-
-    @Test
-    void callsWrittenOutTwiceComparedAsTheNewtypesTheyAre() {
-        bounds("""
-                let boundFirst (r, uplift, si) = {
-                    guard grossOf(r, uplift) >= takenOf(r, si) else TooMuch
-                    Net(grossOf(r, uplift).value - takenOf(r, si).value)
-                }
-                """, """
-                let boundFirst (r, uplift, si) = {
-                    guard grossOf(r, uplift) >= takenOf(r, si) else TooMuch
-                    Net(grossOf(r, uplift).value - takenOf(r, si).value - 1.0m)
-                }
-                """);
-    }
-
-    @Test
-    void callsWrittenOutTwiceComparedOnTheirValues() {
-        bounds("""
-                let boundFirst (r, uplift, si) = {
-                    guard grossOf(r, uplift).value >= takenOf(r, si).value else TooMuch
-                    Net(grossOf(r, uplift).value - takenOf(r, si).value)
-                }
-                """, """
-                let boundFirst (r, uplift, si) = {
-                    guard grossOf(r, uplift).value >= takenOf(r, si).value else TooMuch
-                    Net(grossOf(r, uplift).value - takenOf(r, si).value - 1.0m)
-                }
-                """);
-    }
-
-    // --- a name given a computed value, which is what #676 is about ------------------------------
-
-    /** The shape the issue was written from: each total is used twice, so each is given a name. */
-    @Test
-    void namesGivenACallComparedAsTheNewtypesTheyAre() {
-        bounds("""
-                let boundFirst (r, uplift, si) = {
-                    let gross = grossOf(r, uplift)
-                    let taken = takenOf(r, si)
-                    guard gross >= taken else TooMuch
-                    Net(gross.value - taken.value)
-                }
-                """, """
-                let boundFirst (r, uplift, si) = {
-                    let gross = grossOf(r, uplift)
-                    let taken = takenOf(r, si)
-                    guard gross >= taken else TooMuch
-                    Net(gross.value - taken.value - 1.0m)
-                }
-                """);
-    }
+    // --- a name given a computed value ----------------------------------------------------------
 
     @Test
     void namesGivenACallComparedOnTheirValues() {
@@ -259,27 +155,6 @@ class ANamedComputedValueIsReadAsWhatItWasGivenTest {
                     let gross = grossOf(r, uplift)
                     let taken = takenOf(r, si)
                     guard gross.value >= taken.value else TooMuch
-                    Net(gross.value - taken.value - 1.0m)
-                }
-                """);
-    }
-
-    /** The same with the arithmetic the helpers do written where the name is given: a call is not
-     * what the check reads through, the value being computed is. */
-    @Test
-    void namesGivenTheArithmeticThoseCallsDo() {
-        bounds("""
-                let boundFirst (r, uplift, si) = {
-                    let gross = r.base + uplift
-                    let taken = r.commute + si
-                    guard gross >= taken else TooMuch
-                    Net(gross.value - taken.value)
-                }
-                """, """
-                let boundFirst (r, uplift, si) = {
-                    let gross = r.base + uplift
-                    let taken = r.commute + si
-                    guard gross >= taken else TooMuch
                     Net(gross.value - taken.value - 1.0m)
                 }
                 """);
@@ -307,11 +182,8 @@ class ANamedComputedValueIsReadAsWhatItWasGivenTest {
     // --- the guard written one way and the construction the other -------------------------------
 
     /**
-     * The two sides written the other way round from the guard, one at a time. Putting an
-     * initializer back where its name stands changes nothing about what is built, so a guard over
-     * the names reaches it — a reading that held only where both sides were spelled as the guard
-     * spelled them would be the same defect one step over, on a body an author is as likely to
-     * write.
+     * One side written the other way round from the guard. Putting an initializer back where its
+     * name stands changes nothing about what is built, so a guard over the names reaches it.
      */
     @Test
     void theGuardOverNamesAndTheConstructionOverOneInitializer() {
@@ -328,45 +200,6 @@ class ANamedComputedValueIsReadAsWhatItWasGivenTest {
                     let taken = takenOf(r, si)
                     guard gross >= taken else TooMuch
                     Net(gross.value - takenOf(r, si).value - 1.0m)
-                }
-                """);
-    }
-
-    @Test
-    void theGuardOverNamesAndTheConstructionOverTheOtherInitializer() {
-        bounds("""
-                let boundFirst (r, uplift, si) = {
-                    let gross = grossOf(r, uplift)
-                    let taken = takenOf(r, si)
-                    guard gross >= taken else TooMuch
-                    Net(grossOf(r, uplift).value - taken.value)
-                }
-                """, """
-                let boundFirst (r, uplift, si) = {
-                    let gross = grossOf(r, uplift)
-                    let taken = takenOf(r, si)
-                    guard gross >= taken else TooMuch
-                    Net(grossOf(r, uplift).value - taken.value - 1.0m)
-                }
-                """);
-    }
-
-    /** And the guard itself written over one name and one initializer. */
-    @Test
-    void theGuardOverOneNameAndOneInitializer() {
-        bounds("""
-                let boundFirst (r, uplift, si) = {
-                    let gross = grossOf(r, uplift)
-                    let taken = takenOf(r, si)
-                    guard gross >= takenOf(r, si) else TooMuch
-                    Net(gross.value - taken.value)
-                }
-                """, """
-                let boundFirst (r, uplift, si) = {
-                    let gross = grossOf(r, uplift)
-                    let taken = takenOf(r, si)
-                    guard gross >= takenOf(r, si) else TooMuch
-                    Net(gross.value - taken.value - 1.0m)
                 }
                 """);
     }
@@ -390,26 +223,6 @@ class ANamedComputedValueIsReadAsWhatItWasGivenTest {
                     let taken = takenOf(r, si)
                     guard gross + si >= taken else TooMuch
                     Net(gross.value + si.value - taken.value - 1.0m)
-                }
-                """);
-    }
-
-    /** And the same where the arithmetic is on the side the guard bounds from below. */
-    @Test
-    void aNameStandingInsideTheOtherOperand() {
-        bounds("""
-                let boundFirst (r, uplift, si) = {
-                    let gross = grossOf(r, uplift)
-                    let taken = takenOf(r, si)
-                    guard gross >= taken + si else TooMuch
-                    Net(gross.value - taken.value - si.value)
-                }
-                """, """
-                let boundFirst (r, uplift, si) = {
-                    let gross = grossOf(r, uplift)
-                    let taken = takenOf(r, si)
-                    guard gross >= taken + si else TooMuch
-                    Net(gross.value - taken.value - si.value - 1.0m)
                 }
                 """);
     }

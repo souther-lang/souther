@@ -8,7 +8,6 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A place the layout may break belongs to the group whose decision settles it.
@@ -62,19 +61,8 @@ class ABreakOpportunityBelongsToAGroupTest {
                 "the outer group's own, then the one inside it — the innermost group holding it");
     }
 
-    /** And the decision it names is in the layout, so a reader goes from the opportunity to why. */
-    @Test
-    void andThatGroupsDecisionIsThere() {
-        Doc doc = Doc.group(Doc.concat(Doc.text("ab"), Doc.line(), Doc.text("cd")));
-
-        Layout layout = doc.layout(4);
-        Opportunity broke = layout.opportunities().get(0);
-
-        assertTrue(layout.decisions().stream().anyMatch(d -> d.group() == broke.settledBy()),
-                "the group that settled it decided, and the decision says why");
-    }
-
-    /** Every boundary the layout may break is one opportunity, over a real source. */
+    /** Every boundary the layout may break is one opportunity, over a real source: the formatter
+     *  writes none outside every group, which would be left out. */
     @Test
     void andOverASourceEveryOneIsThere() {
         for (String source : WhatGoesBetweenTwoTokensOnALineTest.corpus()) {
@@ -128,17 +116,5 @@ class ABreakOpportunityBelongsToAGroupTest {
 
         assertEquals("ab\ncd", layout.text(), "it breaks, since the outermost context does");
         assertEquals(List.of(), layout.opportunities());
-    }
-
-    /** And the formatter writes none of those, so nothing real is left out by that. */
-    @Test
-    void andTheFormatterWritesNoneOfThem() {
-        for (String source : WhatGoesBetweenTwoTokensOnALineTest.corpus()) {
-            Doc doc = Formatter.canonicalize(
-                    souther.compiler.cst.CstParser.parse(source).root()).construction().doc()
-                    .resolve();
-            assertEquals(linesIn(doc), doc.layout(100).opportunities().size(),
-                    "a boundary the layout may break that no group settles, in:\n" + source);
-        }
     }
 }

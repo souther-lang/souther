@@ -59,14 +59,6 @@ public final class SourceOrdered<T> {
         return written;
     }
 
-    public boolean isEmpty() {
-        return written.isEmpty();
-    }
-
-    public int size() {
-        return written.size();
-    }
-
     @Override
     public boolean equals(Object other) {
         return other instanceof SourceOrdered<?> it && written.equals(it.written);

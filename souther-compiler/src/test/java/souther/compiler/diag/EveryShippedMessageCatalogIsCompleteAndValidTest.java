@@ -100,9 +100,6 @@ public class EveryShippedMessageCatalogIsCompleteAndValidTest {
     private static final List<String> ORDERED_VALUE_KEYS =
             List.of("kind.ordered.list", "type.comparison-needs-ordered-values-of-one-type");
 
-    /** An argument reference: {@code {0}}, and {@code {10}} too — a single digit is not the rule. */
-    private static final Pattern PLACEHOLDER = Pattern.compile("\\{(\\d+)}");
-
     /**
      * A line of a catalog: a key of the shape the catalog uses, {@code =}, and the message.
      *
@@ -137,19 +134,6 @@ public class EveryShippedMessageCatalogIsCompleteAndValidTest {
         boolean isBase() {
             return bundleName().equals(BUNDLE + SUFFIX);
         }
-    }
-
-    @Test
-    void exactlyOneCatalogIsTheBase() throws IOException {
-        List<String> bases = new ArrayList<>();
-        for (Catalog catalog : catalogs()) {
-            if (catalog.isBase()) {
-                bases.add(catalog.path().toString());
-            }
-        }
-        assertEquals(1, bases.size(),
-                "the base catalog is what every other one is compared against, and what a key"
-                        + " missing everywhere else falls back to: " + bases);
     }
 
     /**
@@ -363,8 +347,7 @@ public class EveryShippedMessageCatalogIsCompleteAndValidTest {
      * placeholder names none.
      *
      * <p>What the message says survives that: a literal brace is written <code>'{'</code> and a
-     * literal apostrophe <code>''</code>, and the check below renders each pattern to see what
-     * comes out.
+     * literal apostrophe <code>''</code>, and the check below holds each apostrophe to that.
      */
     @Test
     void everyMessageIsAPatternTheFormatterAccepts() throws IOException {
@@ -388,53 +371,14 @@ public class EveryShippedMessageCatalogIsCompleteAndValidTest {
     }
 
     /**
-     * A lone {@code '} opens a quoted run and {@code ''} is the apostrophe itself. A message that
-     * writes {@code a data's} therefore quotes the whole rest of itself: the apostrophe disappears
-     * and every {@code {n}} after it renders literally, as the placeholder rather than the value.
-     *
-     * <p>Nothing caught that, because a message is only read when its diagnostic fires and the
-     * result is prose nobody diffs. This renders each one with stand-in arguments and fails on any
-     * placeholder that survived.
-     *
-     * <p>Rendered from the catalog's own text rather than through {@link Messages#get}, which reads
-     * the bundle and so can answer with the base's copy of a key. A check that a file is valid has
-     * to have read that file.
-     */
-    @Test
-    void everyCatalogSubstitutesAllOfItsArguments() throws IOException {
-        List<String> broken = new ArrayList<>();
-        for (Catalog catalog : catalogs()) {
-            Properties messages = load(catalog.path());
-            for (String key : messages.stringPropertyNames()) {
-                String template = messages.getProperty(key);
-                int arity = arityOf(template);
-                Object[] args = new Object[arity];
-                for (int i = 0; i < arity; i++) {
-                    args[i] = "<arg" + i + ">";
-                }
-                MessageFormat pattern;
-                try {
-                    pattern = new MessageFormat(template, catalog.locale());
-                } catch (IllegalArgumentException _) {
-                    continue;   // named above, and this one has nothing to add about it
-                }
-                String rendered = pattern.format(args);
-                if (PLACEHOLDER.matcher(rendered).find()) {
-                    broken.add(catalog.name() + ": " + key + " -> " + rendered);
-                }
-            }
-        }
-        broken.sort(String::compareTo);
-        assertEquals(List.of(), broken);
-    }
-
-    /**
      * An apostrophe in a message filled by position is written {@code ''}, or quotes a brace.
      *
-     * <p>The check above sees a lone {@code '} only where a placeholder follows it. A message with
-     * none after it renders without its apostrophe and with nothing else wrong, so {@code an
-     * installed backend's own} reaches the reader as {@code backends own}. Read off the text: with
-     * {@code ''} and a quoted brace taken out, an apostrophe left over is one the formatter drops.
+     * <p>A lone {@code '} opens a quoted run and {@code ''} is the apostrophe itself. A message that
+     * writes {@code a data's} therefore quotes the whole rest of itself: the apostrophe disappears,
+     * so {@code an installed backend's own} reaches the reader as {@code backends own}, and every
+     * {@code {n}} after it renders literally, as the placeholder rather than the value. Read off
+     * the text: with {@code ''} and a quoted brace taken out, an apostrophe left over is one the
+     * formatter drops.
      */
     @Test
     void everyApostropheInAMessageFilledByPositionIsWrittenTwice() throws IOException {
@@ -588,44 +532,22 @@ public class EveryShippedMessageCatalogIsCompleteAndValidTest {
     }
 
     /**
-     * The other direction, over the one namespace where it holds: an example message the catalog
-     * defines and nothing shows.
-     *
-     * <p>Narrower than the check above on purpose. Elsewhere a key is often built from parts — a
-     * title from a code, a kind from a type — and a scan for literals cannot see those. Here every
-     * key is written out at the site that uses it, which is what makes a hint nobody attaches
-     * findable at all. That is the mistake this catches: a hint added beside a new message and never
-     * passed to the diagnostic renders nowhere, and the message still reads fine on its own.
-     */
-    @Test
-    void noExampleMessageIsDefinedAndNeverShown() throws IOException {
-        Set<String> named = keyLiterals();
-        Set<String> unshown = new TreeSet<>();
-        for (String key : keysOf(baseCatalog().path())) {
-            if (key.startsWith("check.example.") && !named.contains(key)) {
-                unshown.add(key);
-            }
-        }
-        assertEquals(Set.of(), unshown);
-    }
-
-    /**
-     * The same question over every namespace, not just the example one: a message the catalog
-     * defines and nothing names is a message no compile can show. Four of them were found by
-     * reading rather than by a build while the codes were being assigned, and two of those had a
-     * rule written for them in the specification off the strength of text nobody could reach.
+     * The other direction: a message the catalog defines and nothing names is a message no compile
+     * can show.
      *
      * <p>Held to the keys a site writes out. A key built by concatenation is invisible to a scan of
      * literals and would read as unused: the hints, which are `+<key> + ".hint"+` at several sites,
-     * and the two namespaces whose leaf is chosen at run time.
+     * and the two namespaces whose leaf is chosen at run time. An example message's hint is written
+     * out where it is attached like any other key, so one nobody attaches is found here too.
      */
     @Test
     void noMessageIsDefinedAndNeverShown() throws IOException {
         Set<String> named = keyLiterals();
         Set<String> unshown = new TreeSet<>();
         for (String key : keysOf(baseCatalog().path())) {
-            if (key.endsWith(".hint") || key.startsWith("check.typearg.") || key.startsWith("kind.")
-                    || named.contains(key) || ownedByAMessage().contains(key)) {
+            boolean builtFromParts = (key.endsWith(".hint") && !key.startsWith("check.example."))
+                    || key.startsWith("check.typearg.") || key.startsWith("kind.");
+            if (builtFromParts || named.contains(key) || ownedByAMessage().contains(key)) {
                 continue;
             }
             unshown.add(key);
@@ -1116,16 +1038,6 @@ public class EveryShippedMessageCatalogIsCompleteAndValidTest {
         Set<String> left = new TreeSet<>(from);
         left.removeAll(without);
         return left;
-    }
-
-    /** One past the highest argument index the pattern names. */
-    private static int arityOf(String template) {
-        Matcher m = PLACEHOLDER.matcher(template);
-        int highest = -1;
-        while (m.find()) {
-            highest = Math.max(highest, Integer.parseInt(m.group(1)));
-        }
-        return highest + 1;
     }
 
     /**

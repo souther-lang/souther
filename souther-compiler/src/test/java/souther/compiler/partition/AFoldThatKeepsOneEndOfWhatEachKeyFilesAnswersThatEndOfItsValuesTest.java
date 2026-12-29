@@ -422,8 +422,8 @@ class AFoldThatKeepsOneEndOfWhatEachKeyFilesAnswersThatEndOfItsValuesTest {
      */
     @Test
     void theEndOfAShiftedPlaceIsReadAcrossAndItsLineIsMovedByTheShift() {
-        String plain = report(measured(FILTERED.formatted("p.days", ">=")));
-        String shifted = report(measured(FILTERED.formatted("p.days + 1", ">=")));
+        String plain = report(read(FILTERED.formatted("p.days", ">=")));
+        String shifted = report(read(FILTERED.formatted("p.days + 1", ">=")));
         assertEquals(List.of(), unreadAnywhere(plain), plain);
         // The line of the plain end is on the threshold being the end (the ON point) and one above
         // it (the OFF point): the shifted end is one more, so its line is one lower.
@@ -481,7 +481,7 @@ class AFoldThatKeepsOneEndOfWhatEachKeyFilesAnswersThatEndOfItsValuesTest {
         Map<String, List<String>> read = new TreeMap<>();
         for (String key : expected.keySet()) {
             String[] how = key.split("\\|");
-            read.put(key, formsRead(report(measured(BESIDE.formatted(how[1], how[0])))));
+            read.put(key, formsRead(report(read(BESIDE.formatted(how[1], how[0])))));
         }
         assertEquals(new TreeMap<>(expected), read);
     }
@@ -548,9 +548,9 @@ class AFoldThatKeepsOneEndOfWhatEachKeyFilesAnswersThatEndOfItsValuesTest {
      */
     @Test
     void theEndOfAMultipleIsNotShownReachedWhereWorkingOutTheMultipleCanStopARun() {
-        assertEquals(List.of(), unreadAnywhere(report(measured(UNBOUNDED.formatted("p.days")))));
+        assertEquals(List.of(), unreadAnywhere(report(read(UNBOUNDED.formatted("p.days")))));
         for (String since : List.of("p.days + 1", "p.days - 1", "2 * p.days", "0 - p.days")) {
-            String report = report(measured(UNBOUNDED.formatted(since)));
+            String report = report(read(UNBOUNDED.formatted(since)));
             assertFalse(unreadAnywhere(report).isEmpty(), since + "\n" + report);
         }
     }
@@ -562,7 +562,7 @@ class AFoldThatKeepsOneEndOfWhatEachKeyFilesAnswersThatEndOfItsValuesTest {
      */
     @Test
     void theLeastOfWhatIsTakenAwayFromANumberIsTheGreatestOfThePlace() {
-        Compilation compilation = measured(
+        Compilation compilation = read(
                 FILTERED.formatted("Date.daysBetween(p.on, today)", ">="));
         assertEquals(List.of(), unreadAnywhere(report(compilation)), report(compilation));
         assertEquals(List.of("greatest(touches[*].on by account)"), endsOf(compilation),
@@ -575,7 +575,7 @@ class AFoldThatKeepsOneEndOfWhatEachKeyFilesAnswersThatEndOfItsValuesTest {
      */
     @Test
     void aMultipleOfAPlaceLeavesTheValuesBetweenItsMultiplesUnreached() {
-        String equal = report(measured(FILTERED.formatted("2 * p.days", "==")));
+        String equal = report(read(FILTERED.formatted("2 * p.days", "==")));
         assertTrue(equal.contains("2 * least(touches[*].days by account)"), equal);
         assertFalse(unreadAbout("staleAfter", equal).isEmpty(), equal);
     }
@@ -609,18 +609,18 @@ class AFoldThatKeepsOneEndOfWhatEachKeyFilesAnswersThatEndOfItsValuesTest {
     void theEndOfAKeyIsShownEveryValueOnlyWhereOneTouchAloneIsARow() {
         String bounded = "invariant days >= 0 && days <= 100";
         String two = "invariant List.length(touches) >= 2";
-        String alone = report(measured(ALONE_IN_A_LIST.formatted(bounded, "", "quote.touches")));
+        String alone = report(read(ALONE_IN_A_LIST.formatted(bounded, "", "quote.touches")));
         assertEquals(List.of(), unreadAnywhere(alone), alone);
-        String unboundedAlone = report(measured(ALONE_IN_A_LIST.formatted("", "",
+        String unboundedAlone = report(read(ALONE_IN_A_LIST.formatted("", "",
                 "quote.touches")));
         assertEquals(List.of(), unreadAnywhere(unboundedAlone), unboundedAlone);
-        assertFalse(unreadAnywhere(report(measured(ALONE_IN_A_LIST.formatted(bounded, two,
+        assertFalse(unreadAnywhere(report(read(ALONE_IN_A_LIST.formatted(bounded, two,
                 "quote.touches")))).isEmpty());
-        assertFalse(unreadAnywhere(report(measured(ALONE_IN_A_LIST.formatted("", two,
+        assertFalse(unreadAnywhere(report(read(ALONE_IN_A_LIST.formatted("", two,
                 "quote.touches")))).isEmpty());
-        assertFalse(unreadAnywhere(report(measured(ALONE_IN_A_LIST.formatted(bounded, "",
+        assertFalse(unreadAnywhere(report(read(ALONE_IN_A_LIST.formatted(bounded, "",
                 "List.filter(p -> p.days > 3, quote.touches)")))).isEmpty());
-        assertFalse(unreadAnywhere(report(measured(ALONE_IN_A_LIST.formatted("", "",
+        assertFalse(unreadAnywhere(report(read(ALONE_IN_A_LIST.formatted("", "",
                 "List.filter(p -> p.days > 3, quote.touches)")))).isEmpty());
     }
 
@@ -657,9 +657,9 @@ class AFoldThatKeepsOneEndOfWhatEachKeyFilesAnswersThatEndOfItsValuesTest {
      */
     @Test
     void theEndOfANumberChosenByCaseIsShownEveryValueOnlyWhereTheCasesHoldTheSameRun() {
-        String alike = report(measured(BY_CASE.formatted("", "")));
+        String alike = report(read(BY_CASE.formatted("", "")));
         assertEquals(List.of(), unreadAnywhere(alike), alike);
-        String apart = report(measured(BY_CASE.formatted("invariant a >= 0", "")));
+        String apart = report(read(BY_CASE.formatted("invariant a >= 0", "")));
         assertFalse(unreadAnywhere(apart).isEmpty(), apart);
     }
 

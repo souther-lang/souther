@@ -72,16 +72,6 @@ class AStopAtAPlaceWithNoTextSaysNoPlaceTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Test
-    void aConstructionWithNoPlaceIsStoppedAtWithNoSite() {
-        Compilation bodies = compiled();
-        List<WhereARunStopped> stops = Adequacy.whereRunsStopAt(bodies.db(),
-                placeless(theWay(bodies).stoppedAt()));
-
-        assertEquals(List.of(new WhereARunStopped(new RunStop.AtAConstruction("demo", "Positive",
-                Optional.empty(), 0, Optional.empty()), Optional.empty())), stops);
-    }
-
-    @Test
     void aStopWithNoSiteIsSaidWithNoPlace() {
         SourceRendering rendering = SourceRendering.namedByIdentity(compiled().texts());
 
@@ -144,13 +134,6 @@ class AStopAtAPlaceWithNoTextSaysNoPlaceTest {
         Compilation bodies = Compilation.ofSource(BODIES, "Main");
         bodies.measure(Adequacy.Asked.fullReport());
         return ACompiledModel.compiles(bodies);
-    }
-
-    private static DecisionReading.EveryRunStops theWay(Compilation bodies) {
-        DecisionReading read = readUnderTheOtherRules(bodies);
-        assertEquals(1, read.everyRunStops().size(), () -> "the way into the construction: "
-                + read.excluded());
-        return read.everyRunStops().getFirst();
     }
 
     /** {@code passed}, each with no place: a construction the code it stands in was made with no

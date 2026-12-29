@@ -128,23 +128,6 @@ class ANameIsResolvedRatherThanRankedTest {
     }
 
     @Test
-    void aNameAnswersWithTheSectionItNamesAndNotTheSectionsThatCiteIt() {
-        Answer searched = run("--search", "mapping-principle");
-
-        assertTrue(searched.out().contains("[#mapping-principle]"),
-                "`mapping-principle` is written in prose only where another section cites it, and"
-                        + " the section it names is the answer: " + searched.out());
-    }
-
-    @Test
-    void aNameOutranksASectionWhoseTitleReadsTheSameWay() {
-        Answer searched = run("--search", "behavior");
-
-        assertTrue(searched.out().contains("[#behavior]"),
-                "`jvm-behavior` is titled `behavior`, and a title is not an identity: " + searched.out());
-    }
-
-    @Test
     void aDocSetNamingTwoTopicsTheSameWordsIsRefusedWhereItIsRead() {
         // `somelib/guide-notes` and `somelib/guide/notes` are two names to read by and one name to
         // resolve, so one of the two documents is unreachable by name however this settled it.

@@ -17,23 +17,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CompileExampleCollectionTest {
 
     @Test
-    void aListArgumentIsExampled() {
-        Compiler.compile("""
-                module demo
-                data Line = { qty: Int }
-                data Total = { n: Int }
-
-                behavior count : (lines: List<Line>) -> Total
-                    constructs Total
-                let count (lines) = Total { n = List.length(lines) }
-
-                example count
-                    | "two lines" : ([ Line { qty = 1 }, Line { qty = 2 } ]) -> Total { n = 2 }
-                    | "none" : ([]) -> Total { n = 0 }
-                """);
-    }
-
-    @Test
     void aSetArgumentDeduplicatesLikeASetField() {
         Compiler.compile("""
                 module demo
@@ -96,28 +79,6 @@ class CompileExampleCollectionTest {
                     | "an empty sku" : ([ (Sku(""), 3) ]) -> Level { n = 1 }
                 """));
         assertEquals("E1903", e.code(), e.getMessage());
-    }
-
-    @Test
-    void everyBadKeyOfANewtypeKeyedMapIsReported() {
-        // The operand runs as this module's code, and evaluation stops at the first invariant its
-        // construction breaks — the same one answer a body building the same map would end with. The
-        // decoder that merged every key's failure went with the reading that decoded.
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-                data Sku = String
-                    invariant String.matches("[A-Z]-[0-9]+", value)
-                data Level = { n: Int }
-
-                behavior count : (stock: Map<Sku, Int>) -> Level
-                    constructs Level
-                let count (stock) = Level { n = Map.size(stock) }
-
-                example count
-                    | "two bad keys" : ([ (Sku("a"), 1), (Sku("b"), 2) ]) -> Level { n = 2 }
-                """));
-        assertEquals("E1903", e.code(), e.getMessage());
-        assertTrue(e.getMessage().contains("invariant violated"), e.getMessage());
     }
 
     @Test

@@ -65,19 +65,6 @@ class AnObservedValueIsReadByWhatIsReadableAndNotByWhatItCarriesTest {
             behavior readArticles : (ns: List<Entry>) -> Page
             """;
 
-    /** The same model with the amount on the element, which is the shape that always worked. */
-    private static final String ON_THE_ELEMENT = """
-            module g
-
-            data Method = { amount: Int, cardNumber: String }
-
-            data Entry = { method: Method, settled: Bool }
-
-            data Page = { count: Int }
-
-            behavior readArticles : (ns: List<Entry>) -> Page
-            """;
-
     private static final ReadingPolicy POLICY = new ReadingPolicy(64, 12,
             souther.compiler.values.AsACompilationAllows.admittedValues(),
             souther.compiler.values.AsACompilationAllows.whatARuleLeaves());
@@ -141,58 +128,7 @@ class AnObservedValueIsReadByWhatIsReadableAndNotByWhatItCarriesTest {
     }
 
     /**
-     * The two models come back with the same values, each having answered with the row's own first.
-     *
-     * <p>Which is the whole of what the sum was supposed not to change: a total read through a name
-     * the cases share is the same run of numbers as one read off the element, and every question
-     * about the line follows from the run.
-     *
-     * <p><b>Each held to the number in the row before they are put beside each other.</b> Two walks
-     * that both came back with nothing are equal, so a comparison alone would go on passing over the
-     * defect this is about — the model with the amount on the element is the shape that always
-     * worked and is not the answer either of them is checked against.
-     */
-    @Test
-    void aSpreadNameReadsLikeOneDeclaredOnTheElement() {
-        List<ObservedValue> written = List.of(new ObservedValue.Integer(6));
-
-        assertEquals(written, stood(SPREAD, List.of(card(6)), amount()),
-                "the run holds the number the row wrote at the name the cases spread");
-        assertEquals(written, stood(ON_THE_ELEMENT, List.of(onTheElement(6)), amount()),
-                "and the same number where the element declares it");
-        assertEquals(stood(ON_THE_ELEMENT, List.of(onTheElement(6)), amount()),
-                stood(SPREAD, List.of(card(6)), amount()),
-                "the cases spreading the name change nothing about what a run of it holds");
-    }
-
-    /**
-     * The steps that are not a field admit what they admit here, said apart from the written walk.
-     *
-     * <p>An element and a narrowing come to the same type under either relation today, and the two
-     * walks answer them separately so that they may stop. Pinned here and in
-     * {@link WhatIsReadableAndWhatIsBuiltAgreeAtARecordAndPartAtASumTest} rather than compared, for
-     * the reason the four questions about a shape are: two answers held against each other are one
-     * answer wearing two names, and the day somebody means to move one of them, what the other says
-     * has to fail on its own.
-     *
-     * <p>An element of a list, a narrowing to the case the row wrote, and a narrowing to the other
-     * one. The last is the step being taken and finding nothing, which is what tells the pair apart
-     * from a step that cannot be taken at all.
-     */
-    @Test
-    void whatTheStepsBesideAFieldAdmitIsSaidHere() {
-        assertEquals(List.of(new ObservedValue.Integer(6), new ObservedValue.Integer(7)),
-                stood(SPREAD, aCardAndACash(), amount()),
-                "an element of the list is every element the row wrote");
-        assertEquals(List.of(new ObservedValue.Text("x")),
-                stood(SPREAD, aCardAndACash(), cardNumberAsACard()),
-                "and a narrowing keeps what the row wrote as that case");
-        assertEquals(List.of(), stood(SPREAD, List.of(cash(7)), cardNumberAsACard()),
-                "and drops what it wrote as another, which is a step taken");
-    }
-
-    /**
-     * And the element of a map is every value the row wrote, in the order it wrote them.
+     * The element of a map is every value the row wrote, in the order it wrote them.
      *
      * <p>The values and not the keys, which is the element a walk over a map is handed. A key the
      * row wrote is a value of another type standing beside each of them, so reading one here would
@@ -308,12 +244,6 @@ class AnObservedValueIsReadByWhatIsReadableAndNotByWhatItCarriesTest {
         return new ObservedValue.Constructed(sym("Cash"),
                 Map.of("amount", new ObservedValue.Integer(amount),
                         "note", new ObservedValue.Text("y")));
-    }
-
-    private static ObservedValue onTheElement(int amount) {
-        return new ObservedValue.Constructed(sym("Method"),
-                Map.of("amount", new ObservedValue.Integer(amount),
-                        "cardNumber", new ObservedValue.Text("x")));
     }
 
     private static Type named(String data) {

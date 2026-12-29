@@ -8,11 +8,13 @@ import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
 import souther.compiler.report.AdequacyReport;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -46,18 +48,55 @@ class AWalkAddingDecimalsCompletesStepByStepTest {
     }
 
     private static String report(String helpers, String inputs, String body) {
+        return reportOf(helpers + "\n" + behavior("m", inputs, body));
+    }
+
+    private static String behavior(String name, String inputs, String body) {
+        return """
+                behavior %s : (%s) -> Bool
+                let %s (%s) = %s
+                """.formatted(name, inputs, name,
+                inputs.replaceAll(": (Map<[^>]*>|List<[^>]*>|[A-Za-z<>]+)", ""), body);
+    }
+
+    private static String reportOf(String definitions) {
         Compilation compilation = Compilation.ofSource("""
                 module w1
                 %s
-                %s
-                behavior m : (%s) -> Bool
-                let m (%s) = %s
-                """.formatted(DECLARATIONS, helpers, inputs,
-                inputs.replaceAll(": (Map<[^>]*>|List<[^>]*>|[A-Za-z<>]+)", ""), body), "Main");
+                %s""".formatted(DECLARATIONS, definitions), "Main");
         compilation.measure(Adequacy.Asked.reportOnly(Adequacy.Level.WITNESS));
         ACompiledModel.compiles(compilation);
         return AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
+    }
+
+    /** A comparison over {@code inputs}, and the places the report says it relates. */
+    private record Comparison(String inputs, String body, Set<String> related) { }
+
+    /** Every one of {@code comparisons}, each a behavior of its own in one module, is said to relate
+     *  the places it names, in what the report says of that behavior. */
+    private static void assertEachRelates(List<Comparison> comparisons) {
+        StringBuilder behaviors = new StringBuilder();
+        for (int at = 0; at < comparisons.size(); at++) {
+            Comparison each = comparisons.get(at);
+            behaviors.append(behavior("m" + at, each.inputs(), each.body()));
+        }
+        String report = reportOf(behaviors.toString());
+        for (int at = 0; at < comparisons.size(); at++) {
+            Comparison each = comparisons.get(at);
+            String said = saidOf("m" + at, report);
+            assertEquals(each.related(), related(said), () -> each.body() + said);
+        }
+    }
+
+    /** What {@code report} says under the heading of {@code behavior}: the lines after it that
+     *  are further in than it is. */
+    private static String saidOf(String behavior, String report) {
+        String heading = "  " + behavior + " ";
+        List<String> from = report.lines().dropWhile(line -> !line.startsWith(heading)).toList();
+        assertFalse(from.isEmpty(), () -> "nothing is said of " + behavior + ": " + report);
+        return from.stream().skip(1).takeWhile(line -> line.startsWith("    "))
+                .collect(Collectors.joining("\n"));
     }
 
     /** The places the report says the comparison relates rather than divides. */
@@ -165,6 +204,7 @@ class AWalkAddingDecimalsCompletesStepByStepTest {
     @Test
     void anElementsPartOfSeveralFieldsIsTheSameWalk() {
         String inputs = "lines: List<Line>, c: Amount";
+        List<Comparison> comparisons = new ArrayList<>();
         for (String[] each : List.of(
                 new String[] {"List.sum({1·price + 1·qty + 0 | lines[*]})",
                         "List.sum(List.map(l -> Decimal.add(l.price.value, l.qty.value), lines))"},
@@ -182,8 +222,8 @@ class AWalkAddingDecimalsCompletesStepByStepTest {
                 new String[] {"List.sum({1·price + 1·qty + 0 | lines[*]})",
                         "List.fold((acc, l) -> Decimal.add(Decimal.add(acc, l.price.value),"
                                 + " l.qty.value), 0.0m, lines)"})) {
-            String report = report(inputs, "Decimal.compare(%s, c.value) <= 0".formatted(each[1]));
-            assertEquals(Set.of(each[0], "c"), related(report), () -> each[1] + report);
+            comparisons.add(new Comparison(inputs,
+                    "Decimal.compare(%s, c.value) <= 0".formatted(each[1]), Set.of(each[0], "c")));
         }
         // Over decimals of either sign, one element with price at one comes to qty + 1, which
         // takes every value qty is moved by one.
@@ -192,49 +232,44 @@ class AWalkAddingDecimalsCompletesStepByStepTest {
                 "List.fold((acc, l) -> acc + (l.price * l.qty + l.price), 0.0m, free)",
                 "List.sum(List.map(l -> l.price * l.qty + l.price, free))",
                 "List.sum(List.map(l -> l.price * l.qty * 2.0m + l.price * 2.0m, free))")) {
-            String report = report("free: List<Free>, c: Decimal",
-                    "Decimal.compare(%s, c) <= 0".formatted(total));
-            assertEquals(Set.of(mixed, "c"), related(report), () -> total + report);
+            comparisons.add(new Comparison("free: List<Free>, c: Decimal",
+                    "Decimal.compare(%s, c) <= 0".formatted(total), Set.of(mixed, "c")));
         }
         // A number written out beside the field moves what one element comes to by it, whether it
         // is a whole number or not; the total is the one of the field at the weight one, however
         // the field's weight and the number were written beside each other.
         for (String part : List.of("Decimal.add(l.price, 2.0m)", "Decimal.add(l.price, 1.5m)",
                 "Decimal.add(Decimal.multiply(l.price, 2.0m), 3.0m)")) {
-            String moved = report("free: List<Free>, c: Decimal", """
-                    Decimal.compare(List.sum(List.map(l -> %s, free)), c) <= 0"""
-                    .formatted(part));
             String named = part.endsWith("2.0m)") ? "List.sum({1·price + 2 | free[*]})"
                     : "List.sum({1·price + 1.5 | free[*]})";
-            assertEquals(Set.of(named, "c"), related(moved), () -> part + moved);
+            comparisons.add(new Comparison("free: List<Free>, c: Decimal", """
+                    Decimal.compare(List.sum(List.map(l -> %s, free)), c) <= 0"""
+                    .formatted(part), Set.of(named, "c")));
         }
         // At nought or more, price + 1.0 is one or more, and what lies between it and nought is
         // reached by no list: no row is built there and nothing is said of it. Nothing stops a
         // row of the rest, so the total is read as the sum of the field and the one is.
-        String pastOne = report(inputs, """
+        comparisons.add(new Comparison(inputs, """
                 Decimal.compare(List.sum(List.map(l -> Decimal.add(l.price.value, 1.0m), lines)),
-                                c.value) <= 0""");
-        assertEquals(Set.of("List.sum({1·price + 1 | lines[*]})"), related(pastOne), pastOne);
+                                c.value) <= 0""", Set.of("List.sum({1·price + 1 | lines[*]})")));
         // And of a total of products beside a field: what no row is built at is said of by
         // nothing, and the rest is the sum as it is written.
-        String fromOne = report(inputs, """
+        comparisons.add(new Comparison(inputs, """
                 Decimal.compare(List.sum(List.map(l -> l.price.value * l.qty.value
-                                                       + l.price.value, lines)), c.value) <= 0""");
-        assertEquals(Set.of("List.sum({1·price + 1·price·qty + 0 | lines[*]})"),
-                related(fromOne), fromOne);
-        String named = report(inputs, """
+                                                       + l.price.value, lines)), c.value) <= 0""",
+                Set.of("List.sum({1·price + 1·price·qty + 0 | lines[*]})")));
+        comparisons.add(new Comparison(inputs, """
                 Decimal.compare(List.sum(List.map(l -> {
                         let d = Decimal.subtract(l.price.value, l.qty.value)
                         d
-                    }, lines)), c.value) <= 0""");
-        assertEquals(Set.of("List.sum({1·price + -1·qty + 0 | lines[*]})", "c"), related(named),
-                named);
-        String notHanded = report(inputs + ", k: Int", """
+                    }, lines)), c.value) <= 0""",
+                Set.of("List.sum({1·price + -1·qty + 0 | lines[*]})", "c")));
+        comparisons.add(new Comparison(inputs + ", k: Int", """
                 Decimal.compare(List.sum(List.map(l -> {
                         let unused = k + 1
                         Decimal.subtract(l.price.value, l.qty.value)
-                    }, lines)), c.value) <= 0""");
-        assertEquals(Set.of(), related(notHanded), notHanded);
+                    }, lines)), c.value) <= 0""", Set.of()));
+        assertEachRelates(comparisons);
     }
 
     /**

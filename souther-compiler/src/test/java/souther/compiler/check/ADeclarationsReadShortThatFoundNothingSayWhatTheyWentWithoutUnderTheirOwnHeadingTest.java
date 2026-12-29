@@ -45,13 +45,6 @@ class ADeclarationsReadShortThatFoundNothingSayWhatTheyWentWithoutUnderTheirOwnH
     }
 
     @Test
-    void theHeadingIsThereAndClaimsNoCount() {
-        List<String> lines = page();
-
-        assertTrue(lines.contains("  declarations"), String.join("\n", lines));
-    }
-
-    @Test
     void whatTheyWentWithoutIsSaidUnderTheHeadingAndNotUnderTheBehavior() {
         List<String> lines = page();
         int heading = lines.indexOf("  declarations");

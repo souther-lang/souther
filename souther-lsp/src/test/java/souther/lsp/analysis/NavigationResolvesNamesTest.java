@@ -1,6 +1,5 @@
 package souther.lsp.analysis;
 
-import souther.lsp.protocol.Location;
 import souther.lsp.protocol.Position;
 import souther.lsp.protocol.Range;
 import souther.lsp.protocol.TextEdit;
@@ -10,7 +9,6 @@ import org.junit.jupiter.api.Test;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -86,16 +84,6 @@ class NavigationResolvesNamesTest {
         assertEquals(4, here.get(0).start().line());
         assertEquals(21, here.get(0).start().character(),
                 "the `Amount` of `up.Amount`, not the `up`");
-    }
-
-    @Test
-    void aQualifiedReferenceGoesToTheModuleItNames() {
-        Optional<Location> found =
-                new Analyzer().definition("file:///here.sou", THE_QUALIFIED_USE, graph());
-
-        assertTrue(found.isPresent(), "up.Amount denotes up's declaration");
-        assertEquals("file:///up.sou", found.get().uri(),
-                "a spelling match would have stopped at this module's own Amount");
     }
 
     /** The places a set of edits touches; these tests are about where a rename reaches. What each

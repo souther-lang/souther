@@ -24,11 +24,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Every binding an expansion writes belongs to that expansion.
  *
- * <p>Expanding a call writes several bindings: one per argument, one for a lambda given to a function
- * parameter, and one for every binding copied out of the callee's body. They are one call's, and a reader that has to answer something about the call — which
- * signature they came from, what one variable of it stands for — can only do that if it can tell
- * which of them are the same call's. Owning them is what says so; before this, only the copied body's
- * were owned by the expansion and the rest belonged to the pass.
+ * <p>Expanding a call writes several bindings: one per argument, one for a lambda given to a
+ * function parameter, and one for every binding copied out of the callee's body. They are one
+ * call's, and a reader that has to answer something about the call — which signature they came
+ * from, what one variable of it stands for — can only do that if it can tell which of them are the
+ * same call's. Owning them is what says so.
  */
 class AnExpansionOwnsWhatItWritesTest {
 
@@ -99,23 +99,6 @@ class AnExpansionOwnsWhatItWritesTest {
             assertTrue(b.id().owner() instanceof BindingOwner.Expansion,
                     "`" + b.name() + "` belongs to " + b.id().owner());
         }
-    }
-
-    @Test
-    void twoCallsOfOneHelperAreTwoExpansions() {
-        Hir.Expr body = expanded("""
-                let twice (n: Int) = n * 2
-                let go (m: Int) = twice(m) + twice(m + 1)""", "go");
-        assertEquals(2, expansionsOf(binders(body)).size(), "two calls, two expansions");
-    }
-
-    @Test
-    void anExpansionInsideAnExpansionIsAnotherExpansion() {
-        Hir.Expr body = expanded("""
-                let inner (n: Int) = n * 2
-                let outer (n: Int) = inner(n) + 1
-                let go (m: Int) = outer(m)""", "go");
-        assertEquals(2, expansionsOf(binders(body)).size(), "the inner call is its own expansion");
     }
 
     /**

@@ -38,7 +38,7 @@ class AContainerAskedForAWrittenMemberDrawsTheLineAComparisonWithItDrawsTest {
 
     private static final Map<String, Compilation> MEASURED = new ConcurrentHashMap<>();
 
-    private static final String MODEL = """
+    private static final String DATA = """
             module probe
             data Group = { tags: List<String>, n: Int, nums: List<Int> }
             data Line = { code: String, rates: Map<String, Int>, rates2: Map<String, Int>,
@@ -47,6 +47,10 @@ class AContainerAskedForAWrittenMemberDrawsTheLineAComparisonWithItDrawsTest {
                           other: List<String>, groups: List<Group>, s: String, i: Int,
                           times: List<Time>, instants: List<Instant>, ats: List<DateTime>,
                           emo: List<String>, dated: Map<Date, Int>, byTime: Map<Time, Int> }
+            """;
+
+    /** Behaviors asked where the points of their lines have rows. */
+    private static final String SEARCHED = DATA + """
 
             behavior nested : (l: Line) -> Bool
             let nested (l) = List.any(g -> g.n > 3 && List.contains("K", g.tags), l.groups)
@@ -63,7 +67,6 @@ class AContainerAskedForAWrittenMemberDrawsTheLineAComparisonWithItDrawsTest {
             behavior nestedAny : (l: Line) -> Bool
             let nestedAny (l) =
                 List.any(g -> g.n > 3 && List.any(t -> t == "K", g.tags), l.groups)
-
             behavior exactlyOne : (l: Line) -> Bool
             let exactlyOne (l) =
                 List.length(List.filter(b -> b,
@@ -72,7 +75,6 @@ class AContainerAskedForAWrittenMemberDrawsTheLineAComparisonWithItDrawsTest {
             let exactlyOneAny (l) =
                 List.length(List.filter(b -> b,
                     [List.any(t -> t == "K", l.tags), List.any(t -> t == "L", l.tags)])) == 1
-
             behavior combined : (l: Line) -> Int
             let combined (l) = if (List.contains("K", l.tags) && l.n > 3) == true then 1 else 0
             behavior combinedAny : (l: Line) -> Int
@@ -94,18 +96,14 @@ class AContainerAskedForAWrittenMemberDrawsTheLineAComparisonWithItDrawsTest {
             let hasEmoji (l) = List.contains("😀", l.emo)
             behavior anyEmoji : (l: Line) -> Bool
             let anyEmoji (l) = List.any(e -> e == "😀", l.emo)
-
             behavior ofWrittenList : (l: Line) -> Bool
             let ofWrittenList (l) = List.contains(l.s, ["A", "B"])
             behavior ofWrittenListAny : (l: Line) -> Bool
             let ofWrittenListAny (l) = List.any(e -> e == l.s, ["A", "B"])
-            behavior ofWrittenSet : (l: Line) -> Bool
-            let ofWrittenSet (l) = Set.contains(l.s, Set.fromList(["A", "B"]))
             behavior ofWrittenInts : (l: Line) -> Bool
             let ofWrittenInts (l) = List.contains(l.i, [10, 20, 30])
             behavior ofWrittenIntsAny : (l: Line) -> Bool
             let ofWrittenIntsAny (l) = List.any(e -> e == l.i, [10, 20, 30])
-
             behavior mapped : (l: Line) -> List<Bool>
             let mapped (l) = List.map(k -> List.contains(k, l.tags), ["K", "L"])
             behavior mappedAny : (l: Line) -> List<Bool>
@@ -114,9 +112,6 @@ class AContainerAskedForAWrittenMemberDrawsTheLineAComparisonWithItDrawsTest {
             let mixed (l) = List.map(xs -> List.contains(l.s, xs), [[], ["K"]])
             behavior mixedAny : (l: Line) -> List<Bool>
             let mixedAny (l) = List.map(xs -> List.any(e -> e == l.s, xs), [[], ["K"]])
-
-            behavior any : (l: Line) -> Bool
-            let any (l) = List.any(t -> t == "K", l.tags)
             behavior listed : (l: Line) -> Bool
             let listed (l) = List.contains("K", l.tags)
             behavior setted : (l: Line) -> Bool
@@ -131,8 +126,6 @@ class AContainerAskedForAWrittenMemberDrawsTheLineAComparisonWithItDrawsTest {
             let anyDay (l) = List.any(d -> d == Date("2026-01-05"), l.days)
             behavior hasDay : (l: Line) -> Bool
             let hasDay (l) = List.contains(Date("2026-01-05"), l.days)
-            behavior another : (l: Line) -> Bool
-            let another (l) = Map.containsKey(l.code, l.rates)
             behavior listedKeys : (l: Line) -> Bool
             let listedKeys (l) = List.contains("USD", Map.keys(l.rates))
             behavior listedValues : (l: Line) -> Bool
@@ -143,13 +136,47 @@ class AContainerAskedForAWrittenMemberDrawsTheLineAComparisonWithItDrawsTest {
             let anyValue (l) = List.any(v -> v == 5, Map.values(l.rates))
             behavior anyDatedKey : (l: Line) -> Bool
             let anyDatedKey (l) = List.any(k -> k == Date("2026-01-05"), Map.keys(l.dated))
-            behavior anotherListed : (l: Line) -> Bool
-            let anotherListed (l) = List.contains(l.code, Map.keys(l.rates))
             behavior datedKey : (l: Line) -> Bool
             let datedKey (l) = Map.containsKey(Date("2026-01-05"), l.dated)
             behavior timedKey : (l: Line) -> Bool
             let timedKey (l) = Map.containsKey(Time("09:00"), l.byTime)
+            behavior keysOfKept : (l: Line) -> Bool
+            let keysOfKept (l) =
+                List.contains("K", Map.keys(Map.filterEntries((_, v) -> v > 3, l.rates)))
+            behavior containsKeyOfKept : (l: Line) -> Bool
+            let containsKeyOfKept (l) =
+                Map.containsKey("K", Map.filterEntries((_, v) -> v > 3, l.rates))
+            behavior guarded : (l: Line) -> Int
+            let guarded (l) = if Map.containsKey("USD", l.rates) then 1 else 0
+            behavior alongside : (l: Line) -> Int
+            let alongside (l) = if List.contains("K", l.tags) && l.n > 3 then 1 else 0
+            behavior alongsideAny : (l: Line) -> Int
+            let alongsideAny (l) = if List.any(t -> t == "K", l.tags) && l.n > 3 then 1 else 0
+            behavior either : (l: Line) -> Int
+            let either (l) = if List.contains("K", l.tags) || List.contains("M", l.other) then 1 else 0
+            behavior eitherAny : (l: Line) -> Int
+            let eitherAny (l) = if List.any(t -> t == "K", l.tags) || List.any(t -> t == "M", l.other) then 1 else 0
+            behavior inEachGroup : (l: Line) -> Bool
+            let inEachGroup (l) = List.all(g -> List.contains("K", g.tags), l.groups)
+            behavior inEachGroupAny : (l: Line) -> Bool
+            let inEachGroupAny (l) = List.all(g -> List.any(t -> t == "K", g.tags), l.groups)
 
+            data Tagged = { tags: List<String> } invariant List.contains("K", tags)
+            behavior heldBesideK : (t: Tagged) -> Bool
+            let heldBesideK (t) = List.contains("L", t.tags)
+            """;
+
+    /** Behaviors asked for their lines, and for no row at one. */
+    private static final String READ = DATA + """
+
+            behavior ofWrittenSet : (l: Line) -> Bool
+            let ofWrittenSet (l) = Set.contains(l.s, Set.fromList(["A", "B"]))
+            behavior any : (l: Line) -> Bool
+            let any (l) = List.any(t -> t == "K", l.tags)
+            behavior another : (l: Line) -> Bool
+            let another (l) = Map.containsKey(l.code, l.rates)
+            behavior anotherListed : (l: Line) -> Bool
+            let anotherListed (l) = List.contains(l.code, Map.keys(l.rates))
             behavior filteredNums : (l: Line) -> Bool
             let filteredNums (l) = List.contains(5, List.filter(x -> x > 3, l.nums))
             behavior filteredNumsAny : (l: Line) -> Bool
@@ -224,9 +251,6 @@ class AContainerAskedForAWrittenMemberDrawsTheLineAComparisonWithItDrawsTest {
             behavior emptiedMapAny : (l: Line) -> Bool
             let emptiedMapAny (l) =
                 Map.isEmpty(Map.filterEntries((k, _) -> k /= "USD", l.rates))
-            behavior keysOfKept : (l: Line) -> Bool
-            let keysOfKept (l) =
-                List.contains("K", Map.keys(Map.filterEntries((_, v) -> v > 3, l.rates)))
             behavior keysOfKeptAny : (l: Line) -> Bool
             let keysOfKeptAny (l) =
                 List.any(k -> k == "K", Map.keys(Map.filterEntries((_, v) -> v > 3, l.rates)))
@@ -274,9 +298,6 @@ class AContainerAskedForAWrittenMemberDrawsTheLineAComparisonWithItDrawsTest {
             let takenOfNothing (l) = List.contains("K", List.take(l.n, List.take(0, l.tags)))
             behavior takenNothingOfSome : (l: Line) -> Bool
             let takenNothingOfSome (l) = List.contains("K", List.take(0, List.take(l.n, l.tags)))
-            behavior containsKeyOfKept : (l: Line) -> Bool
-            let containsKeyOfKept (l) =
-                Map.containsKey("K", Map.filterEntries((_, v) -> v > 3, l.rates))
             behavior keptAfterRewriting : (l: Line) -> Bool
             let keptAfterRewriting (l) =
                 List.contains("K", Map.keys(
@@ -339,29 +360,10 @@ class AContainerAskedForAWrittenMemberDrawsTheLineAComparisonWithItDrawsTest {
             let anotherFiltered (l) = List.contains(l.s, List.distinct(l.other))
             behavior anotherTaken : (l: Line) -> Bool
             let anotherTaken (l) = List.contains(l.s, List.take(2, l.other))
-
-            behavior guarded : (l: Line) -> Int
-            let guarded (l) = if Map.containsKey("USD", l.rates) then 1 else 0
-            behavior alongside : (l: Line) -> Int
-            let alongside (l) = if List.contains("K", l.tags) && l.n > 3 then 1 else 0
-            behavior alongsideAny : (l: Line) -> Int
-            let alongsideAny (l) = if List.any(t -> t == "K", l.tags) && l.n > 3 then 1 else 0
-            behavior either : (l: Line) -> Int
-            let either (l) = if List.contains("K", l.tags) || List.contains("M", l.other) then 1 else 0
-            behavior eitherAny : (l: Line) -> Int
-            let eitherAny (l) = if List.any(t -> t == "K", l.tags) || List.any(t -> t == "M", l.other) then 1 else 0
-            behavior inEachGroup : (l: Line) -> Bool
-            let inEachGroup (l) = List.all(g -> List.contains("K", g.tags), l.groups)
-            behavior inEachGroupAny : (l: Line) -> Bool
-            let inEachGroupAny (l) = List.all(g -> List.any(t -> t == "K", g.tags), l.groups)
             behavior comparedTrue : (l: Line) -> Int
             let comparedTrue (l) = if List.contains("K", l.tags) == true then 1 else 0
             behavior twoElements : (l: Line) -> Bool
             let twoElements (l) = List.contains("K", l.tags) && List.contains("L", l.tags)
-
-            data Tagged = { tags: List<String> } invariant List.contains("K", tags)
-            behavior heldBesideK : (t: Tagged) -> Bool
-            let heldBesideK (t) = List.contains("L", t.tags)
             """;
 
     /** What a comparison of the elements draws is what holding the value in a list, a set or a
@@ -445,7 +447,7 @@ class AContainerAskedForAWrittenMemberDrawsTheLineAComparisonWithItDrawsTest {
     void aContainerThatMustHoldAnotherValueIsStillAskedForTheLine() {
         assertEquals(Set.of("t.tags[*] L"), linesOf("heldBesideK"));
         pointsHold("heldBesideK", "tags", Kind.TEXT, "L");
-        for (BorderAssessment border : borders("heldBesideK")) {
+        for (BorderAssessment border : searched("heldBesideK")) {
             for (ItemAssessment item : border.items().values()) {
                 String row = certified(item);
                 if (row != null) {
@@ -459,8 +461,14 @@ class AContainerAskedForAWrittenMemberDrawsTheLineAComparisonWithItDrawsTest {
      *  also say it relates the value to another value. */
     @Test
     void theReportDoesNotSayItRelatesTheValueToAnotherWhereItDrawsALine() {
-        String report = AdequacyReport.of(measured()).humanInEnglish(
-                SourceRendering.namedByIdentity(SourceLayouts.NONE));
+        String report = AdequacyReport.of(read(DATA + """
+
+                behavior comparedTrue : (l: Line) -> Int
+                let comparedTrue (l) = if List.contains("K", l.tags) == true then 1 else 0
+                behavior another : (l: Line) -> Bool
+                let another (l) = Map.containsKey(l.code, l.rates)
+                """)).humanInEnglish(SourceRendering.namedByIdentity(SourceLayouts.NONE));
+        assertTrue(report.contains("relates the value here to another value"), report);
         for (String line : report.split("\n")) {
             assertFalse(line.contains("relates the value here to another value")
                     && line.contains("l.tags[*]"), line);
@@ -648,7 +656,7 @@ class AContainerAskedForAWrittenMemberDrawsTheLineAComparisonWithItDrawsTest {
      *  against {@code at}. */
     private static void pointsHold(String behavior, String field, Kind kind, String at) {
         int checked = 0;
-        for (BorderAssessment border : borders(behavior)) {
+        for (BorderAssessment border : searched(behavior)) {
             for (Map.Entry<?, ItemAssessment> item : border.items().entrySet()) {
                 String row = certified(item.getValue());
                 if (row == null) {
@@ -714,8 +722,12 @@ class AContainerAskedForAWrittenMemberDrawsTheLineAComparisonWithItDrawsTest {
      * not hidden by a point of another line that has.
      */
     private static Set<String> pointsOf(String behavior) {
+        return pointsOf(searched(behavior));
+    }
+
+    private static Set<String> pointsOf(List<BorderAssessment> lines) {
         Set<String> out = new TreeSet<>();
-        for (BorderAssessment border : borders(behavior)) {
+        for (BorderAssessment border : lines) {
             for (Map.Entry<DomainPoint, ItemAssessment> item : border.items().entrySet()) {
                 out.add(border.left() + " " + border.value() + " | "
                         + item.getKey().toString().replace("[]", "")
@@ -729,7 +741,7 @@ class AContainerAskedForAWrittenMemberDrawsTheLineAComparisonWithItDrawsTest {
     /** {@link #pointsOf}, without whether a row was found: a reading that asks no row of a
      *  container may still have one certified by what the search tried. */
     private static Set<String> owedPointsOf(String behavior) {
-        return pointsOf(behavior).stream().map(each -> each.replaceAll(" \\| row=\\w+$", ""))
+        return pointsOf(borders(behavior)).stream().map(each -> each.replaceAll(" \\| row=\\w+$", ""))
                 .collect(Collectors.toCollection(TreeSet::new));
     }
 
@@ -741,7 +753,7 @@ class AContainerAskedForAWrittenMemberDrawsTheLineAComparisonWithItDrawsTest {
     /** Which points of {@code behavior}'s lines a row was found for, by the name of the point. */
     private static Set<String> certifiedPointsOf(String behavior) {
         Set<String> out = new TreeSet<>();
-        for (BorderAssessment border : borders(behavior)) {
+        for (BorderAssessment border : searched(behavior)) {
             for (Map.Entry<?, ItemAssessment> item : border.items().entrySet()) {
                 if (certified(item.getValue()) != null) {
                     out.add(item.getKey().toString().replace("[]", ""));
@@ -751,9 +763,22 @@ class AContainerAskedForAWrittenMemberDrawsTheLineAComparisonWithItDrawsTest {
         return out;
     }
 
+    /** The lines of {@code behavior}, read of the model it is written in. */
     private static List<BorderAssessment> borders(String behavior) {
-        List<BorderAssessment> lines = Adequacy.readingsOf(measured().db(), "probe").get(behavior);
-        return lines == null ? List.of() : lines;
+        Map<String, List<BorderAssessment>> lines = isSearched(behavior)
+                ? Adequacy.readingsOf(measured(SEARCHED).db(), "probe")
+                : Adequacy.readingsOf(read(READ).db(), "probe");
+        return lines.getOrDefault(behavior, List.of());
+    }
+
+    /** The lines of {@code behavior}, each point of which was searched for a row. */
+    private static List<BorderAssessment> searched(String behavior) {
+        assertTrue(isSearched(behavior), behavior + " is asked for rows");
+        return borders(behavior);
+    }
+
+    private static boolean isSearched(String behavior) {
+        return SEARCHED.contains("behavior " + behavior + " :");
     }
 
     private static String certified(ItemAssessment item) {
@@ -773,14 +798,20 @@ class AContainerAskedForAWrittenMemberDrawsTheLineAComparisonWithItDrawsTest {
         MEASURED.clear();
     }
 
-    private static Compilation measured() {
-        return measured(MODEL);
+    /** {@code model} with every point of its lines searched for a row. */
+    private static Compilation measured(String model) {
+        return measured(model, Adequacy.Asked.fullReport());
     }
 
-    private static Compilation measured(String model) {
+    /** {@code model} read for its lines, with no row looked for. */
+    private static Compilation read(String model) {
+        return measured(model, Adequacy.Asked.reportOnly(Adequacy.Level.OFF));
+    }
+
+    private static Compilation measured(String model, Adequacy.Asked asked) {
         Compilation held = MEASURED.computeIfAbsent(model, source -> {
             Compilation compilation = Compilation.ofSource(source, "Main");
-            compilation.measure(Adequacy.Asked.fullReport());
+            compilation.measure(asked);
             return compilation;
         });
         return ACompiledModel.compiles(held);

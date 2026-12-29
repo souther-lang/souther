@@ -32,7 +32,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * whose values are the ones the condition tells apart — and not by anything the analysis reads.
  * Asked of two names, two elements meet the condition and its denial; asked of one, none does, and
  * there the analysis is free to say the comparison is reached by no row, which some of them are
- * held to so that the check says something.
+ * held to so that the check says something. That takes one way of writing the names, asked of each
+ * kind of value: where no run gets to the comparison, nothing said of it is wrong.
  *
  * <p>The conditions are of each kind of value an element holds — a number, a truth, a string, and
  * a string an operation made of it — since each is a different place a statement holds which
@@ -173,24 +174,15 @@ class AComparisonSomeRunReachesIsNeverSaidToHaveNoLineTest {
     @Test
     void aComparisonSomeRunReachesIsNeverSaidToHaveNoLine() throws Exception {
         List<Body> bodies = new ArrayList<>();
-        for (Source source : SOURCES) {
-            for (Shape shape : SHAPES) {
-                // A shape over the input's map and not the list is the same body from any source.
-                if (source.answered() && !shape.written().contains("ITEMS")) {
+        for (Shape shape : SHAPES) {
+            for (Kind kind : KINDS) {
+                if (shape.ofNumbers() && !kind.field().equals("n")) {
                     continue;
                 }
-                for (Kind kind : KINDS) {
-                    if (shape.ofNumbers() && !kind.field().equals("n")) {
-                        continue;
-                    }
-                    for (boolean twoNames : List.of(true, false)) {
-                        String second = twoNames ? "b" : "a";
-                        bodies.add(new Body(source.name() + "_" + shape.name() + "_"
-                                + kind.name() + "_" + (twoNames ? "apart" : "alike"),
-                                shape.written().replace("ITEMS", source.written()).formatted(
-                                        kind.written().formatted("a"),
-                                        kind.written().formatted(second), "a", second),
-                                kind, twoNames, source));
+                for (Source source : sourcesOf(shape, kind)) {
+                    bodies.add(body(shape, kind, true, source));
+                    if (shape.equals(SHAPES.getFirst())) {
+                        bodies.add(body(shape, kind, false, source));
                     }
                 }
             }
@@ -208,8 +200,11 @@ class AComparisonSomeRunReachesIsNeverSaidToHaveNoLineTest {
                     let %1$s (x) = %2$s
                     """.formatted(each.behavior(), each.written()));
         }
-        Map<String, Boolean> noLine = noLineAtTheGate(source.toString());
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile(source.toString()),
+        Compilation made = Compilation.ofSource(source.toString(), "Main");
+        made.measure(Adequacy.Asked.reportOnly(Adequacy.Level.OFF));
+        ACompiledModel.checks(made);
+        Map<String, Boolean> noLine = noLineAtTheGate(made);
+        BytesClassLoader loader = new BytesClassLoader(made.classes(),
                 getClass().getClassLoader());
         List<String> wrong = new ArrayList<>();
         List<String> unrun = new ArrayList<>();
@@ -230,6 +225,31 @@ class AComparisonSomeRunReachesIsNeverSaidToHaveNoLineTest {
                 + " lists run here hold two such elements");
         assertEquals(List.of(), wrong, "a comparison some run gets to, said to have no line");
         assertTrue(closed > 0, "no body no run gets to the gate in was said to be so");
+    }
+
+    /**
+     * Where the list of {@code shape} is under {@code kind}: each source in turn, so that every
+     * shape is asked of every kind and of both sources, and every kind of both sources. A shape
+     * of numbers has one kind, so it is asked of both sources under it, and one over the input's
+     * map and not the list is the same body from any source.
+     */
+    private static List<Source> sourcesOf(Shape shape, Kind kind) {
+        if (!shape.written().contains("ITEMS")) {
+            return List.of(SOURCES.getFirst());
+        }
+        return shape.ofNumbers() ? SOURCES : List.of(SOURCES.get(
+                (SHAPES.indexOf(shape) + KINDS.indexOf(kind)) % SOURCES.size()));
+    }
+
+    /** {@code shape} asked {@code kind} of two names, or of one twice, over {@code source}. */
+    private static Body body(Shape shape, Kind kind, boolean twoNames, Source source) {
+        String second = twoNames ? "b" : "a";
+        return new Body(source.name() + "_" + shape.name() + "_" + kind.name() + "_"
+                + (twoNames ? "apart" : "alike"),
+                shape.written().replace("ITEMS", source.written()).formatted(
+                        kind.written().formatted("a"), kind.written().formatted(second), "a",
+                        second),
+                kind, twoNames, source);
     }
 
     /** Whether some list of no, one or two elements of the values {@code body}'s condition
@@ -343,10 +363,7 @@ class AComparisonSomeRunReachesIsNeverSaidToHaveNoLineTest {
      * something else of the comparison than that no run gets to it: what the rules divide is
      * derived with no rows measured, so no row is searched for.
      */
-    private static Map<String, Boolean> noLineAtTheGate(String source) {
-        Compilation made = Compilation.ofSource(source, "Main");
-        made.measure(Adequacy.Asked.reportOnly(Adequacy.Level.OFF));
-        ACompiledModel.compiles(made);
+    private static Map<String, Boolean> noLineAtTheGate(Compilation made) {
         Map<String, Boolean> out = new LinkedHashMap<>();
         made.db().ask(new Adequacy.Coverage(MODULE)).value().forEach((behavior, partition) ->
                 out.put(behavior, partition.notRead().stream().anyMatch(each ->

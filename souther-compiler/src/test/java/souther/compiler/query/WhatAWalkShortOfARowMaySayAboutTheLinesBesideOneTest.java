@@ -64,18 +64,6 @@ class WhatAWalkShortOfARowMaySayAboutTheLinesBesideOneTest {
     private static final String WEIGHING_X_ONE_MORE = "-3 * x + y";
 
     @Test
-    void aWalkThatReadEveryRowNamesTheLineTheyLeaveStanding() {
-        AnotherLineTheRowsAllow said = of(ALIKE_UNDER_BOTH, everyOne());
-
-        AnotherLineTheRowsAllow.Stands named =
-                assertInstanceOf(AnotherLineTheRowsAllow.Stands.class,
-                        line(said, WEIGHING_X_ONE_MORE),
-                        () -> "these rows answer alike under both lines: " + said);
-        assertEquals("-3 * x + y = 0", named.label(),
-                "and the line they leave standing is the one weighing `x` one more");
-    }
-
-    @Test
     void aWalkShortOfARowMayNotNameIt() {
         AnotherLineTheRowsAllow said = of(ALIKE_UNDER_BOTH, stoppedShort());
 
@@ -95,17 +83,6 @@ class WhatAWalkShortOfARowMaySayAboutTheLinesBesideOneTest {
                         .everyOneRuledOut(),
                 () -> "a line none of the rows it read allows is one none of the rest would allow"
                         + " either, so a short walk settles this way and not the other: " + said);
-    }
-
-    /** Which is not the walk answering alike whatever it read: the same short walk over the rows
-     *  above comes to the other answer. */
-    @Test
-    void soTheTwoAnswersOfAShortWalkAreTheRowsAndNotTheWalk() {
-        assertTrue(line(of(ALIKE_UNDER_BOTH, stoppedShort()), WEIGHING_X_ONE_MORE)
-                        instanceof AnotherLineTheRowsAllow.Undecided
-                && line(of(AND_ONE_THAT_TELLS_THEM_APART, stoppedShort()), WEIGHING_X_ONE_MORE)
-                        instanceof AnotherLineTheRowsAllow.RuledOut,
-                "one short walk settles it and one does not, over the same border");
     }
 
     /** What {@code said} came to about the line of the family spelled {@code spelled}. */

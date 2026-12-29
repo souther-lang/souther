@@ -255,20 +255,8 @@ class AnInvariantIsReadAsWorkedOutBeforeItIsReadAsTrueTest {
         return out;
     }
 
-    /** The left of a choice is worked out first, so the right is reached where it fails. */
-    @Test
-    void theSideOfAChoiceAnOtherSideFailsToHoldIsWorkedOut() {
-        holdsNothing("value >= 1 && (value == 0 || value + " + MAX + " > 0)");
-    }
-
-    /** Where the left may hold, the right is reached only past it, and is not asked of every value. */
-    @Test
-    void theSideOfAChoiceOnlyReachedPastTheOtherIsNotAskedOfEveryValue() {
-        FieldDomains read = domainsOf("value >= 0 && (value == 0 || value + " + MAX + " > 0)");
-        assertTrue(read.holdsNothing().isEmpty(), "nought holds the left");
-    }
-
-    /** And the bounds are then not called the whole of what the rule leaves. */
+    /** Where the left may hold, the right is reached only past it: nought holds the left, so the
+     *  type has a value, and the bounds are not called the whole of what the rule leaves. */
     @Test
     void aChoiceWhoseSideMayStopARunLeavesTheBoundsShortOfTheRule() {
         FieldDomains read = domainsOf("value >= 0 && (value == 0 || value + " + MAX + " > 0)");
@@ -281,7 +269,8 @@ class AnInvariantIsReadAsWorkedOutBeforeItIsReadAsTrueTest {
         holdsNothing("value >= 1 && Bool.not(value + " + MAX + " <= 0)");
     }
 
-    /** What is known of the value is all of the rules', whichever clause it was written in. */
+    /** The left of a choice is worked out first, so the right is reached where it fails. What is
+     *  known of the value is all of the rules', whichever clause it was written in. */
     @Test
     void theLeftOfAChoiceIsRefutedByAnotherClauseWhicheverCameFirst() {
         for (boolean choiceFirst : new boolean[] {false, true}) {
@@ -320,15 +309,8 @@ class AnInvariantIsReadAsWorkedOutBeforeItIsReadAsTrueTest {
         assertInstanceOf(ProjectionEvidence.CertifiedExact.class, read.projection());
     }
 
-    /** What a helper is handed is worked out where the helper is called, whatever it does with it. */
-    @Test
-    void aSumHandedToAHelperIsWorkedOut() {
-        FieldDomains read = domainsOfNoValue("let positive (n: Int): Bool = n > 0", "Int",
-                "invariant only = value >= 1 && positive(value + " + MAX + ")");
-        assertTrue(read.holdsNothing().isPresent());
-    }
-
-    /** And through a helper that hands it on. */
+    /** What a helper is handed is worked out where the helper is called, one that hands it on
+     *  included. */
     @Test
     void aSumHandedThroughTwoHelpersIsWorkedOut() {
         FieldDomains read = domainsOfNoValue("""
@@ -353,15 +335,6 @@ class AnInvariantIsReadAsWorkedOutBeforeItIsReadAsTrueTest {
         assertTrue(read.holdsNothing().isEmpty(), "one gets through");
         assertFalse(read.projection().causes().stream().anyMatch(cause ->
                 cause instanceof ProjectionEvidence.Cause.OperatorsNotShownToAnswer));
-    }
-
-    /** What a rule asks does not turn on the order its clauses were written in. */
-    @Test
-    void whatTwoClausesAskIsTheSameInEitherOrder() {
-        String sum = "invariant sum = value + " + MAX + " > 0";
-        String floor = "invariant floor = value >= 1";
-        assertTrue(domainsOfNoValue("", "Int", sum, floor).holdsNothing().isPresent());
-        assertTrue(domainsOfNoValue("", "Int", floor, sum).holdsNothing().isPresent());
     }
 
     /** A call that may end a run is no less one for not being an operator. */

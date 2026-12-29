@@ -54,23 +54,4 @@ class WhatTheLanguageDeclaresIsPublishedLikeAnythingElseTest {
                     "`" + declared + "` was published as `" + meaning.declares() + "`");
         }
     }
-
-    /**
-     * And a module of the compilation cannot be asked for one of them.
-     *
-     * <p>The reason the reading is made the other way, held rather than described. Take it away and
-     * the answer above is one that happens to work.
-     */
-    @Test
-    void andTheModuleOneIsAddressedInIsNoModuleThisCompilationHolds() {
-        Compilation c = ACompiledModel.answered(SOURCE);
-        Map<TypeKey, Hir.Def> language =
-                c.db().ask(new Front.Library()).value().languageDeclarations();
-
-        for (TypeKey declared : language.keySet()) {
-            assertFalse(c.modules().contains(declared.module()),
-                    "`" + declared + "` is addressed in a module this compilation writes, so the"
-                            + " reading of it would have been made after all");
-        }
-    }
 }

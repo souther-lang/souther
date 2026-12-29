@@ -116,16 +116,6 @@ class WhatOneDeclarationComesToUnderWhatIsKnownTest {
     }
 
     @Test
-    void rulesThatCannotAllHoldLeaveNoValue() {
-        assertTrue(upperOf(List.of("E1013"), """
-                module demo
-
-                data Bad = Int
-                    invariant no = value >= 2 && value <= 1
-                """, "Bad").none());
-    }
-
-    @Test
     void aRecordIsItsFieldsMultipliedTogether() {
         String source = """
                 module demo

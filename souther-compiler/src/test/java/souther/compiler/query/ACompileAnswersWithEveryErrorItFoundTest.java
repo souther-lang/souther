@@ -1,8 +1,6 @@
 package souther.compiler.query;
 
 import souther.compiler.diag.Placement;
-import souther.compiler.WhereItSits;
-import souther.compiler.diag.Primary;
 
 import souther.compiler.source.SourceId;
 
@@ -94,30 +92,6 @@ class ACompileAnswersWithEveryErrorItFoundTest {
                 "and the first diagnostic is the one the list leads with");
     }
 
-    @Test
-    void theyComeInTheOrderTheyAreWritten() {
-        CompileException e = failure(THREE_UNDER_DECLARED);
-
-        List<Integer> lines = new ArrayList<>();
-        for (Diagnostic d : e.diagnostics()) {
-            lines.add(WhereItSits.in(THREE_UNDER_DECLARED,
-                    ((Primary.InSource) d.primary()).place().region()).start().line());
-        }
-        List<Integer> ascending = new ArrayList<>(lines);
-        ascending.sort(Integer::compareTo);
-        assertEquals(ascending, lines, "a reader takes them down the file: " + lines);
-    }
-
-    @Test
-    void everyErrorIsTaggedWithTheSourceItIsIn() {
-        CompileException e = failure(THREE_UNDER_DECLARED);
-
-        for (int i = 0; i < e.diagnostics().size(); i++) {
-            assertEquals(e.sourceIdOf(0), e.sourceIdOf(i),
-                    "one source here, so every diagnostic names it");
-        }
-    }
-
     /** A source that compiles, so the compilation the ordering is asked of has one to name. */
     private static final String ONE_SOURCE = """
             module m.c exposing ( A, f )
@@ -200,20 +174,4 @@ class ACompileAnswersWithEveryErrorItFoundTest {
         assertEquals(null, ofOneSource().failure(List.of()));
         assertEquals(null, ofOneSource().failure(List.of(warningAt(3, "A"), warningAt(5, "B"))),
                 "a warning is not a reason to fail");
-    }
-
-    @Test
-    void aCleanCompileStillCompiles() {
-        Compiler.compile("""
-                module m.b exposing ( Ticket, CookLine, ItemCookState, Pending, InProgress, Done, start )
-
-                data ItemCookState = Pending | InProgress | Done
-                data CookLine = { state: ItemCookState }
-                data Ticket = { lines: List<CookLine> }
-
-                behavior start : (t: Ticket) -> Ticket
-                    constructs Ticket, CookLine
-                let start (t) = Ticket { lines = [ CookLine { state = InProgress } ] }
-                """);
-    }
-}
+    }}

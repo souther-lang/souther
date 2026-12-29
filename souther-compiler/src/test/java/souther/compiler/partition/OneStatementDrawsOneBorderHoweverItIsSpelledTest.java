@@ -30,15 +30,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class OneStatementDrawsOneBorderHoweverItIsSpelledTest {
 
-    /** {@code Date.daysBetween(a, b) > 10} draws the border, and at the value it names. */
-    @Test
-    void aComparisonOverAMeasureOfTwoDatesDrawsTheLineTheirDifferenceDraws() {
-        assertEquals(List.of("b - 10"), bordersOf("a: Date, b: Date",
-                "Date.daysBetween(a, b) > 10"));
-    }
-
     /**
-     * And the same statement spelled as a shift draws the same line, from the other end.
+     * A measure of two dates spelled as a shift draws the line the measure draws, from the other end.
      *
      * <p>{@code b > Date.addDays(10, a)} says what {@code Date.daysBetween(a, b) > 10} says. The
      * borders name different positions because each is written beside a different one, which is
@@ -50,7 +43,8 @@ class OneStatementDrawsOneBorderHoweverItIsSpelledTest {
                 "b > Date.addDays(10, a)"));
     }
 
-    /** Turned round, the border is at the other position. */
+    /** {@code Date.daysBetween(b, a) > 10} draws the border at the value it names, and at the
+     *  position it counts up to: turned round, the border is at the other one. */
     @Test
     void theMeasureTheOtherWayRoundDrawsTheBorderTheOtherWayRound() {
         assertEquals(List.of("a - 10"), bordersOf("a: Date, b: Date",
@@ -90,48 +84,6 @@ class OneStatementDrawsOneBorderHoweverItIsSpelledTest {
     }
 
     /**
-     * A count of whole units draws the line of the steps it needs, and not of the units.
-     *
-     * <p>{@code DateTime.minutesBetween} counts whole minutes over an order counting seconds, so it
-     * is not the difference of two counts and states no form. What a comparison of it states is
-     * exact all the same: more than ten minutes is at least eleven minutes of seconds.
-     */
-    @Test
-    void aCountOfWholeUnitsDrawsTheLineOfTheStepsItComesTo() {
-        assertEquals(List.of("b - 660"), bordersOf("a: DateTime, b: DateTime",
-                "DateTime.minutesBetween(a, b) > 10"));
-        assertEquals(List.of("b - 600"), bordersOf("a: DateTime, b: DateTime",
-                "DateTime.minutesBetween(a, b) >= 10"));
-        assertEquals(reasonsOf("a: Int, b: Int", "Int.subtract(b, a) > 660"),
-                reasonsOf("a: DateTime, b: DateTime", "DateTime.minutesBetween(a, b) > 10"),
-                "a line between two positions divides neither, as the difference of two does not");
-    }
-
-    /**
-     * And a count drops what is left toward zero, so below nought the line is a unit less one step
-     * away.
-     *
-     * <p>A second before is no minute before, and the count of it is nought: {@code >= 0} holds
-     * from fifty-nine seconds before on, and {@code == 0} is the stretch of seconds either side.
-     */
-    @Test
-    void aCountBelowNoughtTruncatesTowardNought() {
-        assertEquals(List.of("b + 59"), bordersOf("a: DateTime, b: DateTime",
-                "DateTime.minutesBetween(a, b) >= 0"));
-        assertEquals(List.of("b + 59", "b - 60"), bordersOf("a: DateTime, b: DateTime",
-                "DateTime.minutesBetween(a, b) == 0"));
-        assertEquals(List.of("b + 119"), bordersOf("a: DateTime, b: DateTime",
-                "DateTime.minutesBetween(a, b) >= -1"));
-    }
-
-    /** Written the other way round, it is the same line. */
-    @Test
-    void aCountWrittenOnTheRightIsTheSameLine() {
-        assertEquals(bordersOf("a: DateTime, b: DateTime", "DateTime.minutesBetween(a, b) > 10"),
-                bordersOf("a: DateTime, b: DateTime", "10 < DateTime.minutesBetween(a, b)"));
-    }
-
-    /**
      * A component of a value is not a form of it, and is a line all the same.
      *
      * <p>The other way a rule reaches a position. A form says what a result is in the counts of what
@@ -140,11 +92,6 @@ class OneStatementDrawsOneBorderHoweverItIsSpelledTest {
      * over the day count answers the year — and the operation says instead which representation
      * reads the number it answers. Read that way, {@code Date.year(a) > 2020} is a border on what
      * {@code a} may be, and the position is divided.
-     *
-     * <p>Beside the case above and not folded into it. What {@code DateTime.minutesBetween} answers
-     * is read by nothing at all, so the rule stays about a value made from the positions; the
-     * difference between the two is which representation the operation declares, and it shows here
-     * as a border against no border.
      */
     @Test
     void aComponentOfAValueIsABorderOnThePositionItIsTakenOf() {

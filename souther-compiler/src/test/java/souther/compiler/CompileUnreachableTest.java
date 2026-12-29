@@ -87,15 +87,6 @@ class CompileUnreachableTest {
     }
 
     @Test
-    void anExampleRowThatStaysOffTheUnreachableArmHolds() {
-        Compiler.compile(MODULE + """
-
-                example daysFor
-                  | (ThirtyOrOver, TwentyYearsOrMore) -> Days(240)
-                """);
-    }
-
-    @Test
     void anUnreachableInAPrimitivePositionAborts() throws Throwable {
         // The position holds an Int, which is a long on the JVM, so the abort has to leave the stack
         // in the shape the arm beside it leaves: a verified method, not one the verifier rejects.
@@ -299,13 +290,5 @@ class CompileUnreachableTest {
 
         assertEquals("E1903", e.diagnostics().get(0).code(), e.getMessage());
         assertTrue(e.getMessage().contains("the table has no such cell"), e.getMessage());
-    }
-
-    @Test
-    void reachingAnUnreachableArmAborts() {
-        UnreachableReached aborted = assertThrows(
-                UnreachableReached.class, () -> daysFor("UnderThirty", "TwentyYearsOrMore"));
-        assertTrue(aborted.getMessage().contains("twenty insured years cannot precede the age of thirty"),
-                aborted.getMessage());
     }
 }

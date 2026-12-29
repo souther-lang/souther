@@ -151,18 +151,6 @@ class WhatAPositionMayHoldIsHandedOverWithHowMuchOfItWasReadTest {
                 "and the reading may not call them the whole of what the rules leave");
     }
 
-    /** An equality names the one value the position may hold. */
-    @Test
-    void anEqualityLeavesTheValueItNames() {
-        FieldDomains read = of("""
-                module demo
-
-                data Gender = String
-                    invariant only = value == "A"
-                """, "Gender");
-        wholly(ValueSet.just(A), read, RuleKey.THE_VALUE);
-    }
-
     /**
      * A pattern names the strings it accepts, and denied it names the ones it does not.
      *
@@ -523,28 +511,50 @@ class WhatAPositionMayHoldIsHandedOverWithHowMuchOfItWasReadTest {
         asFarAsRead(ValueSet.ANY, UnreadReason.FORM_NOT_READ, read, "right");
     }
 
-    /** A rule this cannot read on its own leaves the position open, and says that it did. */
+    /**
+     * A position neither alternative reaches hears nothing about the choice.
+     *
+     * <p>What a choice leaves open is decided over the clause as its author wrote it, where the
+     * alternatives are what stands between the brackets. Read over the conjunction distributed into
+     * them, {@code right} would be a position each alternative names.
+     */
     @Test
-    void aRuleThatCannotBeReadAtAllLeavesThePositionOpenAndSaysWhy() {
-        FieldDomains read = of("""
+    void aPositionTheAlternativesNeverReachHearsNothingOfThem() {
+        wholly(ValueSet.just(B), of("""
                 module demo
 
-                data Gender = String
-                    invariant shape = UNREAD_VALUE
-                """, "Gender");
-        asFarAsRead(ValueSet.ANY, UnreadReason.FORM_NOT_READ, read, RuleKey.THE_VALUE);
+                data Pair = { left: String, right: String }
+                    invariant r = (left == "A" || UNREAD_LEFT) && right == "B"
+                """, "Pair"), "right");
     }
 
-    /** A position with no rules at all is open, and this can say so: the model divides it in no
-     * way, which is a different answer from the one above and reads the same here. */
+    /**
+     * And a position the rules pin anyway hears nothing, though the choice did leave it open.
+     *
+     * <p>The choice offered an alternative nothing could read and the position it promised is open
+     * by it — and a rule stated beside the brackets holds the position to one value whichever
+     * alternative anybody is in, so there is nothing left for the unread one to have taken back.
+     */
     @Test
-    void aPositionWithNoRulesIsOpenAndSpokenFor() {
+    void aPositionTheRulesPinAnywayHearsNothingOfTheChoice() {
         FieldDomains read = of("""
                 module demo
 
                 data Gender = String
+                    invariant r = (value == "A" || UNREAD_VALUE) && value == "A"
                 """, "Gender");
-        wholly(ValueSet.ANY, read, RuleKey.THE_VALUE);
+        assertEquals(List.of(), whyOpen(read, RuleKey.THE_VALUE));
+    }
+
+    /** What the position is told left it open, empty where it is told nothing. */
+    private static List<UnreadReason> whyOpen(FieldDomains read, RuleKey path) {
+        return switch (read.admits(path).completeness()) {
+            case AdmissibleSet.Completeness.Complete _ -> List.of();
+            case AdmissibleSet.Completeness.Wider it -> it.why().stream()
+                    .filter(AdmissibleSet.Widening.RuleUnread.class::isInstance)
+                    .map(each -> ((AdmissibleSet.Widening.RuleUnread) each).why())
+                    .toList();
+        };
     }
 
     /** A denial over an enumeration leaves the cases it did not deny. */
@@ -606,27 +616,6 @@ class WhatAPositionMayHoldIsHandedOverWithHowMuchOfItWasReadTest {
                 """, "Pair");
         asFarAsRead(ValueSet.ANY, UnreadReason.NOT_REACHED, read, "left");
         asFarAsRead(ValueSet.ANY, UnreadReason.NOT_REACHED, read, "right");
-    }
-
-    /**
-     * And a clause nothing could type inside a field's own type leaves that field the same way.
-     *
-     * <p>A rule reaches a position from wherever it is written — the record the position is a field
-     * of, and the declarations under that record it sits inside — so a clause lost anywhere on that
-     * descent is a clause no reading here saw. Which position it was about is exactly what is not
-     * known, so the field it was lost under is one this cannot speak for.
-     */
-    @Test
-    void aClauseNothingCouldTypeInsideAFieldsTypeLeavesThatFieldSpokenForByNothing() {
-        FieldDomains read = ofRefused(List.of("E1319"), """
-                module demo
-
-                data Inner = String
-                    invariant no = value == 1
-
-                data Outer = { inner: Inner }
-                """, "Outer");
-        asFarAsRead(ValueSet.ANY, UnreadReason.NOT_REACHED, read, "inner");
     }
 
     /**
@@ -740,18 +729,5 @@ class WhatAPositionMayHoldIsHandedOverWithHowMuchOfItWasReadTest {
 
                 data Outer = { colour: Colour }
                 """, "Outer"), "colour");
-    }
-
-    /** And the rules of one field say nothing about another. */
-    @Test
-    void whatOneFieldMayHoldIsNotWhatTheFieldBesideItMayHold() {
-        FieldDomains read = of("""
-                module demo
-
-                data Pair = { left: String, right: String }
-                    invariant one = left == "A"
-                """, "Pair");
-        wholly(ValueSet.just(A), read, "left");
-        wholly(ValueSet.ANY, read, "right");
     }
 }

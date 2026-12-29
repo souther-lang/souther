@@ -9,7 +9,6 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A strict build refuses rows every arm of the body answers alike on, where the arms are decided
@@ -42,17 +41,8 @@ class AStrictBuildRefusesRowsNoArmCanBeToldApartByTest {
                 | (Date("1969-10-02"), Date("1970-01-01"), Megabytes(0)) -> Megabytes(0)
             """;
 
-    @Test
-    void everyArmRewrittenAsItsSiblingIsAGapTheStrictBuildRefuses() throws Exception {
-        Ran ran = run("--strict");
-
-        assertTrue(ran.out().contains("replacement 0/4"),
-                "each of the four arms as its sibling, none told apart: " + ran.out());
-        assertEquals(1, ran.code(), "and the strict build refuses over them: " + ran.out());
-    }
-
     /**
-     * Each of the four says which arm answered as which, and the fork it is an arm of: the two
+     * Each of the four arms rewritten as its sibling is a gap the strict build refuses over, and says which arm answered as which, and the fork it is an arm of: the two
      * {@code if}s are told apart by where each is written, and the two rewrites at one of them by
      * which arm is rewritten.
      */

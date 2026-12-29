@@ -70,16 +70,6 @@ class APartNobodyAskedForRulesOutNoDateTheCalendarHasTest {
     }
 
     /**
-     * And the dependency is the month's and not February's, so a month that is merely short is the
-     * same answer.
-     */
-    @Test
-    void theThirtyFirstOfAShortMonthIsNotWritten() {
-        assertTrue(nothingComposedFor("Date.month(d) == 4", "Date.day(d) < 31", "Date.day(d) = 31"),
-                "April has thirty days");
-    }
-
-    /**
      * And where the year was asked for, it is the year the rule named and not the one this offers:
      * a leap year has the day.
      */

@@ -11,7 +11,6 @@ import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.TypeSymbols;
 
-import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -61,29 +60,6 @@ class WhereAReadingGaveUpIsAPartOfTheClauseAndNotATreeItWasReadOverTest {
     void andTwoPartsOfOneClauseAreTwoPlaces() {
         assertEquals(2, sitesIn(TWO_PARTS_NOTHING_READS).size(),
                 "an author wrote two of them and has two things to look at");
-    }
-
-    /**
-     * And which of the clause's parts each of them is, which is what a place is looked up by.
-     *
-     * <p>Said separately because a set says which parts were given up on and not which is which,
-     * so comparing the sets leaves the numbering unasked. The numbering is what every reader
-     * downstream asks the declaration with, so a compile that numbered the parts differently would
-     * send an author somewhere else while the sets went on agreeing.
-     */
-    @Test
-    void andEachOfThemIsTheSameOneOfTheClausesParts() {
-        assertEquals(partsIn(TWO_PARTS_NOTHING_READS), partsIn(TWO_PARTS_NOTHING_READS),
-                "which part of a clause a rule is is the clause's answer, and two compiles read"
-                        + " one source");
-    }
-
-    /** Which of the clause's parts they are, in the order the clause numbers them. */
-    private static List<String> partsIn(String source) {
-        return sitesIn(source).stream()
-                .map(Object::toString)
-                .sorted(Comparator.naturalOrder())
-                .toList();
     }
 
     /** Everything of a rule of {@code N} the reading of values gave up on. */

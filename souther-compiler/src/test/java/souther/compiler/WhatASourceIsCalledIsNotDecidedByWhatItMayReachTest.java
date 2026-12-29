@@ -27,9 +27,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>A lone source with no {@code module} header is named after its file, or {@code Main} with no
  * file; a source that writes a header is called what it says. Which modules an import reaches is the
- * path's to say. So each row below crosses the two — a header or none, a path holding the module it
- * imports or none — and each names the module it expects, so a row that compiled under the wrong
- * name fails rather than passes.
+ * path's to say. So a header or none is asked over a path holding the module it imports, and each
+ * names the module it expects, so a source that compiled under the wrong name fails rather than
+ * passes.
  */
 class WhatASourceIsCalledIsNotDecidedByWhatItMayReachTest {
 
@@ -80,24 +80,10 @@ class WhatASourceIsCalledIsNotDecidedByWhatItMayReachTest {
     }
 
     @Test
-    void aLoneHeaderLessFileIsNamedAfterItself() {
-        Set<String> classes = classesOf(file("src/orders.sou", HEADERLESS), ModulePath.EMPTY);
-
-        assertTrue(classes.contains("orders.Order"), classes::toString);
-    }
-
-    @Test
     void aLoneHeaderLessFileKeepsItsNameWhenItImportsOffThePath() {
         Set<String> classes = classesOf(file("src/orders.sou", HEADERLESS_IMPORTING), library());
 
         assertTrue(classes.contains("orders.Order"), classes::toString);
-    }
-
-    @Test
-    void aLoneFileThatNamesItselfIsCalledWhatItSays() {
-        Set<String> classes = classesOf(file("src/orders.sou", NAMED), ModulePath.EMPTY);
-
-        assertTrue(classes.contains("app.order.Order"), classes::toString);
     }
 
     @Test

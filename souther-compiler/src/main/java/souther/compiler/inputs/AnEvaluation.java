@@ -43,11 +43,6 @@ public final class AnEvaluation {
         return dependency;
     }
 
-    /** Which call of it. */
-    public ModelOccurrence call() {
-        return call;
-    }
-
     /** Which call this is among the constructs of its body, as an identity spells it — and in
      *  which copy, where it stands in one. */
     public String spelled() {

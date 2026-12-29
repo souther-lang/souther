@@ -39,17 +39,6 @@ public record DefinitionName(String text) {
     }
 
     /**
-     * The same, for a definition read as a {@link Ast.FnDef} — before the front end has answered
-     * anything about it.
-     *
-     * <p>What a module holds its definitions under is settled by the source, so it is the same
-     * address at both representations and is read off either.
-     */
-    public static DefinitionName of(Ast.FnDef definition) {
-        return new DefinitionName(definition.written().canonical());
-    }
-
-    /**
      * Where a module holds what it reaches by {@code reference}.
      *
      * <p>The one direction between the two that holds. How a module reaches a declaration decides

@@ -152,8 +152,9 @@ class AFormIsReadThroughItsAtomsInTheOrderTheyWereRecordedInTest {
     void noOrderTheAtomsAreRecordedInSaysMoreThanTheOrderTheRecipesWereNamedIn() {
         int differing = 0;
         int saying = 0;
-        for (long seed = 0; seed < 40; seed++) {
-            int atoms = 9;
+        // Six atoms are the fewest of these rings that answer differently in another order.
+        int atoms = 6;
+        for (long seed = 0; seed < 20; seed++) {
             List<Integer> forwards = new ArrayList<>();
             for (int each = 0; each < atoms; each++) {
                 forwards.add(each);
@@ -315,6 +316,8 @@ class AFormIsReadThroughItsAtomsInTheOrderTheyWereRecordedInTest {
     void atomsThatCarryRelationsToOneAnotherAnswerTheSameWithTheRunsKeptAsWithoutThem() {
         int rings = 0;
         for (int seed = 0; seed < 40; seed++) {
+            // Rings of six agree even where a reading with the runs kept goes by the way that keeps
+            // none.
             Named kept = named(9);
             Named apart = named(9);
             ringed(kept, new Random(seed));

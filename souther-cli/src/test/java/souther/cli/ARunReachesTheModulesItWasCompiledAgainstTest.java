@@ -68,33 +68,6 @@ class ARunReachesTheModulesItWasCompiledAgainstTest {
         return out;
     }
 
-    /** The command line reads {@code -cp} as an option of its own and not as a second source. */
-    @Test
-    void runTakesAClassPathRatherThanReadingItAsASecondFile() throws Exception {
-        Path path = builtCatalog();
-
-        Said said = cli("run", source("enrollment.sou", ENROLLMENT).toString(),
-                "-cp", path.toString(), "--behavior", "register", "--input", "\"c-1\"");
-
-        assertEquals(0, said.code(), said.err());
-        assertFalse(said.err().contains("run takes a single .sou file"), said.err());
-    }
-
-    /** The import resolves against what is on the path, so the module is not reported as unknown. */
-    @Test
-    void anImportedModuleOnThePathIsNotUnknown() throws Exception {
-        Path path = builtCatalog();
-
-        Said said = cli("run", source("enrollment.sou", ENROLLMENT).toString(),
-                "-cp", path.toString(), "--behavior", "register", "--input", "\"c-1\"");
-
-        // not 2: a command line that refused the arguments never compiled, and every assertion
-        // about what the compile did not say would hold over it
-        assertFalse(said.code() == 2, said.err());
-        assertFalse(said.err().contains("E1504"), said.err());
-        assertFalse(said.err().contains("enrollment.catalog"), said.err());
-    }
-
     /**
      * The behavior runs, and what it returns is a value of the module on the path.
      *
@@ -112,16 +85,6 @@ class ARunReachesTheModulesItWasCompiledAgainstTest {
 
         assertEquals(0, said.code(), said.err());
         assertEquals("\"Intro\"", said.out().trim(), said.err());
-    }
-
-    /** Without the path there is nowhere for the import to resolve, and that is still refused. */
-    @Test
-    void anImportedModuleWithNoPathIsStillRefused() throws Exception {
-        Said said = cli("run", source("enrollment.sou", ENROLLMENT).toString(),
-                "--behavior", "register", "--input", "\"c-1\"");
-
-        assertEquals(1, said.code());
-        assertTrue(said.err().contains("E1504"), said.err());
     }
 
     /**

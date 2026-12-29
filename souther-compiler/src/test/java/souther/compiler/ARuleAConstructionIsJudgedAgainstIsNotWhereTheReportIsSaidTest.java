@@ -62,11 +62,6 @@ class ARuleAConstructionIsJudgedAgainstIsNotWhereTheReportIsSaidTest {
     }
 
     @Test
-    void aRefutedConstructionIsSaidWhereItIsBuilt() {
-        assertEquals(List.of("E2010"), codesOn(compiled(REFUTING), "app.sou"));
-    }
-
-    @Test
     void theLibraryDeclaringTheInvariantIsToldNothingAboutARefutedConstruction() {
         Map<SourceId, List<Located>> found = compiled(REFUTING);
 

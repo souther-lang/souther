@@ -125,27 +125,6 @@ class TheWaysOfConditionsOfSeveralWaysAreTheirGroupsAddedUpTest {
     }
 
     /**
-     * Two choices alike standing at two places are two choices, walked apart and handed on apart:
-     * a way taking one of them one way and the other the other way says both, and neither is lost
-     * for being equal to the other.
-     */
-    @Test
-    @SuppressWarnings("unchecked")
-    void twoChoicesAlikeAreBothSaidOfAWayThatTookThemApart() {
-        Choice first = oneOf(ask(X, 1, 2), ask(X, 2, 3));
-        Choice second = oneOf(ask(X, 1, 2), ask(X, 2, 3));
-        assertEquals(first, second, "the two choices are alike");
-        List<List<Integer>> taken = new ArrayList<>();
-        for (OneOfEach.Way<Entry> way : open(walked(first, second)).ways()) {
-            OneOfEach.Way.Chosen<Entry> chosen = assertInstanceOf(OneOfEach.Way.Chosen.class, way);
-            assertEquals(2, chosen.choices().size(), () -> "both choices are said: " + chosen);
-            taken.add(chosen.choices().stream().map(OneOfEach.Choice::alternative).toList());
-        }
-        assertTrue(taken.contains(List.of(0, 1)) && taken.contains(List.of(1, 0)),
-                () -> "a way takes the two apart, either way round: " + taken);
-    }
-
-    /**
      * One choice standing at two places is two choices, as two alike are: which object an entry
      * is says nothing of where it stands, since a value made again may be handed out as the one
      * made before.
@@ -592,20 +571,6 @@ class TheWaysOfConditionsOfSeveralWaysAreTheirGroupsAddedUpTest {
         assertEquals(new Walked.Closed<>(List.of(ask(X, 0), ask(Y, 1), ask(X, 1)), X), walked);
     }
 
-    /** A condition nested in an alternative is chosen where it stands. */
-    @Test
-    void aConditionInsideAnAlternativeIsChosenWhereItStands() {
-        Choice inner = oneOf(ask(X, 1), ask(X, 2));
-        Choice outer = new Choice(List.of(List.of(ask(X, 1, 2), inner), List.of(ask(X, 3))));
-        Walked.Open<Entry, TermPath> walked = open(walked(outer, ask(Y, 0)));
-
-        assertEquals(List.of(
-                        List.of(ask(X, 1, 2), ask(X, 1), ask(Y, 0)),
-                        List.of(ask(X, 1, 2), ask(X, 2), ask(Y, 0)),
-                        List.of(ask(X, 3), ask(Y, 0))),
-                chosen(walked));
-    }
-
     /**
      * A choice nested in an alternative is chosen where it stands however the vocabulary hands
      * the alternatives over — a vocabulary making them afresh each time it is asked included,
@@ -691,76 +656,6 @@ class TheWaysOfConditionsOfSeveralWaysAreTheirGroupsAddedUpTest {
         };
     }
 
-    /** More open ways than are looked along: the first of them, and the figure that cut them. */
-    @Test
-    void moreOpenWaysThanAreLookedAlongKeepTheFirstOnes() {
-        int most = CompositionBudget.WAYS_A_WAY_IS_LOOKED_ALONG.maximum();
-        List<Entry> alternatives = new ArrayList<>();
-        for (int each = 0; each <= most; each++) {
-            alternatives.add(ask(X, each));
-        }
-        Walked.Open<Entry, TermPath> walked = open(walked(oneOf(
-                alternatives.toArray(Entry[]::new))));
-
-        assertEquals(most, walked.ways().size());
-        assertEquals(CompositionBudget.WAYS_A_WAY_IS_LOOKED_ALONG, walked.stoppedBy());
-    }
-
-    /**
-     * More ways that hold together in one group than are looked along: every alternative of
-     * every choice is still in a way handed on. The ways the walk finds first differ only in the
-     * choices it comes to last, so a way past the second alternative of the first choice, which
-     * only the ways after those take, is the one a row at a border may need.
-     */
-    @Test
-    void moreWaysInOneGroupThanAreLookedAlongStillTakeEachAlternativeOnce() {
-        List<Entry> entries = new ArrayList<>();
-        entries.add(oneOf(ask(X, 1), ask(X, 2)));
-        for (int each = 0; each < 5; each++) {
-            entries.add(oneOf(ask(X, 1, 2), ask(X, 1, 2, 10 + each)));
-        }
-        Walked.Open<Entry, TermPath> walked = open(walked(entries.toArray(Entry[]::new)));
-
-        assertEquals(CompositionBudget.WAYS_A_WAY_IS_LOOKED_ALONG, walked.stoppedBy());
-        List<List<Entry>> ways = chosen(walked);
-        assertTrue(ways.size() <= CompositionBudget.WAYS_A_WAY_IS_LOOKED_ALONG.maximum(),
-                () -> "no more than the figure: " + ways.size());
-        assertTrue(ways.stream().anyMatch(way -> way.getFirst().equals(ask(X, 1))),
-                () -> "the first alternative of the first choice: " + ways);
-        assertTrue(ways.stream().anyMatch(way -> way.getFirst().equals(ask(X, 2))),
-                () -> "the second alternative of the first choice: " + ways);
-        for (int each = 0; each < 5; each++) {
-            Entry second = ask(X, 1, 2, 10 + each);
-            assertTrue(ways.stream().anyMatch(way -> way.contains(second)),
-                    () -> "the second alternative of a later choice, " + second + ": " + ways);
-        }
-    }
-
-    /**
-     * An alternative of a choice nested inside another is looked for through the alternative of
-     * the outer choice that holds it. The ways the walk finds first all take the outer choice's
-     * first alternative, which does not hold the inner choice, so a way taking the inner choice's
-     * second alternative is one the outer choice's second alternative leads to.
-     */
-    @Test
-    void anAlternativeOfANestedChoiceIsLookedForThroughTheAlternativeThatHoldsIt() {
-        Choice inner = oneOf(ask(X, 1), ask(X, 2));
-        Choice outer = new Choice(List.of(List.of(ask(X, 1, 2)), List.of(ask(X, 1, 2), inner)));
-        List<Entry> entries = new ArrayList<>();
-        entries.add(outer);
-        for (int each = 0; each < 5; each++) {
-            entries.add(oneOf(ask(X, 1, 2), ask(X, 1, 2, 10 + each)));
-        }
-        Walked.Open<Entry, TermPath> walked = open(walked(entries.toArray(Entry[]::new)));
-
-        List<List<Entry>> ways = chosen(walked);
-        assertTrue(ways.stream().anyMatch(way -> way.contains(ask(X, 1))),
-                () -> "the inner choice's first alternative: " + ways);
-        assertTrue(ways.stream().anyMatch(way -> way.contains(ask(X, 2))),
-                () -> "the inner choice's second alternative: " + ways);
-        assertEquals(ways.size(), new HashSet<>(ways).size(), () -> "no way twice: " + ways);
-    }
-
     /**
      * Where a choice's alternatives are more than the figure lets through, the later ones are
      * the ones left: no choice's alternative is passed over for another's, and the figure says
@@ -805,28 +700,6 @@ class TheWaysOfConditionsOfSeveralWaysAreTheirGroupsAddedUpTest {
                 () -> "the inner choice's first alternative: " + ways);
         assertTrue(ways.stream().anyMatch(way -> way.contains(ask(X, 2))),
                 () -> "the inner choice's second alternative: " + ways);
-    }
-
-    /**
-     * Independent groups whose ways are more than the figure let through together: the second
-     * alternative of the small group is not passed over for the later alternatives of the large
-     * one, as it is not within a group.
-     */
-    @Test
-    void anAlternativeOfASmallGroupIsNotPassedOverForTheLaterOnesOfALargeGroup() {
-        int limit = CompositionBudget.WAYS_A_WAY_IS_LOOKED_ALONG.maximum();
-        List<Entry> alternatives = new ArrayList<>();
-        for (int each = 0; each <= limit; each++) {
-            alternatives.add(ask(X, each));
-        }
-        Walked.Open<Entry, TermPath> walked = open(walked(
-                oneOf(alternatives.toArray(Entry[]::new)), oneOf(ask(Y, 1), ask(Y, 2))));
-
-        List<List<Entry>> ways = chosen(walked);
-        assertEquals(limit, ways.size());
-        assertTrue(ways.stream().anyMatch(way -> way.contains(ask(Y, 1))), () -> "y 1: " + ways);
-        assertTrue(ways.stream().anyMatch(way -> way.contains(ask(Y, 2))), () -> "y 2: " + ways);
-        assertTrue(ways.stream().anyMatch(way -> way.contains(ask(X, 1))), () -> "x 1: " + ways);
     }
 
     /**

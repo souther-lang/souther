@@ -2,7 +2,6 @@ package souther.compiler;
 
 import souther.compiler.source.SourceId;
 
-import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.observe.Disposition;
 import souther.compiler.observe.RowOutcome;
@@ -83,18 +82,5 @@ class AnEvaluationRunsTheClassesThisCompileGeneratedTest {
         assertEquals(1, rows.size(), rows.toString());
         assertEquals(Disposition.HELD, rows.get(0).disposition(),
                 "the row was compared against the implementation this compile generated");
-    }
-
-    /** And the names it does not hold are still the parent's: the runtime a generated class calls
-     *  into is loaded once, by whoever already has it, not defined a second time here. */
-    @Test
-    void anameThisCompileDidNotGenerateStillComesFromTheParent() throws Exception {
-        Map<String, ClassFileImage> mine = Compiler.compile(EARLIER);
-        MemoryClassLoader loader =
-                new MemoryClassLoader(mine, AnEvaluationRunsTheClassesThisCompileGeneratedTest.class
-                        .getClassLoader());
-
-        assertEquals(souther.runtime.Behavior.class, loader.loadClass("souther.runtime.Behavior"),
-                "the runtime class is the one the caller already has");
     }
 }

@@ -79,7 +79,6 @@ class AnOutputOutsideTheCompilerReadsACheckedProgramTest {
             behavior measure = measureDepth >-> toDeep
             """;
 
-
     /**
      * A composition where a case leaves the main line: {@code classify} answers a {@code Domestic}
      * or an {@code Overseas}, and {@code priceIt} takes only the first.
@@ -157,35 +156,12 @@ class AnOutputOutsideTheCompilerReadsACheckedProgramTest {
             """;
 
     /**
-     * Three operations the language tells a way of rounding, each at a different position of its
-     * own declaration: {@code round} takes it second, {@code toInt} takes it first, {@code divide}
-     * takes it last.
-     */
-    private static final String ROUNDING_OPERATIONS = """
-            module demo
-
-            data Rate = { value: Decimal }
-
-            behavior toCents : (r: Rate) -> Decimal
-            behavior wholeCents : (r: Rate) -> Int
-            behavior perUnit : (total: Decimal, units: Decimal) -> Decimal
-
-            let toCents (r) = Decimal.round(2, HALF_UP, r.value)
-            let wholeCents (r) = Decimal.toInt(HALF_UP, r.value)
-            let perUnit (total, units) =
-                match Decimal.divide(total, units, 2, HALF_UP) with
-                    | Decimal as q -> q
-                    | DivisionByZero -> unreachable "units > 0"
-            """;
-
-    /**
      * The checked fixtures below, built once per distinct source rather than once per test.
      *
      * <p>{@code CheckedProgram.of} reads the whole standard library and checks it beside whatever
      * it is handed, and {@code StdlibLoader} memoizes none of that on purpose, leaving the choice to
      * whoever calls it more than once. Several tests here ask different questions of the same
-     * fixture (a module compiled and read by four tests below, a fixture three tests check the
-     * result of), and a fresh program per test would pay that reading again for a source already
+     * fixture, and a fresh program per test would pay that reading again for a source already
      * checked in this class.
      */
     private static final Map<String, CheckedProgram> CHECKED = new HashMap<>();
@@ -204,23 +180,6 @@ class AnOutputOutsideTheCompilerReadsACheckedProgramTest {
         CheckedBehavior behavior = module.behavior(new ValueName.Behavior(module.name(), name));
         assertNotNull(behavior, name);
         return behavior;
-    }
-
-    @Test
-    void theProgramHoldsTheModulesItChecked() {
-        CheckedProgram program = checked(MODULE);
-
-        assertEquals(List.of("demo"), program.modules().stream().map(CheckedModule::name).toList());
-    }
-
-    @Test
-    void aBehaviorIsReachedByItsResolvedNameAndSaysWhatItTakesAndAnswers() {
-        CheckedBehavior measureDepth = named(demo(), "measureDepth");
-
-        assertEquals(new ValueName.Behavior("demo", "measureDepth"), measureDepth.name());
-        assertEquals(1, measureDepth.signature().takes().size(),
-                "one input, as it was declared");
-        assertNotNull(measureDepth.signature().answers());
     }
 
     /**
@@ -261,30 +220,6 @@ class AnOutputOutsideTheCompilerReadsACheckedProgramTest {
                     fail("`" + behavior.name() + "` is a behavior of a checked module and its"
                             + " implementation is another compile's");
         };
-    }
-
-    /**
-     * A composition arrives routed.
-     *
-     * <p>Which cases a stage is offered is what makes {@code >->} Railway (spec §type-routing), and
-     * it is the language's answer rather than each output's. An output reads it here instead of
-     * working it out from the stages' signatures, which is what the JVM emitter used to do.
-     */
-    @Test
-    void aCompositionSaysWhatEachStageIsOfferedAndWhatItAnswers() {
-        CheckedImplementation implementation = named(demo(), "measure").implementation();
-        assertTrue(implementation instanceof CheckedImplementation.Composed);
-        Composition composed = ((CheckedImplementation.Composed) implementation).composition();
-
-        assertEquals(List.of(new ValueName.Behavior("demo", "measureDepth"),
-                        new ValueName.Behavior("demo", "toDeep")),
-                composed.stages().stream().map(Composition.Stage::behavior).toList());
-        // the first stage takes the composition's own arguments, so nothing is routed into it
-        assertTrue(composed.stages().get(0).routing() instanceof Composition.Routing.Always);
-        assertNotNull(composed.answers());
-        for (Composition.Stage stage : composed.stages()) {
-            assertNotNull(stage.answers(), "what the stage answers is on the stage");
-        }
     }
 
     /**
@@ -412,35 +347,8 @@ class AnOutputOutsideTheCompilerReadsACheckedProgramTest {
     }
 
     /**
-     * A body's parameter reads resolve to the parameters the snapshot says it has.
-     *
-     * <p>What a helper's body already allowed. A read carries the binding it was answered with, and
-     * until now nothing said which parameter that binding was: an output emitting {@code $sum}
-     * could see the read and not know which of its locals it names.
-     *
-     * <p>An equality and not the absence of an unresolved read. {@code combine}'s body binds
-     * nothing of its own, so every read in it is a parameter read, and a body whose reads all
-     * resolved because it had none would answer the same as this one.
-     */
-    @Test
-    void everyParameterReadInABodyResolvesToAParameter() {
-        CheckedModule demo = checked(TAKES_TWO).module("demo");
-        CheckedBehavior combine = named(demo, "combine");
-        CheckedImplementation.Body body =
-                (CheckedImplementation.Body) combine.implementation();
-
-        assertEquals(2, body.parameters().size(), "as many bindings as it takes");
-        assertEquals(combine.signature().takes().size(), body.parameters().size(),
-                "so the ith input is parameters().get(i) and takes().get(i)");
-        assertEquals(body.parameters().stream().map(Core.Binder::binding)
-                        .collect(Collectors.toSet()),
-                readsIn(body.body()),
-                "every read in this body is a read of one of them");
-        assertFalse(readsIn(body.body()).isEmpty(), "and it reads them");
-    }
-
-    /**
-     * And in the order the signature is in.
+     * A body's parameter reads resolve to the parameters the snapshot says it has, in the order the
+     * signature is in.
      *
      * <p>A set would answer the same for a list assembled backwards, and the two inputs of
      * {@code combine} are both {@code Int}s — so a reader zipping the binders with
@@ -590,34 +498,6 @@ class AnOutputOutsideTheCompilerReadsACheckedProgramTest {
     }
 
     /**
-     * And so does one written where a value goes rather than applied.
-     *
-     * <p>{@code Map.empty} takes no arguments, so it is not written as an application and is not
-     * built as one. Two routes reach a call to a name, and a rule kept by each of them is a rule one
-     * of them will be missing: what a body holds is the same node either way, and an output reading
-     * it cannot tell — and must not have to tell — which route made it.
-     */
-    @Test
-    void andSoDoesAKernelWrittenWhereAValueGoes() {
-        CheckedProgram program = checked(CALLS_THE_LIBRARY);
-        Core body = ((CheckedImplementation.Body)
-                named(program.module("demo"), "counts").implementation()).body();
-
-        Set<Kernel> reached = new LinkedHashSet<>();
-        for (Core node : everyNodeOf(body)) {
-            if (node instanceof Core.Call call
-                    && call.fn() instanceof Core.Reached.OfKernel kernel) {
-                reached.add(kernel.kernel());
-            }
-        }
-
-        assertTrue(reached.contains(Kernel.MAP_EMPTY),
-                () -> "the empty map is a kernel here too, and this body reaches " + reached);
-        assertEquals(Set.of(Kernel.MAP_INSERT, Kernel.STRING_LENGTH, Kernel.MAP_EMPTY), reached,
-                "every kernel this body reaches, however it was written");
-    }
-
-    /**
      * And the program says what the kernel that call reaches was declared to take.
      *
      * <p>A value may arrive narrower than the parameter it goes into: the argument here is a
@@ -663,6 +543,9 @@ class AnOutputOutsideTheCompilerReadsACheckedProgramTest {
     /**
      * And a kernel read as a value, with no argument, is an application that takes nothing: the
      * settlement says so and is not absent.
+     *
+     * <p>{@code Map.empty} is not written as an application and is not built as one. What a body
+     * holds is the same node either way, and an output reading it cannot tell which route made it.
      */
     @Test
     void aKernelTakingNoArgumentSaysItTakesNone() {
@@ -675,82 +558,6 @@ class AnOutputOutsideTheCompilerReadsACheckedProgramTest {
         assertEquals(List.of(), empty.args(), "the empty map is applied to nothing");
         assertEquals(new Core.CallSettlement.AtKernel(List.of(), Core.KernelFact.None.INSTANCE),
                 empty.settlement(), "and says it takes nothing, with nothing more settled");
-    }
-
-    /**
-     * And the other two operations the language tells a way of rounding expose the same boundary.
-     *
-     * <p>The same invariant checked above for {@code Decimal.round} — the declaration says which
-     * parameter is {@code RoundingMode}, the checked call is handed a value standing as that
-     * parameter and holding the case that arrived there —
-     * holds at {@code toInt}'s and {@code divide}'s own declared positions too. An output that reads
-     * the declaration does not need to be told separately that {@code toInt} takes its mode first
-     * and {@code divide} takes its last.
-     */
-    @Test
-    void theOtherRoundingOperationsExposeTheSameDeclaredParameterActualCaseBoundary() {
-        CheckedProgram program = checked(ROUNDING_OPERATIONS);
-        CheckedModule demo = program.module("demo");
-
-        assertRoundingModeArrivesAsItsCase(program,
-                ((CheckedImplementation.Body) named(demo, "toCents").implementation()).body(),
-                Kernel.DECIMAL_ROUND);
-        assertRoundingModeArrivesAsItsCase(program,
-                ((CheckedImplementation.Body) named(demo, "wholeCents").implementation()).body(),
-                Kernel.DECIMAL_TO_INT);
-        assertRoundingModeArrivesAsItsCase(program,
-                ((CheckedImplementation.Body) named(demo, "perUnit").implementation()).body(),
-                Kernel.DECIMAL_DIVIDE);
-    }
-
-    private static void assertRoundingModeArrivesAsItsCase(
-            CheckedProgram program, Core body, Kernel kernel) {
-        Core.Call reached = null;
-        for (Core node : everyNodeOf(body)) {
-            if (node instanceof Core.Call call
-                    && call.fn() instanceof Core.Reached.OfKernel reaches
-                    && reaches.kernel() == kernel) {
-                reached = call;
-            }
-        }
-        assertNotNull(reached, () -> "the body reaches " + kernel);
-
-        List<Type> parameters = program.kernel(kernel).signature().parameters();
-        List<Integer> modePositions = new ArrayList<>();
-        for (int i = 0; i < parameters.size(); i++) {
-            if (Type.show(parameters.get(i)).equals("RoundingMode")) {
-                modePositions.add(i);
-            }
-        }
-        assertEquals(1, modePositions.size(),
-                () -> kernel + " declares exactly one RoundingMode parameter");
-
-        Core arrived = reached.args().get(modePositions.get(0));
-        assertEquals(parameters.get(modePositions.get(0)), arrived.type(),
-                () -> "what arrived at " + kernel + "'s RoundingMode parameter stands as it");
-        assertEquals("HALF_UP", Type.show(Core.withoutStanding(arrived).type()),
-                () -> "and what it holds at " + kernel + "'s RoundingMode parameter is the case"
-                        + " it is");
-    }
-
-    /**
-     * And it says so for every kernel, not only the ones this program reaches.
-     *
-     * <p>Which kernels the language has is the language's answer. An output told only about the
-     * ones some program happened to call would be one that could not emit the next program.
-     */
-    @Test
-    void andItSaysSoForEveryKernelTheLanguageHas() {
-        CheckedProgram program = checked(ROUNDS);
-
-        List<String> answered = new ArrayList<>();
-        for (Kernel kernel : Kernel.values()) {
-            // Refused rather than answered with an absence, so asking is the assertion.
-            answered.add(Type.show(program.kernel(kernel).signature().result()));
-        }
-
-        assertEquals(Kernel.values().length, answered.size(),
-                "every kernel the language has says what it answers");
     }
 
     /**

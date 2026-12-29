@@ -60,7 +60,9 @@ class AWalkOverAListAChoiceAnswersIsReadArmByArmTest {
                     Matched { ids = List.map(c -> c.id, found) }
                 }
                 """.formatted(before, codes, condition);
-        Compilation compilation = ACompiledModel.measured(model, Adequacy.Asked.fullReport());
+        // What is left unread is said of the rules, so no row is looked for.
+        Compilation compilation = ACompiledModel.measured(model,
+                Adequacy.Asked.reportOnly(Adequacy.Level.OFF));
         PartitionEvidence screen = compilation.db()
                 .ask(new Adequacy.Coverage(MODULE)).value().get("screen");
         assertNotNull(screen, "the model under test compiles");

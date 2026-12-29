@@ -5,14 +5,16 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.diag.SourceRendering;
 import souther.compiler.query.Adequacy;
+import souther.compiler.query.BorderAssessment;
 import souther.compiler.query.Compilation;
+import souther.compiler.query.ItemAssessment;
 import souther.compiler.query.OfferingRequest;
+import souther.compiler.query.RowObservation;
 import souther.compiler.report.AdequacyReport;
 import souther.compiler.report.GeneratedRows;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -49,24 +51,26 @@ class AnAgeAttainedOnADayIsReadThroughTheMonthsAndDaysOfTheDatesTest {
             behavior f : (birthday: Date, on: Date) -> Bool
             """;
 
-    /** Each source measured once for the class: the tests here only read what a measurement says,
+    /** Each source compiled once for the class: the tests here only read what is said of a model,
      *  and four ask the age between forty and sixty-five. */
-    private static final Map<String, Compilation> MEASURED = new HashMap<>();
+    private static final ACompiledModel.Shared COMPILED = new ACompiledModel.Shared();
 
+    /** {@code source} compiled, its rows seen at the points they hit, and no report asked for: what
+     *  is read of the model is said at every level, and rows are composed where they are asked
+     *  for. */
     private static Compilation compiled(String source) {
-        return ACompiledModel.compiles(measuredOnce(source));
-    }
-
-    private static Compilation measuredOnce(String source) {
-        return MEASURED.computeIfAbsent(source,
-                each -> ACompiledModel.measured(each, Adequacy.Asked.fullReport()));
+        return COMPILED.compiles(source, () -> {
+            Compilation compilation = Compilation.ofSource(source, "Main");
+            compilation.observe(RowObservation.RECORD_ARMS);
+            return compilation;
+        });
     }
 
     /** And given back when the class is done with them: a fork keeps its JVM, so what is held
      *  statically is held for every class after this one. */
     @AfterAll
     static void released() {
-        MEASURED.clear();
+        COMPILED.release();
     }
 
     private static String report(String source) {
@@ -182,10 +186,21 @@ class AnAgeAttainedOnADayIsReadThroughTheMonthsAndDaysOfTheDatesTest {
         assertTrue(ages.containsAll(List.of(reached)), ages + "\n" + offered);
 
         Compilation answered = compiled(behavior + "\nexample f\n" + examples);
-        String report = report(answered);
 
-        assertEquals(0, answered.errors().size(), report + "\n" + examples);
-        assertFalse(report.contains("no row is at"), report);
+        List<String> missed = new ArrayList<>();
+        int owed = 0;
+        for (BorderAssessment line : Adequacy.readingsOf(answered.db(), "p").get("f")) {
+            for (BorderAssessment.Point point : line.points()) {
+                if (point.item() instanceof ItemAssessment.Owed one) {
+                    owed++;
+                    if (!ItemAssessment.Coverage.hit(one.coverage().made().orElseThrow())) {
+                        missed.add(line.axis() + " " + point.label());
+                    }
+                }
+            }
+        }
+        assertTrue(owed > 0, "the lines owe rows");
+        assertEquals(List.of(), missed, () -> "a point without a row, of " + examples);
     }
 
     /**
@@ -257,7 +272,8 @@ class AnAgeAttainedOnADayIsReadThroughTheMonthsAndDaysOfTheDatesTest {
     /** The chain measured once, for the tests that read it. A measure of it is most of what they
      *  cost, and what each asks is of this one. */
     private static final class Measured {
-        static final Compilation CHAIN_OF_AGES = ACompiledModel.compiles(measuredOnce(CHAIN));
+        static final Compilation CHAIN_OF_AGES =
+                ACompiledModel.measured(CHAIN, Adequacy.Asked.fullReport());
         static final String REPORT = report(CHAIN_OF_AGES);
     }
 

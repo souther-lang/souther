@@ -183,16 +183,17 @@ class WhatTheCycleGivesIsWhatEveryDayOfItGivesTest {
             for (int each = random.nextInt(3); each >= 0; each--) {
                 parts.add(monthOrDay(random));
             }
-            Set<List<ExactRatio>> walked = new LinkedHashSet<>();
+            Set<List<Integer>> walked = new LinkedHashSet<>();
             for (long day = FIRST_DAY; day <= LAST_DAY; day++) {
-                List<ExactRatio> here = new ArrayList<>();
+                List<Integer> here = new ArrayList<>();
                 for (DatesThatStandInEveryYear.Part part : parts) {
-                    here.add(ExactRatio.of(part.of(LocalDate.ofEpochDay(
-                            day + part.moved().offsetDays()))));
+                    here.add(part.of(LocalDate.ofEpochDay(day + part.moved().offsetDays())));
                 }
                 walked.add(here);
             }
-            assertEquals(List.copyOf(walked), MonthsAndDaysOfOneDate.ofAnyYear(parts),
+            assertEquals(walked.stream()
+                            .map(each -> each.stream().map(ExactRatio::of).toList()).toList(),
+                    MonthsAndDaysOfOneDate.ofAnyYear(parts),
                     parts.toString());
         }
     }

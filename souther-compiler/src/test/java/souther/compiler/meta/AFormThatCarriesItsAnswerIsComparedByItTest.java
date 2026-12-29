@@ -20,7 +20,6 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -97,16 +96,6 @@ class AFormThatCarriesItsAnswerIsComparedByItTest {
         assertTrue(reachable().contains(WrittenTypeMeaning.Settled.class),
                 "what a written type comes to is reached through the written type and nowhere"
                         + " else, so a walk that stops at one never sees it");
-    }
-
-    /** The control: the walk can tell a form that carries only a spelling from one that carries both. */
-    @Test
-    void andAFormCarryingOnlyASpellingIsNotAmongThem() {
-        assertFalse(carriesASpellingAndItsAnswer(Hir.Field.class),
-                "a field carries what it is called and nothing that says what that means, so the"
-                        + " word is the meaning");
-        assertFalse(carriesASpellingAndItsAnswer(Hir.FieldAccess.class),
-                "and so is the field a value is read under");
     }
 
     /**

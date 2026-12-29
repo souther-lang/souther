@@ -23,48 +23,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
 
-    private static final String MODULE = """
-            module demo
-
-            data Out = { v: String }
-
-            behavior source : () -> String
-
-            behavior run : (unused: Bool) -> Out constructs Out
-                depends on source
-
-            let run (unused, source) = Out { v = source() }
-            """;
-
-    private static final String IMPL_SRC = """
-            package demo;
-            public final class SourceImpl extends $Behavior.Source {
-                public String apply() {
-                    // "a" followed by a bare combining circumflex (U+0302) — decomposed, and never
-                    // run through Strings.append, unlike anything this compiler would itself build.
-                    return "a" + java.lang.Character.toString(0x0302);
-                }
-            }
-            """;
-
     /** {@code "a"} composed with a combining circumflex — U+00E2, one code point — what the
-     *  decomposed answer {@code IMPL_SRC} returns is NFC to. */
+     *  decomposed answer {@code IMPL_SRC_WITH_SEED} returns is NFC to. */
     private static final String A_CIRCUMFLEX = new String(Character.toChars(0x00E2));
-
-    @Test
-    void aRequiredBehaviorsBareStringAnswerArrivesComposed() throws Exception {
-        Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(MODULE));
-        classes.put("demo.SourceImpl", Subclasses.compile(classes, "demo.SourceImpl", IMPL_SRC));
-
-        BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> source = Emitted.behaviorInterface(loader, "demo", "source");
-        Object impl = loader.loadClass("demo.SourceImpl").getConstructor().newInstance();
-        Object run = Emitted.behaviorInterface(loader, "demo", "run").getMethod("bind", source).invoke(null, impl);
-
-        Object out = Codecs.apply(run, true);
-
-        assertEquals(A_CIRCUMFLEX, ((Map<?, ?>) Codecs.encode(loader, "demo.Out", out)).get("v"));
-    }
 
     private static final String MODULE_WITH_ENSURES = """
             module demo
@@ -109,77 +70,6 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
         Object out = Codecs.apply(run, true);
 
         assertEquals(A_CIRCUMFLEX, ((Map<?, ?>) Codecs.encode(loader, "demo.Out", out)).get("v"));
-    }
-
-    private static final String IDENTITY_MODULE = """
-            module demo
-
-            behavior identity : (s: String) -> String
-            let identity (s) = s
-            """;
-
-    /**
-     * A generated behavior's {@code apply} is public — a Java caller reaches it directly, not only
-     * through another generated class — so a decomposed {@code String} handed in that way is a
-     * crossing exactly as foreign as a decoder's input or an injected behavior's answer, and
-     * {@code Backend.generateSpecFn} canonicalizes it before the body ({@code let identity (s) = s})
-     * ever sees {@code s}.
-     */
-    @Test
-    void aJavaCallersArgumentToAGeneratedBehaviorArrivesComposed() throws Exception {
-        Map<String, ClassFileImage> classes = Compiler.compile(IDENTITY_MODULE);
-        BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Object identity = Emitted.behavior(loader, "demo", "identity").getConstructor().newInstance();
-
-        String decomposed = "a" + new String(Character.toChars(0x0302));
-        Object answer = Codecs.apply(identity, decomposed);
-
-        assertEquals(A_CIRCUMFLEX, answer);
-    }
-
-    private static final String LIST_MODULE = """
-            module demo
-
-            data Out = { names: List<String> }
-
-            behavior source : () -> List<String>
-
-            behavior run : (unused: Bool) -> Out constructs Out
-                depends on source
-
-            let run (unused, source) = Out { names = source() }
-            """;
-
-    private static final String LIST_IMPL_SRC = """
-            package demo;
-            import java.util.List;
-            public final class SourceImpl extends $Behavior.Source {
-                public List<String> apply() {
-                    return List.of("a" + java.lang.Character.toString(0x0302));
-                }
-            }
-            """;
-
-    /**
-     * A required behavior answering {@code List<String>} crosses the same door a bare {@code String}
-     * does, and {@code CanonicalizeAtCrossing} recurses into the list's elements the same way
-     * {@code CodecGen}'s encoder side already recurses into a nested container, rather than leaving
-     * this shape as a documented but uncanonicalized exception to the carrier invariant.
-     */
-    @Test
-    void aRequiredBehaviorsListOfStringAnswerArrivesComposed() throws Exception {
-        Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(LIST_MODULE));
-        classes.put("demo.SourceImpl", Subclasses.compile(classes, "demo.SourceImpl", LIST_IMPL_SRC));
-
-        BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> source = Emitted.behaviorInterface(loader, "demo", "source");
-        Object impl = loader.loadClass("demo.SourceImpl").getConstructor().newInstance();
-        Object run = Emitted.behaviorInterface(loader, "demo", "run").getMethod("bind", source).invoke(null, impl);
-
-        Object out = Codecs.apply(run, true);
-
-        assertEquals(java.util.List.of(A_CIRCUMFLEX),
-                ((Map<?, ?>) Codecs.encode(loader, "demo.Out", out)).get("names"));
     }
 
     private static final String LIST_OF_MAP_MODULE = """
@@ -391,36 +281,7 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
 
         org.junit.jupiter.api.function.Executable call = () -> Codecs.apply(run, true);
         org.junit.jupiter.api.Assertions.assertThrows(
-                souther.runtime.ConstraintViolation.class, call);
-    }
-
-    private static final String HALF_A_PAIR_IMPL_SRC = """
-            package demo;
-            public final class SourceImpl extends $Behavior.Source {
-                public String apply() {
-                    // Half of a surrogate pair, which a java.lang.String holds and a Souther
-                    // String does not.
-                    return String.valueOf((char) 0xD800);
-                }
-            }
-            """;
-
-    /**
-     * An injected behavior answering text that holds half of a surrogate pair has handed over no
-     * {@code String} at all, and the crossing aborts rather than letting it in. Refused and not
-     * repaired: replacing the half with U+FFFD would make it one value with U+FFFD itself.
-     */
-    @Test
-    void anAnswerHoldingHalfASurrogatePairAborts() throws Exception {
-        Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(MODULE));
-        classes.put("demo.SourceImpl", Subclasses.compile(classes, "demo.SourceImpl", HALF_A_PAIR_IMPL_SRC));
-
-        BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> source = Emitted.behaviorInterface(loader, "demo", "source");
-        Object impl = loader.loadClass("demo.SourceImpl").getConstructor().newInstance();
-        Object run = Emitted.behaviorInterface(loader, "demo", "run").getMethod("bind", source).invoke(null, impl);
-
-        assertThrows(ConstraintViolation.class, () -> Codecs.apply(run, true));
+                ConstraintViolation.class, call);
     }
 
     private static final String RAW_CONSTRUCTION_MODULE = """

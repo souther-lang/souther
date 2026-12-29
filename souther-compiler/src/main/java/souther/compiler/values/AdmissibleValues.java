@@ -595,11 +595,6 @@ public final class AdmissibleValues<A> {
             return product.get(block);
         }
 
-        /** What stands at {@code position}, which is what the block it is on holds. */
-        ValueSet get(A position) {
-            return get(sameness().blockOf(position));
-        }
-
         /** Every position this alternative says anything about, by narrowing it or by relating
          *  it. */
         Set<A> positions() {

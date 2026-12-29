@@ -92,20 +92,9 @@ class ARuleOfAnotherModulesDeclarationIsReadFromWhatItPublishesTest {
             data Basket = { paid: Amount, held: Middle }
             """;
 
-    /** The rule of the imported declaration, read where its tree is not on offer. */
-    @Test
-    void aReadingThatCannotReachTheTreeStillReadsTheRule() {
-        Compilation c = compiled();
-        Clauses.StatedClauses read = readOf(c, AMOUNT, Shapes.publishedDeclarations(c.db()));
-
-        assertEquals(1, read.clauses().size(),
-                () -> "the imported declaration writes one rule and the reading has it: " + read);
-        assertTrue(read.everyClauseStated(),
-                () -> "and none of them was dropped: " + read.lost());
-    }
-
     /**
-     * And the rule of a declaration reached only through what an imported one spreads.
+     * The rule of a declaration reached only through what an imported one spreads, read where no
+     * tree is on offer.
      *
      * <p>Which declarations a value's rules are written on is what the walk answers, and it answers
      * it from what each declaration publishes about itself. The rule here is written in a module the

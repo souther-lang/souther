@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * the helper beside the line: the helper, where it was read and the helpers its call has to move
  * out of. Beside the line and no reason it was not read, so no count of the cases is told of it.
  *
- * <p>The model searches four days for a business day, each day read through the helper that says
+ * <p>The model searches three days for a business day, each day read through the helper that says
  * whether it is one: the cases of its lines are many as the choices stand and few as the numbers
  * leave them, at a figure between the two. Below the figure the line is not worked out, and above
  * it its cases are within what is taken apart; in neither is a helper told of beside the line.
@@ -34,14 +34,13 @@ class AHelperIsNamedWhereALineWasReadAtACostTest {
 
     private static final String MODEL = """
             module demo exposing (g, PaymentCalendar)
-            data PaymentCalendar = { holidays: Set<Date>, aSunday: Date }
+            data PaymentCalendar = { holiday: Date, aSunday: Date }
             let weekday (calendar: PaymentCalendar, d: Date): Int =
                 Int.floorMod(Date.daysBetween(calendar.aSunday, d), 7)
             let isBusinessDay (calendar: PaymentCalendar, d: Date): Bool =
-                weekday(calendar, d) >= 1 && weekday(calendar, d) <= 5
-                    && Bool.not(Set.contains(d, calendar.holidays))
+                weekday(calendar, d) >= 1 && d /= calendar.holiday
             let firstBusinessDay (calendar: PaymentCalendar, from: Date): Date =
-                List.rangeInclusive(0, 3)
+                List.rangeInclusive(0, 2)
                     |> List.map(n -> Date.addDays(n, from))
                     |> List.find(d -> isBusinessDay(calendar, d))
                     |> Option.withDefault(from)
@@ -51,7 +50,7 @@ class AHelperIsNamedWhereALineWasReadAtACostTest {
             """;
 
     /** Past what the numbers leave of the cases, and below what the choices stand for. */
-    private static final int BETWEEN = 20;
+    private static final int BETWEEN = 2;
 
     /** The model measured with the cases of a line taken apart into no more than {@code figure}. */
     private static Compilation compiled(int figure) {

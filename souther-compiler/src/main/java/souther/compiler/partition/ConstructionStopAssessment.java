@@ -98,17 +98,6 @@ final class ConstructionStopAssessment {
                           WhatAConstructionAsks.Bearing bearing) implements Judgement {}
     }
 
-    /** Which rules what is said of {@code judged}, a construction a run stops at or one of which
-     *  neither is shown, is said under; null where nothing is said of it. */
-    static WhatAConstructionAsks.Bearing bearingOf(Judgement judged) {
-        return switch (judged) {
-            case Judgement.Safe _ -> null;
-            case Judgement.Stops(var _, Shown shown) -> shown.told().bearing();
-            case Judgement.Unresolved(var _, var _, WhatAConstructionAsks.Bearing bearing) ->
-                    bearing;
-        };
-    }
-
     /**
      * That a run on the way stops at a construction: the value of the input {@link #at}, a whole
      * number at each place it is asked of, exists, takes the way, gets to the construction and does

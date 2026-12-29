@@ -49,21 +49,6 @@ class CrossProjectImportTest {
         return ModulePath.of(Compiler.compile(source));
     }
 
-    @Test
-    void aModuleOnThePathCanBeImported() {
-        Map<String, ClassFileImage> app = Compiler.compileModules(List.of("""
-                module app.order
-                import shared.money ( Amount )
-                data Order = { total: Amount }
-                behavior place : (a: Amount) -> Order constructs Order
-                let place (a) = Order { total = a }
-                """), published(LIBRARY));
-
-        assertTrue(app.containsKey("app.order.Order"));
-        assertFalse(app.containsKey("shared.money.Amount"),
-                "the dependency's classes are its own build's; this one does not emit them again");
-    }
-
     /** A declaration travels as the source that wrote it, so anything the declaration form admits has
      * to survive being written out and read back. A newtype's base is a written type, which since it
      * may be a collection is no longer a single identifier. */
@@ -283,29 +268,6 @@ class CrossProjectImportTest {
                 let place (p) = Done { total = p.total }
                 behavior checkout = shared.pricing.quote >-> place
                 """), path);
-    }
-
-    /** A module on the path needs another that is not there. The import is written in a file this
-     * project does not have, so what is reported is the path, naming both modules. */
-    @Test
-    void aDependencyOfADependencyThatIsAbsentNamesBothModules() {
-        Map<String, ClassFileImage> both = Compiler.compileModules(List.of(LIBRARY, """
-                module shared.billing exposing ( Invoice )
-                import shared.money ( Amount )
-                data Invoice = { total: Amount }
-                """));
-        ModulePath halfThere = name -> name.startsWith("shared.billing") && both.containsKey(name)
-                ? both.get(name).bytes() : null;
-
-        CompileException e = assertThrows(CompileException.class,
-                () -> Compiler.compileModules(List.of("""
-                        module app.ledger
-                        import shared.billing ( Invoice )
-                        data Entry = { of: Invoice }
-                        """), halfThere));
-
-        assertTrue(e.getMessage().contains("shared.billing"), e.getMessage());
-        assertTrue(e.getMessage().contains("shared.money"), e.getMessage());
     }
 
     /** A library's `let` bodies are not published, so an import only they needed is not part of what

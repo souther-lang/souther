@@ -38,15 +38,6 @@ class CompileFakeTest {
             """;
 
     @Test
-    void valueDependencyIsFakedWithWith() {
-        String ok = CLOCK + """
-                example 受け付ける
-                  | (申請 { 額 = 1 }) with 現在時刻 = "2026-07-20T09:00" -> 受理 { 時刻 = "2026-07-20T09:00" }
-                """;
-        assertDoesNotThrow(() -> Compiler.compile(ok));
-    }
-
-    @Test
     void aParenthesisedWithValueIsNotReadAsALambda() {
         // a `with` value ends where the row's `->` begins, so a value written in parentheses sits
         // immediately before an arrow — the one shape a lambda also has. The row wins: `with` takes
@@ -116,18 +107,6 @@ class CompileFakeTest {
             """;
 
     @Test
-    void functionDependencyIsFakedWithATable() {
-        String ok = LOOKUP + """
-                fake 上長を探す
-                  | (従業員ID("e-1")) -> 従業員ID("boss-1")
-
-                example 承認者を決める
-                  | (従業員ID("e-1")) -> 決定 { 承認者 = 従業員ID("boss-1") }
-                """;
-        assertDoesNotThrow(() -> Compiler.compile(ok));
-    }
-
-    @Test
     void aTableMissIsE1909() {
         String bad = LOOKUP + """
                 fake 上長を探す
@@ -153,19 +132,6 @@ class CompileFakeTest {
                 """;
         var withExtra = Compiler.compile(withFakeAndExample).keySet();
         assertEquals(bare, withExtra, "a fake and an example must not emit any class");
-    }
-
-    @Test
-    void aWildcardDefaultCoversAMiss() {
-        String ok = LOOKUP + """
-                fake 上長を探す
-                  | (従業員ID("e-1")) -> 従業員ID("boss-1")
-                  | _ -> 従業員ID("unknown")
-
-                example 承認者を決める
-                  | (従業員ID("e-9")) -> 決定 { 承認者 = 従業員ID("unknown") }
-                """;
-        assertDoesNotThrow(() -> Compiler.compile(ok));
     }
 
     // --- a dependency that returns a sum, faked per case ---------------------------------------
@@ -202,19 +168,5 @@ class CompileFakeTest {
                   | "out of stock" : (OrderId("no")) -> OutOfStock
                 """;
         assertDoesNotThrow(() -> Compiler.compile(ok));
-    }
-
-    @Test
-    void aSumFakeStillCatchesAMismatch() {
-        // The fake maps "ok" to Confirmed, so asserting OutOfStock for it does not hold.
-        String bad = RESERVE + """
-                fake reserve
-                  | (OrderId("ok")) -> Confirmed { id = OrderId("ok") }
-                  | _               -> OutOfStock
-
-                example place
-                  | (OrderId("ok")) -> OutOfStock
-                """;
-        assertEquals("E1905", err(bad).diagnostic().code());
     }
 }

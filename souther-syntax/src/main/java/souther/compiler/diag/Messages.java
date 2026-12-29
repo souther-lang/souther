@@ -92,11 +92,6 @@ public final class Messages {
         return named == null ? defaultLocale() : Locale.forLanguageTag(asLanguageTag(named.tag()));
     }
 
-    /** As {@link #namedLanguage(String, String)}, with the environment this process is running in. */
-    public static Named namedLanguage(String explicit) {
-        return namedLanguage(explicit, System.getenv(ENVIRONMENT_VARIABLE));
-    }
-
     /**
      * Which tag the precedence chose and where it was written, or null where nothing named a
      * language.

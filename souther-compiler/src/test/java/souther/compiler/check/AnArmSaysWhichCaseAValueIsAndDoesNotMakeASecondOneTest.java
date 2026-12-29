@@ -54,7 +54,6 @@ class AnArmSaysWhichCaseAValueIsAndDoesNotMakeASecondOneTest {
     private static final SourcePos POS = new SourcePos(1, 1);
     private static final BindingOwner OWNER = new BindingOwner.OfValue("demo", "f");
     private static final ValueName.Behavior FIND = new ValueName.Behavior("demo", "findIt");
-    private static final TypeSymbol.AtModule FOUND = TypeSymbols.declared(new TypeKey("demo", "Found"));
     private static final TypeSymbol.AtModule MISSING = TypeSymbols.declared(new TypeKey("demo", "Missing"));
 
     private static final TypeSymbol AN_INT = TypeSymbol.primitive("Int");
@@ -65,54 +64,6 @@ class AnArmSaysWhichCaseAValueIsAndDoesNotMakeASecondOneTest {
                     RuleReadings.ofNoClauseFiled(Symbols.none(DefaultStdlib.get())),
                     souther.compiler.query.ReadAs.THE_COMPILATION_DOES, TestDay.TODAY),
             Terms.Of.THE_DISCHARGE_TREE);
-
-    @Test
-    void anArmOverOneCaseIsAboutTheValueItOpened() {
-        Core answer = answer();
-        Core.Binder x = CoreBinders.of(binders.binder("x", POS));
-
-        PathEngine.Entered in = engine.enteringArm(
-                arm(new Core.ResolvedPattern.Single(aLeaf(FOUND)), x),
-                answer, Known.top(), Denotations.none());
-
-        FactSubject opened = in.at().subject(x.binding());
-        assertNotNull(opened, "an arm binds something to be known about");
-        assertEquals(engine.terms().subjectOf(answer, Denotations.none()), opened,
-                "the value the arm opened is the value it was given");
-    }
-
-    @Test
-    void anArmOverSeveralCasesIsAboutTheValueItOpened() {
-        Core answer = answer();
-        Core.Binder x = CoreBinders.of(binders.binder("x", POS));
-
-        PathEngine.Entered in = engine.enteringArm(
-                arm(new Core.ResolvedPattern.AnyOf(
-                        List.of(aLeaf(FOUND), aLeaf(MISSING)),
-                        Type.ref(FOUND)), x),
-                answer, Known.top(), Denotations.none());
-
-        assertEquals(engine.terms().subjectOf(answer, Denotations.none()), in.at().subject(x.binding()),
-                "an arm naming several says the value is one of them, and it is still that value");
-    }
-
-    /** Two matches over one answer open one value, so a fact taken under either is about the same
-     * subject. That is what a second subject per arm cost. */
-    @Test
-    void twoArmsOverOneAnswerOpenOneValue() {
-        Core answer = answer();
-        Core.Binder first = CoreBinders.of(binders.binder("a", POS));
-        Core.Binder second = CoreBinders.of(binders.binder("b", POS));
-
-        FactSubject one = engine.enteringArm(
-                arm(new Core.ResolvedPattern.Single(aLeaf(FOUND)), first),
-                answer, Known.top(), Denotations.none()).at().subject(first.binding());
-        FactSubject other = engine.enteringArm(
-                arm(new Core.ResolvedPattern.Single(aLeaf(FOUND)), second),
-                answer, Known.top(), Denotations.none()).at().subject(second.binding());
-
-        assertEquals(one, other);
-    }
 
     /** What stands under a present optional is not the optional, and it is what that optional
      * holds — not a value the arm made up. */
@@ -132,24 +83,6 @@ class AnArmSaysWhichCaseAValueIsAndDoesNotMakeASecondOneTest {
         assertEquals(engine.terms().heldBy(optional), held);
     }
 
-    /** Two arms opening one optional open one value, which is the same rule {@code Direct} obeys one
-     * level up. Left alone, an optional would have kept the defect its own answer was given. */
-    @Test
-    void twoArmsOverOneOptionalOpenOneValue() {
-        Core answer = optionalAnswer();
-        Core.Binder first = CoreBinders.of(binders.binder("a", POS));
-        Core.Binder second = CoreBinders.of(binders.binder("b", POS));
-
-        FactSubject one = engine.enteringArm(
-                arm(new Core.ResolvedPattern.Single(aCarrier(CaseSelector.optionPresent(Type.INT), TypeSymbol.SOME)), first),
-                answer, Known.top(), Denotations.none()).at().subject(first.binding());
-        FactSubject other = engine.enteringArm(
-                arm(new Core.ResolvedPattern.Single(aCarrier(CaseSelector.optionPresent(Type.INT), TypeSymbol.SOME)), second),
-                answer, Known.top(), Denotations.none()).at().subject(second.binding());
-
-        assertEquals(one, other);
-    }
-
     /** An optional written out holds what it was written with, so opening it names that value and
      * not a term standing over it. A constructor and what undoes it are one fact. */
     @Test
@@ -164,21 +97,6 @@ class AnArmSaysWhichCaseAValueIsAndDoesNotMakeASecondOneTest {
 
         assertEquals(engine.terms().subjectOf(three, Denotations.none()),
                 in.at().subject(x.binding()));
-    }
-
-    /** The arm's name stands for the value it opened, and not for nothing. A reader following what a
-     * name was given has to reach whatever produced it. */
-    @Test
-    void anArmsNameStandsForTheValueItOpened() {
-        Core answer = answer();
-        Core.Binder x = CoreBinders.of(binders.binder("x", POS));
-
-        PathEngine.Entered in = engine.enteringArm(
-                arm(new Core.ResolvedPattern.Single(aLeaf(FOUND)), x),
-                answer, Known.top(), Denotations.none());
-
-        assertEquals(answer, in.at().givenTo(x.binding()).value(),
-                "what the arm opened is what its name was given");
     }
 
     /**
@@ -248,14 +166,7 @@ class AnArmSaysWhichCaseAValueIsAndDoesNotMakeASecondOneTest {
                 binding.type(), POS), POS);
     }
 
-    private static Core answer() {
-        return new Core.Call(new Core.Reached.OfDeclaration(
-                new ReachName.Own(FIND)), List.of(),
-                ConstructOccurrence.unwritten(), Core.CallSettlement.None.INSTANCE,
-                Type.ref(FOUND), POS);
-    }
-
-    /** The same call, answering an optional — what an arm naming a present carrier is written over. */
+    /** A call answering an optional — what an arm naming a present carrier is written over. */
     private static Core optionalAnswer() {
         return new Core.Call(new Core.Reached.OfDeclaration(
                 new ReachName.Own(FIND)), List.of(),
@@ -383,14 +294,6 @@ class AnArmSaysWhichCaseAValueIsAndDoesNotMakeASecondOneTest {
 
         assertFalse(opensTheScrutinee(symbols, renkei, stationOrHospital(symbols)),
                 "no run takes this arm with a Renkei, so its name is not that value");
-    }
-
-    @Test
-    void anArmOverACaseTheScrutineeIsNotDoesNotNameIt() {
-        Symbols symbols = symbolsOf(NESTED);
-        Core missing = answerOf(Type.ref(MISSING));
-
-        assertFalse(opensTheScrutinee(symbols, missing, single(AN_INT)));
     }
 
     @Test

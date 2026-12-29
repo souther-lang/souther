@@ -9,7 +9,6 @@ import souther.compiler.query.Compilation;
 import souther.compiler.query.ItemAssessment;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -67,22 +66,11 @@ class ARowComposedForAPointIsWritableAndStandsAtItTest {
      */
     private static final String THE_ANSWER_DISAGREES = "E1905";
 
-    /** Every row composed for a point of one of these models is one the model can hold. */
-    @Test
-    void everyRowComposedIsOneTheModelCanHold() {
-        Map<String, List<String>> refused = new LinkedHashMap<>();
-        forEachComposedRow((model, point, row) -> {
-            List<String> said = otherThanTheAnswer(model + example(row));
-            if (!said.isEmpty()) {
-                refused.put(point + " -> " + row, said);
-            }
-        });
-
-        assertEquals(Map.of(), refused,
-                "a row this compiler composed is one it will read back");
-    }
-
-    /** And once it is in, the point it was composed for is met. */
+    /**
+     * Every row composed for a point of one of these models is one the model can hold, and once it
+     * is in, the point it was composed for is met. {@link #lines} holds the first as it reads the
+     * model back: a refusal other than of the answer fails there.
+     */
     @Test
     void everyRowComposedStandsAtThePointItWasComposedFor() {
         List<String> missed = new ArrayList<>();
@@ -96,7 +84,7 @@ class ARowComposedForAPointIsWritableAndStandsAtItTest {
                 "a row composed for a point stands at that point once it is in the model");
     }
 
-    /** What each of the two claims is applied to: a model, a point of it, and the row composed
+    /** What the claims are applied to: a model, a point of it, and the row composed
      *  there. */
     private interface OfAComposedRow {
         void check(String model, String point, String row);
@@ -149,24 +137,11 @@ class ARowComposedForAPointIsWritableAndStandsAtItTest {
         return false;
     }
 
-    /** What the compiler says about a model, less the one thing an invented answer causes. */
-    private static List<String> otherThanTheAnswer(String source) {
-        return errorsOtherThanTheAnswer(measuredAndAnswered(source));
-    }
-
     private static Compilation measuredAndAnswered(String source) {
         Compilation compilation = Compilation.ofSource(source, "Main");
         compilation.measure(Adequacy.Asked.fullReport());
         compilation.answerEverything();
         return compilation;
-    }
-
-    /** The errors of the model, but for the one a wrong stated answer causes. */
-    private static List<String> errorsOtherThanTheAnswer(Compilation compilation) {
-        return compilation.errors().stream()
-                .map(each -> each.diagnostic().code())
-                .filter(code -> !THE_ANSWER_DISAGREES.equals(code))
-                .toList();
     }
 
     /**
@@ -190,5 +165,4 @@ class ARowComposedForAPointIsWritableAndStandsAtItTest {
         assertNotNull(lines, () -> "f was measured: " + source);
         return lines;
     }
-
 }

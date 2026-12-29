@@ -5,6 +5,9 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
 
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+
 /**
  * A rewrite is told apart within the runs it is given by a candidate that changes what the walk's
  * step observes, ahead of one that changes what no step observes.
@@ -335,15 +338,10 @@ class ARewriteIsToldApartByWhatItsStepObservesTest {
      */
     @Test
     void manyClassesThatTellNothingApartDoNotTakeTheRunsOfTheAnswer() {
-        StringBuilder forks = new StringBuilder();
-        for (int at = 1; at <= 12; at++) {
-            forks.append("    let f").append(at).append(" = if n > ").append(at * 10)
-                    .append(" then 1 else 0\n");
-        }
-        for (char other = 'a'; other <= 'f'; other++) {
-            forks.append("    let g").append(other).append(" = if ").append(other)
-                    .append(" > 10 then 1 else 0\n");
-        }
+        // One disjunction, the highest border first: a way for each border and not for each choice
+        // of them.
+        String compared = IntStream.iterate(8, at -> at >= 1, at -> at - 1)
+                .mapToObj(at -> "n > " + at * 10).collect(Collectors.joining(" || "));
         String source = """
                 module repro.hogging
 
@@ -351,25 +349,25 @@ class ARewriteIsToldApartByWhatItsStepObservesTest {
 
                 behavior readStock : (sku: String, n: Int) -> List<Stock>
 
-                behavior available : (sku: String, want: Int, n: Int, a: Int, b: Int, c: Int, d: Int, e: Int, f: Int) -> Int
+                behavior available : (sku: String, want: Int, n: Int) -> Int
                     depends on readStock
 
-                let available (sku, want, n, a, b, c, d, e, f, readStock) = {
-                %s    let found = List.indexBy(.sku, readStock(sku, n))
+                let available (sku, want, n, readStock) = {
+                    let found = List.indexBy(.sku, readStock(sku, n))
                         |> Map.get(sku)
                         |> Option.map(s -> s.qty >= want)
                         |> Option.withDefault(false)
-                    if found then f1 + f2 + f3 + f4 + f5 + f6 + f7 + f8 + f9 + f10 + f11 + f12 + ga + gb + gc + gd + ge + gf else 99
+                    if Bool.not(found) then 99 else if %s then 1 else 0
                 }
 
                 fake readStock
                     | _ -> [ Stock { sku = "apple", qty = 3 } ]
 
                 example available
-                    | "enough" : ("apple", 2, 0, 0, 0, 0, 0, 0, 0) -> 0
-                    | "too many" : ("apple", 5, 0, 0, 0, 0, 0, 0, 0) -> 99
-                    | "unknown" : ("pear", 1, 0, 0, 0, 0, 0, 0, 0) -> 99
-                """.formatted(forks);
+                    | "enough" : ("apple", 2, 0) -> 0
+                    | "too many" : ("apple", 5, 0) -> 99
+                    | "unknown" : ("pear", 1, 0) -> 99
+                """.formatted(compared);
 
         assertToldApart(measured(source), "indexBy");
     }

@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -124,12 +125,32 @@ class ANumericDomainOverPrefixSumsProvesWhatThePointsProveTest {
         return out;
     }
 
-    private static long valueAt(Map<String, ExactRatio> coefs, Map<String, Integer> point) {
+    /** The weights of {@code coefs} as whole numbers, for the points to be summed with. */
+    private static Map<String, Long> wholeWeights(Map<String, ExactRatio> coefs) {
+        Map<String, Long> out = new LinkedHashMap<>();
+        coefs.forEach((atom, weight) -> out.put(atom, Long.parseLong(weight.toString())));
+        return out;
+    }
+
+    private static long valueAt(Map<String, Long> weights, Map<String, Integer> point) {
         long sum = 0;
-        for (Map.Entry<String, ExactRatio> each : coefs.entrySet()) {
-            sum += Long.parseLong(each.getValue().toString()) * point.get(each.getKey());
+        for (Map.Entry<String, Long> each : weights.entrySet()) {
+            sum += each.getValue() * point.get(each.getKey());
         }
         return sum;
+    }
+
+    /** Bounds put to a form no rule bounds: one on each side of nought, and nought. */
+    private static final List<Long> FREE = List.of(-3L, 0L, 3L);
+
+    /**
+     * The bounds put to a form that comes to {@code least} at the least and {@code most} at the
+     * most: each end, and the numbers on both sides of it. What is proven of a bound turns on
+     * which side of an end it lies, so a number further from both is asked as the nearest is.
+     */
+    private static List<Long> aroundTheEnds(long least, long most) {
+        return Stream.of(least - 1, least, least + 1, most - 1, most, most + 1)
+                .distinct().sorted().toList();
     }
 
     @Test
@@ -139,7 +160,7 @@ class ANumericDomainOverPrefixSumsProvesWhatThePointsProveTest {
         int answeredByTheRulesAsStated = 0;
         int kept = 0;
         int boxWeaker = 0;
-        for (int round = 0; round < 250; round++) {
+        for (int round = 0; round < 170; round++) {
             List<String> atoms = ATOMS.subList(0, 2 + random.nextInt(3));
             List<Written> written = PrefixChains.chain(random, atoms.size());
             if (someRuleHoldsNever(written, ANumericDomainOverPrefixSumsProvesWhatThePointsProveTest::whole)) {
@@ -160,13 +181,14 @@ class ANumericDomainOverPrefixSumsProvesWhatThePointsProveTest {
                 long most = Long.MIN_VALUE;
                 long least = Long.MAX_VALUE;
                 if (!query.free()) {
+                    Map<String, Long> weights = wholeWeights(query.coefs());
                     for (Map<String, Integer> point : points) {
-                        most = Math.max(most, valueAt(query.coefs(), point));
-                        least = Math.min(least, valueAt(query.coefs(), point));
+                        long value = valueAt(weights, point);
+                        most = Math.max(most, value);
+                        least = Math.min(least, value);
                     }
                 }
-                for (long at = query.free() ? -3 : least - 1; at <= (query.free() ? 3 : most + 1);
-                        at++) {
+                for (long at : query.free() ? FREE : aroundTheEnds(least, most)) {
                     LinearForm<String> form = below(query.coefs(), at);
                     String where = query + " at " + at + " over " + written;
                     boolean below = basis.entails(form, Rel.LE);

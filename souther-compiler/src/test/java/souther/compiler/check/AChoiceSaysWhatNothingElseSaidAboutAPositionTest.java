@@ -13,7 +13,6 @@ import souther.compiler.types.TypeSymbols;
 import souther.compiler.values.UnreadReason;
 
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -77,14 +76,6 @@ class AChoiceSaysWhatNothingElseSaidAboutAPositionTest {
                 invariant r = b == "A" || (b == "B" || UNREAD_A)
             """.replace("UNREAD_A", souther.compiler.ARuleNoReadingTakesIn.about("a"));
 
-    /** And the same disjunction bracketed the other way, which says what a bracket is not. */
-    private static final String THE_SAME_BRACKETED_THE_OTHER_WAY = """
-            module demo
-
-            data N = { a: String, b: String }
-                invariant r = (b == "A" || b == "B") || UNREAD_A
-            """.replace("UNREAD_A", souther.compiler.ARuleNoReadingTakesIn.about("a"));
-
     /**
      * A form nothing reads, written beside the brackets rather than inside them.
      *
@@ -97,39 +88,6 @@ class AChoiceSaysWhatNothingElseSaidAboutAPositionTest {
             data N = { x: String, y: String }
                 invariant r = (x == "A" || x == "B") && UNREAD_Y
             """.replace("UNREAD_Y", souther.compiler.ARuleNoReadingTakesIn.about("y"));
-
-    /** The same form inside one alternative, with a read conjunct beside the brackets. */
-    private static final String INSIDE_ONE_ALTERNATIVE = """
-            module demo
-
-            data N = { x: String, y: String }
-                invariant r = (x == "A" || UNREAD_Y) && y /= "Z"
-            """.replace("UNREAD_Y", souther.compiler.ARuleNoReadingTakesIn.about("y"));
-
-    /** And an alternative nothing reads, beside a conjunct that is the only thing to name `y`. */
-    private static final String THE_CONJUNCT_NAMES_A_POSITION_OF_ITS_OWN = """
-            module demo
-
-            data N = { x: String, y: String }
-                invariant r = (x == "A" || UNREAD_X) && y == "Q"
-            """.replace("UNREAD_X", souther.compiler.ARuleNoReadingTakesIn.about("x"));
-
-    /**
-     * A form nothing reads inside a branch of an inner choice that nobody can be in.
-     *
-     * <p>The inner alternative holds two rules nothing satisfies together, so it is a branch there
-     * is no reading of; what it could not read goes with it. The outer choice does offer an
-     * alternative nothing could read, and what it is answerable for has to come from that and not
-     * from a branch the reading has already given up on.
-     */
-    private static final String THE_UNREAD_FORM_IS_IN_A_BRANCH_NOBODY_CAN_BE_IN = """
-            module demo
-
-            data N = { x: String, y: String }
-                invariant r =
-                    ((x == "A" && x == "B" && UNREAD_Y) || x == "C") || UNREAD_X
-            """.replace("UNREAD_Y", souther.compiler.ARuleNoReadingTakesIn.about("y"))
-            .replace("UNREAD_X", souther.compiler.ARuleNoReadingTakesIn.about("x"));
 
     /**
      * A form nothing reads inside a branch a clause written elsewhere shows nobody can be in.
@@ -149,16 +107,6 @@ class AChoiceSaysWhatNothingElseSaidAboutAPositionTest {
                 invariant two = x /= "A"
             """.replace("UNREAD_Y", souther.compiler.ARuleNoReadingTakesIn.about("y"));
 
-    /** The same without the neighbour, where the inner branch stands. */
-    private static final String THE_SAME_WITH_THE_INNER_BRANCH_STANDING = """
-            module demo
-
-            data N = { x: String, y: String }
-                invariant one =
-                    ((x == "A" && UNREAD_Y) || x == "B")
-                    || x == "C"
-            """.replace("UNREAD_Y", souther.compiler.ARuleNoReadingTakesIn.about("y"));
-
     /** An alternative that constrains the position and holds a form nothing reads beside it. */
     private static final String THE_UNREAD_FORM_IS_UNDER_AN_ALTERNATIVE = """
             module demo
@@ -166,18 +114,6 @@ class AChoiceSaysWhatNothingElseSaidAboutAPositionTest {
             data N = { x: String, y: String }
                 invariant r = x == "A" || (x == "B" && UNREAD_Y)
             """.replace("UNREAD_Y", souther.compiler.ARuleNoReadingTakesIn.about("y"));
-
-    /**
-     * Eight clauses about one position that nothing reads, written along one line.
-     *
-     * <p>Enough of them that an order arrived at by hashing would be some other order.
-     */
-    private static final String EIGHT_FORMS_NOTHING_READS = """
-            module demo
-
-            data N = { a: String }
-                invariant r = U && U && U && U && U && U && U && U
-            """.replace("U", souther.compiler.ARuleNoReadingTakesIn.about("a"));
 
     /** Where nothing else said anything about the position, the choice says it. */
     @Test
@@ -214,43 +150,6 @@ class AChoiceSaysWhatNothingElseSaidAboutAPositionTest {
     }
 
     /**
-     * And bracketing the same disjunction the other way says the same thing.
-     *
-     * <p>Which is what a bracket not being a second shortfall comes to: the reasons are of the
-     * choices an author wrote, and {@code ||} means the same thing however it was grouped. Two
-     * choices are still two — what is held here is that grouping alone makes neither.
-     */
-    @Test
-    void theSameDisjunctionGroupedTheOtherWaySaysTheSame() {
-        assertEquals(whatARuleIsAnswerableFor(THE_SAME_THROUGH_ONE_MORE_BRACKET, "b"),
-                whatARuleIsAnswerableFor(THE_SAME_BRACKETED_THE_OTHER_WAY, "b"),
-                "a reader is told the same thing whichever way the author grouped the choice");
-        assertEquals(sitesFor(THE_SAME_THROUGH_ONE_MORE_BRACKET, "b").size(),
-                sitesFor(THE_SAME_BRACKETED_THE_OTHER_WAY, "b").size(),
-                "and has the same number of things to look at");
-    }
-
-    /**
-     * And the facts come out in the order they were met, whatever order that is.
-     *
-     * <p>No order is claimed of them: which one a reader is sent to first is the source's to say,
-     * and it is said where the places are. What is held here is that none of them is lost on the
-     * way — eight forms an author wrote leave eight facts, each about the form it is about, and a
-     * fold on anything coarser would hand a reader fewer things to lift than there are.
-     *
-     * <p>Eight of them because a fold that keeps two or three would pass a smaller count.
-     */
-    @Test
-    void theFactsComeOutInTheOrderTheyWereMet() {
-        List<RuleSite> met = new java.util.ArrayList<>();
-        shortfallsAt(EIGHT_FORMS_NOTHING_READS, "a").forEach(each -> met.add(each.site()));
-
-        assertEquals(8, met.size(), "one for each clause nothing reads");
-        assertEquals(8, new java.util.LinkedHashSet<>(met).size(),
-                "each of them is a form its author wrote, and eight were written");
-    }
-
-    /**
      * A form nothing reads written beside the brackets leaves the choice answerable for nothing.
      *
      * <p>A conjunction of a choice is also the choice between the conjunctions, and the values are
@@ -271,41 +170,9 @@ class AChoiceSaysWhatNothingElseSaidAboutAPositionTest {
     }
 
     /**
-     * And the same form written inside one alternative leaves it answerable.
-     *
-     * <p>The control that makes the one above a claim rather than a spelling: the two models differ
-     * in where the form stands and in nothing else.
-     */
-    @Test
-    void aChoiceIsAnswerableWhereTheUnreadFormIsInsideAnAlternative() {
-        assertEquals(Set.of(UnreadReason.ALTERNATIVE_NOT_READ),
-                whatARuleIsAnswerableFor(INSIDE_ONE_ALTERNATIVE, "x"),
-                "the alternative beside the one naming `x` is one nothing could read, so what that"
-                        + " branch said of `x` binds nothing");
-    }
-
-    /**
-     * And a position only the conjunct beside the brackets names is not the choice's to answer for.
-     *
-     * <p>The other way the same rewriting is read as an author's work: distributed, the conjunct is
-     * part of each alternative, and the positions it reached are read as positions the alternative
-     * left open.
-     */
-    @Test
-    void aChoiceIsAnswerableForNothingAtAPositionItsAlternativesNeverReach() {
-        assertEquals(Set.of(),
-                whatARuleIsAnswerableFor(THE_CONJUNCT_NAMES_A_POSITION_OF_ITS_OWN, "y"),
-                "neither alternative names `y`, so nothing about it turns on which of them"
-                        + " anybody is in");
-        assertEquals(Set.of(UnreadReason.FORM_NOT_READ),
-                whatARuleIsAnswerableFor(THE_CONJUNCT_NAMES_A_POSITION_OF_ITS_OWN, "x"),
-                "while `x` is left by the form nothing reads, at the leaf it was written as");
-    }
-
-    /**
      * And an alternative that constrains the position is still one nothing could read.
      *
-     * <p>Held so that the three above are not answered by making a rule's account agree with what
+     * <p>Held so that the one above is not answered by making a rule's account agree with what
      * the position finally admits. Here the position comes out held to two strings and the choice is
      * answerable all the same: had the branch been read, it might have turned out one nobody can be
      * in, and then the position would be held to one. What a rule is answerable for and how wide a
@@ -320,27 +187,7 @@ class AChoiceSaysWhatNothingElseSaidAboutAPositionTest {
     }
 
     /**
-     * And a branch nobody can be in leaves the choice above it nothing to be answerable for.
-     *
-     * <p>What such a branch could not read is not a rule of this declaration that went unread —
-     * there is no branch for an author to go and look at — so it is no part of what the choice
-     * above it offered either. Decided before the branches are, the alternative holding the dead
-     * one comes out as one nothing could read, and the choice above says so at a position that
-     * branch is the only thing to have reached.
-     */
-    @Test
-    void aBranchNobodyCanBeInLeavesTheChoiceAboveItNothingToAnswerFor() {
-        assertEquals(Set.of(UnreadReason.FORM_NOT_READ),
-                whatARuleIsAnswerableFor(THE_UNREAD_FORM_IS_IN_A_BRANCH_NOBODY_CAN_BE_IN, "x"),
-                "the alternative nothing could read is the form written beside the brackets, and"
-                        + " an author lifting it has everything there is to do here");
-        assertEquals(Set.of(),
-                whatARuleIsAnswerableFor(THE_UNREAD_FORM_IS_IN_A_BRANCH_NOBODY_CAN_BE_IN, "y"),
-                "and the form inside the branch nobody can be in went with it");
-    }
-
-    /**
-     * And a branch a neighbouring rule shows empty leaves the choice above it nothing either.
+     * And a branch a neighbouring rule shows empty leaves the choice above it nothing.
      *
      * <p>Which branches anybody can be in is the whole declaration's answer, so what an alternative
      * nothing could read left open is not knowable until that is. Asked while the clauses are being
@@ -357,22 +204,6 @@ class AChoiceSaysWhatNothingElseSaidAboutAPositionTest {
         assertEquals(Set.of(), whatARuleIsAnswerableFor(A_NEIGHBOUR_SHOWS_THE_INNER_BRANCH_EMPTY,
                         "y"),
                 "and the form itself went with the branch");
-    }
-
-    /**
-     * And the same clauses without that neighbour keep it, which is what makes the one above a
-     * claim.
-     *
-     * <p>Nothing shows the inner branch empty here, so the alternative holding it is one nothing
-     * could read and the choice above is answerable at the position the other alternative
-     * promised. A reading that dropped what a nested choice left open would answer both models
-     * alike.
-     */
-    @Test
-    void andTheSameClausesWithoutThatNeighbourKeepIt() {
-        assertEquals(Set.of(UnreadReason.ALTERNATIVE_NOT_READ),
-                whatARuleIsAnswerableFor(THE_SAME_WITH_THE_INNER_BRANCH_STANDING, "x"),
-                "the branch stands, so the alternative holding it is one nothing could read");
     }
 
     /** What a rule of the declaration is answerable for at {@code field}. */

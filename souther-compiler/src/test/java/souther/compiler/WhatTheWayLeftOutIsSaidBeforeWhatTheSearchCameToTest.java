@@ -9,6 +9,8 @@ import souther.compiler.report.AdequacyReport;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -212,11 +214,15 @@ class WhatTheWayLeftOutIsSaidBeforeWhatTheSearchCameToTest {
         return found;
     }
 
+    /** The page of each model, which several tests read. */
+    private static final Map<String, String> PAGES = new ConcurrentHashMap<>();
+
     private static String human(String model) {
-        Compilation compilation = Compilation.ofSource(model, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
-        ACompiledModel.compiles(compilation);
-        return AdequacyReport.of(compilation)
-                .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
+        return PAGES.computeIfAbsent(model, _ -> {
+            Compilation compilation =
+                    ACompiledModel.measured(model, Adequacy.Asked.fullReport());
+            return AdequacyReport.of(compilation)
+                    .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
+        });
     }
 }

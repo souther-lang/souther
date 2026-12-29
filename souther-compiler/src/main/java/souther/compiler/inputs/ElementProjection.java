@@ -444,17 +444,6 @@ public record ElementProjection(List<TermPath.Step> steps) {
         }
     }
 
-    /**
-     * The way to what {@code after} reaches from the value this reaches: where a walk answered this
-     * of each element and a second walk answered {@code after} of each of those, the second's
-     * answer stands at this way and then that one in the first walk's element.
-     */
-    public ElementProjection then(ElementProjection after) {
-        List<TermPath.Step> longer = new ArrayList<>(steps);
-        longer.addAll(after.steps);
-        return new ElementProjection(longer);
-    }
-
     /** The position this reaches from {@code element}. */
     public TermPath from(TermPath element) {
         TermPath at = element;

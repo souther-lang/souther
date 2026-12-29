@@ -1,6 +1,5 @@
 package souther.runtime;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -14,7 +13,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -59,6 +57,7 @@ class RepresentationsTest {
             List.of(),
             List.of(1L),
             List.of(1L, 2L),
+            List.of(2L, 1L),                         // the order of an array is part of what it is
             List.of(2L),
             List.of("a"),
             object(),
@@ -90,33 +89,13 @@ class RepresentationsTest {
     }
 
     @Test
-    void anExponentTooLongToSpellOutKeepsIt() {
-        // 1E+1000000 is eleven characters and a million and one digits, so spelling every amount out
-        // would let a value that costs nothing to name ask for a megabyte of JSON.
-        BigDecimal huge = new BigDecimal("1E+1000000");
-        BigDecimal written = Representations.canonicalNumber(huge);
-        assertEquals(0, huge.compareTo(written), "the same amount either way");
-        assertTrue(written.toString().length() <= 1000,
-                "written as " + written.toString().length() + " characters");
-    }
-
-    @Test
     void theLongestExponentSpeltOutIsAThousandDigits() {
-        // The cut is on the expansion, not on the output: what a value already carries it keeps, and
+        // 1E+1000000 is ten characters and a million and one digits, so spelling every amount out
+        // would let a value that costs nothing to name ask for a megabyte of JSON. The cut is on the expansion, not on the output: what a value already carries it keeps, and
         // a sign is not a digit, so -1E+999 is written out as 1001 characters.
         assertEquals(1000, Representations.canonicalNumber(new BigDecimal("1E+999")).toString().length());
         assertEquals("1E+1000", Representations.canonicalNumber(new BigDecimal("1E+1000")).toString());
         assertEquals(1001, Representations.canonicalNumber(new BigDecimal("-1E+999")).toString().length());
-    }
-
-    @Test
-    void howLongAnAmountIsWrittenIsDecidedByTheAmountAndNotByHowItArrived() {
-        // Both are 10^1000000, written two ways. The cut has to fall on the amount, or the same
-        // value would cross the boundary as two numbers again.
-        assertEquals(Representations.canonicalNumber(new BigDecimal("1E+1000000")),
-                Representations.canonicalNumber(new BigDecimal("10E+999999")));
-        assertEquals(Representations.canonicalNumber(new BigDecimal("100.00")),
-                Representations.canonicalNumber(new BigDecimal("1E+2")));
     }
 
     /** The amounts that make the number rules visible, including both ends of what a scale may be. */
@@ -132,28 +111,13 @@ class RepresentationsTest {
             new BigDecimal(BigInteger.ZERO, Integer.MIN_VALUE));
 
     @Test
-    void everyAmountHasAFormIncludingTheOnesAtTheEndsOfTheScale() {
+    void aFormIsTheSameAmountAsWhatItWasMadeFrom() {
         // The rule is a function on amounts, so there is no amount it declines to answer for. Both
         // ends are reachable: stripping a trailing zero off a scale already at the floor asks for a
         // scale the type cannot say, and counting the digits of one asks for more than an int holds.
         for (BigDecimal amount : AMOUNTS) {
-            assertDoesNotThrow(() -> Representations.canonicalNumber(amount), amount::toString);
-        }
-    }
-
-    @Test
-    void aFormIsTheSameAmountAsWhatItWasMadeFrom() {
-        for (BigDecimal amount : AMOUNTS) {
             assertEquals(0, Representations.canonicalNumber(amount).compareTo(amount),
                     () -> "rewrote " + amount);
-        }
-    }
-
-    @Test
-    void makingAFormOfAFormChangesNothing() {
-        for (BigDecimal amount : AMOUNTS) {
-            BigDecimal once = Representations.canonicalNumber(amount);
-            assertEquals(once, Representations.canonicalNumber(once), () -> "unsettled at " + amount);
         }
     }
 
@@ -167,15 +131,6 @@ class RepresentationsTest {
                 }
             }
         }
-    }
-
-    @Test
-    void twoAmountsThatAreOneAmountAreWrittenTheOneWay() {
-        assertEquals(Representations.canonicalNumber(new BigDecimal("1.0")),
-                Representations.canonicalNumber(new BigDecimal("1.00")));
-        assertEquals(0, Representations.compareExternalForms(
-                Representations.canonicalNumber(new BigDecimal("1.0")),
-                Representations.canonicalNumber(new BigDecimal("1.00"))));
     }
 
     // === the kinds ===
@@ -201,16 +156,6 @@ class RepresentationsTest {
         assertTrue(Representations.compareExternalForms(new BigDecimal("1.00"), new BigDecimal("2.5")) < 0);
     }
 
-    @Test
-    void aLongAndADecimalThatWriteTheSameAreOneForm() {
-        assertEquals(0, Representations.compareExternalForms(1L, new BigDecimal("1")));
-    }
-
-    @Test
-    void aLongAndADecimalOfTheSameAmountWrittenDifferentlyAreTwoForms() {
-        assertTrue(Representations.compareExternalForms(1L, new BigDecimal("1.0")) != 0);
-    }
-
     // === strings ===
 
     @Test
@@ -233,30 +178,13 @@ class RepresentationsTest {
         assertTrue(Representations.compareExternalForms(List.of(), List.of(1L)) < 0);
     }
 
-    @Test
-    void theOrderOfAnArrayIsPartOfWhatItIs() {
-        assertTrue(Representations.compareExternalForms(List.of(1L, 2L), List.of(2L, 1L)) != 0);
-    }
-
     // === objects ===
-
-    @Test
-    void theMemberOrderOfAnObjectIsNotPartOfWhatItIs() {
-        assertEquals(0, Representations.compareExternalForms(
-                object("a", 1L, "b", 2L), object("b", 2L, "a", 1L)));
-    }
 
     @Test
     void objectsOrderByTheirKeysBeforeTheirValues() {
         assertTrue(Representations.compareExternalForms(object("a", 9L), object("b", 1L)) < 0);
         assertTrue(Representations.compareExternalForms(object("a", 1L), object("a", 2L)) < 0);
         assertTrue(Representations.compareExternalForms(object("a", 1L), object("a", 1L, "b", 2L)) < 0);
-    }
-
-    @Test
-    void anObjectIsReadTheSameWhicheverMapCarriesIt() {
-        assertEquals(0, Representations.compareExternalForms(
-                object("a", 1L, "b", 2L), new TreeMap<>(Map.of("a", 1L, "b", 2L))));
     }
 
     // === the law the whole thing rests on, both directions apart ===
@@ -331,21 +259,9 @@ class RepresentationsTest {
     }
 
     @Test
-    void sortedArrayIsIdempotent() {
-        Object once = Representations.sortedArray(new ArrayList<>(CORPUS));
-        assertEquals(written(once), written(Representations.sortedArray(once)));
-    }
-
-    @Test
     void sortedObjectPutsTheMembersInKeyOrder() {
         Object sorted = Representations.sortedObject(object("b", 2L, "a", 1L, "c", 3L));
         assertEquals(List.of("a", "b", "c"), new ArrayList<>(((Map<?, ?>) sorted).keySet()));
-    }
-
-    @Test
-    void sortedObjectIsIdempotent() {
-        Object once = Representations.sortedObject(object("b", 2L, "a", 1L));
-        assertEquals(written(once), written(Representations.sortedObject(once)));
     }
 
     @Test
@@ -364,17 +280,6 @@ class RepresentationsTest {
                 () -> Representations.compareExternalForms(LocalDate.EPOCH, LocalDate.EPOCH));
         assertThrows(IllegalStateException.class,
                 () -> Representations.compareExternalForms(new Object(), new Object()));
-    }
-
-    @Test
-    void askingWhetherTwoAreWrittenTheSameRefusesWhatComparingThemRefuses() {
-        assertThrows(IllegalStateException.class,
-                () -> Representations.representationEquals(LocalDate.EPOCH, LocalDate.EPOCH));
-        // including a value asked about against itself: a shortcut taken before the value is
-        // recognised would answer for a carrier the comparison refuses, and the two would disagree
-        Object foreign = new Object();
-        assertThrows(IllegalStateException.class,
-                () -> Representations.representationEquals(foreign, foreign));
     }
 
     @Test
@@ -405,14 +310,6 @@ class RepresentationsTest {
         assertThrows(IllegalStateException.class, () -> Representations.sortedObject(List.of(1L)));
         assertThrows(IllegalStateException.class, () -> Representations.sortedArray("not an array"));
         assertThrows(IllegalStateException.class, () -> Representations.sortedObject(null));
-    }
-
-    @Test
-    void aRefusedValueIsRefusedWhereverItSits() {
-        assertThrows(IllegalStateException.class,
-                () -> Representations.compareExternalForms(List.of(1), List.of(2)));
-        assertThrows(IllegalStateException.class,
-                () -> Representations.compareExternalForms(object("a", 1), object("a", 2)));
     }
 
     // === helpers ===

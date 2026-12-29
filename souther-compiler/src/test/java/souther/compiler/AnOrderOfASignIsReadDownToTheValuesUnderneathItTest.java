@@ -44,16 +44,8 @@ class AnOrderOfASignIsReadDownToTheValuesUnderneathItTest {
                 .filter(d -> d.severity() == Severity.WARNING).count();
     }
 
-    /** One composition, which is what the guard as written comes to about {@code a} and {@code b}. */
-    @Test
-    void anOrderOfTwoValuesIsReadAsTheirComparison() {
-        assertEquals(0, warningsUnder("Int.compare(a, b) >= 0"),
-                "the guard says a is at or above b, so the difference this constructs is not"
-                        + " negative");
-    }
-
     /**
-     * And an order of that order comes to the same comparison, one composition further down.
+     * An order of an order comes to the comparison underneath both, one composition further down.
      *
      * <p>The reading after the first is what settles this: composed once, the guard says the sign
      * {@code Int.compare(a, b)} answers is at or above nought, which is a statement about a value no

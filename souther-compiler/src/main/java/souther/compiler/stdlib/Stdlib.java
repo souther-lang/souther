@@ -490,20 +490,6 @@ public final class Stdlib {
         return candidates.getOrDefault(bareName, List.of());
     }
 
-    /** Those candidates as a diagnostic writes them: {@code `Map.insert`, `Set.insert`}. The
-     *  sentence they sit in belongs to the message catalog, so what is built here is the list and
-     *  not a phrase — an "or" assembled in Java would be an English word in the Japanese report. */
-    public String candidateList(String bareName) {
-        StringBuilder sb = new StringBuilder();
-        for (String qualified : qualifiedCandidates(bareName)) {
-            if (!sb.isEmpty()) {
-                sb.append(", ");
-            }
-            sb.append('`').append(qualified).append('`');
-        }
-        return sb.toString();
-    }
-
     /**
      * Names that are sugar for another standard-library call, recognised as library functions but
      * rewritten before inlining.

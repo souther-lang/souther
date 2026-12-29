@@ -2,8 +2,6 @@ package souther.compiler.inputs;
 
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
-import java.util.function.Function;
 
 /**
  * Some of one kind of thing, in the order the author wrote what raised them.
@@ -49,25 +47,6 @@ public final class AuthoredOrder<T> {
     /** The members that are held, in the order they were written. */
     public List<T> written() {
         return written;
-    }
-
-    public boolean isEmpty() {
-        return written.isEmpty();
-    }
-
-    /**
-     * The same order over what {@code word} makes of each member, each said once.
-     *
-     * <p>How the order crosses into anything else. What comes out is the same claim about the same
-     * model, so nothing on the way has to state it again — which is the whole point of it being a
-     * value: a caller that re-stated it would be stating what it cannot see.
-     */
-    public <U> AuthoredOrder<U> map(Function<? super T, U> word) {
-        Set<U> out = new LinkedHashSet<>();
-        for (T each : written) {
-            out.add(word.apply(each));
-        }
-        return new AuthoredOrder<>(List.copyOf(out));
     }
 
     @Override

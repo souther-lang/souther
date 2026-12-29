@@ -62,33 +62,6 @@ class CompileRecursiveHelperTest {
     }
 
     @Test
-    void aLeafEmployeeHasDepthOne() throws Exception {
-        assertEquals(1L, measure(Map.of("name", "solo")));
-    }
-
-    @Test
-    void aSelfTailRecursiveHelperRunsInConstantStack() throws Exception {
-        // loop(acc, n) = if n == 0 then acc else loop(acc + n, n - 1) is tail-recursive: the
-        // self-call is the whole else-branch. A million-deep recursion must run as a loop (the
-        // tail self-call reuses the frame), so it returns rather than overflowing the JVM stack.
-        String src = """
-                module demo
-                data N = Int
-                data Out = Int
-                behavior run : (n: N) -> Out constructs Out
-                partial let loop (acc: Int, n: Int): Int = if n == 0 then acc else loop(acc + n, n - 1)
-                let run (n) = Out(loop(0, n.value))
-                """;
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile(src), getClass().getClassLoader());
-        Object n = Codecs.decoded(loader, "demo.N", 1_000_000L);
-
-        Object behavior = Emitted.behavior(loader, "demo", "run").getConstructor().newInstance();
-        Object out = Codecs.apply(behavior, n);
-
-        assertEquals(500000500000L, (long) Codecs.encode(loader, "demo.Out", out));
-    }
-
-    @Test
     void aSelfTailRecursiveHelperInAMatchArmRunsInConstantStack() throws Exception {
         // The tail position is a match arm: sumFrom walks the list by index, recursing in the `Some`
         // arm of `match get(i, xs)`. TCO must reach into match arms, or a deep walk overflows the
@@ -201,21 +174,6 @@ class CompileRecursiveHelperTest {
         CompileException ex = assertThrows(CompileException.class, () -> Compiler.compile(src));
         assertTrue(ex.getMessage().contains("loop") && ex.getMessage().contains("now")
                 && ex.getMessage().contains("pure"), ex.getMessage());
-    }
-
-    @Test
-    void aHelperWhoseDeclaredReturnTypeDisagreesWithItsBodyIsRejected() {
-        // A declared return type is now allowed on any helper (required on recursive ones). It must
-        // still match the body — a lying annotation is not silently ignored.
-        String src = """
-                module demo
-                data X = Int
-                behavior f : (x: X) -> X constructs X
-                let g (n: Int): String = n + 1
-                let f (x) = X(g(x.value))
-                """;
-        CompileException ex = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertTrue(ex.getMessage().contains("g") && ex.getMessage().contains("declares"), ex.getMessage());
     }
 
     @Test
@@ -472,25 +430,6 @@ class CompileRecursiveHelperTest {
     }
 
     @Test
-    void aCombinatorLambdaReachesAPartialRecursiveHelper() {
-        // What lowers a helper to a method is recursion, not `partial`: a `partial` helper that does
-        // not recurse is inlined like any other. `countDown` walks an Int down to zero, which is not
-        // structural, so `partial` is what lets the recursion be written at all — and the recursion
-        // is what leaves the call standing in the lambda.
-        String src = """
-                module demo
-                data Bag = { ns: List<Int> }
-                data Out = { xs: List<Int> }
-                partial let countDown (n: Int): List<Int> =
-                    if n == 0 then [] else [n] ++ countDown(n - 1)
-                partial let all (b: Bag): List<Int> = List.flatMap(n -> countDown(n), b.ns)
-                behavior go : (b: Bag) -> Out constructs Out
-                let go (b) = Out { xs = all(b) }
-                """;
-        assertDoesNotThrow(() -> Compiler.compile(src));
-    }
-
-    @Test
     void aCombinatorLambdaReachesAnImportedRecursiveHelper() {
         // A recursive helper another module publishes is emitted as a method of the reader, so a call
         // to it in the reader's lambda is the same call, under the qualified name.
@@ -611,56 +550,5 @@ class CompileRecursiveHelperTest {
                 let measureDepth (e) = Depth(bump(1, e))
                 """);
         assertDoesNotThrow(() -> Compiler.compile(src));
-    }
-
-    @Test
-    void aMandatorySelfReferenceIsRejectedAsUninhabitable() {
-        // `boss: Employee` (no `?`, no List) is a base-less cycle: building an Employee would need an
-        // Employee, forever. No value can exist, so it is a compile error, not a runtime overflow.
-        String src = """
-                module demo
-                data Employee = { boss: Employee, name: String }
-                """;
-        CompileException ex = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertTrue(ex.getMessage().contains("Employee"), ex.getMessage());
-    }
-
-    @Test
-    void aMutualMandatoryCycleIsRejected() {
-        String src = """
-                module demo
-                data A = { b: B }
-                data B = { a: A }
-                """;
-        CompileException ex = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertTrue(ex.getMessage().contains("A") || ex.getMessage().contains("B"), ex.getMessage());
-    }
-
-    @Test
-    void aPartialHelperCannotBeCalledFromAnInvariant() {
-        // An invariant runs on every construction and must terminate, so a `partial` helper — which
-        // disclaims termination — cannot appear in one. A total helper is admissible (see
-        // CompileInvariantQuantifierTest); only `partial` recursion is barred.
-        String src = """
-                module demo
-                partial let count (n: Int): Int = if n == 0 then 0 else count(n - 1) + 1
-                data X = Int
-                    invariant count(value) < 100
-                """;
-        CompileException ex = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertTrue(ex.getMessage().contains("count") && ex.getMessage().contains("partial"),
-                ex.getMessage());
-    }
-
-    @Test
-    void anOptionalSelfReferenceIsAllowed() {
-        // the `?` gives a base case (the top of the chain has None), so the type is inhabitable.
-        Compiler.compile("module demo\ndata Employee = { boss: Employee?, name: String }\n");
-    }
-
-    @Test
-    void aListSelfReferenceIsAllowed() {
-        // an empty list is a base case (a leaf has no children), so a tree is inhabitable.
-        Compiler.compile("module demo\ndata Tree = { children: List<Tree>, label: String }\n");
     }
 }

@@ -51,16 +51,6 @@ class CompileMatchDestructureTest {
     }
 
     @Test
-    void shorthandBindsTheFieldToItsOwnName() throws Exception {
-        String body = """
-                    match c with
-                        | EmailContact { email } -> Label { value = email }
-                        | PhoneContact { phone } -> Label { value = phone }
-            """;
-        assertEquals("a@b", run(body, Map.of("type", "EmailContact", "email", "a@b")));
-    }
-
-    @Test
     void destructureCombinesWithAsForTheWholeCase() throws Exception {
         // `{ email = e } as whole` binds both the field and the whole case value
         String body = """

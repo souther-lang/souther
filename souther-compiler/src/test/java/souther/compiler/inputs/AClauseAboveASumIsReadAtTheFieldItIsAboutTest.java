@@ -136,47 +136,12 @@ class AClauseAboveASumIsReadAtTheFieldItIsAboutTest {
     }
 
     /**
-     * The declaration whose relation is holding the end is named under each case.
+     * A case that stops the shared field short of where the value above does holds that end alone.
      *
      * <p>A clause comparing two coordinates of the value above draws no end of its own; where it
      * stops the shared field is what the coordinate it compares against stops at, carried across.
-     * So the declaration to send an author to is the one that wrote the relation, and the case the
-     * reading came through has no clause about the pair at all.
-     */
-    @Test
-    void theDeclarationHoldingAnEndAboveIsNamedUnderEachCase() {
-        String model = """
-                module g
-
-                data Paging = { limit: Int }
-                data A = { ...Paging, x: Int }
-                data B = { ...Paging, y: Int }
-                data Q = A | B
-
-                data Holder = { q: HELD, cap: Int }
-                    invariant capped = cap <= 10
-                    invariant fits = q.limit <= cap
-
-                data Ok
-
-                behavior read : (h: Holder) -> Ok
-                """;
-
-        List<String> underTheRecord = holdingTheCeiling(reading(model.replace("HELD", "A"))
-                .at(TermPath.of("h").then("q").then("limit")));
-        assertEquals(List.of("Holder"), underTheRecord,
-                "the relation `Holder` wrote is what stops the field, with no sum in the way");
-
-        InputDomain sum = reading(model.replace("HELD", "Q"));
-        for (String each : List.of("A", "B")) {
-            assertEquals(underTheRecord, holdingTheCeiling(sum.at(TermPath.of("h").then("q")
-                            .refine(caseNamed(sum, each)).then("limit"))),
-                    () -> "and the same declaration holds it under case " + each);
-        }
-    }
-
-    /**
-     * A case that stops the shared field short of where the value above does holds that end alone.
+     * So under a case with no clause about the pair, the declaration to send an author to is the
+     * one that wrote the relation.
      *
      * <p>Two readings of one position, each asked over its own rules, and each answers about the end
      * it arrived at. So the value above is holding an end this position does not stop at, and the
@@ -239,24 +204,8 @@ class AClauseAboveASumIsReadAtTheFieldItIsAboutTest {
     }
 
     /**
-     * A field only one case declares is not reached from above.
-     *
-     * <p>The clause of the value above could not have named it, so nothing of that value's is read
-     * there. A reading that walked outwards until something had a rule of the name would answer for
-     * the same field of every other case.
-     */
-    @Test
-    void aFieldOnlyOneCaseHasIsNotReachedFromAbove() {
-        InputDomain sum = reading(THROUGH_A_SUM);
-        Position own = sum.at(TermPath.of("h").then("q").refine(caseNamed(sum,"A")).then("x"));
-
-        assertNotNull(own, "the case's own field is a position");
-        assertNull(valuesAt(own).ownEnds() == null ? null : valuesAt(own).ownEnds().min(),
-                "and nothing above bounds it");
-    }
-
-    /**
-     * Two sums on the way and the clause is read at every pairing of their cases.
+     * Two sums on the way and the clause is read at every pairing of their cases, and at no field
+     * only one case declares: the clause could not have named one.
      *
      * <p>Each narrowing is crossed on its own, by the names that narrowing's cases share. Carried as
      * one rewrite of the whole name, whether the pairing is reached would be this compiler's answer

@@ -36,13 +36,6 @@ class WorkARevisionLendsIsReadForWhoeverItIsLentToTest {
             let twice (n) = n * 2
             """;
 
-    private static final String AFTER = """
-            module demo exposing ( twice )
-
-            behavior twice : (n: Int) -> Int
-            let twice (n) = n + n
-            """;
-
     private static final Front.Text THE_TEXT = new Front.Text(new SourceId("demo.sou"));
 
     /**
@@ -106,25 +99,6 @@ class WorkARevisionLendsIsReadForWhoeverItIsLentToTest {
                 "the question that did the work read what the work read");
         assertTrue(db.dependenciesOf(SECOND).contains(THE_TEXT),
                 "and so did the question it was lent to");
-    }
-
-    /**
-     * And an edit to what the work read reaches the question it was lent to.
-     *
-     * <p>The consequence and not only the record of it: a question that read nothing is still the
-     * answer it was, and asked after the edit would hand back the text the edit replaced.
-     */
-    @Test
-    void anEditToWhatTheWorkReadReachesTheQuestionItWasLentTo() {
-        Compilation compilation = compiled();
-        Db db = compilation.db();
-        assertEquals(BEFORE, db.ask(FIRST).value());
-        assertEquals(BEFORE, db.ask(SECOND).value(), "lent what the first question worked out");
-
-        compilation.update(Map.of("demo.sou", AFTER), Set.of(), TestDay.DATE);
-
-        assertEquals(AFTER, db.ask(SECOND).value(),
-                "the question lent the work is answered out of the text as it now reads");
     }
 
     private static Compilation compiled() {

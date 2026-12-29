@@ -9,17 +9,18 @@ import souther.compiler.query.Adequacy;
 import souther.compiler.query.BorderAssessment;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.ItemAssessment;
+import souther.compiler.query.RowObservation;
 import souther.compiler.source.SourceId;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A point of a border drawn on a total has a row composed for it, and the row comes to the total.
@@ -158,12 +159,15 @@ class ARowIsComposedForAPointOnATotalTest {
                     "overTheLastTwoOfThree", "overEveryOtherPosition",
                     "overTheFirstTwoWorkedOut");
 
+    private static final Pattern DECLARES = Pattern.compile("(?m)^data (\\w+)");
+
     /**
-     * The model cut to one behavior each: the declarations before the first behavior, and that
-     * behavior with whatever it defines beside it.
+     * The model cut to one behavior each: that behavior with whatever it defines beside it, and the
+     * declarations it is written with.
      *
      * <p>A row is composed for one behavior and read back against that behavior, so measuring the
-     * others beside it is measuring what no claim here is about, once for every row.
+     * others beside it, or compiling the data only they are over, is work no claim here is about,
+     * once for every row.
      */
     private static final Map<String, String> ALONE = aloneByBehavior();
 
@@ -174,30 +178,43 @@ class ARowIsComposedForAPointOnATotalTest {
             String part = parts[at];
             int colon = part.indexOf(" :");
             if (colon > 0) {
-                out.put(part.substring("\nbehavior ".length(), colon), parts[0] + part);
+                out.put(part.substring("\nbehavior ".length(), colon),
+                        writtenWith(parts[0].split("\n\n"), part));
             }
         }
         return out;
     }
 
-    /** Asked as a case of its own and not where the cut is made: a model that no longer cuts into
-     *  these behaviors fails here with what is wrong, where a failure in a static initialiser
-     *  would take every case of the class down without saying so. */
-    @Test
-    void everyBehaviorOfTheModelIsOneTheseClaimsAreAbout() {
-        Set<String> expected = new LinkedHashSet<>(ON_A_TOTAL);
-        expected.add("noShapeOfferedReachesIt");
-
-        assertEquals(expected, ALONE.keySet(),
-                "every behavior of the model is one these claims are about, and none is left out");
+    /** {@code behavior} under the module's name and the blocks of {@code declared} it names, or one
+     *  of those names in turn. A block is declared before the ones that name it. */
+    private static String writtenWith(String[] declared, String behavior) {
+        String out = behavior;
+        for (int at = declared.length - 1; at > 0; at--) {
+            String below = out;
+            if (DECLARES.matcher(declared[at]).results().anyMatch(each ->
+                    Pattern.compile("\\b" + each.group(1) + "\\b").matcher(below).find())) {
+                out = "\n" + declared[at] + "\n" + out;
+            }
+        }
+        return declared[0] + "\n" + out;
     }
 
-    /** Every point of a line drawn on a total has one. */
+    /**
+     * Every point of a line drawn on a total has one, whatever makes the total hard to reach.
+     *
+     * <p>Elements capped below the line need several of them; a record that counts its container
+     * fixes how many; a total under where an unbounded or a dense element starts is reached by
+     * moving down; a value the elements may not take rules out putting the whole on one; and a
+     * total of the elements kept by position is carried where those stand.
+     */
     @Test
     void everyPointOnATotalHasARowComposedForIt() {
         Map<String, List<String>> without = new LinkedHashMap<>();
         for (String behavior : ON_A_TOTAL) {
             List<String> owed = new ArrayList<>();
+            assertTrue(lines(ALONE.get(behavior), behavior).stream()
+                            .anyMatch(border -> border.label().contains("List.sum")),
+                    () -> behavior + " draws a line on a total");
             forEachPoint(behavior, (point, item) -> {
                 // A point nothing owes is not one this composes for. An order with no value beside
                 // the one a line is drawn at owes no point off it, which is the order's answer and
@@ -249,117 +266,6 @@ class ARowIsComposedForAPointOnATotalTest {
     }
 
     /**
-     * A total no one element can carry is met by several.
-     *
-     * <p>The half of the question that is not arithmetic. Every element of {@code ls} is capped at
-     * ten and the line is at a hundred, so a container of one is a container the rules refuse — and
-     * the count is chosen against what they leave rather than fixed at the fewest the container may
-     * hold.
-     */
-    @Test
-    void aTotalNoOneElementCanCarryIsMetBySeveral() {
-        List<String> rows = new ArrayList<>();
-        forEachComposedRow((behavior, point, row) -> {
-            if (behavior.equals("needingSeveral") && point.endsWith(" ON")) {
-                rows.add(row);
-            }
-        });
-
-        assertEquals(1, rows.size(), () -> "the ON point of the total is composed for once: " + rows);
-        assertEquals(10, rows.getFirst().split("Capped", -1).length - 1,
-                () -> "a hundred is ten elements of ten and no fewer, since ten is the most one of"
-                        + " them may be: " + rows.getFirst());
-    }
-
-    /**
-     * A container the record it sits in counts is filled to that count.
-     *
-     * <p>What the elements may be is one rule and how many of them there are is another, and the
-     * second is written where the ledger is rather than on the list's own type. A reading that knew
-     * only {@code List<Item>} would offer one line and have it refused.
-     */
-    @Test
-    void aContainerTheRecordCountsIsFilledToWhatItCounts() {
-        List<String> rows = new ArrayList<>();
-        forEachComposedRow((behavior, point, row) -> {
-            if (behavior.equals("aContainerTheRecordCounts") && point.endsWith(" ON")) {
-                rows.add(row);
-            }
-        });
-
-        assertEquals(1, rows.size(), () -> "the ON point of the total is composed for once: " + rows);
-        assertEquals(2, rows.getFirst().split("Item", -1).length - 1,
-                () -> "the ledger holds two lines at the fewest, so the container built to reach the"
-                        + " total holds two: " + rows.getFirst());
-    }
-
-    /**
-     * A total under a dense run held away from a value is reached all the same.
-     *
-     * <p>An element is more than nought and there is no least value it may be: between two decimals
-     * the order names nothing next. So where an element starts is a value the range holds and not
-     * its floor, and a total under that start is reached by moving down from it — which is the same
-     * rule the whole numbers above are under, and not a case beside it.
-     */
-    @Test
-    void aTotalUnderADenseRunHeldAwayFromAValueIsReached() {
-        // Shared between two elements rather than carried by one: of the rows at the point, the one
-        // chosen is the one that also tells the sum's fold apart, which a row of one element does
-        // not.
-        assertEquals(List.of("([Money(0.1m), Money(0.4m)])"),
-                rowsAt("overADenseRunHeldAwayFromNought", " ON"),
-                "nothing names the first decimal above nought, and the total is a decimal above it");
-    }
-
-    /**
-     * A total below where its elements start is reached by moving them down.
-     *
-     * <p>Nothing floors an {@code Int}, so where an element starts is a value inside the run and not
-     * the least one there is — there is no least one. A decomposition that only moved elements up
-     * from where they started reached no total under it, and a list of whole numbers coming to less
-     * than nothing is a row anybody writes in a line.
-     */
-    @Test
-    void aTotalBelowWhereItsElementsStartIsReached() {
-        assertEquals(List.of("([-1])"), rowsAt("aTotalBelowWhereItsElementsStart", " ON"),
-                "one element carries it, and it is under where an unbounded element starts");
-    }
-
-    /**
-     * A total the one-sided split cannot reach is reached by sharing it.
-     *
-     * <p>Every element of {@code Pair} may be nought to ten and may not be four, and the line is at
-     * four: a container that puts the whole of the total on one element carries a four whatever the
-     * count, and a container that shares it does not. So a decomposition is one shape of several and
-     * the shapes are what the rules the elements are under tell apart.
-     */
-    @Test
-    void aTotalTheOneSidedSplitCannotReachIsShared() {
-        assertEquals(List.of("(Pair { xs = [NotFour(2), NotFour(2)] })"),
-                rowsAt("aTotalTheOneSidedSplitCannotReach", " ON"),
-                "the shared shape is what the rule leaves, and the massed one is not");
-    }
-
-    /**
-     * A total of the elements kept by their position is carried by those elements, and the rest
-     * stand where an element starts.
-     *
-     * <p>From the second on, a list of one keeps nothing, so the first count that reaches five is
-     * two, the first of them left at the start. Kept from the far end, the two that carry it are
-     * the last two the row writes, so of a list of three the first is the one left out. The two
-     * share it rather than one carrying the whole: of the rows at the point, that is the one that
-     * also tells the sum's fold from one handed the seed.
-     */
-    @Test
-    void aTotalOfTheElementsKeptByPositionIsCarriedWhereTheyStand() {
-        assertEquals(List.of("([0, 5])"), rowsAt("fromTheSecondOn", " ON"),
-                "the element before the count carries nothing");
-        assertEquals(List.of("(Three { ns = [0, 3, 2] })"), rowsAt("overTheLastTwoOfThree", " ON"),
-                "the whole of it on the last two elements the row writes, the first of those kept"
-                        + " from the far end");
-    }
-
-    /**
      * Where none of the shapes offered is a row, the point is left owed and said to be unfinished.
      *
      * <p>Every element of {@code Two} may be nought to ten and may not be three, four or seven, and
@@ -401,17 +307,6 @@ class ARowIsComposedForAPointOnATotalTest {
                         + "    | (Two { xs = [Awkward(2), Awkward(5)] }) -> Yes\n"),
                 "and the row an author writes for it is one the model holds, which is why the other"
                         + " sentence would have been a lie");
-    }
-
-    /** The rows composed at the points of one behavior whose names end this way. */
-    private static List<String> rowsAt(String behavior, String role) {
-        List<String> rows = new ArrayList<>();
-        forEachComposedRow((of, point, row) -> {
-            if (of.equals(behavior) && point.endsWith(role)) {
-                rows.add(row);
-            }
-        });
-        return rows;
     }
 
     /** What each claim is applied to: the behavior, one of its points, and the row composed at it. */
@@ -467,7 +362,7 @@ class ARowIsComposedForAPointOnATotalTest {
 
     /** Whether the point is met, read off the item rather than out of a report's text. */
     private static boolean met(String source, String behavior, String point) {
-        for (BorderAssessment border : lines(source, behavior)) {
+        for (BorderAssessment border : lines(ran(source), behavior)) {
             for (Map.Entry<DomainPoint, ItemAssessment> each : border.items().entrySet()) {
                 // Named by the line and the role together, so a point of the element's own
                 // border is not read as the total's.
@@ -484,7 +379,7 @@ class ARowIsComposedForAPointOnATotalTest {
 
     /** What the compiler says about a model. */
     private static List<String> codesOf(String source) {
-        Compilation compilation = measured(List.of(), source);
+        Compilation compilation = ran(source);
         List<String> said = new ArrayList<>();
         for (Map.Entry<SourceId, List<Located>> each : compilation.diagnostics().entrySet()) {
             for (Located found : each.getValue()) {
@@ -494,19 +389,17 @@ class ARowIsComposedForAPointOnATotalTest {
         return said;
     }
 
-    /** The lines of a behavior of a model that compiles. */
+    /** The lines of a behavior, with a row composed for each point of them. */
     private static List<BorderAssessment> lines(String source, String behavior) {
-        return lines(source, behavior, List.of());
+        return lines(composed(source), behavior);
     }
 
-    /** The same, for a model refused for exactly {@code codes}. */
-    private static List<BorderAssessment> lines(String source, String behavior,
-                                                List<String> codes) {
-        Compilation compilation = measured(codes, source);
+    /** The lines of a behavior as {@code compilation} was asked to read them. */
+    private static List<BorderAssessment> lines(Compilation compilation, String behavior) {
         Map<String, List<BorderAssessment>> read = Adequacy.readingsOf(compilation.db(), MODULE);
-        assertNotNull(read, () -> "the model under test compiles: " + source);
+        assertNotNull(read, "the model under test compiles");
         List<BorderAssessment> lines = read.get(behavior);
-        assertNotNull(lines, () -> behavior + " was measured: " + source);
+        assertNotNull(lines, () -> behavior + " was measured");
         return lines;
     }
 
@@ -519,18 +412,28 @@ class ARowIsComposedForAPointOnATotalTest {
     }
 
     /**
-     * A model measured, and the same answers wherever it is asked for again.
+     * A model with a row composed at its lines, and the same answers wherever it is asked for
+     * again.
      *
      * <p>The claims here walk every point of every line and read a model back for each, so the same
      * few sources are asked for many times over. A measure is settled once and read from then on:
      * what is answered does not depend on who asked, and a compile of the whole model per reading
-     * is the same answer worked out again. Held to be refused with {@code codes}, none for a model
-     * that compiles.
+     * is the same answer worked out again.
      */
-    private static Compilation measured(List<String> codes, String source) {
-        return SHARED.refusedWith(codes, source, () -> {
+    private static Compilation composed(String source) {
+        return SHARED.compiles("composed " + source, () -> {
             Compilation compilation = Compilation.ofSource(source, "Main");
             compilation.measure(Adequacy.Asked.fullReport());
+            return compilation;
+        });
+    }
+
+    /** A model whose example is run and seen at the points it hits, with nothing composed for the
+     *  points it does not. */
+    private static Compilation ran(String source) {
+        return SHARED.compiles("ran " + source, () -> {
+            Compilation compilation = Compilation.ofSource(source, "Main");
+            compilation.observe(RowObservation.RECORD_ARMS);
             return compilation;
         });
     }

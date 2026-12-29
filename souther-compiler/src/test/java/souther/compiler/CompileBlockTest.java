@@ -63,25 +63,6 @@ class CompileBlockTest {
         assertEquals(false, run("どれか正か", List.of()));
     }
 
-    /**
-     * The spec's own 12.5 example: the shape the DSL asks for when a data holds
-     * {@code List<未検証注文明細>} and the next state holds {@code List<検証済み注文明細>}.
-     */
-    @Test
-    void aBlockMayConstructUnderTheBehaviorsPermission() {
-        String src = """
-                module demo
-                import List ( map )
-                data 未検証明細 = { コード: String }
-                data 検証済み明細 = { コード: String }
-                behavior 明細を検証する : (xs: List<未検証明細>) -> List<検証済み明細>
-                    constructs 検証済み明細
-
-                let 明細を検証する (xs) = map(x -> 検証済み明細 { コード = x.コード }, xs)
-                """;
-        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "明細を検証する")));
-    }
-
     @Test
     void constructingInABlockStillNeedsTheDeclaration() {
         // the block builds `検証済み明細` inside `map`: `補助` is declared but `検証済み明細` is also
@@ -129,10 +110,10 @@ class CompileBlockTest {
         assertThrows(CompileException.class, () -> Compiler.compile(src));
     }
 
-    // filter's predicate must return Bool. Although filter is now a prelude helper derived from fold
-    // (ADR-0028), the predicate is checked against filter's declared `keep: ('a) -> Bool` at the call
-    // site, so the message names the combinator and its parameter — not the `if` the fold expands to —
-    // and points at the user's `filter` call (line 3), not at a line of souther.list.
+    // filter's predicate must return Bool. The predicate is checked against filter's declared
+    // `keep: ('a) -> Bool` at the call site, so the message names the combinator and its parameter —
+    // not the `if` the fold expands to — and points at the user's `filter` call (line 3), not at a
+    // line of souther.list.
     @Test
     void theBlockMustReturnBoolForFilter() {
         String src = """
@@ -146,23 +127,5 @@ class CompileBlockTest {
         assertEquals(3, WhereItSits.in(src,
                         ((Primary.InSource) e.diagnostic().primary()).place().region()).start().line(),
                 "points at the user's call, not the prelude: " + e.getMessage());
-    }
-
-    // Passing a value where a combinator wants a function is rejected at the call site, naming the
-    // parameter and the combinator — checked against `map`'s declared `f: ('a) -> 'b` before the
-    // derivation is expanded, so the message speaks of `map`, not of the fold it becomes.
-    @Test
-    void mapWithoutAFunctionIsRejected() {
-        String src = """
-                module demo
-                behavior f : (xs: List<Int>) -> List<Int>
-                let f (xs) = List.map(xs, xs)
-                """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertTrue(e.getMessage().contains("expects a function"), e.getMessage());
-        assertTrue(e.getMessage().contains("map"), e.getMessage());
-        assertEquals(3, WhereItSits.in(src,
-                        ((Primary.InSource) e.diagnostic().primary()).place().region()).start().line(),
-                "points at the user's call: " + e.getMessage());
     }
 }

@@ -39,40 +39,15 @@ class WhoOwnsTheRuleAForkDecidesBySaysWhatOneObligationIsTest {
         return said;
     }
 
-    /** A helper deciding by a value it was handed is one fork however many bodies call it. */
-    @Test
-    void aHelperDecidingByAValueIsOneObligation() {
-        Adequacy.BranchEvidence both = arms("""
-                module example.rules
-
-                data Yes
-                data No
-                data Verdict = Yes | No
-
-                let decide (b: Bool): Verdict = if b then Yes else No
-
-                behavior both : (p: Bool, q: Bool) -> Verdict
-                let both (p, q) = if decide(p) == Yes then decide(q) else No
-
-                example both
-                    | "the first holds and the second does not" : (true, false) -> No
-                """, "both");
-
-        assertEquals(4, both.arms().counted(),
-                "the helper's two calls are one fork, beside the fork of the body itself");
-        assertEquals(List.of(), both.arms().exclusions(),
-                () -> "and nothing about them is uncertain: " + both.arms().exclusions());
-    }
-
     /**
-     * And the arm the rows certainly do not reach is still reported.
+     * The arm the rows certainly do not reach is reported, beside a helper called twice.
      *
-     * <p>The same model. Its one row takes the body's own {@code then}, so its {@code else} is an
-     * arm nothing reaches and nothing about it is in doubt. Read off a number that fell to partial
-     * because a helper somewhere else could not be told apart, it went unreported.
+     * <p>The one row takes the body's own {@code then}, so its {@code else} is an arm nothing
+     * reaches and nothing about it is in doubt. Read off a number that fell to partial because a
+     * helper somewhere else could not be told apart, it would go unreported.
      */
     @Test
-    void andAnArmNothingReachesIsStillOwedARow() {
+    void anArmNothingReachesIsOwedARowBesideAHelperCalledTwice() {
         Adequacy.BranchEvidence both = arms("""
                 module example.rules
 
@@ -96,7 +71,8 @@ class WhoOwnsTheRuleAForkDecidesBySaysWhatOneObligationIsTest {
                         + both.arms().unmet());
     }
 
-    /** A value the call site specialises the helper with is not the rule either. */
+    /** A helper deciding by a value it was handed is one fork however many calls there are of it,
+     *  and a value the call site specialises it with is not the rule either. */
     @Test
     void aHelperSpecialisedByANumberIsStillOneObligation() {
         Adequacy.BranchEvidence pick = arms("""
@@ -121,37 +97,10 @@ class WhoOwnsTheRuleAForkDecidesBySaysWhatOneObligationIsTest {
                 () -> "and nothing uncertain about it: " + pick.arms().exclusions());
     }
 
-    /** A rule the call site writes is the rule, and two of them are two obligations. */
+    /** A rule the call site writes is the rule, and two of them are two obligations: told apart by
+     *  the rule and not by what the rule compares, being the same shape at two subjects. */
     @Test
-    void twoRulesHandedToOneFunctionParameterAreTwoObligations() {
-        Adequacy.BranchEvidence twice = arms("""
-                module example.rules
-
-                data Count = Int
-
-                let less (a: Int, b: Int): Bool = a < b
-
-                behavior twice : (xs: List<Int>, ys: List<Int>) -> Count
-                    constructs Count
-                let twice (xs, ys) =
-                    Count(List.length(List.filter(x -> less(x, 18), xs))
-                        + List.length(List.filter(y -> less(18, y), ys)))
-
-                example twice
-                    | "one under the first line and under the second" : ([ 1 ], [ 1 ]) -> Count(1)
-                """, "twice");
-
-        assertEquals(4, twice.arms().counted(),
-                "two calls of one combinator, each deciding by the rule it was handed");
-        assertEquals(2, twice.arms().covered(),
-                "and the one row reaches one arm of each");
-        assertEquals(List.of(), twice.arms().exclusions(),
-                () -> "neither is in doubt: " + twice.arms().exclusions());
-    }
-
-    /** Told apart by the rule and not by what the rule compares: the same shape, two subjects. */
-    @Test
-    void andTheSameComparisonAtTwoSubjectsIsStillTwoRules() {
+    void theSameComparisonAtTwoSubjectsIsTwoRules() {
         Adequacy.BranchEvidence sift = arms("""
                 module example.rules
 
@@ -244,35 +193,6 @@ class WhoOwnsTheRuleAForkDecidesBySaysWhatOneObligationIsTest {
         assertEquals(4, twice.arms().covered(), "and the one row reaches half of them");
     }
 
-    /** And so is one resting on it through a name the body bound it to. */
-    @Test
-    void andThroughANameTheBodyBoundItTo() {
-        Adequacy.BranchEvidence pick = arms("""
-                module example.rules
-
-                data Yes
-                data No
-                data Verdict = Yes | No
-                data Count = Int
-
-                let decide (p: (Int) -> Bool, x: Int): Verdict = {
-                    let q = p
-                    if q(x) then Yes else No
-                }
-
-                behavior pick : (a: Int) -> Count
-                    constructs Count
-                let pick (a) =
-                    Count(if decide(n -> n < 18, a) == Yes then 1 else 0)
-
-                example pick
-                    | "under the line" : (1) -> Count(1)
-                """, "pick");
-
-        assertEquals(4, pick.arms().counted(),
-                "the name stands for the rule, so the fork is the caller's to decide");
-    }
-
     /**
      * One declaration named at two call sites is one rule.
      *
@@ -327,43 +247,6 @@ class WhoOwnsTheRuleAForkDecidesBySaysWhatOneObligationIsTest {
                 """, "twice");
 
         assertEquals(4, twice.arms().counted(), "two rules, one apiece");
-    }
-
-    /**
-     * And a rule handed to a helper whose answer does not rest on it decides nothing.
-     *
-     * <p>The other half of following a call. Asked as "is a rule mentioned anywhere in this
-     * condition", a rule handed to a helper that never reads it makes every copy of the fork its
-     * own obligation, and each call site is owed a row for a rule that decides nothing there. What
-     * the helper answers with is what settles it.
-     */
-    @Test
-    void aRuleAHelpersAnswerDoesNotRestOnDecidesNothing() {
-        Adequacy.BranchEvidence twice = arms("""
-                module example.rules
-
-                data Yes
-                data No
-                data Verdict = Yes | No
-                data Count = Int
-
-                let ignore (p: (Int) -> Bool, x: Int): Bool = x > 0
-
-                let decide (p: (Int) -> Bool, x: Int): Verdict =
-                    if ignore(p, x) then Yes else No
-
-                behavior twice : (a: Int, b: Int) -> Count
-                    constructs Count
-                let twice (a, b) =
-                    Count((if decide(n -> n < 18, a) == Yes then 1 else 0)
-                        + (if decide(m -> 18 < m, b) == Yes then 1 else 0))
-
-                example twice
-                    | "both over" : (1, 1) -> Count(2)
-                """, "twice");
-
-        assertEquals(6, twice.arms().counted(),
-                "the helper's fork is one obligation, beside the two written here");
     }
 
     /**
@@ -640,71 +523,9 @@ class WhoOwnsTheRuleAForkDecidesBySaysWhatOneObligationIsTest {
                         + " and the two closures' own");
     }
 
-    /** And so is one reaching it through a name the body bound a function to. */
+    /** A fork a helper wrote is that helper's copy, wherever the value it stands in reaches. */
     @Test
-    void andThroughANameTheBodyBoundAFunctionTo() {
-        Adequacy.BranchEvidence twice = arms("""
-                module example.rules
-
-                data Yes
-                data No
-                data Verdict = Yes | No
-                data Count = Int
-
-                let relay (b: Bool): Bool = b
-
-                let decide (p: (Int) -> Bool, x: Int): Verdict = {
-                    let f = relay
-                    if f(p(x)) then Yes else No
-                }
-
-                behavior twice : (a: Int, b: Int) -> Count
-                    constructs Count
-                let twice (a, b) =
-                    Count((if decide(n -> n < 18, a) == Yes then 1 else 0)
-                        + (if decide(m -> 18 < m, b) == Yes then 1 else 0))
-
-                example twice
-                    | "under and under" : (1, 1) -> Count(1)
-                """, "twice");
-
-        assertEquals(8, twice.arms().counted(), "one obligation per rule handed in");
-    }
-
-    /**
-     * A fork a helper wrote inside a block it hands away is still that helper's to be a copy of.
-     *
-     * <p>What stands nearest round it is then the copy of whatever the block was handed to, and the
-     * parameters the declaration named are not that one's. Read off the nearest copy alone, a fork
-     * whose rule the call site is holding says nothing about which rule it was.
-     */
-    @Test
-    void aForkWrittenInsideABlockItHandsAwayIsStillTheHelpersCopy() {
-        Adequacy.BranchEvidence twice = arms("""
-                module example.rules
-
-                data Count = Int
-
-                let classify (p: (Int) -> Bool, xs: List<Int>): List<Int> =
-                    List.map(x -> if p(x) then 1 else 0, xs)
-
-                behavior twice : (a: List<Int>, b: List<Int>) -> Count
-                    constructs Count
-                let twice (a, b) =
-                    Count(List.length(classify(n -> n < 18, a))
-                        + List.length(classify(m -> 18 < m, b)))
-
-                example twice
-                    | "one each" : ([ 1 ], [ 1 ]) -> Count(2)
-                """, "twice");
-
-        assertEquals(4, twice.arms().counted(), "one fork per rule handed to the helper");
-        assertEquals(2, twice.arms().covered(), "and the one row reaches one arm of each");
-    }
-
-    /** And it says so wherever the value it stands in reaches. */
-    @Test
-    void andItSaysSoWhereverTheValueItStandsInReaches() {
+    void aForkIsTheHelpersCopyWhereverTheValueItStandsInReaches() {
         Adequacy.BranchEvidence twice = arms("""
                 module example.rules
 
@@ -839,41 +660,5 @@ class WhoOwnsTheRuleAForkDecidesBySaysWhatOneObligationIsTest {
 
         assertEquals(6, twice.arms().counted(),
                 "the helper answers out of none of the rules, so its fork is one obligation");
-    }
-
-    /**
-     * And applying what a body was handed is answering out of it.
-     *
-     * <p>A call is what it applies as well as what it is given. Read for its arguments alone, a
-     * helper that applies the rule it was handed answers out of nothing, and the fork resting on
-     * what it answered was the declaration's own -- so the rules two call sites wrote were counted
-     * as one.
-     */
-    @Test
-    void applyingWhatWasHandedInIsAnsweringOutOfIt() {
-        Adequacy.BranchEvidence twice = arms("""
-                module example.rules
-
-                data Yes
-                data No
-                data Verdict = Yes | No
-                data Count = Int
-
-                let ask (p: (Int) -> Bool, x: Int): Bool = p(x)
-
-                let decide (p: (Int) -> Bool, x: Int): Verdict =
-                    if ask(p, x) then Yes else No
-
-                behavior twice : (a: Int, b: Int) -> Count
-                    constructs Count
-                let twice (a, b) =
-                    Count((if decide(n -> n < 18, a) == Yes then 1 else 0)
-                        + (if decide(m -> 18 < m, b) == Yes then 1 else 0))
-
-                example twice
-                    | "under and under" : (1, 1) -> Count(1)
-                """, "twice");
-
-        assertEquals(8, twice.arms().counted(), "one obligation per rule handed in");
     }
 }

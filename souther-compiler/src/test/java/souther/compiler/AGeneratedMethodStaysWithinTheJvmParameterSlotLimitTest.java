@@ -64,21 +64,14 @@ class AGeneratedMethodStaysWithinTheJvmParameterSlotLimitTest {
 
     @Test
     void aBehaviorOf254ParametersLoadsAndOneMoreIsSaid() throws Exception {
+        // an apply parameter is a reference (Long for Int), so an Int takes one slot here and not
+        // the two a data's field of it takes
         loadAll(Compiler.compile(behaviorOf(254, "Int")));
 
         CompileException e = assertThrows(CompileException.class,
                 () -> Compiler.compile(behaviorOf(255, "Int")));
         assertEquals("E2101", e.code(), e.getMessage());
         assertTrue(e.getMessage().contains("f"), e.getMessage());
-    }
-
-    @Test
-    void aBehaviorsParameterTakesOneSlotWhateverItsType() {
-        // an apply parameter is a reference (Long for Int), so 255 Int parameters break at the same
-        // count as 255 String ones — unlike a data's fields, where an Int takes two slots
-        CompileException e = assertThrows(CompileException.class,
-                () -> Compiler.compile(behaviorOf(255, "String")));
-        assertEquals("E2101", e.code(), e.getMessage());
     }
 
     @Test

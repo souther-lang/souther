@@ -360,13 +360,6 @@ enum CliOption {
         return option != null && option.takesAValue();
     }
 
-    /** What the option needs written beside it, or null where it stands on its own. */
-    static String needed(String spelling) {
-        CliOption option = BY_SPELLING.get(spelling);
-        CliOption needs = option == null ? null : NEEDS.get(option);
-        return needs == null ? null : needs.spellings.get(0);
-    }
-
     /** The pairs no command line may write together, as the spellings a refusal names them by. */
     static List<List<String>> exclusive() {
         List<List<String>> pairs = new java.util.ArrayList<>();

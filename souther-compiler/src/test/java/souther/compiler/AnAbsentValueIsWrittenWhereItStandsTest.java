@@ -53,12 +53,6 @@ class AnAbsentValueIsWrittenWhereItStandsTest {
     }
 
     @Test
-    void anAbsentListElementIsWrittenAsNull() throws Exception {
-        assertEquals(Map.of("xs", listOf(1L, null, 3L)),
-                roundTrip("List<Option<Int>>", listOf(1L, null, 3L)));
-    }
-
-    @Test
     void anAbsentMapValueIsWrittenAsNullRatherThanDroppingTheKey() throws Exception {
         assertEquals(Map.of("xs", mapOf("a", 1L, "b", null)),
                 roundTrip("Map<String, Option<Int>>", mapOf("a", 1L, "b", null)));

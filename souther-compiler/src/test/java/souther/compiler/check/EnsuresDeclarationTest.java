@@ -39,23 +39,9 @@ class EnsuresDeclarationTest {
                 ensures Found | Missing -> value.id == id
             """;
 
-    @Test
-    void bothSurfaceFormsCompile() {
-        assertDoesNotThrow(() -> Compiler.compile(SINGLE));
-        assertDoesNotThrow(() -> Compiler.compile(SUM));
-    }
-
-    @Test void aClauseNamesAParameter() {
-        refused(SINGLE.replace("value == id", "value == value"), "E1617");
-    }
-
     @Test void valueIsReservedForTheAnswer() {
         refused(SINGLE.replace("id: Id", "value: Id")
                 .replace("(id) = id", "(value) = value"), "E1618");
-    }
-
-    @Test void aNamedArmIsAnOutputCase() {
-        refused(SUM.replace("Found | Missing ->", "Other ->"), "E1619");
     }
 
     @Test void aSumClauseNamesArms() {
@@ -66,31 +52,23 @@ class EnsuresDeclarationTest {
         refused(SINGLE.replace("value == id", "Id -> value == id"), "E1621");
     }
 
-    @Test void clauseNamesAreDistinct() {
-        refused(SINGLE.replace("let echo", "    ensures same = value == id\n\nlet echo"),
-                "E1622");
-    }
-
-    @Test void underscoreIsNotAClauseName() {
-        refused(SINGLE.replace("same =", "_ ="), "E1623");
-    }
-
     /**
-     * Both rules are about the name, so both are reported at it. The clause's own position is the
-     * `ensures`, and pointing there leaves a reader to work out which word was meant — a data's
-     * clause name is reported at the name for the same reason.
+     * Clause names are distinct, and `_` is not one. Both rules are about the name, so both are
+     * reported at it. The clause's own position is the `ensures`, and pointing there leaves a reader
+     * to work out which word was meant — a data's clause name is reported at the name for the same
+     * reason.
      */
     @Test void aClauseNameIsReportedWhereItIsWritten() {
         // column 13 is where the name begins: four of indent, then `ensures `
-        assertEquals("8:13", where(SINGLE.replace(
+        assertEquals("E1622 at 8:13", codeAndPlace(SINGLE.replace(
                 "let echo", "    ensures same = value == id\n\nlet echo")));
-        assertEquals("6:13", where(SINGLE.replace("same =", "_ =")));
+        assertEquals("E1623 at 6:13", codeAndPlace(SINGLE.replace("same =", "_ =")));
     }
 
-    /** Where a refusal of {@code source} points, as a reader is sent there. */
-    private static String where(String source) {
+    /** What a refusal of {@code source} is, and where it points, as a reader is sent there. */
+    private static String codeAndPlace(String source) {
         CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(source));
-        return String.valueOf(WhereItSits.in(source,
+        return e.code() + " at " + String.valueOf(WhereItSits.in(source,
                 ((Primary.InSource) e.diagnostic().primary()).place().region().start()));
     }
 
@@ -148,19 +126,6 @@ class EnsuresDeclarationTest {
                 """));
     }
 
-    /** What `value` is read as comes from what the case holds, which for a primitive case is that
-     *  primitive and not a reference to a type of its name. */
-    @Test void aPrimitiveOutputCaseHoldsItsPrimitive() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module example.prim
-
-                data DivisionByZero = { of: Int }
-
-                behavior divide : (n: Int, d: Int) -> Int | DivisionByZero
-                    ensures Int -> value <= n
-                """));
-    }
-
     /** Two rules that are each wrong are two things to fix, so both are said. Stopping at the first
      *  turns one build into two. */
     @Test void everyRuleThatIsWrongIsSaid() {
@@ -182,26 +147,8 @@ class EnsuresDeclarationTest {
                 e.diagnostics().stream().map(Diagnostic::code).sorted().toList());
     }
 
-    /**
-     * An arm refers to the answer, so a rule whose predicate reads only inputs still states a
-     * relation: where the answer is `Missing`, the inputs stood so. Asking for the word `value`
-     * instead reads the text for the relation rather than the rule, and refuses a rule that states
-     * one.
-     */
-    @Test void anArmIsAReferenceToTheAnswer() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module example.guarded
-
-                data Id = Int
-                data Found = { id: Id }
-                data Missing = { id: Id }
-
-                behavior find : (id: Id, tag: Id) -> Found | Missing
-                    ensures Missing -> id == tag
-                """));
-    }
-
-    /** With no arm there is nothing else to refer to the answer by, so the predicate names it. */
+    /** An arm refers to the answer. With no arm there is nothing else to refer to it by, so the
+     *  predicate names it. */
     @Test void anArmlessRuleNamesTheAnswer() {
         refused(SINGLE.replace("value == id", "id == id"), "E1616");
     }

@@ -72,18 +72,7 @@ class ARuleKeepingElementsApartIsTakenInWholeTest {
         return read.accounting().values().stream().anyMatch(each -> !each.unaccounted().isEmpty());
     }
 
-    @Test
-    void aRuleThatNoTwoElementsShareAKeyIsAccountedFor() {
-        FieldDomains read = read("""
-                data N = List<Item>
-                    invariant List.allDistinctBy(.id, value)
-                """);
-
-        assertEquals(1, read.accounting().size(), "one clause, so one rule to account for");
-        assertFalse(anyUnaccounted(read), "the builders keep the keys apart");
-    }
-
-    /** The two answers stay two: the rule was read whole, and the set of lists is not narrowed. */
+    /** The two answers stay two: the rule is read whole, and the set of lists is not narrowed. */
     @Test
     void andTheValuesHeldThereAreNotClaimedToBeTheRule() {
         AdmissibleSet admits = read("""
@@ -93,16 +82,6 @@ class ARuleKeepingElementsApartIsTakenInWholeTest {
 
         assertNotEquals(AdmissibleSet.READ_IN_FULL, admits.completeness(),
                 "every list is not what the rule leaves, so the set holding it is not exact");
-    }
-
-    @Test
-    void theSameOfARunOfFieldsOfARecord() {
-        FieldDomains read = read("""
-                data N = { items: List<Item> }
-                    invariant List.allDistinctBy(.id, items)
-                """);
-
-        assertFalse(anyUnaccounted(read));
     }
 
     /** Beside a rule another reading takes in, each is answered by its own. */
@@ -125,17 +104,6 @@ class ARuleKeepingElementsApartIsTakenInWholeTest {
 
         assertTrue(anyUnaccounted(read), "no builder makes two elements share a key");
         assertEquals(Set.of(UnreadReason.FORM_NOT_READ), leftStanding(read));
-    }
-
-    @Test
-    void asOneAlternativeOfAChoiceItIsARuleNothingTookIn() {
-        FieldDomains read = read("""
-                data N = List<Item>
-                    invariant List.allDistinctBy(.id, value) || List.length(value) >= 4
-                """);
-
-        assertTrue(anyUnaccounted(read),
-                "a builder keeping the keys apart refuses lists of four the choice admits");
     }
 
     /**

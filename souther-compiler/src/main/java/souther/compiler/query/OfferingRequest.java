@@ -30,9 +30,4 @@ public record OfferingRequest(String module, GenerationScope scope) {
     public static OfferingRequest overTheModule(String module) {
         return new OfferingRequest(module, new GenerationScope.Module());
     }
-
-    /** Whether {@code behavior}'s own rows are part of what this asks for. */
-    public boolean admits(String behavior) {
-        return scope.admits(behavior);
-    }
 }

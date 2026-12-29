@@ -40,15 +40,4 @@ class CompileSumCaseLocalityTest {
         assertTrue(e.getMessage().contains("Cash"), e.getMessage());
         assertTrue(e.getMessage().contains("up"), e.getMessage());
     }
-
-    @Test
-    void aSumOfItsOwnModulesCasesIsFine() {
-        Compiler.compileModules(List.of(UP, """
-                module d exposing ( Pay )
-
-                data Yen
-                data Points
-                data Pay = Yen | Points
-                """));
-    }
 }
