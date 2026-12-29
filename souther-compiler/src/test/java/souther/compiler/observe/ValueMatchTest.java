@@ -8,11 +8,15 @@ import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.TypeSymbols;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The equality two structured values are compared by.
@@ -37,8 +41,8 @@ class ValueMatchTest {
     /** What a declaration would say, written out: `Receipt.lines` is a set of ints and nothing else
      *  is declared anywhere. */
     private static final ValueTypes TYPES = ValueTypes.over(owner ->
-            RECEIPT.equals(owner) ? java.util.Map.of("lines", Type.set(Type.Prim.named("Int")))
-                    : java.util.Map.of());
+            RECEIPT.equals(owner) ? Map.of("lines", Type.set(Type.Prim.named("Int")))
+                    : Map.of(), List::of);
 
     private static ValueMatch match() {
         return new ValueMatch(TYPES);
@@ -81,7 +85,8 @@ class ValueMatchTest {
     private static final Type MAP = Type.map(INT, INT);
 
     private static void holds(Asserted a, ObservedValue b, Type position) {
-        assertNull(match().compare(a, b, at(position)), "the two state the same value");
+        assertNull(match().compare(new Expectation.TheValue(a), b, at(position)),
+                "the two state the same value");
     }
 
     private static void holds(ObservedValue a, ObservedValue b, Type position) {
@@ -89,7 +94,7 @@ class ValueMatchTest {
     }
 
     private static Mismatch differs(Asserted a, ObservedValue b, Type position) {
-        Mismatch m = match().compare(a, b, at(position));
+        Mismatch m = match().compare(new Expectation.TheValue(a), b, at(position));
         assertNotNull(m, "the two state different values");
         return m;
     }
@@ -117,7 +122,7 @@ class ValueMatchTest {
         given.add(said(n(2)));
         assertEquals(1, stated.elements().size(), "a list handed over is copied");
 
-        java.util.Map<String, Asserted> fields = new java.util.LinkedHashMap<>();
+        Map<String, Asserted> fields = new LinkedHashMap<>();
         fields.put("lines", said(n(1)));
         Asserted.Built built = new Asserted.Built(RECEIPT, fields);
         fields.put("other", said(n(2)));
@@ -146,7 +151,8 @@ class ValueMatchTest {
         // answer's own type says which reading applies. The one pair, read both ways, answers
         // differently — a comparison that lost that would give one answer for both.
         holds(wrote(n(1), n(2)), seq(n(2), n(1)), SET);
-        assertNotNull(match().compare(wrote(n(1), n(2)), seq(n(2), n(1)), at(LIST)),
+        assertNotNull(match().compare(new Expectation.TheValue(wrote(n(1), n(2))),
+                        seq(n(2), n(1)), at(LIST)),
                 "a list is its elements in order, whatever a set of the same elements is");
     }
 
@@ -171,14 +177,15 @@ class ValueMatchTest {
      */
     @Test
     void andWhatAFieldHoldsIsWhatItsDeclarationSays() {
-        Asserted stated = new Asserted.Built(RECEIPT,
-                java.util.Map.of("lines", wrote(n(1), n(2))));
+        Expectation.TheValue stated = new Expectation.TheValue(new Asserted.Built(RECEIPT,
+                Map.of("lines", wrote(n(1), n(2)))));
         ObservedValue answered = new ObservedValue.Constructed(RECEIPT,
-                java.util.Map.of("lines", seq(n(2), n(1))));
+                Map.of("lines", seq(n(2), n(1))));
         assertNull(match().compare(stated, answered, Position.UNREAD),
                 "the field is declared a set, so the order it stands in is not part of it");
 
-        ValueMatch nothingDeclared = new ValueMatch(ValueTypes.over(owner -> java.util.Map.of()));
+        ValueMatch nothingDeclared =
+                new ValueMatch(ValueTypes.over(owner -> Map.of(), List::of));
         Mismatch differs = nothingDeclared.compare(stated, answered, Position.UNREAD);
         assertNotNull(differs, "with nothing declaring the field, the elements are read in order");
         assertEquals(List.of(new PathElement.Field("lines"), new PathElement.Index(0)),
@@ -247,7 +254,7 @@ class ValueMatchTest {
         // One representation, two types, at the level the comparison works at.
         TypeSymbol.AtModule amount = TypeSymbols.declared(new TypeKey("demo", "AmountN"));
         ObservedValue wrapped = new ObservedValue.Constructed(amount,
-                java.util.Map.of("value", n(1)));
+                Map.of("value", n(1)));
         Mismatch m = differs(said(n(1)), wrapped, Type.ref(amount));
         assertEquals(Mismatch.Reason.TYPE, m.reason());
     }
@@ -255,9 +262,9 @@ class ValueMatchTest {
     @Test
     void twoNamesOverOneBaseAreTwoTypes() {
         Asserted one = new Asserted.Built(TypeSymbols.declared(new TypeKey("demo", "AmountN")),
-                java.util.Map.of("value", said(n(1))));
+                Map.of("value", said(n(1))));
         ObservedValue other = new ObservedValue.Constructed(TypeSymbols.declared(new TypeKey("demo", "OtherAmountN")),
-                java.util.Map.of("value", n(1)));
+                Map.of("value", n(1)));
         assertEquals(Mismatch.Reason.TYPE, differs(one, other, null).reason());
     }
 
@@ -273,6 +280,49 @@ class ValueMatchTest {
         assertEquals(Mismatch.Reason.ABSENCE,
                 differs(new ObservedValue.Absent(), n(1), Type.option(INT)).reason());
         holds(new ObservedValue.Absent(), new ObservedValue.Absent(), Type.option(INT));
+    }
+
+    /** Two values holding nothing are told apart by the types they are stated at and answered at, and
+     *  by whether any one value is of both: a list of a case is a list of its sum. */
+    @Test
+    void twoValuesHoldingNothingAreOneWhereSomeValueCouldBeOfBothTypes() {
+        Type red = Type.ref(TypeSymbols.declared(new TypeKey("demo", "Red")));
+        TypeSymbol.AtModule sum = TypeSymbols.declared(new TypeKey("demo", "Colour"));
+        TypeSymbol.AtModule blue = TypeSymbols.declared(new TypeKey("demo", "Blue"));
+        Type colour = Type.ref(sum);
+        ValueMatch match = new ValueMatch(ValueTypes.over(_ -> Map.of(),
+                name -> name.equals(sum) ? List.of(((Type.Ref) red).name(), blue) : List.of(name)));
+        ObservedValue none = new ObservedValue.Absent();
+        ObservedValue noEntry = new ObservedValue.Mapping(List.of());
+        Asserted wroteNoEntry = new Asserted.Entries(true, List.of());
+
+        record Case(Asserted wrote, Type stated, ObservedValue came, Type answered, boolean same) {}
+        for (Case each : List.of(
+                new Case(said(none), Type.option(INT), none, Type.option(INT), true),
+                new Case(said(none), Type.option(Type.STRING), none, Type.option(INT), false),
+                new Case(said(none), Type.option(Type.NOTHING), none, Type.option(INT), true),
+                new Case(said(none), Type.option(Type.option(INT)), none, Type.option(INT), false),
+                new Case(said(none), Type.option(red), none, Type.option(colour), true),
+                new Case(said(none), Type.option(Type.ref(blue)), none, Type.option(red), false),
+                new Case(wrote(), Type.list(Type.STRING), seq(), LIST, false),
+                new Case(wroteNoEntry, MAP, noEntry, MAP, true),
+                new Case(wroteNoEntry, Type.map(INT, Type.STRING), noEntry, MAP, false))) {
+            Position answered = Position.at(each.answered());
+            Mismatch differs = match.compare(
+                    new Expectation.TheValue(each.wrote(), Position.at(each.stated())),
+                    each.came(), answered);
+            assertEquals(each.same() ? null : Mismatch.Reason.TYPE,
+                    differs == null ? null : differs.reason(), each::toString);
+            assertNull(match.compare(new Expectation.TheValue(each.wrote()), each.came(), answered),
+                    "stated alone, it is the value and nothing more");
+        }
+    }
+
+    @Test
+    void aRatioIsItsRecordHoweverItsFourNumbersWereWritten() {
+        ObservedValue half = new ObservedValue.Ratio(BigInteger.ONE, BigInteger.TWO, 0, 0);
+        assertEquals(half, new ObservedValue.Ratio(BigInteger.ONE, BigInteger.ONE, -1, 0));
+        assertTrue(half.isSameWhereEqual());
     }
 
     @Test

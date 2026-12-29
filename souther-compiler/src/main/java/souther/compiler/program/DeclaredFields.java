@@ -3,6 +3,7 @@ package souther.compiler.program;
 import souther.compiler.core.ValueShape;
 import souther.compiler.observe.Composed;
 import souther.compiler.observe.Declarations;
+import souther.compiler.observe.LeafCases;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
@@ -50,6 +51,17 @@ final class DeclaredFields implements Declarations {
             });
         }
         return new DeclaredFields(byOwner);
+    }
+
+    /** Which cases each name holds: a sum's as it is published, and any other name its own. */
+    static LeafCases casesOf(List<CheckedData> declarations) {
+        Map<TypeSymbol, List<TypeSymbol>> bySum = new LinkedHashMap<>();
+        for (CheckedData each : declarations) {
+            if (each instanceof CheckedData.Sum sum) {
+                bySum.put(sum.name(), sum.cases());
+            }
+        }
+        return name -> bySum.getOrDefault(name, List.of(name));
     }
 
     private static Map<String, Type> fieldsOf(CheckedData.WithFields built) {

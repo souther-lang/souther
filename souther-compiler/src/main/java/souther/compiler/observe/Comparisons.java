@@ -87,8 +87,8 @@ public final class Comparisons {
      * so the correspondence under one is work almost nobody has a use for; this walks the two again
      * for the ones that did not, by the step {@link #verdict} finds its own pairings with.
      */
-    public static Alignment alignment(Asserted stated, ObservedValue answered, ValueTypes types,
-                                      Position answers) {
+    public static Alignment alignment(Expectation.TheValue stated, ObservedValue answered,
+                                      ValueTypes types, Position answers) {
         if (stated == null || answered == null || types == null || answers == null) {
             throw new IllegalArgumentException("a correspondence is of a statement with an answer,"
                     + " read with what the declarations say and where the answer stands");

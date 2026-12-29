@@ -638,8 +638,47 @@ public interface Hir {
      * <p>{@code application} is the row counted as the call it writes. A row about a helper is run
      * as that call; a row about a behavior hands its inputs to the behavior and makes none.
      */
-    record ExampleRow(RowIdentity identity, List<Expr> inputs, List<With> withs, Expected expected,
-                      SourceConstructOrigin application, SourcePos pos) implements Hir {}
+    record ExampleRow(RowIdentity identity, List<Expr> inputs, StandIns standIns, Expected expected,
+                      SourceConstructOrigin application, SourcePos pos) implements Hir {
+
+        /** What the row supplies its target's dependencies with, none where its target takes none. */
+        public List<With> withs() {
+            return standIns instanceof StandIns.Supplied(List<With> withs) ? withs : List.of();
+        }
+
+        /** Where the row writes a {@code with} its target takes none of. */
+        public List<SourcePos> withsNotTaken() {
+            return standIns instanceof StandIns.NotTaken(List<SourcePos> at) ? at : List.of();
+        }
+    }
+
+    /**
+     * The {@code with}s written on a row, which mean something only where what the row is about has
+     * dependencies to be supplied with.
+     *
+     * <p>That is a behavior and nothing else. On any other row a {@code with} supplies nothing, so
+     * neither its name nor its value is read as anything: a name read there as a dependency's would
+     * be told it is no behavior, which is not what is wrong with it.
+     */
+    sealed interface StandIns {
+
+        /** The row is about a behavior, and these stand in for what it depends on. */
+        record Supplied(List<With> withs) implements StandIns {
+
+            public Supplied {
+                withs = List.copyOf(withs);
+            }
+        }
+
+        /** The row is about something that depends on nothing. Where each {@code with} is written,
+         *  none for a row that writes none. */
+        record NotTaken(List<SourcePos> at) implements StandIns {
+
+            public NotTaken {
+                at = List.copyOf(at);
+            }
+        }
+    }
 
     /**
      * {@code import a.b as B ( X, Y )} — an explicit, non-wildcard import (spec §modules).

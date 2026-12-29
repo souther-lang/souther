@@ -9,6 +9,7 @@ import souther.compiler.check.Symbols;
 import souther.compiler.observe.Alignment;
 import souther.compiler.observe.Asserted;
 import souther.compiler.observe.Comparisons;
+import souther.compiler.observe.Expectation;
 import souther.compiler.observe.FieldTypes;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.observe.Position;
@@ -58,13 +59,15 @@ class AnUnorderedValueIsWrittenInOneOrderTest {
     }
 
     private static ValueTypes types() {
-        return ValueTypes.over(FieldTypes.over(new CheckedDeclarations(_ -> null, _ -> null)));
+        return ValueTypes.over(FieldTypes.over(new CheckedDeclarations(_ -> null, _ -> null)),
+                List::of);
     }
 
     /** What a reader is shown of {@code answered}, beside a row that stated {@code wrote}. */
     private static String shown(ObservedValue answered, Asserted wrote, Type position) {
         Alignment alignment =
-                Comparisons.alignment(wrote, answered, types(), Position.at(position));
+                Comparisons.alignment(new Expectation.TheValue(wrote), answered, types(),
+                        Position.at(position));
         return rendering().show(answered, position, alignment);
     }
 

@@ -81,7 +81,7 @@ public final class Replacements {
             }
             // What being the same value is, read with every declaration a row's answer can be of —
             // the same reading a comparison with a row makes.
-            ValueTypes types = ValueTypes.over(ExampleExecutions.checkedFieldTypes(db));
+            ValueTypes types = ExampleExecutions.checkedValueTypes(db);
             Optional<SiteNumbering> numbering =
                     Optional.of(SiteNumbering.of(checked.numberingIdentity()));
             Map<String, PathReachability.Answers.AsRun> arrived =

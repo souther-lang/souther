@@ -156,7 +156,8 @@ class WhatTwoValuesAreEqualByIsOneAnswerOnBothSidesOfTheBoundaryTest {
 
     /** No module is being read, so nothing here declares a data whose fields could be asked for. */
     private static ValueTypes declarations() {
-        return ValueTypes.over(FieldTypes.over(new CheckedDeclarations(_ -> null, _ -> null)));
+        return ValueTypes.over(FieldTypes.over(new CheckedDeclarations(_ -> null, _ -> null)),
+                List::of);
     }
 
     private static ObservedValue observe(Object live) {

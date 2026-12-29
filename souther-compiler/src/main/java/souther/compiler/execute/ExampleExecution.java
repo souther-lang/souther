@@ -51,7 +51,7 @@ public final class ExampleExecution {
     private final Map<String, List<BehaviorRequirement>> requirements;
     private final Map<String, Hir.FnDef> definitions;
     private final DeclaredEnsures ensured;
-    private final Map<String, Type> helperAnswers;
+    private final Map<String, Type> helperRowTypes;
     private final EvaluationPolicy policy;
     private final Map<String, ExampleExecution> declaring;
 
@@ -63,7 +63,7 @@ public final class ExampleExecution {
                             Map<String, List<BehaviorRequirement>> requirements,
                             Map<String, Hir.FnDef> definitions,
                             DeclaredEnsures ensured,
-                            Map<String, Type> helperAnswers,
+                            Map<String, Type> helperRowTypes,
                             EvaluationPolicy policy,
                             Map<String, ExampleExecution> declaring) {
         this.prepared = prepared;
@@ -80,7 +80,7 @@ public final class ExampleExecution {
         this.requirements = requirements;
         this.definitions = definitions;
         this.ensured = ensured;
-        this.helperAnswers = helperAnswers;
+        this.helperRowTypes = helperRowTypes;
         this.policy = policy;
     }
 
@@ -177,14 +177,15 @@ public final class ExampleExecution {
     }
 
     /**
-     * What each application of a helper a row is about answers with, by the name the application
-     * was emitted under ({@link Prepared#helperApplications}).
+     * What each definition emitted for a row about a helper answers with, by the name it was emitted
+     * under: the application the row is ({@link Prepared#helperApplications}), and the value the row
+     * states ({@link Prepared#operandMethods}).
      *
      * <p>By the application and not by the helper: a helper may answer with a type each application
      * of it settles, and then two rows of one helper answer with two types.
      */
-    public Map<String, Type> helperAnswers() {
-        return helperAnswers;
+    public Map<String, Type> helperRowTypes() {
+        return helperRowTypes;
     }
 
     /**

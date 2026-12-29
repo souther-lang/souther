@@ -14,6 +14,8 @@ import souther.compiler.source.SourceId;
 
 import org.junit.jupiter.api.Test;
 
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassTransform;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +23,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -170,6 +173,40 @@ class AHelperIsGivenExamplesTest {
                         .map(Diagnostic::diff).toList());
     }
 
+    /** Two values holding nothing look alike, so a row stating one is held to what it would have
+     *  held as well. A bare one is of the type it is written at. */
+    @Test
+    void aValueHoldingNothingIsOfTheTypeItIsWrittenAt() {
+        Compilation c = read("""
+                module demo
+
+                let some (n: Int): Option<Int> = if n > 0 then Some(n) else None
+                let ints (n: Int): List<Int> = if n > 0 then [n] else []
+                let both (n: Int) = (n, some(n))
+
+                let text (n: Int): Option<String> = None
+                let texts (n: Int): List<String> = []
+
+                example some
+                    | (0) -> text(0)
+                    | (0) -> None
+                    | (0) -> some(0)
+                example ints
+                    | (0) -> texts(0)
+                    | (0) -> []
+                example both
+                    | (0) -> (0, text(0))
+                    | (0) -> (0, None)
+                """);
+        assertEquals(List.of(
+                        new ExampleMessage.TheTwoAreOfDifferentTypes("$", "String?", "Int?"),
+                        new ExampleMessage.TheTwoAreOfDifferentTypes("$", "List<String>",
+                                "List<Int>"),
+                        new ExampleMessage.TheTwoAreOfDifferentTypes("$[1]", "String?", "Int?")),
+                refused(List.of("E1905", "E1905", "E1905"), c).stream()
+                        .map(said -> said.notes().getFirst().said()).toList());
+    }
+
     /** What an optional holds may be of a case, and the optional is not. */
     @Test
     void anOptionalIsNoCaseARowCanName() {
@@ -202,6 +239,21 @@ class AHelperIsGivenExamplesTest {
     }
 
     @Test
+    void anAnswerHoldingAFunctionIsRefusedAsAFunctionIs() {
+        refused(List.of("E1943", "E1943"), read("""
+                module demo
+
+                let paired (x: Int): (Int, (Int) -> Int) = (x, y -> x + y)
+                let listed (x: Int): List<(Int) -> Int> = [y -> x + y]
+
+                example paired
+                    | (1) -> <?>
+                example listed
+                    | (1) -> <?>
+                """));
+    }
+
+    @Test
     void aRowWrongInTwoWaysIsToldOfBoth() {
         refused(List.of("E1903", "E1942"), read("""
                 module demo
@@ -223,8 +275,9 @@ class AHelperIsGivenExamplesTest {
 
                 example inc
                     | (0) -> "1"
+                    | (2) -> Some(3)
                 """);
-        refused(List.of("E1905"), c);
+        refused(List.of("E1905", "E1905"), c);
     }
 
     @Test
@@ -272,22 +325,35 @@ class AHelperIsGivenExamplesTest {
         assertEquals(List.of(HelperRowOutcome.Ended.FAILED, HelperRowOutcome.Ended.HELD), endedIn(c, MODEL));
     }
 
-    /** A `with` stands in for what a behavior depends on, and a helper depends on nothing. */
+    /** A `with` stands in for what a behavior depends on, and a helper depends on nothing: neither
+     *  its name nor its value is read, and the rows beside it run. */
     @Test
     void aWithOnARowOfAHelperIsRefused() {
         Compilation c = read(INC + """
 
-                behavior now : () -> Int
-
-                example now
-                    | () -> 3
-
                 example inc
-                    | (0) with now = 4 -> 1
+                    | (0) with missing = absent -> 1
+                    | (0) -> 2
                 """);
         assertEquals(new ExampleMessage.AHelpersRowSuppliesAStandIn("inc"),
-                refused(List.of("E1942"), c).getFirst().said());
-        assertEquals(List.of(HelperRowOutcome.Ended.FAILED), endedIn(c, MODEL));
+                refused(List.of("E1942", "E1905"), c).getFirst().said());
+        assertEquals(List.of(HelperRowOutcome.Ended.FAILED, HelperRowOutcome.Ended.FAILED),
+                endedIn(c, MODEL));
+    }
+
+    /** What is wrong is the target, whatever a row of it writes in a `with`. */
+    @Test
+    void aWithDoesNotHideThatTheTargetCannotBeExampled() {
+        refused(List.of("E1902", "E1901"), read("""
+                module demo
+
+                let three: Int = 3
+
+                example three
+                    | () with missing = 4 -> 3
+                example nothing
+                    | () with missing = 4 -> 3
+                """));
     }
 
     @Test
@@ -422,5 +488,37 @@ class AHelperIsGivenExamplesTest {
                 """));
         assertEquals(without, with);
         assertEquals(without, attached);
+    }
+
+    /** Rows written above a definition move the lines it is written on, which a class records, and
+     *  nothing else a class holds. */
+    @Test
+    void rowsAboveADefinitionMoveItsLinesAndNothingElse() {
+        String header = "module demo exposing ( echo )\n";
+        String rows = """
+
+                example through
+                    | (0) -> 0
+                """;
+        String definitions = """
+
+                let through (n: Int): Int = n
+
+                behavior echo : (n: Int) -> Int
+                let echo (n) = through(n)
+                """;
+        Map<String, ClassFileImage> below = Compiler.compile(header + definitions + rows);
+        Map<String, ClassFileImage> above = Compiler.compile(header + rows + definitions);
+        assertNotEquals(below, above);
+        assertEquals(withoutLines(below), withoutLines(above));
+    }
+
+    private static Map<String, ClassFileImage> withoutLines(Map<String, ClassFileImage> classes) {
+        ClassFile reader = ClassFile.of(ClassFile.LineNumbersOption.DROP_LINE_NUMBERS,
+                ClassFile.ConstantPoolSharingOption.NEW_POOL);
+        Map<String, ClassFileImage> out = new LinkedHashMap<>();
+        classes.forEach((name, image) -> out.put(name, ClassFileImage.of(reader.transformClass(
+                reader.parse(image.bytes()), ClassTransform.ACCEPT_ALL))));
+        return out;
     }
 }

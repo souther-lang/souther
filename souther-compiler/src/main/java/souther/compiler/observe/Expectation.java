@@ -31,13 +31,34 @@ public sealed interface Expectation {
      */
     sealed interface Asserts extends Expectation permits TheValue, TheCase {}
 
-    /** The whole value. */
-    record TheValue(Asserted value) implements Asserts {
+    /**
+     * The whole value, and the type it is stated at where the statement is held to one.
+     *
+     * <p>A value says its own type by what it holds, and one holding nothing does not: a
+     * {@code None} and an empty list are the same to look at whatever they would have held. A row
+     * about a helper is held to the type as well, so it carries the type of the expression that
+     * wrote the value.
+     *
+     * <p>A row about a behavior carries none. It is held wherever its answer is, by the equality the
+     * running program has there, and that equality is of the two values: an empty list is the empty
+     * list. A type carried here would have a row decided one way where it was compiled and another
+     * where it is run.
+     *
+     * @param of where the expression says its value stands, or {@link Position#UNREAD} where the
+     *           value alone is stated
+     */
+    record TheValue(Asserted value, Position of) implements Asserts {
 
         public TheValue {
-            if (value == null) {
-                throw new IllegalArgumentException("a stated value is a value");
+            if (value == null || of == null) {
+                throw new IllegalArgumentException("a stated value is a value, standing at a type"
+                        + " or stated alone");
             }
+        }
+
+        /** The value stated alone, which is what a row about a behavior states. */
+        public TheValue(Asserted value) {
+            this(value, Position.UNREAD);
         }
     }
 

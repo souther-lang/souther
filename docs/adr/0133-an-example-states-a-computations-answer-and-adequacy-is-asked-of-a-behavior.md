@@ -52,13 +52,23 @@ pin down, not less.
 and a builder other rows rest on can be wrong.
 
 **`with` is refused on a row about a helper (E1942).** It stands in for what a behavior depends on, and
-a helper calls no behavior.
+a helper calls no behavior. What is written in it means nothing there, so resolution keeps where it is
+and reads neither its name nor its value. The same goes for a row whose target is a value or reaches
+nothing: what is wrong with it is the target.
 
 **An answer is compared as the value it is.** A helper may answer with a tuple, a rational or an
 optional, which no behavior does, and each is compared as the language compares it. An optional is kept
 on both sides: `3` and `Some(3)` are one thing at a `?` field, where a value written on its own is
 wrapped, and two things as a helper's answer. A helper that answers with a function is refused (E1943),
 since functions are not compared.
+
+**Values that hold nothing are told apart by their types.** The `None` of an `Option<String>` and the
+`None` of an `Option<Int>` are the same to look at, and the program would refuse to compare the two. A
+row about a helper carries the type of the expression that wrote its value and the type its application
+answers with, and where both sides hold nothing those two decide. They match where some value could be
+of both, so an empty list of a case matches an empty list of its sum. A row about a behavior carries no
+such type: a backend that runs the behavior in its own host holds the row there, by an equality of the
+two values, and an empty list is the empty list to that equality.
 
 **What a module ships is worked out from the model.** The classes, and the record of what they copied
 from other modules, start from the behaviors, the module's own definitions, its clauses and the entries

@@ -159,12 +159,12 @@ public final class RowFixtures {
      * <p>The application stands where the row is written, which is what the run finds it by
      * ({@link Emitted#applications}).
      *
-     * <p>Nothing for a row handing over another number of inputs. There is no application to make of
-     * it, and the run says which number it is.
+     * <p>Nothing for a row that is no application of the helper ({@link #appliesAHelper}). It is not
+     * run, and what is wrong with it is said where the rows are.
      */
     private static void placeRowsOfAHelper(Hir.Example ex, int takes, List<Placed> out) {
         for (Hir.ExampleRow row : ex.rows()) {
-            if (row.inputs().size() != takes) {
+            if (!appliesAHelper(row, takes)) {
                 continue;
             }
             String application = methodFor(out.size());
@@ -175,6 +175,12 @@ public final class RowFixtures {
                 out.add(new Placed(answer, new RowPosition.AssertsTheAnswerOf(application)));
             }
         }
+    }
+
+    /** Whether a row about a helper taking {@code takes} inputs is an application of it: it hands over
+     *  that many, and supplies no stand-in, which a helper has nothing to take one for. */
+    private static boolean appliesAHelper(Hir.ExampleRow row, int takes) {
+        return row.inputs().size() == takes && row.withsNotTaken().isEmpty();
     }
 
     /** The shape of the behavior a stand-in names, or null where the name denoted none. Asked here

@@ -1,6 +1,9 @@
 package souther.compiler.query;
 
+import souther.compiler.ast.DefinitionRole;
 import souther.compiler.ast.Hir;
+import souther.compiler.ast.RowPosition;
+import souther.compiler.check.AtomSpace;
 import souther.compiler.check.BehaviorBodies;
 import souther.compiler.check.BehaviorRequirement;
 import souther.compiler.check.CheckedDeclarations;
@@ -118,28 +121,34 @@ public final class ExampleExecutions {
                 checkedFieldTypes(db), sigs.value(),
                 requirements, values == null ? Map.of() : values,
                 ensured,
-                helperAnswers(prepared.value(), observable.value()),
+                helperRowTypes(prepared.value(), observable.value()),
                 Output.policyOf(db),
                 withDeclaring ? declaringOf(db, prepared.value()) : Map.of());
     }
 
     /**
-     * What each application of a helper a row is about answers with, as the check typed it.
+     * What each definition emitted for a row about a helper answers with, as the check typed it: the
+     * application the row is, and the value it states of that.
      *
-     * <p>Read off the definition the run applies, so what a row is compared at is the type of the
-     * value that comes back.
+     * <p>Read off the definitions the run runs, so a row is compared at the types of the two values
+     * that come back.
      */
-    private static Map<String, Type> helperAnswers(Prepared prepared, Bodies.Elaborated checked) {
-        Map<String, Type> answers = new LinkedHashMap<>();
-        prepared.helperApplications().forEach((at, application) -> {
-            EmittedDefinition applied = checked.emittedDefinitions().get(application);
-            if (applied == null) {
-                throw new IllegalStateException("the application the row at " + at
-                        + " runs was emitted as `" + application + "` and checked as nothing");
+    private static Map<String, Type> helperRowTypes(Prepared prepared, Bodies.Elaborated checked) {
+        Map<String, Type> types = new LinkedHashMap<>();
+        for (Hir.FnDef minted : prepared.mintedDefs()) {
+            if (!(minted.role() instanceof DefinitionRole.RowValue(RowPosition position))
+                    || !(position instanceof RowPosition.AppliesAHelper
+                            || position instanceof RowPosition.AssertsTheAnswerOf)) {
+                continue;
             }
-            answers.put(application, applied.body().type());
-        });
-        return Collections.unmodifiableMap(answers);
+            EmittedDefinition emitted = checked.emittedDefinitions().get(minted.name());
+            if (emitted == null) {
+                throw new IllegalStateException("what the row at " + minted.pos()
+                        + " runs was emitted as `" + minted.name() + "` and checked as nothing");
+            }
+            types.put(minted.name(), emitted.body().type());
+        }
+        return Collections.unmodifiableMap(types);
     }
 
     /**
@@ -189,6 +198,12 @@ public final class ExampleExecutions {
         }));
     }
 
+    /** What comparing two values reads of this compile's declarations. */
+    static ValueTypes checkedValueTypes(Db db) {
+        return ValueTypes.over(checkedFieldTypes(db),
+                AtomSpace.leafCases(Shapes.declarationKinds(db), Shapes.sumCases(db)));
+    }
+
     /**
      * Whether two values of a type are the same value, as the language says and not as the values
      * are written or held: a decimal is the amount it stands for whatever scale it was written at,
@@ -199,7 +214,7 @@ public final class ExampleExecutions {
      * value is not settled twice.
      */
     static BehaviorInputs.SameValue sameValue(Db db) {
-        ValueTypes types = ValueTypes.over(checkedFieldTypes(db));
+        ValueTypes types = checkedValueTypes(db);
         return (found, expected, type) -> Limits.UNBOUNDED.stoppedBy(found) == null
                 && Limits.UNBOUNDED.stoppedBy(expected) == null
                 && Comparisons.same(found, expected, types, Position.at(type));

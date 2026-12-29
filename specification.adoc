@@ -3534,7 +3534,7 @@ An *expected* value is not one the model is given and is not held to this rule. 
 
 What a row wrote is more than the names in it. The form states which collection it is where it says so — `+Set.fromList([ 1 ])+`, `+Set.empty+`, and a helper answering with a `+Set+` state a set, while `+[ 1 ]+` and `+[ ]+` state neither and take the answer's — that a map's keys are distinct, and that a record has a value for every field it has. A row writing a set where a list came out has written a value of another type (<<e1905>>); a construction with no value for a field that is not optional is refused as it is in a body (<<e1005>>), and two entries under one key are `+Map.fromList+`'s to resolve there as anywhere, so the map the row states is the one it resolves to. Leaving a field out states `+None+` and states only that (<<optional>>).
 
-A behavior with a `+let+` implementation is evaluated (<<fn>>), and so is a `+>->+` composition (<<composition>>). A behavior with no `+let+` has nothing to run, so its rows are *recorded* rather than evaluated (<<example-pending>>) — whether Java is to supply the body (<<injected-behavior>>) or Souther is and nobody has (<<unwritten-behavior>>). A target that is not a behavior at all — a helper `+let+` of that name — is <<e1902>>. A behavior's `+depends on+` dependencies are supplied by fakes at the example (<<example-fakes>>).
+A behavior with a `+let+` implementation is evaluated (<<fn>>), and so is a `+>->+` composition (<<composition>>). A behavior with no `+let+` has nothing to run, so its rows are *recorded* rather than evaluated (<<example-pending>>) — whether Java is to supply the body (<<injected-behavior>>) or Souther is and nobody has (<<unwritten-behavior>>). A behavior's `+depends on+` dependencies are supplied by fakes at the example (<<example-fakes>>).
 
 A composition's row is written like any other. Its arguments are the first stage's (<<sequential-composition>>), and its expected result is any case of the composition's output — including one that departed the main line at an earlier stage (<<type-routing>>), which is the part no stage's own example can state, because the routing is not any stage's rule.
 
@@ -3750,17 +3750,19 @@ example shipsFree
 
 A helper may answer with what crosses no boundary, and the row writes that value: a tuple as `+(1, 2)+`, a rational as `+1 / 2+`. An optional is written `+Some(3)+` or `+None+`. A row's expected result is no position that wraps a value (<<where-a-value-is-wrapped>>), so `+3+` states an `+Int+` and does not match `+Some(3)+` (<<e1905>>).
 
+[[a-helpers-row-tells-empty-values-by-their-types]]A value that holds nothing does not show what it would have held, so a row about a helper is held to the types as well. An optional holding nothing, an empty list, an empty set or an empty map that the row states does not match the one the helper answers with where no value could be of both types (<<e1905>>). With `+text(0)+` answering an `+Option<String>+`, `+text(0)+` does not match the `+None+` of a helper that answers with an `+Option<Int>+`. A `+None+` or a `+[ ]+` written out has no type of its own and takes the answer's.
+
 [[a-helper-with-rows-answers-no-function]]What the helper answers a row with MUST NOT be a function or hold one (<<e1943>>). Two functions are not compared (<<equality>>), so there is nothing the row could be held to.
 
 [[a-helpers-row-takes-its-number-of-inputs]]A row MUST write one input for each parameter of the helper (<<e1903>>). An input whose own evaluation ends without a value ends the application, and the row does not hold (<<e1905>>).
 
-[[a-row-of-a-helper-supplies-no-stand-in]]A row about a helper MUST NOT have a `+with+` (<<e1942>>). A `+with+` stands in for what a behavior depends on, and a helper calls no behavior (<<a-helper-does-not-call-a-behavior>>). A `+fake+` table does not bear on such a row for the same reason.
+[[a-row-of-a-helper-supplies-no-stand-in]]A row about a helper MUST NOT have a `+with+` (<<e1942>>). A `+with+` stands in for what a behavior depends on, and a helper calls no behavior (<<a-helper-does-not-call-a-behavior>>). Neither the name nor the value written in it is read, so nothing else is reported about them. A `+fake+` table does not bear on such a row for the same reason.
 
 A `+partial+` helper may be a target. Nothing says it ends, and nothing needs to: a row's evaluation is held to the same budget whatever it applies (<<example-evaluation-stays-within-budget>>), so an application that does not end is reported at its own row (<<e1910>>) and the rows after it are evaluated.
 
 [[a-row-of-a-helper-is-no-evidence-of-a-behavior]]What a row about a helper came to MUST NOT be counted in what any behavior's rows cover, or in the adequacy of the module (<<example-adequacy>>). A helper is owed no rows: which inputs matter is asked of a behavior, whose rows reach the helper's code through the call. So a helper with a few rows has no gaps reported about it, writing them changes no gap reported about a behavior, and a row written `+<?>+` (<<example-answer-owed>>) is run and reported as having no answer without that being a gap (<<e1934>>). `+souther examples+` says how many rows each helper has, how many hold, and which do not.
 
-[[a-row-of-a-helper-adds-nothing-to-the-module]]A row about a helper adds nothing to what the module provides, as a row about a behavior does not: the helper is published where the module publishes it and nowhere else, and the module's classes are the same with the row and without it.
+[[a-row-of-a-helper-adds-nothing-to-the-module]]A row about a helper adds nothing to what the module provides, as a row about a behavior does not: the helper is published where the module publishes it and nowhere else. What the module declares, the methods its classes have, what they do and what they record of the modules they copied from are the same with the row and without it. A class also records the line each definition is written on, so a row written above a definition moves those lines. Where the row moves no definition, the class files are the same.
 
 [#example-placement]
 === Inline or an attached file
@@ -7502,7 +7504,7 @@ Row `over the ceiling` of `submit` has no expected result written yet.
 Hint: Replace the row's `<?>` with what the system returns for those inputs.
 ----
 
-Emitted at every row written `+<?>+` (<<example-answer-owed>>), and at every arm whose only rows are those. A warning, at an obligation the account derives from the source itself: the row is written down and its answer is not, so nothing about how much of the model could be measured bears on it.
+Emitted at every row of a behavior written `+<?>+` (<<example-answer-owed>>), and at every arm whose only rows are those. A row about a helper written that way is not reported here (<<a-row-of-a-helper-is-no-evidence-of-a-behavior>>). A warning, at an obligation the account derives from the source itself: the row is written down and its answer is not, so nothing about how much of the model could be measured bears on it.
 
 Read off the source rather than off what a run came to. A row's answer is owed whether or not the behavior has arms, whether or not another row covers the arm this one goes through, and whether or not anything could be measured about the rows at all — so none of those can take the finding away.
 

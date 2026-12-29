@@ -137,7 +137,8 @@ final class CheckedProgramAssembler {
             everyDeclaration.addAll(module.data());
         }
         ValueTypes types =
-                ValueTypes.over(FieldTypes.over(DeclaredFields.over(everyDeclaration)));
+                ValueTypes.over(FieldTypes.over(DeclaredFields.over(everyDeclaration)),
+                        DeclaredFields.casesOf(everyDeclaration));
         // Made before the modules, because a module cannot be made without them: a row of one
         // states what it stood in for a dependency with, and where that dependency's arguments
         // stand is read off the dependency's own boundary — which is a behavior of another module

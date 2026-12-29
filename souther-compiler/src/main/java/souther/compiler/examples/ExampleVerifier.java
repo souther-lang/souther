@@ -49,6 +49,7 @@ import souther.compiler.observe.ExpectationState;
 import souther.compiler.observe.Incompleteness;
 import souther.compiler.observe.Limits;
 import souther.compiler.observe.Mismatch;
+import souther.compiler.observe.Position;
 import souther.compiler.observe.RowStatement;
 import souther.compiler.observe.RowStatements;
 import souther.compiler.observe.StoodIn;
@@ -169,9 +170,10 @@ public final class ExampleVerifier {
      * from the classes: a check that will not load is a compile that did not emit what it said it
      * would, and reading the loader for this would take that for a behavior with nothing to say.
      *
-     * <p>{@code helperAnswers} is what each application of a helper a row is about answers with, by
-     * the method it was emitted as. A helper may answer with a type its application settles, so it is
-     * the check's answer about that application and nothing the helper's declaration says.
+     * <p>{@code helperRowTypes} is what the two sides of each row about a helper answer with, by the
+     * method each was emitted as: the application the row is and the value it states. A helper may
+     * answer with a type its application settles, so it is the check's answer about that application
+     * and nothing the helper's declaration says.
      *
      * @throws IllegalArgumentException where the artifact is of another module
      */
@@ -187,7 +189,7 @@ public final class ExampleVerifier {
                                      Deadline deadline, EvaluationPolicy policy,
                                      Answering answering,
                                      DeclaredEnsures ensured,
-                                     Map<String, Type> helperAnswers) {
+                                     Map<String, Type> helperRowTypes) {
         if (!artifact.implementations().module().equals(module.name())) {
             throw new IllegalArgumentException("the rows are `" + module.name()
                     + "`'s and the artifact is `" + artifact.implementations().module()
@@ -198,7 +200,7 @@ public final class ExampleVerifier {
         }
         ExampleVerifier v = evaluating(module, symbols, sums, kinds, fields, sigs, artifact,
                 declared,
-                requirements, loader, values, deadline, policy, answering, ensured, helperAnswers);
+                requirements, loader, values, deadline, policy, answering, ensured, helperRowTypes);
         List<Diagnostic> failures = new ArrayList<>();
         List<RowOutcome> rows = new ArrayList<>();
         List<HelperRowOutcome> helperRows = new ArrayList<>();
@@ -272,12 +274,12 @@ public final class ExampleVerifier {
                                       Deadline deadline, EvaluationPolicy policy,
                                       Answering answering,
                                       DeclaredEnsures ensured,
-                                      Map<String, Type> helperAnswers) {
+                                      Map<String, Type> helperRowTypes) {
         return new ExampleVerifier(module, symbols, sums, kinds, fields, sigs, requirements,
                 loader,
                 values,
                 deadline, policy, answering.over(artifact.implementations(), loader), declared,
-                ensured, helperAnswers, artifact.probes());
+                ensured, helperRowTypes, artifact.probes());
     }
 
     /**
@@ -791,8 +793,9 @@ public final class ExampleVerifier {
      * where it can be quoted, and a reader of the other source would otherwise be shown rows that
      * stopped with nothing saying why. */
     private final Set<String> said = new LinkedHashSet<>();
-    /** What each application of a helper a row is about answers with, by the method it runs as. */
-    private final Map<String, Type> helperAnswers;
+    /** What the application of each row about a helper, and the value the row states, answer with, by
+     *  the method each runs as. */
+    private final Map<String, Type> helperRowTypes;
     /** What holds a row's values to what the behavior declares of what it answers. */
     private final EnsuresChecks ensures;
     /** What a stand-in's answer is handed back as, for a dependency answering a union. */
@@ -808,10 +811,10 @@ public final class ExampleVerifier {
                             Deadline deadline, EvaluationPolicy policy, Answerer answerer,
                             Supplier<PublishedClasses> declared,
                             DeclaredEnsures ensured,
-                            Map<String, Type> helperAnswers,
+                            Map<String, Type> helperRowTypes,
                             ProbeImage probes) {
         this.probes = probes;
-        this.helperAnswers = helperAnswers;
+        this.helperRowTypes = helperRowTypes;
         this.ensures = new EnsuresChecks(loader, ensured);
         this.members = new UnionMembers(loader, kinds, sums);
         this.module = module;
@@ -1232,8 +1235,8 @@ public final class ExampleVerifier {
                 out.add(anotherNumberOfInputs(row, helper, subject.takes()));
                 applies = false;
             }
-            if (!row.withs().isEmpty()) {
-                out.add(Diagnostic.at(row.withs().getFirst().pos())
+            if (!row.withsNotTaken().isEmpty()) {
+                out.add(Diagnostic.at(row.withsNotTaken().getFirst())
                         .say(new ExampleMessage.AHelpersRowSuppliesAStandIn(helper))
                         .hint(new ExampleMessage.AHelperDependsOnNothing())
                         .build());
@@ -1333,13 +1336,13 @@ public final class ExampleVerifier {
     private void checkHelperRowNow(FixtureReader fixtures, String helper, Hir.ExampleRow row,
                                    List<Diagnostic> out, RowState state) {
         String application = module.helperApplications().get(row.pos());
-        Type answers = application == null ? null : helperAnswers.get(application);
-        if (answers == null) {
+        if (application == null) {
             throw new IllegalStateException("the row at " + row.pos() + " applies `" + helper
-                    + "` and " + (application == null ? "nothing was emitted that does"
-                            : "nothing says what it answers with"));
+                    + "` and nothing was emitted that does");
         }
-        ReadExpectation read = readExpectation(fixtures, helper, answers, row, out, state);
+        Type answers = typeInAHelpersRow(application, row);
+        ReadExpectation read = readExpectation(fixtures, helper, answers,
+                statedInAHelpersRow(row), row, out, state);
         if (read == null) {
             return;
         }
@@ -1351,6 +1354,24 @@ public final class ExampleVerifier {
             return;
         }
         holdToWhatTheRowStates(fixtures, row, read.stated(), result, answers, out, state);
+    }
+
+    /** What the definition emitted as {@code method} for {@code row} answers with. */
+    private Type typeInAHelpersRow(String method, Hir.ExampleRow row) {
+        Type type = helperRowTypes.get(method);
+        if (type == null) {
+            throw new IllegalStateException("nothing says what `" + method + "` answers with, which"
+                    + " the row at " + row.pos() + " runs");
+        }
+        return type;
+    }
+
+    /** Where the value a row about a helper states stands: at the type of the expression that writes
+     *  it. A row writing a bare case, or none, runs nothing and states no value to stand there. */
+    private Position statedInAHelpersRow(Hir.ExampleRow row) {
+        String method = row.expected() instanceof Hir.Expected.Asserted(Hir.Expr answer)
+                ? module.operandMethods().get(answer) : null;
+        return method == null ? Position.UNREAD : Position.at(typeInAHelpersRow(method, row));
     }
 
     private static Diagnostic anotherNumberOfInputs(Hir.ExampleRow row, String target, int takes) {
@@ -1934,8 +1955,9 @@ public final class ExampleVerifier {
             state.inputCases.add(caseWritten(fixtures, row.inputs().get(i), ins.get(i).type()));
             state.inputs.add(fixtures.observed(args[i]));
         }
-        ReadExpectation read = readExpectation(fixtures, target.name(), sig.outputType(), row, out,
-                state);
+        // The value alone: this row is held wherever its answer is, by an equality of two values.
+        ReadExpectation read = readExpectation(fixtures, target.name(), sig.outputType(),
+                Position.UNREAD, row, out, state);
         if (read == null) {
             return;
         }
@@ -2111,10 +2133,12 @@ public final class ExampleVerifier {
      *
      * <p>One reading whatever the row is about. What a row may write where its answer goes, and what
      * it says by writing it, turns on the type the target answers with and on nothing else of it.
+     *
+     * @param statedAt where a value the row writes is stated to stand ({@link Expectation.TheValue})
      */
     private ReadExpectation readExpectation(FixtureReader fixtures, String target, Type answers,
-                                            Hir.ExampleRow row, List<Diagnostic> out,
-                                            RowState state) {
+                                            Position statedAt, Hir.ExampleRow row,
+                                            List<Diagnostic> out, RowState state) {
         return switch (row.expected()) {
             case Hir.Expected.Asserted(Hir.Expr answer) -> {
                 // validate the expected arm/value against the output cases before running. Which case
@@ -2159,8 +2183,8 @@ public final class ExampleVerifier {
                     if (named == null) {
                         state.expectedArm = fixtures.caseOfValue(expected.live(), answers);
                     }
-                    yield new ReadExpectation(new Expectation.TheValue(expected.asserted()),
-                            expected);
+                    yield new ReadExpectation(
+                            new Expectation.TheValue(expected.asserted(), statedAt), expected);
                 } catch (FixtureException fe) {
                     expectationNotBuilt(target, row, fe, out, state);
                     yield null;
@@ -2671,7 +2695,7 @@ public final class ExampleVerifier {
             // Beside what the row stated, which is what tells the two writings which of their parts
             // go together. Neither of them states an order — both went through a table — so where
             // each part is written is settled where they are written out.
-            case Expectation.TheValue(Asserted written) ->
+            case Expectation.TheValue written ->
                     fixtures.shown(fixtures.structured(result), answers, written);
             // The whole answer where the row said nothing about it either. A row whose answer is
             // owed is shown what came back, which is what an author about to write the answer down
@@ -2694,9 +2718,9 @@ public final class ExampleVerifier {
         // base it wraps are written the same way by an encoder, and were reported as a mismatch
         // between two identical renderings. So the position and the two names are said.
         if (differs != null && differs.reason() == Mismatch.Reason.TYPE) {
+            ValueRendering.TypesShown types = fixtures.typesShown(differs);
             b.hint(new ExampleMessage.TheTwoAreOfDifferentTypes(fixtures.shown(differs.path()),
-                    fixtures.typeShown(differs.expected()),
-                    fixtures.typeShown(differs.observed(), differs.position())));
+                    types.stated(), types.answered()));
         }
         // The row's own words, where it has any. An unnamed row's ordinal is not words about the
         // row, and the position the report is already anchored at says which row it is.

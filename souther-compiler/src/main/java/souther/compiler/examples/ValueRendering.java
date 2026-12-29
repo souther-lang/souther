@@ -7,6 +7,7 @@ import souther.compiler.numeric.Place;
 import souther.compiler.observe.Alignment;
 import souther.compiler.observe.Asserted;
 import souther.compiler.observe.Expectation;
+import souther.compiler.observe.Mismatch;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.observe.PathElement;
 import souther.compiler.observe.Position;
@@ -396,11 +397,36 @@ final class ValueRendering {
         return typeShown(v);
     }
 
-    /** What the row stated, named as the language names it. */
-    String typeShown(Expectation.Asserts stated) {
+    /** What the row stated and what came out, each named as the language names it. */
+    record TypesShown(String stated, String answered) {}
+
+    /**
+     * What the two sides of a difference are, where they differ by their type.
+     *
+     * <p>As each value says it, and by the types they stand at where both hold nothing: two lists
+     * with nothing in them are both a list, and what they were to hold is the difference.
+     */
+    TypesShown typesShown(Mismatch differs) {
+        String answered = typeShown(differs.observed(), differs.position());
+        return switch (differs.expected()) {
+            case Expectation.TheCase(TypeSymbol name) -> new TypesShown(name.name(), answered);
+            case Expectation.TheValue(Asserted value, Position of) ->
+                    holdNothing(value, differs.observed())
+                            && of instanceof Position.At(Type stated)
+                            && differs.position() instanceof Position.At(Type answers)
+                            ? new TypesShown(Type.show(stated), Type.show(answers))
+                            : new TypesShown(typeShown(value), answered);
+        };
+    }
+
+    private static boolean holdNothing(Asserted stated, ObservedValue answered) {
         return switch (stated) {
-            case Expectation.TheValue(Asserted value) -> typeShown(value);
-            case Expectation.TheCase(TypeSymbol name) -> name.name();
+            case Asserted.Value(ObservedValue.Absent _) -> answered instanceof ObservedValue.Absent;
+            case Asserted.Elements(var _, List<Asserted> elements) -> elements.isEmpty()
+                    && answered instanceof ObservedValue.Sequence(var held) && held.isEmpty();
+            case Asserted.Entries(var _, List<Asserted.Entry> entries) -> entries.isEmpty()
+                    && answered instanceof ObservedValue.Mapping(var held) && held.isEmpty();
+            default -> false;
         };
     }
 

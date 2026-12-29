@@ -39,7 +39,8 @@ public sealed interface ObservedValue {
      * records, so that a reader holding no declaration may compare them with {@code equals}.
      *
      * <p>Equality of the record is what the form of an observation says, and the form is the
-     * language's identity only where nothing outside the observation decides it. A decimal is the
+     * language's identity only where nothing outside the observation decides it. A ratio is in one
+     * form per value, so its form is that identity. A decimal is the
      * amount it stands for at whatever scale it was observed, which {@code BigDecimal.equals}
      * does not say. A sequence is a list or a set by the position it stands at, and an observation
      * does not carry that. A moment is kept as the text it was written as. None of these is
@@ -50,13 +51,13 @@ public sealed interface ObservedValue {
      */
     default boolean isSameWhereEqual() {
         return switch (this) {
-            case Bool _, Integer _, Text _, Unit _ -> true;
+            case Bool _, Integer _, Ratio _, Text _, Unit _ -> true;
             case Constructed constructed -> constructed.fields().values().stream()
                     .allMatch(ObservedValue::isSameWhereEqual);
             case Present(ObservedValue held) -> held.isSameWhereEqual();
             case Tuple(List<ObservedValue> parts) -> parts.stream()
                     .allMatch(ObservedValue::isSameWhereEqual);
-            case Decimal _, Ratio _, Temporal _, Sequence _, Mapping _, Absent _, Unknown _,
+            case Decimal _, Temporal _, Sequence _, Mapping _, Absent _, Unknown _,
                  Truncated _ -> false;
         };
     }

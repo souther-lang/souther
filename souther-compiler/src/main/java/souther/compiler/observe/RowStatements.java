@@ -212,7 +212,7 @@ public final class RowStatements {
         // was written; whether it may be carried is asked of the same limits an input is held to, so
         // that one row's halves are held to one size.
         Incompleteness.Cause stopped = switch (expects) {
-            case Expectation.TheValue(Asserted value) -> Limits.DEFAULT.stoppedBy(value);
+            case Expectation.TheValue whole -> Limits.DEFAULT.stoppedBy(whole.value());
             // A case is a name. Nothing about it can be too large or fail to be read.
             case Expectation.TheCase _ -> null;
             // An answer that is owed is no value either. What such a row is short of is the

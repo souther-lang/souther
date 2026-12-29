@@ -592,13 +592,8 @@ public final class Resolve {
             Hir.Var target = r.namingWhatIsExampled(e.target(), subject);
             List<Hir.ExampleRow> rows = new ArrayList<>();
             for (Ast.ExampleRow row : e.rows()) {
-                List<Hir.With> withs = new ArrayList<>();
-                for (Ast.With w : row.withs()) {
-                    withs.add(new Hir.With(r.standsInFor(w.dep()),
-                            r.expr(w.value(), Reading.A_FIXTURE), w.pos()));
-                }
                 rows.add(new Hir.ExampleRow(row.identity(),
-                        r.exprs(row.inputs(), Reading.A_FIXTURE), withs,
+                        r.exprs(row.inputs(), Reading.A_FIXTURE), r.standIns(row, subject),
                         r.expected(row.expected(), Reading.A_FIXTURE), row.application(),
                         row.pos()));
             }
@@ -773,6 +768,23 @@ public final class Resolve {
                 .repair(name.written().reportedAt(), Suggest.candidate(name.name(), candidates))
                 .hint(new DeclarationMessage.DeclareItHereOrImportIt(name.name()))
                 .say(new ExampleMessage.AFakeNamesNoBehavior(name.written().quoted())).build()));
+    }
+
+    /** What {@code row}, about {@code subject}, supplies by its {@code with}s. */
+    private Hir.StandIns standIns(Ast.ExampleRow row, Hir.ExampleSubject subject) {
+        return switch (subject) {
+            case Hir.ExampleSubject.OfABehavior _ -> {
+                List<Hir.With> withs = new ArrayList<>();
+                for (Ast.With w : row.withs()) {
+                    withs.add(new Hir.With(standsInFor(w.dep()),
+                            expr(w.value(), Reading.A_FIXTURE), w.pos()));
+                }
+                yield new Hir.StandIns.Supplied(withs);
+            }
+            case Hir.ExampleSubject.OfAHelper _, Hir.ExampleSubject.OfAValue _,
+                 Hir.ExampleSubject.NamesNothing _ ->
+                    new Hir.StandIns.NotTaken(row.withs().stream().map(Ast.With::pos).toList());
+        };
     }
 
     /**
