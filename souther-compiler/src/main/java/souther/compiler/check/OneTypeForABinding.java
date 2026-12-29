@@ -118,7 +118,7 @@ final class OneTypeForABinding {
     private final FunctionsReadInTheirScope readInTheirScope = new FunctionsReadInTheirScope();
     private final PartsOfABody parts = new PartsOfABody(this, writtenOver);
     /** The parameters that took more by the end of the last reading, where that is all there was to
-     *  weigh, or none where the name of a sum was in question. */
+     *  weigh, or none where the name of a sum is in question then or some parameter ever lost one. */
     private Set<Parameter> tookMore = Set.of();
     /** What the rounds that read the body in parts settle, or null outside them. */
     private SettledInRounds settledInRounds;
