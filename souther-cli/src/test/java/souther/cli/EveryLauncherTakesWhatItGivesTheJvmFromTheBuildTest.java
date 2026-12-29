@@ -22,9 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>The stack is what holds the bound on what a definition may say
  * ([#source-structural-complexity-is-bounded]): every phase descends what it builds by recursion,
- * and a source at the bound needs about a megabyte, which is more than a platform's default on some
- * of the platforms this runs on. A launcher that gave the JVM less would refuse a source the
- * compiler supports, and would refuse it only where that launcher is the one in use.
+ * and what a source takes to walk is stack. A launcher that gave the JVM less would refuse a source
+ * the compiler supports, and would refuse it only where that launcher is the one in use.
  *
  * <p>Each distribution reaches the JVM through a launcher of its own, and each takes the values from
  * the build rather than agreeing with the others by hand. The launchers are filtered when they are

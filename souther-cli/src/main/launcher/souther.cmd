@@ -5,10 +5,9 @@ rem to put on a path is the same one.
 rem
 rem -Xss is given the stack this compiler is supported on. What a definition may say is bounded
 rem ([#source-structural-complexity-is-bounded]), and holding that bound is what the flag is for:
-rem every phase descends what it builds by recursion, and a source at the bound needs about a
-rem megabyte. The default is a platform's rather than this compiler's, so without the flag a source
-rem that compiles here would depend on where it was compiled. The size, and the Java this refuses to
-rem run below, are the root pom's `souther.jvm.stack` and `souther.java.minimum`, filled in when this
+rem every phase descends what it builds by recursion, and what a source takes to walk is stack. The
+rem default is a platform's rather than this compiler's, so without the flag a source that compiles
+rem here would depend on where it was compiled. The size, and the Java this refuses to run below, are the root pom's `souther.jvm.stack` and `souther.java.minimum`, filled in when this
 rem script is packaged.
 rem
 rem The object layout is the root pom's `souther.jvm.layout`: a header of eight bytes for every
