@@ -3083,12 +3083,24 @@ public final class Bodies {
         public Answer<Shipped> compute(Db db) {
             Answer<Hir.Module> settled = db.ask(new Settled(name));
             Answer<Map<String, Hir.FnDef>> minted = db.ask(new MintedDefs(name));
-            List<ReachName.Declaration> recursive =
-                    RequiredRecursiveDefs.of(db, name, DefinitionRole::isShipped);
-            if (!settled.present() || !minted.present() || recursive == null) {
+            Answer<Expanding.Of> against = db.ask(new Expanding(name, InliningPolicy.FULL));
+            if (!settled.present() || !minted.present() || !against.present()) {
                 return Answer.absent();
             }
-            Set<String> names = new LinkedHashSet<>(Names.behaviorNames(settled.value()));
+            // Where everything ships, what the shipped part requires is what the module requires,
+            // which is worked out already.
+            boolean allShips = minted.value().values().stream()
+                    .allMatch(def -> def.role().isShipped())
+                    && against.value().table().declarations().values().stream()
+                    .allMatch(declared -> declared.definition().role().isShipped());
+            List<ReachName.Declaration> recursive = allShips
+                    ? db.ask(new RequiredRecursiveDefs(name)).value()
+                    : RequiredRecursiveDefs.of(db, name, DefinitionRole::isShipped);
+            if (recursive == null) {
+                return Answer.absent();
+            }
+            Set<String> behaviors = Names.behaviorNames(settled.value());
+            Set<String> names = new LinkedHashSet<>(behaviors);
             names.retainAll(settled.value().fns().stream().map(Hir.FnDef::name).toList());
             recursive.forEach(each -> names.add(DefinitionName.of(each).text()));
             for (Hir.FnDef def : minted.value().values()) {
@@ -3104,7 +3116,7 @@ public final class Bodies {
                 if (!body.present() || !role.present()) {
                     // Why is the body's to say, and a behavior whose body did not come out leaves
                     // the others to be read, as it leaves them to be lowered.
-                    if (Names.behaviorNames(settled.value()).contains(method)) {
+                    if (behaviors.contains(method)) {
                         continue;
                     }
                     return Answer.absent();
