@@ -604,8 +604,8 @@ public final class Adequacy {
      * written as a return.
      *
      * <p>Two behaviors of one name would be one entry, which is why what went in is counted against
-     * what came out. Nothing produces that today — a module's declarations are settled before this
-     * — and a key set alone cannot tell it from an answer that was overwritten.
+     * what came out. The surface holds each name once ({@link CheckSurface#behaviors}), and a key
+     * set alone cannot tell one it held twice from an answer that was overwritten.
      */
     static <T> Answer<Map<String, T>> answerEveryBehavior(
             CheckSurface prepared,

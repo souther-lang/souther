@@ -8,6 +8,7 @@ import souther.compiler.types.TypeKey;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.SequencedSet;
@@ -56,6 +57,7 @@ import java.util.function.Consumer;
 public final class InvariantSettled {
 
     private final Hir.Module module;
+    private final List<Hir.BehaviorDef> behaviors;
     private final Map<TypeKey, List<CallsLeftStanding>> standingBy;
     private final SequencedSet<ReachName.Declaration> standingInEnsures;
     private final SequencedSet<CopyTarget> copied;
@@ -63,6 +65,9 @@ public final class InvariantSettled {
 
     private InvariantSettled(ClauseHelpers.SettledClauses settled) {
         this.module = settled.module();
+        Map<String, Hir.BehaviorDef> declared = new LinkedHashMap<>();
+        module.behaviors().forEach(each -> declared.putIfAbsent(each.name(), each));
+        this.behaviors = List.copyOf(declared.values());
         this.standingBy = Map.copyOf(settled.standingBy());
         this.standingInEnsures = Collections.unmodifiableSequencedSet(settled.standingInEnsures());
         this.copied = settled.copied();
@@ -138,14 +143,18 @@ public final class InvariantSettled {
     }
 
     /**
-     * The behaviors it declares.
+     * The behaviors it declares, the first of each name.
      *
-     * <p>Handed over as they are, because nothing this state claims is about them: no rung at or
+     * <p>A name declared again is refused at the second declaration, and declares no other behavior
+     * for a reader of this to answer for. Each reader taking its own pick of the two would have one
+     * read what a behavior requires over what the other says it takes.
+     *
+     * <p>Handed over as they are otherwise, because nothing this state claims is about them: no rung at or
      * below the settling rewrites a behavior. A reader wanting what they take and answer with is
      * asking a question of its own, and does not need a module every declaration of which came out.
      */
     public List<Hir.BehaviorDef> behaviors() {
-        return module.behaviors();
+        return behaviors;
     }
 
     /** The tree, for the states of this package that are assembled from it. */
