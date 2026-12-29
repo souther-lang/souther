@@ -19,6 +19,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * Checks that recursion is total by default (spec §fn-declaration): a module-own recursive helper
@@ -55,8 +56,9 @@ final class TotalityChecker {
     private TotalityChecker() {}
 
     /** Checks every non-{@code partial}, module-own recursive helper (or group) for size-change
-     * termination. */
-    static void check(HelperInliner inliner) {
+     * termination. Each group is proved from its own calls, so one that is not proved goes to
+     * {@code refused} and those after it are still checked. */
+    static void check(HelperInliner inliner, Consumer<CompileException> refused) {
         // What this module holds, at the addresses it holds them. Where a call's reference is held
         // is the table's answer ({@link HelperInliner#heldAt}), so this walk matches a call by what
         // it reaches and goes on naming what the author wrote, without keeping a correspondence of
@@ -110,12 +112,10 @@ final class TotalityChecker {
             Built built = buildScgs(group, own, inliner);
             Set<Scg> closure = close(built.scgs());
             if (closure == null) {
-                throw tooComplex(names, own);
+                refused.accept(tooComplex(names, own));
+            } else if (!isSizeChangeTerminating(closure)) {
+                refused.accept(notTerminating(names, own, built.firstCall()));
             }
-            if (isSizeChangeTerminating(closure)) {
-                continue;
-            }
-            throw notTerminating(names, own, built.firstCall());
         }
     }
 

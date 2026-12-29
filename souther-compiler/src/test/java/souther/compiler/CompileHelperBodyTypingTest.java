@@ -627,9 +627,12 @@ class CompileHelperBodyTypingTest {
         // `pair` calls a helper that is wrong and takes nothing from the call: its parameter is open
         // whatever `wrong` is mended to. In the rest a mistake stands where the body would have said
         // what `x` is — beside it, through a binding, in the arm it is read in, or in what it is
-        // handed to — and annotating `x` would mend none of them.
+        // handed to — and annotating `x` would mend none of them. `made` holds no mistake: `v` is a
+        // name of its own, and only its type is not known. Of the two mistakes `h` waits for, the
+        // one it met first is said.
         ACompiledModel.refusedWith(
-                List.of("E1812", "E1811", "E1324", "E1324", "E1203", "E1802", "E1014"),
+                List.of("E1812", "E1811", "E1811", "E1324", "E1324", "E1203", "E1802", "E1014",
+                        "E1324"),
                 Compilation.ofSource("""
                 module demo
                 data A = { a: Int }
@@ -641,6 +644,7 @@ class CompileHelperBodyTypingTest {
                     let y = wrong(1)
                     (x, y)
                 }
+                let made (x) = v -> v + x
                 let beside (n: Int, x) = (n + "a") + x
                 let bound (n: Int, x) = {
                     let y = n + "a"
@@ -651,6 +655,7 @@ class CompileHelperBodyTypingTest {
                         | C as c -> c.c + x
                 let handed (x) = Set.contains(x)
                 let field (x) = C { d = x }
+                let h (x, y, z) = (x + (y + z), y + (1 + "a"), z + Set.contains(1))
                 """, "demo"));
     }
 

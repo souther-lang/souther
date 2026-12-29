@@ -564,7 +564,7 @@ public final class TypeChecker {
                 elaborated, errors, abandoned);
         // Recursion is total by default (spec §fn-declaration): a non-`partial` recursive helper must
         // be structurally recursive, so its examples terminate at compile time.
-        collect(errors, abandoned, () -> TotalityChecker.check(inliner));
+        collect(errors, abandoned, () -> TotalityChecker.check(inliner, errors::add));
         // And the guarantee covers what a helper reaches, not only its own descent: an unmarked helper
         // may reach no `partial` one, and a `partial` one may not be written where a value goes. Asked
         // per declaration, so a module needing the word in several places says so in one build. Which

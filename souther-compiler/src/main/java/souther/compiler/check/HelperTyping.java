@@ -497,8 +497,7 @@ public final class HelperTyping {
             }
         }
         Map<Integer, HelperParams.LeftOpen> leftOpen = new HashMap<>();
-        HelperParams.determine(h, open, env, body, ctx.symbols(), ctx.declarations(),
-                ctx.reachedLocations(), ctx.reqs(), leftOpen);
+        HelperParams.determine(h, open, env, body, ctx, leftOpen);
         // What the body reaches for decides whether an annotation is what is missing. A helper does
         // not reach a behavior at all, and the type of an argument to a call that cannot be written is
         // nothing for the author to supply, so that call is what is reported.
@@ -507,7 +506,7 @@ public final class HelperTyping {
                 throw CallElaborator.noCallee(call, ctx.symbols(), ctx.reachedLocations());
             });
         }
-        RuntimeException refused = null;
+        HelperParams.Refusal refused = null;
         for (int idx : open) {
             Hir.FnParam p = h.params().get(idx);
             if (env.holds(p.binder().id())) {
@@ -537,7 +536,7 @@ public final class HelperTyping {
             throw CompileException.of(d.build());
         }
         if (refused != null) {
-            throw refused;
+            throw refused.raised();
         }
     }
 
