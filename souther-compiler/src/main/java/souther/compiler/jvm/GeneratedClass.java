@@ -146,6 +146,21 @@ public sealed interface GeneratedClass {
     }
 
     /**
+     * The class holding what a module's rows are run by and its model has no use for: the values
+     * the rows write, what an attached file declares, and what only those reach.
+     *
+     * <p>A module is the same module with its rows and without (spec §example-placement), so what
+     * its rows add stands beside {@link Helpers} and not on it. It extends that class, since a row
+     * calls what the model has as well as what is here: everything a row reaches is reached through
+     * this one, and nothing of the model names it. Emitted for an evaluation and never shipped.
+     */
+    record Rows(String module) implements GeneratedClass {
+        public Rows {
+            Require.module(module);
+        }
+    }
+
+    /**
      * The class a module's published values are read through: one public static method per value,
      * taking nothing and answering with it.
      *

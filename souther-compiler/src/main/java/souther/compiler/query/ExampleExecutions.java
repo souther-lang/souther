@@ -63,18 +63,6 @@ public final class ExampleExecutions {
     /** The environment {@code module}'s examples are evaluated in, or null where this compile has
      *  not settled it. */
     public static ExampleExecution of(Db db, String module) {
-        return of(db, module, true);
-    }
-
-    /**
-     * The same, {@code withDeclaring} saying whether to take the readings of the modules this one
-     * writes stand-ins for behaviors of.
-     *
-     * <p>False for those readings themselves. What a module borrows statements about is its own
-     * question, and following it further would assemble a reading nothing asks anything of — one
-     * level is what a stand-in written here reaches.
-     */
-    private static ExampleExecution of(Db db, String module, boolean withDeclaring) {
         Answer<Prepared> prepared = db.ask(new Shapes.Prepared(module));
         Answer<DerivedSymbols> scope = Names.derivedSymbols(db, module);
         // Every behavior the rows may name, keyed by the declaration it is. A row targets one of
@@ -121,8 +109,7 @@ public final class ExampleExecutions {
                 requirements, values == null ? Map.of() : values,
                 ensured,
                 helperRowTypes(prepared.value(), observable.value()),
-                Output.policyOf(db),
-                withDeclaring ? declaringOf(db, prepared.value()) : Map.of());
+                Output.policyOf(db));
     }
 
     /**
@@ -178,7 +165,7 @@ public final class ExampleExecutions {
      * What the check settled the declarations hold, for a reading that is going to run rows.
      *
      * <p>Made here and nowhere else. A reading that runs a row is downstream of the module having
-     * checked — which is what {@link #of(Db, String, boolean)} establishes before anything is built
+     * checked — which is what {@link #of(Db, String)} establishes before anything is built
      * — and that is the warrant for the one thing this answer does that no other reading may: a
      * declaration it can see that the check settled nothing about is a broken world rather than a
      * value with no fields. Handed out to whoever asked for it with a {@code Db} and a scope, that
@@ -214,7 +201,9 @@ public final class ExampleExecutions {
     }
 
     /**
-     * The reading of each module {@code prepared} writes a stand-in for a behavior of.
+     * The reading of each module {@code asked} writes a stand-in for a behavior of: what holding the
+     * two modules' statements to each other takes ({@link Output.Disagreements}), and no part of
+     * what running either module's rows does.
      *
      * <p>Read off the stand-ins, so a module is here because a statement written here is about one
      * of its behaviors — not because an import line reached it. Both forms: a {@code with} states
@@ -225,13 +214,13 @@ public final class ExampleExecutions {
      * <p>A module whose reading this compile has not settled is left out. Nothing was compared, and
      * saying so by absence is what every other unsettled reading here says.
      */
-    private static Map<String, ExampleExecution> declaringOf(Db db, Prepared prepared) {
+    static Map<String, ExampleExecution> declaring(Db db, ExampleExecution asked) {
         Map<String, ExampleExecution> out = new LinkedHashMap<>();
-        for (ValueName.Behavior each : prepared.forExamples().standsInFor()) {
-            if (each.module().equals(prepared.name()) || out.containsKey(each.module())) {
+        for (ValueName.Behavior each : asked.forExamples().standsInFor()) {
+            if (each.module().equals(asked.module()) || out.containsKey(each.module())) {
                 continue;
             }
-            ExampleExecution reading = of(db, each.module(), false);
+            ExampleExecution reading = of(db, each.module());
             if (reading != null) {
                 out.put(each.module(), reading);
             }

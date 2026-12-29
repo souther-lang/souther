@@ -18,6 +18,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -58,16 +59,18 @@ class AFixtureOnlyEntryIsRunAgainstAndNotShippedTest {
         assertNotNull(runs, "the model under test compiles");
 
         String fns = SoutherJvmAbi.nameOf(new GeneratedClass.Helpers("demo")).binaryName();
+        String rows = SoutherJvmAbi.nameOf(new GeneratedClass.Rows("demo")).binaryName();
         // The source-level name stays the address `FixtureReader` looks the entry up by; what it
         // becomes on the method table is the backend's helper name for it.
         String entry = Backend.helperMethod(FixtureValueEntries.methodFor("demo.baseline"));
 
-        assertTrue(methodNamesOf(runs.classes().get(fns)).contains(entry),
+        assertTrue(methodNamesOf(runs.rows().get(rows)).contains(entry),
                 "the fixture entry runs where a row's own operand does: "
-                        + methodNamesOf(runs.classes().get(fns)));
+                        + methodNamesOf(runs.rows().get(rows)));
         assertFalse(methodNamesOf(ships.get(fns)).contains(entry),
                 "and does not ship, the same as a row's own operand does not: "
                         + methodNamesOf(ships.get(fns)));
+        assertNull(ships.get(rows), "nor does the class the rows are run by");
     }
 
     private static List<String> methodNamesOf(ClassFileImage image) {

@@ -91,6 +91,11 @@ public record CompilationUniverse(Db db) implements ModuleUniverse {
 
     @Override
     public InSight module(String name) {
+        return db.ask(new Names.InSight(name)).value();
+    }
+
+    /** What {@link Names.InSight} answers of {@code name}. */
+    static InSight inSight(Db db, String name) {
         Ast.Module m = db.ask(new Front.Available(name)).value();
         if (m != null) {
             // What this compilation has under that name, asked of the questions that answer it —

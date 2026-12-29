@@ -1095,6 +1095,26 @@ public final class Names {
     }
 
     /**
+     * What a module is to one that names it: everything one module may observe of another, or why
+     * there is nothing of it to observe.
+     *
+     * <p>Its own question so that the module naming it is behind this answer and not behind the
+     * module's text. Most edits of a module change nothing here, and none of what its rows are
+     * written with does.
+     */
+    public record InSight(String name) implements Key<ModuleUniverse.InSight> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<ModuleUniverse.InSight> compute(Db db) {
+            return Answer.of(CompilationUniverse.inSight(db, name));
+        }
+    }
+
+    /**
      * Whether everything the compiler worked out about a module's names came out.
      *
      * <p>One question, asked in one place, so that whether a module may be emitted does not become a
@@ -1140,7 +1160,8 @@ public final class Names {
                     // An import that could not be followed at all — the module is not here, or the
                     // caller is holding its file back — leaves the names it was to bring denoting
                     // nothing, whether or not anything was reported here to say so.
-                    if (!db.ask(new Front.Available(imp.module())).present()
+                    if (!(CompilationUniverse.over(db).module(imp.module())
+                                    instanceof ModuleUniverse.InSight.Read)
                             || Boolean.FALSE.equals(db.ask(new Sound(imp.module())).value())) {
                         return Answer.of(Boolean.FALSE);
                     }

@@ -9,6 +9,8 @@ import souther.compiler.query.Bodies;
 import souther.compiler.ACompiledModel;
 import souther.compiler.query.Compilation;
 import souther.compiler.jvm.ClassFileImage;
+import souther.compiler.jvm.GeneratedClass;
+import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.query.Output;
 
 import java.lang.classfile.ClassFile;
@@ -231,7 +233,8 @@ class ProbedBytecodeTest {
      *
      * <p>Every class that ships and can be run, and the one that cannot. A module's declarations are
      * written onto a class of their own for an importer to read them off, and nothing loads it to
-     * run it, so what an evaluation is handed is what ships less that one.
+     * run it, so what an evaluation is handed is what ships less that one — and the class this
+     * module's rows are run by, which does not ship.
      */
     @Test
     void onlyThisModulesClassesAreTheMeasuredOnes() {
@@ -248,6 +251,7 @@ class ProbedBytecodeTest {
         Set<String> loadable = new LinkedHashSet<>(plain.keySet());
         assertTrue(loadable.remove(Emitted.declarations(module)),
                 "what ships carries the class an importer reads the declarations off");
+        loadable.add(SoutherJvmAbi.nameOf(new GeneratedClass.Rows(module)).binaryName());
         assertEquals(loadable, linked.keySet(), "the same classes are loadable");
         for (Map.Entry<String, ClassFileImage> each : linked.entrySet()) {
             ClassFileImage want = measured.containsKey(each.getKey())

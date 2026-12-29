@@ -82,7 +82,7 @@ class AnImplementedBehaviorMustHaveTheImplementationItWasClassifiedAsHavingTest 
         });
         LinkageReader linkage = new LinkageReader("m", provides,
                 Linkages.reading(compilation.db()), own.read());
-        return Backend.generate(in.lowered(), in.scope(), in.published(), in.kinds(),
+        return Backend.generate(in.model(), in.scope(), in.published(), in.kinds(),
                 in.scope().library().kernelSignatures(), in.typePackages(), in.sigs(),
                 in.requirements(), in.checked(), in.compositions(),
                 in.shapes(), in.checks(), in.standingCalls(),

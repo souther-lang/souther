@@ -19,9 +19,9 @@ import souther.compiler.examples.RowTrial;
 import souther.compiler.execute.BoundaryValues;
 import souther.compiler.execute.ExampleExecution;
 import souther.compiler.execute.RowTrials;
+import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.GeneratedClasses;
-import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.observe.Observations;
 import souther.compiler.observe.RowRun;
 import souther.compiler.observe.StatementReading;
@@ -32,7 +32,6 @@ import souther.runtime.InvariantFailure;
 
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -122,25 +121,24 @@ public final class JvmProgramExecution implements ProgramExecution {
     }
 
     @Override
-    public StatementReading statements(ExampleExecution asked) {
-        JvmProgramImage image = images.evaluating(asked.module());
-        if (image == null) {
+    public StatementReading statements(ExampleExecution asked,
+                                       Map<String, ExampleExecution> declaring) {
+        // One loader for the values of both sides, so the two sides of a comparison are of one
+        // execution and the equality that decides it is the language's own.
+        MemoryClassLoader loader = images.besideTheRowsOf(asked.module(), declaring.keySet());
+        if (loader == null) {
             return new StatementReading.NotReadHere();
         }
-        // The rows of the modules this one stands in for a behavior of, as those modules write
-        // them. Their executions are not taken: the values are built on this image's loader, which
-        // carries every module this one reaches, so the two sides of a comparison are of one
-        // execution and the equality that decides it is the language's own.
-        Map<String, ExampleStatements.Declaring> declaring = new LinkedHashMap<>();
-        asked.declaring().forEach((name, reading) -> declaring.put(name,
+        Map<String, ExampleStatements.Declaring> theirs = new LinkedHashMap<>();
+        declaring.forEach((name, reading) -> theirs.put(name,
                 new ExampleStatements.Declaring(reading.forExamples(), reading.symbols(),
                         reading.sums(), reading.kinds(), reading.fieldTypes(),
                         reading.definitions())));
         return new StatementReading.Read(ExampleStatements.disagreements(asked.forExamples(),
                 asked.symbols(), asked.sums(), asked.kinds(), asked.fieldTypes(),
-                asked.signatures(), image.loader(),
+                asked.signatures(), loader,
                 asked.definitions(), keeping(asked), asked.policy(), asked.ensured(),
-                declaring));
+                theirs));
     }
 
     @Override
@@ -285,12 +283,10 @@ public final class JvmProgramExecution implements ProgramExecution {
     /** The value as the method the module emits for it answers it, given what it is handed. */
     private static Object invoked(String module, String name, Object[] handed, ClassLoader loader)
             throws ReflectiveOperationException {
-        Class<?> fns = Class.forName(SoutherJvmAbi.nameOf(
-                new GeneratedClass.Helpers(module)).binaryName(), true, loader);
-        Class<?>[] taken = new Class<?>[handed.length];
-        Arrays.fill(taken, Object.class);
-        Method method = fns.getDeclaredMethod(Backend.helperMethod(name), taken);
-        method.setAccessible(true);
+        Method method = GeneratedClasses.method(loader, module, Backend.helperMethod(name));
+        if (method == null) {
+            throw new NoSuchMethodException("no method was emitted as `" + name + "`");
+        }
         return method.invoke(null, handed);
     }
 

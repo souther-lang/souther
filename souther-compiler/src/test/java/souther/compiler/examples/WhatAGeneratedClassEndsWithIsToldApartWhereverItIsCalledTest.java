@@ -55,6 +55,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -274,6 +275,11 @@ class WhatAGeneratedClassEndsWithIsToldApartWhereverItIsCalledTest {
             @Override
             public JvmProgramImage evaluating(String module) {
                 throw new IllegalStateException("the check of a constant evaluates no module");
+            }
+
+            @Override
+            public MemoryClassLoader besideTheRowsOf(String module, Set<String> declaring) {
+                throw new IllegalStateException("the check of a constant reads no rows");
             }
         };
         return new JvmProgramExecution(images, JvmDeadlines.onWorkers())

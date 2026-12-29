@@ -101,6 +101,28 @@ class AnAttachedFilesValuesAreForItsRowsTest {
                 """)));
     }
 
+    /**
+     * To another module there is no such name: it is told what it is told of a name nobody declares,
+     * and not that the module keeps this one to itself.
+     */
+    @Test
+    void anotherModuleIsToldThereIsNoneOfThatName() {
+        CompileException e = assertThrows(CompileException.class,
+                () -> Compiler.compileModules(List.of("""
+                        module beside.rows exposing ( Amount, echo )
+
+                        data Amount = { n: Int }
+
+                        behavior echo : (x: Amount) -> Amount
+                        let echo (x) = x
+                        """, COMPANION, """
+                        module reads
+
+                        import beside.rows ( floor )
+                        """)));
+        assertEquals("E1506", e.diagnostic().code());
+    }
+
     /** A fake is what the rows run against, so it names one as a row does. */
     @Test
     void aFakeNamesOne() {

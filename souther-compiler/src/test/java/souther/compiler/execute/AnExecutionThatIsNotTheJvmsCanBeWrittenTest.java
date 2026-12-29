@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -105,8 +106,8 @@ class AnExecutionThatIsNotTheJvmsCanBeWrittenTest {
     void andWhatItAnswersFollowsTheTermsItWasGiven() {
         RecordingExecution execution = new RecordingExecution();
 
-        execution.statements(readingHeldTo(EvaluationPolicy.of(2_000L)));
-        execution.statements(readingHeldTo(EvaluationPolicy.of(4_000L)));
+        execution.statements(readingHeldTo(EvaluationPolicy.of(2_000L)), Map.of());
+        execution.statements(readingHeldTo(EvaluationPolicy.of(4_000L)), Map.of());
 
         assertEquals(List.of("1000 steps an example", "2000 steps an example"),
                 execution.asked().stream().map(AnExecutionThatIsNotTheJvmsCanBeWrittenTest::steps)
@@ -129,7 +130,8 @@ class AnExecutionThatIsNotTheJvmsCanBeWrittenTest {
     void andTheWaitItIsToldIsTheWaitTheCompilationRunsOn() {
         RecordingExecution execution = new RecordingExecution();
 
-        execution.statements(readingHeldTo(EvaluationPolicy.DEFAULT, Duration.ofMillis(1_234)));
+        execution.statements(readingHeldTo(EvaluationPolicy.DEFAULT, Duration.ofMillis(1_234)),
+                Map.of());
 
         assertEquals(List.of("given up on after 1234ms"),
                 execution.asked().stream().map(AnExecutionThatIsNotTheJvmsCanBeWrittenTest::waited)

@@ -5,9 +5,13 @@ import souther.compiler.execute.jvm.JvmProgramImages;
 import souther.compiler.generated.EvaluationArtifact;
 import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.jvm.ClassFileImage;
+import souther.compiler.observe.ArmObservation;
 
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * How this compiler answers what the JVM implementation needs of it.
@@ -76,5 +80,24 @@ final class QueryJvmProgramImages implements JvmProgramImages {
         // answers are of the module being evaluated by being of this compile of it, and every
         // answer a run has today is one of those.
         return new JvmProgramImage(program, loader, () -> Output.declarationsRead(db));
+    }
+
+    @Override
+    public MemoryClassLoader besideTheRowsOf(String module, Set<String> declaring) {
+        JvmProgramImage image = evaluating(module);
+        if (image == null || declaring.isEmpty()) {
+            return image == null ? null : image.loader();
+        }
+        Map<String, ClassFileImage> classes = new LinkedHashMap<>(image.program().classes());
+        for (String each : declaring) {
+            EvaluationArtifact theirs =
+                    db.ask(new Output.Evaluated(each, ArmObservation.OMIT)).value();
+            if (theirs == null) {
+                return null;
+            }
+            classes.putAll(theirs.rows());
+        }
+        return new MemoryClassLoader(Collections.unmodifiableMap(classes),
+                Output.evaluationLoader(db));
     }
 }

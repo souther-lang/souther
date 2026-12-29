@@ -1737,6 +1737,35 @@ public final class Bodies {
         }
     }
 
+    /**
+     * {@link Settled} without what is there for the module's rows: the rows, the fakes, and what an
+     * attached file declares.
+     *
+     * <p>What another module reads of this one. A module is the same module with its rows and
+     * without (spec §example-placement), so nothing of theirs is an importer's to see, and read out
+     * of the whole every importer would take this module's definitions again whenever a row was
+     * edited.
+     */
+    public record SettledModel(String name) implements Key<Hir.Module> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<Hir.Module> compute(Db db) {
+            Answer<Hir.Module> settled = db.ask(new Settled(name));
+            if (!settled.present()) {
+                return Answer.absent();
+            }
+            Hir.Module whole = settled.value();
+            return Answer.of(whole
+                    .withFns(whole.fns().stream().filter(fn -> fn.role().isTheModels()).toList())
+                    .withExamples(List.of())
+                    .withFakes(List.of()));
+        }
+    }
+
     /** {@link Settled}, with what each definition binding a function is refused for where it does not
      *  hold as it is written. The check of that definition is what reports it. */
     record WrittenTypes(String name) implements Key<FunctionTypes.Written> {
@@ -1927,17 +1956,47 @@ public final class Bodies {
         Map<String, List<PublishedHelper>> byModule = new LinkedHashMap<>();
         leaves(db, module).values().forEach(leave -> byModule
                 .computeIfAbsent(leave.module(), k -> new ArrayList<>()).add(leave));
+        return handedOver(db, policy, byModule, Map.of());
+    }
+
+    /**
+     * The definitions of other modules named by {@code published} and {@code standing}, each closed
+     * where it was written, and what they carry. Both are by the module that declares them: what it
+     * gives leave to read, and what a clause of its left a call to.
+     *
+     * <p>Read off the declaring module's model, which is all of a module another one meets.
+     */
+    private static ClosedImports handedOver(Db db, InliningPolicy policy,
+                                            Map<String, List<PublishedHelper>> published,
+                                            Map<String, Set<String>> standing) {
+        Set<String> modules = new LinkedHashSet<>(published.keySet());
+        modules.addAll(standing.keySet());
         Map<String, Hir.FnDef> out = new LinkedHashMap<>();
         Set<String> unread = new HashSet<>();
-        for (Map.Entry<String, List<PublishedHelper>> declaring : byModule.entrySet()) {
-            Answer<Hir.Module> from = db.ask(new Settled(declaring.getKey()));
-            Answer<Expanding.Of> against = db.ask(new Expanding(declaring.getKey(), policy));
+        for (String module : modules) {
+            Answer<Hir.Module> from = db.ask(new SettledModel(module));
+            // Closed against the table that module's own bodies are expanded against, which is
+            // everything it can name and not only what it declares: a published body may call a
+            // helper that module imported in turn, and a chain of three is where a table of its
+            // own definitions leaves the middle one unexpanded.
+            //
+            // Its table and not a map of the same entries. A map says which declarations are
+            // there and nothing about which relation each is in, so handing one over is handing
+            // over the question of what it means — and the answer taken here would be this
+            // module's guess about another module's declarations.
+            Answer<Expanding.Of> against = db.ask(new ExpandingTheModel(module, policy));
             if (!from.present() || !against.present()) {
-                unread.add(declaring.getKey());
+                unread.add(module);
                 continue;
             }
-            carriedClosure(from.value(), bodiesOf(from.value(), declaring.getValue()),
-                    against.value()).forEach(out::putIfAbsent);
+            List<Hir.FnDef> roots = new ArrayList<>(
+                    bodiesOf(from.value(), published.getOrDefault(module, List.of())));
+            roots.addAll(standingBodies(from.value(),
+                    standing.getOrDefault(module, Set.of()), roots));
+            // Two imports reaching one definition reach one definition: the name it is keyed by
+            // is the module that declares it and its own name, so the second arrival is the same
+            // entry rather than a second copy of the method.
+            carriedClosure(from.value(), roots, against.value()).forEach(out::putIfAbsent);
         }
         return new ClosedImports(policy, out, unread);
     }
@@ -2043,36 +2102,7 @@ public final class Bodies {
                     }
                 }
             }
-            Set<String> modules = new LinkedHashSet<>(byModule.keySet());
-            modules.addAll(standingIn.keySet());
-            Map<String, Hir.FnDef> out = new LinkedHashMap<>();
-            Set<String> unread = new HashSet<>();
-            for (String module : modules) {
-                Answer<Hir.Module> from = db.ask(new Settled(module));
-                // Closed against the table that module's own bodies are expanded against, which is
-                // everything it can name and not only what it declares: a published body may call a
-                // helper that module imported in turn, and a chain of three is where a table of its
-                // own definitions leaves the middle one unexpanded.
-                //
-                // Its table and not a map of the same entries. A map says which declarations are
-                // there and nothing about which relation each is in, so handing one over is handing
-                // over the question of what it means — and the answer taken here would be this
-                // module's guess about another module's declarations.
-                Answer<Expanding.Of> against = db.ask(new Expanding(module, policy));
-                if (!from.present() || !against.present()) {
-                    unread.add(module);
-                    continue;
-                }
-                List<Hir.FnDef> roots = new ArrayList<>(
-                        bodiesOf(from.value(), byModule.getOrDefault(module, List.of())));
-                roots.addAll(standingBodies(from.value(),
-                        standingIn.getOrDefault(module, Set.of()), roots));
-                // Two imports reaching one definition reach one definition: the name it is keyed by
-                // is the module that declares it and its own name, so the second arrival is the same
-                // entry rather than a second copy of the method.
-                carriedClosure(from.value(), roots, against.value()).forEach(out::putIfAbsent);
-            }
-            return Answer.of(new ClosedImports(policy, out, unread));
+            return Answer.of(handedOver(db, policy, byModule, standingIn));
         }
     }
 
@@ -3859,15 +3889,16 @@ public final class Bodies {
                 if (onThePath != null) {
                     settled = onThePath.valueAnswers();
                 } else {
-                    Answer<ModuleCheck.Of> checked = db.ask(new ModuleCheck(declared));
+                    Answer<Preserved.SettledValues> checked =
+                            db.ask(new ValuesTheModelNames(declared));
                     if (!checked.present()) {
                         continue;
                     }
-                    settled = checked.value().settledValues();
+                    settled = checked.value();
                 }
-                // What the module publishes and nothing it settled for its own purposes: the
-                // definitions minted for its rows and entries are not values a reader can name.
-                Answer<Hir.Module> declarer = db.ask(new Settled(declared));
+                // What the module publishes and nothing it settled for its own purposes: a value it
+                // keeps to itself is not one a reader can name.
+                Answer<Hir.Module> declarer = db.ask(new SettledModel(declared));
                 if (!declarer.present()) {
                     continue;
                 }

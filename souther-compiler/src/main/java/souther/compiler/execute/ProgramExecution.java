@@ -105,8 +105,19 @@ public interface ProgramExecution {
      * <p>No behavior is applied here either, and asked of the module rather than of a source: a
      * module's fakes are what its attached files' rows are recorded against and the other way round,
      * so the two sides of one disagreement need not be written in one file.
+     *
+     * <p>Nor in one module. A stand-in may name another module's behavior, and the rows recorded for
+     * it live where it is declared, so {@code declaring} is the reading of each module {@code asked}
+     * writes a stand-in for a behavior of, by the module's name. Handed to this question and held by
+     * no reading: it is the one question about a module that another module's rows decide.
+     *
+     * <p>They are the other module's rows as it writes them, its own values and its own names,
+     * because a fixture is read in the scope it was written in. The values of both sides are built in
+     * one execution, so the comparison is the language's own equality rather than a second one that
+     * would agree with it until a value's identity mattered. One level: what the other module borrows
+     * is that module's own question.
      */
-    StatementReading statements(ExampleExecution asked);
+    StatementReading statements(ExampleExecution asked, Map<String, ExampleExecution> declaring);
 
     /**
      * A way to build the values a row would carry at this module's boundary, or none where there is
