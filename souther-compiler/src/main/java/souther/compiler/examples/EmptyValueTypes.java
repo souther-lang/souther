@@ -49,9 +49,13 @@ final class EmptyValueTypes {
      * The first part of {@code value} that holds nothing and is of two types, or null where there is
      * none: {@code stated} is the type of the expression that writes the value, and
      * {@code answered} the type of the application that answered with the same one.
+     *
+     * <p>Two types some value could be of both of are of parts that each could be too, so there is
+     * nothing to find in the value and it is not gone into: a row that holds costs what its types
+     * are, however much it holds.
      */
     Apart apart(Asserted value, Type stated, Type answered) {
-        return apart(List.of(), value, stated, answered);
+        return shareAValue(stated, answered) ? null : apart(List.of(), value, stated, answered);
     }
 
     private Apart apart(List<PathElement> path, Asserted value, Type stated, Type answered) {
