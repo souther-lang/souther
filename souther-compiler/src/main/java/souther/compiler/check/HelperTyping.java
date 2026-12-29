@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Typing for {@code let} helpers: checking each one standalone against its parameter types, taking
@@ -69,6 +70,10 @@ public final class HelperTyping {
         for (Hir.FnDef h : valuesBeforeTheValuesThatNameThem(inliner, symbols.library(), toCheck)) {
             if (asWritten.refused(h.name()) == FunctionTypes.Refused.OF_TWO_TYPES) {
                 // Reported by whoever asks for this check, wherever the check stops.
+                throw new Unanswerable(h.pos());
+            }
+            if (recursiveHelperFns.get(h.name()) instanceof StandingSignature.Unreadable) {
+                // Another module's, taken on here to emit: reported where that module declares it.
                 throw new Unanswerable(h.pos());
             }
             boolean recursive = recursiveHelperFns.containsKey(h.name());
@@ -533,32 +538,41 @@ public final class HelperTyping {
      * unexpanded anywhere in a representation is another and is wider. What a signature is is the
      * same either way, so it is worked out once here rather than beside each question — two readings
      * of one declaration would agree only until one of them was edited.
+     *
+     * <p>A declaration this module wrote is held to declaring its types here, and is told so at the
+     * line it was written on. One it did not write is another module's to hold to that, and is
+     * reported there while that module is compiled.
+     *
+     * @throws CompileException where a declaration of the module of {@code table} says no signature
      */
-    static Map<String, StandingSignature> recursiveCallSigs(HelperInliner inliner,
-                                                            Symbols symbols) {
-        return sigsOf(inliner.recursiveInReach(), inliner::helper, inliner.moduleName());
-    }
-
-    /** The same, read off a table rather than off an inliner over it. */
     static Map<String, StandingSignature> recursiveCallSigs(
             HelperTable table, java.util.Collection<souther.compiler.types.ReachName.Declaration> references,
             Symbols symbols) {
-        return sigsOf(references, table::reached, table.module());
+        return sigsOf(references, table::reached,
+                declaration -> declaration.declaredBy(table.module()));
     }
 
     /**
-     * @param ownModule the module these are being read for. A declaration it wrote is held to
-     *     declaring its types, and is told so at the line it was written on. One it did not write is
-     *     another module's to hold to that, and is reported there while that module is compiled — so
-     *     an unreadable one contributes no signature here rather than a report about a file this
-     *     compile does not own. A call that needed it fails where the call is written, which is in
-     *     this module and is a place its author can act on.
+     * The same for every recursion in reach of {@code inliner}, holding no declaration to anything:
+     * what the module's own fail to say is said by {@link #recursiveCallSigs}, and a reader before
+     * that check has every other definition still to read.
+     */
+    static Map<String, StandingSignature> recursiveCallSigsInReach(HelperInliner inliner) {
+        return sigsOf(inliner.recursiveInReach(), inliner::helper, _ -> false);
+    }
+
+    /**
+     * What each of {@code references} is called under, by the name a body writes for it.
+     *
+     * @param heldToIt the declarations whose failure to say a signature is thrown. Any other is
+     *     {@link StandingSignature.Unreadable}, so that a call of it is told from a call of what is
+     *     not here at all.
      */
     private static Map<String, StandingSignature> sigsOf(
             java.util.Collection<souther.compiler.types.ReachName.Declaration> references,
             java.util.function.Function<souther.compiler.types.ReachName.Declaration, Hir.FnDef>
                     declaring,
-            String ownModule) {
+            Predicate<Hir.FnDef> heldToIt) {
         Map<String, StandingSignature> sigs = new HashMap<>();
         for (souther.compiler.types.ReachName.Declaration reference : references) {
             // Which declaration each is, the reference answers. What comes out is a scope — the
@@ -566,41 +580,42 @@ public final class HelperTyping {
             // as a scope is, by what the body writes. The resolution happened here, above it.
             String name = reference.rendered();
             Hir.FnDef h = declaring.apply(reference);
-            boolean ours = h.declaredBy(ownModule);
-            if (h.declaredReturn() == null) {
-                if (!ours) {
-                    continue;
+            StandingSignature signature;
+            try {
+                signature = declared(name, h);
+            } catch (CompileException unread) {
+                if (heldToIt.test(h)) {
+                    throw unread;
                 }
-                throw CompileException.of(Diagnostic
-                                .at(h.pos()).say(new NameMessage.ARecursiveHelperMustDeclareItsReturnType(name)).build());
+                signature = StandingSignature.Unreadable.REPORTED_WHERE_IT_IS_DECLARED;
             }
-            List<Type> params = new ArrayList<>();
-            boolean readable = true;
-            for (Hir.FnParam p : h.params()) {
-                if (p.type() == null) {
-                    if (!ours) {
-                        readable = false;
-                        break;
-                    }
-                    throw CompileException.of(Diagnostic.at(p.written().reportedAt())
-                            .say(new HelperMessage.AParameterNeedsItsType(name, p.name()))
-                            .build());
-                }
-                // a recursive helper is a static method taking its parameters as values; a function
-                // parameter is passed as a first-class Fn (a closure), applied inside the method.
-                params.add(TypeOps.resolveParamType(p.type()));
-            }
-            if (!readable) {
-                continue;
-            }
-            List<String> names = new ArrayList<>();
-            for (Hir.FnParam p : h.params()) {
-                names.add(p.name());
-            }
-            sigs.put(name, new StandingSignature(names,
-                    new Type.FnOf(params, TypeOps.successType(h.declaredReturn()))));
+            sigs.put(name, signature);
         }
         return sigs;
+    }
+
+    /** What {@code h}, a recursive helper reached as {@code name}, declares.
+     *
+     * @throws CompileException where it does not say the whole of a signature */
+    private static StandingSignature.Declared declared(String name, Hir.FnDef h) {
+        if (h.declaredReturn() == null) {
+            throw CompileException.of(Diagnostic.at(h.pos())
+                    .say(new NameMessage.ARecursiveHelperMustDeclareItsReturnType(name)).build());
+        }
+        List<Type> params = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (Hir.FnParam p : h.params()) {
+            if (p.type() == null) {
+                throw CompileException.of(Diagnostic.at(p.written().reportedAt())
+                        .say(new HelperMessage.AParameterNeedsItsType(name, p.name())).build());
+            }
+            // a recursive helper is a static method taking its parameters as values; a function
+            // parameter is passed as a first-class Fn (a closure), applied inside the method.
+            params.add(TypeOps.resolveParamType(p.type()));
+            names.add(p.name());
+        }
+        return new StandingSignature.Declared(names,
+                new Type.FnOf(params, TypeOps.successType(h.declaredReturn())));
     }
 
     /**

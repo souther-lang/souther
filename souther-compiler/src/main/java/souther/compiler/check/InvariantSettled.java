@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.SequencedSet;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
 
 /**
  * An expandable module whose invariants say what they say — every clause is the rule it states,
@@ -75,8 +74,6 @@ public final class InvariantSettled {
      *
      * <p>{@code published} is what the modules this one imports offer it: an invariant names what is
      * in scope where it is written, and an imported definition is in scope there as it is in a body.
-     * {@code keptStanding} is the same, closed with the language's own operations left standing, and
-     * is asked for only where a helper of the module binds a function.
      *
      * <p>{@code refused} is told what each clause refused while it is settled is refused for. Such a
      * clause is here with no meaning, for what reads it to say nothing further of, and the others
@@ -85,11 +82,10 @@ public final class InvariantSettled {
      * @throws CompileException where a clause the module spreads cannot be read
      */
     public static InvariantSettled settle(Expandable expandable, Symbols scope,
-                                          DeclarationKinds kinds, ClosedImports published,
-                                          Supplier<ClosedImports> keptStanding,
+                                          DeclarationKinds kinds, PublishedImports published,
                                           Consumer<CompileException> refused) {
         ClauseHelpers.SettledClauses settled = ClauseHelpers.withSettledInvariants(
-                expandable.module(), scope, kinds, published, keptStanding);
+                expandable.module(), scope, kinds, published);
         settled.refused().forEach(refused);
         return new InvariantSettled(settled);
     }

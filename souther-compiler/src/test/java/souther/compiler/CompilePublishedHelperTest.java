@@ -201,6 +201,29 @@ class CompilePublishedHelperTest {
         assertTrue(model.db().ask(new Shapes.InvariantCapabilities("order")).present());
     }
 
+    /** A recursion that does not say what it answers is reported once, where it is declared, and what
+     * calls it says nothing further: a helper whose parameter would be read off the call, one that
+     * writes its types, and a behavior, in the module that declares it and in one that imports it. */
+    @Test
+    void aRecursionThatDeclaresNoReturnTypeIsReportedAloneWhereverItIsCalled() {
+        ACompiledModel.refusedWith(List.of("E1813"), Compilation.ofSources(List.of("""
+                module loops exposing ( loop )
+
+                partial let loop (n: Int) = loop(n)
+                partial let near (n: Int, more) = loop(n) + more
+                """, """
+                module order
+
+                import loops ( loop )
+
+                partial let read (n: Int, more) = loop(n) + more
+                partial let written (n: Int): Int = loop(n) + 1
+
+                behavior bill : (n: Int) -> Int
+                partial let bill (n) = loop(n) + 1
+                """), ModulePath.EMPTY));
+    }
+
     /** A published helper may call one another module published to it, and the module at the end of
      * the chain imports only its neighbour. Closing a body therefore reads everything the declaring
      * module can name, not only what it declares: a recursive helper two modules up is passed along

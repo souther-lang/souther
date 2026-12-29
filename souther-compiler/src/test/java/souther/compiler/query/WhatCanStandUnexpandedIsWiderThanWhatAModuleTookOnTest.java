@@ -12,6 +12,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -118,8 +119,9 @@ class WhatCanStandUnexpandedIsWiderThanWhatAModuleTookOnTest {
     /** And a signature is the declaration's own, not something worked out from the call sites. */
     @Test
     void aSignatureIsTheOneTheDeclarationWasWrittenWith() {
-        StandingSignature fold = canStand(dbOf("plain", REACHES_NOTHING), "plain",
-                InliningPolicy.FULL).get("List.foldFrom");
+        StandingSignature.Declared fold = assertInstanceOf(StandingSignature.Declared.class,
+                canStand(dbOf("plain", REACHES_NOTHING), "plain", InliningPolicy.FULL)
+                        .get("List.foldFrom"));
 
         assertEquals(4, fold.type().params().size(),
                 "the step, the seed, the list and the index it walks from");

@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.SortedSet;
 import java.util.TreeSet;
-import java.util.function.Supplier;
 
 /**
  * The Lower stage (ADR-0021): rewrites the surface AST toward the form the backend emits, so the
@@ -73,19 +72,17 @@ public final class Lower {
      * the binding a call becomes (issue #178): a type settled afterwards would never reach it. The
      * types of the functions its bodies bind are written with them ({@link FunctionTypes}).
      *
-     * <p>{@code published} is what the modules it imports publish to it, and {@code keptStanding} the
-     * same closed with the language's own operations left standing. The first is what a parameter is
-     * read against and the second what a function a body binds is.
+     * <p>{@code published} is what the modules it imports publish to it, which either reads where a
+     * body names some of it.
      */
     public static FunctionTypes.Settling settle(CheckSurface surface, Symbols symbols,
                                     DeclarationAccess declarations,
                                     Map<ValueName.Behavior, ReqSig> reqSigs,
                                     Map<ValueName.Behavior, ReqSig> calleeSigs,
-                                    Supplier<ClosedImports> published,
-                                    Supplier<ClosedImports> keptStanding) {
+                                    PublishedImports published) {
         return FunctionTypes.written(
                 HelperParams.settle(surface.module(), symbols, declarations, reqSigs, published),
-                symbols, declarations, reqSigs, calleeSigs, keptStanding);
+                symbols, declarations, reqSigs, calleeSigs, published);
     }
 
     /**

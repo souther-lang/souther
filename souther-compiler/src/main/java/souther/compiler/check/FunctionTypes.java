@@ -26,7 +26,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -171,13 +170,13 @@ public final class FunctionTypes {
      *
      * @param reqSigs what the behaviors a body is handed take and answer
      * @param calleeSigs what those a body may call by name do
-     * @param imports what the modules it imports publish to it, asked for only where a body binds a
-     *                function or names what another module declares
+     * @param published what the modules it imports publish to it, asked for only where a body binds a
+     *                  function or names what another module declares
      */
     static Settling written(Hir.Module module, Symbols symbols, DeclarationAccess declarations,
                             Map<ValueName.Behavior, ReqSig> reqSigs,
                             Map<ValueName.Behavior, ReqSig> calleeSigs,
-                            Supplier<ClosedImports> imports) {
+                            PublishedImports published) {
         Set<String> binding = binding(module, module.fns());
         if (binding.isEmpty() && module.fns().stream().noneMatch(fn -> fn.body() != null
                 && namesAnImport(fn.writtenBody()))) {
@@ -189,7 +188,7 @@ public final class FunctionTypes {
                 behaviors.put(spec.name(), spec);
             }
         }
-        ClosedImports imported = imports.get();
+        ClosedImports imported = published.closedUnder(InliningPolicy.DISCHARGE);
         FunctionTypes types = of(module, symbols, declarations, reqSigs, calleeSigs, imported);
         Hir.Module written = types.written(module, binding, behaviors);
         // One binding none is read as well where one is copied into it that is open yet, or where it
@@ -211,13 +210,13 @@ public final class FunctionTypes {
      */
     static ForClauses writtenForClauses(Hir.Module module, Symbols symbols,
                                         DeclarationAccess declarations,
-                                        Supplier<ClosedImports> imports) {
+                                        PublishedImports published) {
         Set<String> binding = binding(module, reachedByClauses(module));
         if (binding.isEmpty() && clauses(module).noneMatch(clause ->
                 bindsAFunction(clause) || namesAnImport(clause))) {
             return new ForClauses(module, List.of());
         }
-        ClosedImports imported = imports.get();
+        ClosedImports imported = published.closedUnder(InliningPolicy.DISCHARGE);
         FunctionTypes types = of(module, symbols, declarations, Map.of(), Map.of(), imported);
         Hir.Module written = types.written(module, binding, Map.of());
         FunctionTypes after = types.over(written, imported);
@@ -820,9 +819,9 @@ public final class FunctionTypes {
         }
         if (!fn.params().isEmpty()) {
             signatures.put(declared.rendered(),
-                    new StandingSignature(names, new Type.FnOf(takes, answers)));
+                    new StandingSignature.Declared(names, new Type.FnOf(takes, answers)));
         } else if (answers instanceof Type.FnOf function) {
-            signatures.put(declared.rendered(), new StandingSignature(
+            signatures.put(declared.rendered(), new StandingSignature.Declared(
                     function.params().stream().map(_ -> fn.name()).toList(), function));
         } else {
             values.settled(CompleteSignature.ofSettledValue(declared.denotes(), answers));

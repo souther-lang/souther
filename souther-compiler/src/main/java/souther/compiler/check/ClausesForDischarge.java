@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
 
 /**
  * A module's clauses as the discharge analysis reads them — the one thing that hands a reader a
@@ -53,18 +52,16 @@ public final class ClausesForDischarge {
      *
      * <p>{@code published} is what the modules this one imports offer it: a clause names what is in
      * scope where it is written, and an imported definition is in scope there as it is in a body.
-     * {@code keptStanding} is the same, closed with the language's own operations left standing, and
-     * is what a clause is expanded over.
      */
     public static ClausesForDischarge of(Expandable expandable, Symbols symbols,
                                          PublishedDeclarations declarations, DeclarationKinds kinds,
-                                         Supplier<ClosedImports> published,
-                                         ClosedImports keptStanding) {
+                                         PublishedImports published) {
         Hir.Module settled =
                 ClauseHelpers.everyClauseSettled(expandable.module(), symbols, declarations, kinds,
-                        published, () -> keptStanding);
+                        published);
         return new ClausesForDischarge(settled, HelperInliner.forHelpers(settled.name(),
-                HelperInliner.helpersOf(settled), keptStanding, InliningPolicy.DISCHARGE,
+                HelperInliner.helpersOf(settled),
+                published.closedUnder(InliningPolicy.DISCHARGE), InliningPolicy.DISCHARGE,
                 symbols.library(), ValueAtAReference.SHARED_PER_REGION));
     }
 

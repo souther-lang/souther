@@ -1585,7 +1585,8 @@ public final class Elaborator {
         }
         AppliedArgument[] read = new AppliedArgument[ex.bound().size()];
         // A function a name reaches takes what its declaration says.
-        List<Type> declares = ex.applies() == null ? null : closed(takenBy(ex.applies(), env, ctx));
+        List<Type> declares = ex.applies() == null ? null
+                : closed(takenBy(ex.applies(), ex.pos(), env, ctx));
         List<Integer> order = lambdasLast(ex.bound());
         // Every value handed to a parameter that states a type is read before any argument is held
         // to one. A variable is what all of them say of it together, so what each is bound at, and
@@ -2379,7 +2380,7 @@ public final class Elaborator {
     static List<Type> declaredTakes(Hir.Expr value, Scope env, CheckContext ctx) {
         return switch (value) {
             case Hir.Block block -> block.named() == null
-                    ? null : closed(takenBy(block.named(), env, ctx));
+                    ? null : closed(takenBy(block.named(), block.pos(), env, ctx));
             case Hir.Expansion ex -> declaredFunction(ex) instanceof Type.FnOf declared
                     ? declared.params() : declaredTakes(ex.body(), env, ctx);
             case Hir.Var.Denoting name when valueNamed(name, ctx) != null -> null;
@@ -2421,11 +2422,12 @@ public final class Elaborator {
         return (type instanceof Type.FnOf fn && settled(fn)) ? fn : null;
     }
 
-    /** What {@code named} takes, asked of what stands for that kind of function here: a binding
+    /** What {@code named}, written at {@code at}, takes, asked of what stands for that kind of function here: a binding
      *  holds its own type, a behavior is typed by the requirements the body is checked under, and
      *  every other declaration wrote its parameters, or is a value a call of is left standing here
      *  on the type its body says. */
-    private static List<Type> takenBy(Hir.NamedFunction named, Scope env, CheckContext ctx) {
+    private static List<Type> takenBy(Hir.NamedFunction named, SourcePos at, Scope env,
+                                      CheckContext ctx) {
         return switch (named.target()) {
             case ValueName.Local local -> {
                 if (env.typeOf(local.id()) instanceof Type.FnOf fn) {
@@ -2436,8 +2438,8 @@ public final class Elaborator {
             }
             case ValueName.Behavior behavior -> behaviorTakes(behavior, ctx);
             default -> {
-                StandingSignature standing = named.declaredTakes() != null ? null
-                        : env.standingOn(named.target(), named.reaches().rendered());
+                StandingSignature.Declared standing = named.declaredTakes() != null ? null
+                        : env.standingOn(named.target(), named.reaches().rendered(), at);
                 yield standing == null ? named.declaredTakes() : standing.type().params();
             }
         };

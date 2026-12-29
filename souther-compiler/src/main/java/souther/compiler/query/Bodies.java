@@ -95,6 +95,7 @@ import souther.compiler.check.ElementBindings;
 import souther.compiler.check.EmittedDefinition;
 import souther.compiler.check.Expandable;
 import souther.compiler.check.PathReachability;
+import souther.compiler.check.PublishedImports;
 import souther.compiler.check.UninhabitableTypes;
 import souther.compiler.check.ValueAtAReference;
 import souther.compiler.coverage.CoverageSites;
@@ -954,16 +955,12 @@ public final class Bodies {
                     || !helpers.present()) {
                 return Answer.absent();
             }
-            Answer<ClosedImports> imported =
-                    db.ask(new ImportedDefinitions(name, InliningPolicy.DISCHARGE));
-            ClosedImports published = imported.present()
-                    ? imported.value() : ClosedImports.none(InliningPolicy.DISCHARGE);
             Map<String, StatedContract> out = new LinkedHashMap<>();
             try {
                 ClausesForDischarge declaring =
                         ClausesForDischarge.of(expandable.value(), scope.value(),
                                 Shapes.publishedDeclarations(db), Shapes.declarationKinds(db),
-                                () -> publishedTo(db, name, InliningPolicy.FULL), published);
+                                publishedTo(db, name));
                 for (Map.Entry<String, Hir.SpecBehavior> each
                         : declaring.behaviorsThatState().entrySet()) {
                     try {
@@ -1809,8 +1806,7 @@ public final class Bodies {
         // rest again.
         return Lower.settle(surface.value(), scope.value(), Shapes.declarationAccess(db),
                 reqSigs.value(), calleeSigs.value(),
-                () -> publishedTo(db, module, InliningPolicy.FULL),
-                () -> publishedTo(db, module, InliningPolicy.DISCHARGE));
+                publishedTo(db, module));
     }
 
     /** Whether the body of {@code fn}, binding a function, is refused as it is written, and empty
@@ -1849,11 +1845,16 @@ public final class Bodies {
         }
     }
 
-    /** What the imports of {@code module} publish to it, and nothing where they form a cycle, which
-     *  is reported where it is found. */
-    static ClosedImports publishedTo(Db db, String module, InliningPolicy policy) {
-        Answer<ClosedImports> imported = db.ask(new ImportedDefinitions(module, policy));
-        return imported.present() ? imported.value() : ClosedImports.none(policy);
+    /**
+     * What the imports of {@code module} publish to it, and nothing where they form a cycle. The
+     * cycle is reported where it is found; what names an imported definition is then read as naming
+     * what is not there, which is the same answer every stage gives.
+     */
+    static PublishedImports publishedTo(Db db, String module) {
+        return policy -> {
+            Answer<ClosedImports> imported = db.ask(new ImportedDefinitions(module, policy));
+            return imported.present() ? imported.value() : ClosedImports.none(policy);
+        };
     }
 
     /**

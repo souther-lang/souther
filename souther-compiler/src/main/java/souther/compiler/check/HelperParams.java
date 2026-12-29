@@ -18,7 +18,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 
 /**
  * Settles the type of every helper parameter the author left unwritten, reading it off the helper's
@@ -47,20 +46,19 @@ final class HelperParams {
      * only by passing it to {@code hold}, whose own parameter the body settles — so the rounds run
      * until nothing new is settled.
      *
-     * <p>{@code published} is what the modules it imports publish to it, closed under
-     * {@link InliningPolicy#FULL} as the bodies read here are expanded. A body calls an imported
+     * <p>{@code published} is what the modules it imports publish to it. A body calls an imported
      * helper as it does one beside it, and either says what it takes. Asked for only where a
      * parameter is unwritten and a body names what another module declares.
      */
     static Hir.Module settle(Hir.Module module, Symbols symbols, DeclarationAccess declarations,
                              Map<ValueName.Behavior, ReqSig> reqSigs,
-                             Supplier<ClosedImports> published) {
+                             PublishedImports published) {
         if (!hasOpenParam(module)) {
             return module;   // nothing to settle: don't build the inliner (it scans the whole prelude)
         }
         ClosedImports imported = module.fns().stream().anyMatch(fn -> fn.body() != null
                 && FunctionTypes.namesAnImport(fn.writtenBody()))
-                ? published.get() : ClosedImports.none(InliningPolicy.FULL);
+                ? published.closedUnder(InliningPolicy.FULL) : ClosedImports.none(InliningPolicy.FULL);
         Hir.Module current = module;
         while (true) {
             Hir.Module next = settleOnce(current, symbols, declarations, reqSigs, imported);
@@ -88,20 +86,12 @@ final class HelperParams {
         Set<String> recursive = new LinkedHashSet<>();
         inliner.recursiveHelpers().forEach(
                 reference -> recursive.add(reference.rendered()));
-        Map<String, StandingSignature> recursiveHelperFns;
-        try {
-            // Every recursion in reach, not only what this module declares: settling reads a body
-            // with its calls expanded, and a call the expansion left standing has to be typeable
-            // there whether or not this module has taken the callee on.
-            recursiveHelperFns = HelperTyping.recursiveCallSigs(inliner, symbols);
-        } catch (CompileException _) {
-            // One recursive helper that does not declare its types costs the signatures of all of
-            // them, which is not observable: the check builds this same map outside its recovery, so
-            // the module is abandoned on that error before any helper is typed. If that map is ever
-            // made recoverable, this has to be made per-helper along with it — otherwise a helper
-            // this leaves unsettled is reported as undetermined on top of the real error.
-            recursiveHelperFns = Map.of();
-        }
+        // Every recursion in reach, not only what this module declares: settling reads a body with its
+        // calls expanded, and a call the expansion left standing has to be typeable there whether or
+        // not this module has taken the callee on. One that does not declare its types gives up the
+        // helpers that call it and no other.
+        Map<String, StandingSignature> recursiveHelperFns =
+                HelperTyping.recursiveCallSigsInReach(inliner);
         Map<String, Hir.FnDef> settled = new LinkedHashMap<>();
         for (HelperEntry entry : inliner.held().values()) {
             Hir.FnDef h = entry.definition();
@@ -1154,7 +1144,8 @@ final class HelperParams {
                     return new Type.FnOf(req.params(), req.success());
                 }
             }
-            StandingSignature recursive = recursiveHelperFns.get(fn);
+            StandingSignature.Declared recursive =
+                    env.standingOn(call.answered().denotes(), fn, call.pos());
             if (recursive != null) {
                 return recursive.type();
             }

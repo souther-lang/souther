@@ -128,8 +128,7 @@ class ADeclarationIsWrittenOneWayWhetherOrNotItsRepresentationCameOutTest {
         return InvariantSettled.settle(
                 Expandable.check(resolved(), ClosedImports.none(InliningPolicy.FULL),
                         DefaultStdlib.get()), scope,
-                ScopedDeclarations.kindsOf(scope), ClosedImports.none(InliningPolicy.FULL),
-                () -> ClosedImports.none(InliningPolicy.DISCHARGE), refused -> {
+                ScopedDeclarations.kindsOf(scope), ClosedImports::none, refused -> {
                     throw refused;
                 });
     }
