@@ -681,6 +681,43 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
         refusedInEveryOrder("E1807", one, "g1(C)", "h(g1)", "h(asS)");
     }
 
+    private static final String TAKES_MORE = "    let g: (U) -> B = x -> B\n";
+
+    /** A function is given what stands where it is taken. So one that stands as another handed over
+     *  has the rest take no more than that other does: `g` stands as the `S -> S` that `asS` is. */
+    @Test
+    void aFunctionTakingMoreThanAnotherHasNoneTakeMore() {
+        String functions = ANSWERS_ITSELF + TAKES_MORE;
+        String applies = functions + "    let h = k -> k(B)\n";
+        takenInEveryOrder(applies, "g1(B)", "h(g1)", "h(asS)");
+        takenInEveryOrder(applies, "g1(B)", "h(g1)", "h(asS)", "h(g)");
+        takenInEveryOrder(functions + "    let h = ks -> A\n",
+                "g1(B)", "h([g1])", "h([asS])", "h([g])");
+        takenInEveryOrder(applies + "    let i = j -> A\n", "g1(B)", "h(asS)", "h(g)", "i(h)");
+    }
+
+    /** What functions come to takes what each of them does, and answers what all of them do, which
+     *  may be of two of them: a `U` is answered by the one and an `A` taken by the other. */
+    @Test
+    void whatFunctionsComeToMayTakeWhatOneDoesAndAnswerWhatAnotherDoes() {
+        String functions = "    let w: (A) -> A = x -> x\n    let h = k -> k(A)\n";
+        takenInEveryOrder(functions, "h(w)", "h(asU)");
+        takenInEveryOrder(functions + ANSWERS_ITSELF, "h(w)", "h(g1)", "g1(asU(s))");
+        // No value is one that both of these take.
+        refusedInEveryOrder("E1807", functions + "    let v: (C) -> A = x -> A\n", "h(w)", "h(v)");
+        // And neither of these answers all that the two do.
+        refusedInEveryOrder("E1807", functions + "    let v: (A) -> C = x -> C\n", "h(w)", "h(v)");
+    }
+
+    /** A function is told what those handed beside it take also where none of them answers all that
+     *  the others do, and may be the one that does once it takes that. */
+    @Test
+    void aFunctionToldWhatTheOthersTakeMayAnswerWhatTheyAllDo() {
+        String functions = ANSWERS_MORE + "    let v: (S) -> C = x -> C\n    let h = k -> k(A)\n";
+        takenInEveryOrder(functions, "h(asS)", "h(v)", "h(g0)");
+        refusedInEveryOrder("E1807", functions + "    let o = g0(A)\n", "h(asS)", "h(v)");
+    }
+
     /** What a parameter taking functions takes is what those are of in the end, and nothing of what
      *  they were taken as before: `g2` is given what `g1` answers, an `A` until that is found to take
      *  an `S`. */
