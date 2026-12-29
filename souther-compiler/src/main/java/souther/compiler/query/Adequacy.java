@@ -16,6 +16,7 @@ import souther.compiler.check.ClauseName;
 import souther.compiler.diag.PhysicalPos;
 import souther.compiler.partition.AComparisonRead;
 import souther.compiler.partition.ClauseOfAConstruction;
+import souther.compiler.partition.ClosureGap;
 import souther.compiler.partition.GuardThresholds;
 import souther.compiler.partition.PassedConstruction;
 import souther.compiler.partition.StopPastTheRepresentation;
@@ -10608,13 +10609,18 @@ public final class Adequacy {
             // stop under the location weakens every one of them, so a finding per measure is one
             // thing that went wrong said as many times as the location has numbers. Which measures
             // it weakened is each measure's own to carry beside its classes.
+            //
+            // Those are a set, and the findings are read in order: by where each position is.
+            List<ClosureGap.RulesNotReached> notReached = new ArrayList<>();
             for (Weakening each : partition.partitioned().weakening().causes()) {
                 if (each instanceof Weakening.ModelReadingIncomplete(
-                        souther.compiler.partition.ClosureGap.RulesNotReached gap)) {
-                    out.add(Finding.noticed(behavior.name(),
-                            new About.APositionWhoseRulesWereNotReached(gap)));
+                        ClosureGap.RulesNotReached gap)) {
+                    notReached.add(gap);
                 }
             }
+            notReached.sort(Comparator.comparing(gap -> gap.at().at(), TermPath.structuralOrder()));
+            notReached.forEach(gap -> out.add(Finding.noticed(behavior.name(),
+                    new About.APositionWhoseRulesWereNotReached(gap))));
             // One per question a rule raised and nothing answered, whether or not the position it
             // is at came back with an axis. A rule that arrived and went unaccounted for is a fact
             // about the rule; that no axis could be derived is a fact about a measure, and the

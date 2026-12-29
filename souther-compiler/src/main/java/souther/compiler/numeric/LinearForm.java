@@ -5,7 +5,6 @@ import souther.compiler.collect.InTheOrderGiven;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.math.BigInteger;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,7 +39,9 @@ import java.util.function.Function;
  */
 public record LinearForm<A>(ExactRatio constant, Map<A, ExactRatio> coefs) {
 
-    /** The coefficients held as a copy in the order given: a form is held as long as what holds
+    /** The coefficients held as a copy in the order given, which the arithmetic here keeps as the
+     *  order each atom was first met in: a reader that tries the atoms one after another finds the
+     *  same thing first in every run. A copy, since a form is held as long as what holds
      *  it, and the table the arithmetic filled holds a slot table and an entry per term on top.
      *  A nought coefficient is left out here, whoever made the table, so that no form is two
      *  values for having been put together by hand. */
@@ -85,7 +86,7 @@ public record LinearForm<A>(ExactRatio constant, Map<A, ExactRatio> coefs) {
         if (a.equals(b)) {
             return constant(ExactRatio.ZERO);
         }
-        return new LinearForm<>(ExactRatio.ZERO, Map.of(a, ExactRatio.ONE, b, ExactRatio.ONE.negated()));
+        return new LinearForm<>(ExactRatio.ZERO, two(a, ExactRatio.ONE, b, ExactRatio.ONE.negated()));
     }
 
     /**
@@ -95,7 +96,14 @@ public record LinearForm<A>(ExactRatio constant, Map<A, ExactRatio> coefs) {
         if (a.equals(b)) {
             return weighing(a, ExactRatio.of(2));
         }
-        return new LinearForm<>(ExactRatio.ZERO, Map.of(a, ExactRatio.ONE, b, ExactRatio.ONE));
+        return new LinearForm<>(ExactRatio.ZERO, two(a, ExactRatio.ONE, b, ExactRatio.ONE));
+    }
+
+    private static <A> Map<A, ExactRatio> two(A a, ExactRatio ofA, A b, ExactRatio ofB) {
+        Map<A, ExactRatio> out = new LinkedHashMap<>();
+        out.put(a, ofA);
+        out.put(b, ofB);
+        return out;
     }
 
     /**
@@ -121,7 +129,7 @@ public record LinearForm<A>(ExactRatio constant, Map<A, ExactRatio> coefs) {
      */
     public static <A> ExactAnswer<LinearForm<A>> sum(List<LinearForm<A>> forms) {
         List<ExactRatio> constants = new ArrayList<>();
-        Map<A, List<ExactRatio>> weights = new HashMap<>();
+        Map<A, List<ExactRatio>> weights = new LinkedHashMap<>();
         for (LinearForm<A> each : forms) {
             constants.add(each.constant);
             each.coefs.forEach((atom, weight) ->
@@ -133,7 +141,7 @@ public record LinearForm<A>(ExactRatio constant, Map<A, ExactRatio> coefs) {
             case ExactAnswer.Held<ExactRatio> held -> constant = held.value();
             case ExactAnswer.Unheld<ExactRatio> not -> unheld.add(not.why());
         }
-        Map<A, ExactRatio> coefs = new HashMap<>();
+        Map<A, ExactRatio> coefs = new LinkedHashMap<>();
         for (Map.Entry<A, List<ExactRatio>> each : weights.entrySet()) {
             switch (ExactRatio.sum(each.getValue())) {
                 case ExactAnswer.Held<ExactRatio> held -> {
@@ -181,7 +189,7 @@ public record LinearForm<A>(ExactRatio constant, Map<A, ExactRatio> coefs) {
      * compiler declining to fold one, and the model's own arithmetic aborts wherever it runs.
      */
     public ExactAnswer<LinearForm<A>> plus(LinearForm<A> o) {
-        Map<A, ExactRatio> m = new HashMap<>(coefs);
+        Map<A, ExactRatio> m = new LinkedHashMap<>(coefs);
         for (Map.Entry<A, ExactRatio> each : o.coefs.entrySet()) {
             ExactRatio mine = m.get(each.getKey());
             if (mine == null) {
@@ -202,7 +210,7 @@ public record LinearForm<A>(ExactRatio constant, Map<A, ExactRatio> coefs) {
     }
 
     public LinearForm<A> negate() {
-        Map<A, ExactRatio> m = new HashMap<>();
+        Map<A, ExactRatio> m = new LinkedHashMap<>();
         coefs.forEach((k, v) -> m.put(k, v.negated()));
         return new LinearForm<>(constant.negated(), m);
     }
@@ -411,7 +419,7 @@ public record LinearForm<A>(ExactRatio constant, Map<A, ExactRatio> coefs) {
 
     private ExactAnswer<LinearForm<A>> scaledBy(
             Function<ExactRatio, ExactAnswer<ExactRatio>> scale, ExactAnswer<ExactRatio> constantScaled) {
-        Map<A, ExactRatio> scaled = new HashMap<>();
+        Map<A, ExactRatio> scaled = new LinkedHashMap<>();
         for (Map.Entry<A, ExactRatio> each : coefs.entrySet()) {
             switch (scale.apply(each.getValue())) {
                 case ExactAnswer.Held<ExactRatio> held -> scaled.put(each.getKey(), held.value());
