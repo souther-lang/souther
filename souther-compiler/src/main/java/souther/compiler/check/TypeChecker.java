@@ -407,7 +407,12 @@ public final class TypeChecker {
         Set<String> allBehaviors = new HashSet<>();
         Set<String> specNames = new HashSet<>();
         for (Hir.BehaviorDef b : module.behaviors()) {
-            allBehaviors.add(b.name());
+            // Its own rule beside the one on `let`: a behavior is declared by its signature, and
+            // one Java supplies has no `let` to be written twice.
+            if (!allBehaviors.add(b.name())) {
+                throw CompileException.of(Diagnostic.at(b.pos())
+                        .say(new DataMessage.ABehaviorIsAlreadyDefined(b.name())).build());
+            }
             if (b instanceof Hir.SpecBehavior spec) {
                 specNames.add(b.name());
                 List<String> outputCases = new ArrayList<>();
