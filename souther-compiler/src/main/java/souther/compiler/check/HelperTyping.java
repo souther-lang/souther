@@ -70,7 +70,7 @@ public final class HelperTyping {
         HelperCheck pass = new HelperCheck(inliner, symbols, declarations, reachedLocations, reqSigs,
                 recursiveHelperFns, loweredBodies, valuesWithAnEntry, asWritten, elaborated,
                 new HashMap<>(), Preserved.valuesAlreadySettled(elaborated.settledValues),
-                names, Collections.unmodifiableSet(givenUp));
+                Collections.unmodifiableSet(givenUp));
         for (Hir.FnDef h : valuesBeforeTheValuesThatNameThem(toCheck, names)) {
             int before = errors.size() + abandoned.size();
             TypeChecker.collect(errors, abandoned, () -> pass.check(h));
@@ -89,7 +89,6 @@ public final class HelperTyping {
      *                 told as they are checked. A value is checked against these rather than against
      *                 a copy of the body each of them stands for, which is the same answer worked out
      *                 once instead of once per name that reaches it
-     * @param names the definitions checked here that each of them names
      * @param givenUp the definitions checked already that did not come to an answer
      */
     private record HelperCheck(HelperInliner inliner, Symbols symbols, DeclarationAccess declarations,
@@ -99,7 +98,7 @@ public final class HelperTyping {
                                Map<String, Hir.Expr> loweredBodies, Set<String> valuesWithAnEntry,
                                FunctionTypes.AsWritten asWritten, TypeChecker.Elaborated elaborated,
                                Map<ValueName, Object> settledConstants, Preserved standing,
-                               Map<String, Set<String>> names, Set<String> givenUp) {
+                               Set<String> givenUp) {
 
         HelperCheck {
             Objects.requireNonNull(declarations, "declarations");
@@ -246,8 +245,7 @@ public final class HelperTyping {
                 // Complete the env from the body, then run the same standalone check an annotated
                 // helper gets — so a mis-declared return type or a mis-passed function argument in the
                 // body is caught here, at the helper, not only where it is later inlined.
-                typeFromBody(h, inferred, env, body, typing,
-                        names.getOrDefault(h.name(), Set.of()).stream().anyMatch(givenUp::contains));
+                typeFromBody(h, inferred, env, body, typing);
             }
             // push a declared return type into the body so an empty-collection body (Map.empty, [])
             // takes the declared element/value type rather than a bottom
@@ -476,10 +474,14 @@ public final class HelperTyping {
      * settles back onto the parameter — so what reaches here open is what it could not settle. Reading
      * it again is what turns "not settled" into a report that names the use that named no type.
      *
-     * @param namesOneGivenUp whether {@code h} names a definition that did not check
+     * <p>That report is of a body that was read and says nothing of the parameter. Where a mistake
+     * stands in what would have said it, the mistake is what is refused, and annotating the
+     * parameter would not have mended it. A parameter the body says nothing of is reported before
+     * that, whichever of them is written first: the mistake may be another definition's and reported
+     * there already, and this one is reported nowhere else.
      */
     private static void typeFromBody(Hir.FnDef h, List<Integer> open, Scope env,
-            Hir.Expr body, CheckContext ctx, boolean namesOneGivenUp) {
+            Hir.Expr body, CheckContext ctx) {
         // A parameter used as a function is one, and neither applying it nor handing it to a
         // combinator determines its type; the inliner also needs the annotation to tell a function
         // parameter from a value one when it expands the call (spec §fn-declaration). The expanded body is what
@@ -494,9 +496,9 @@ public final class HelperTyping {
                         .build());
             }
         }
-        Map<Integer, HelperParams.OpenUse> openUses = new HashMap<>();
+        Map<Integer, HelperParams.LeftOpen> leftOpen = new HashMap<>();
         HelperParams.determine(h, open, env, body, ctx.symbols(), ctx.declarations(),
-                ctx.reachedLocations(), ctx.reqs(), openUses);
+                ctx.reachedLocations(), ctx.reqs(), leftOpen);
         // What the body reaches for decides whether an annotation is what is missing. A helper does
         // not reach a behavior at all, and the type of an argument to a call that cannot be written is
         // nothing for the author to supply, so that call is what is reported.
@@ -505,20 +507,22 @@ public final class HelperTyping {
                 throw CallElaborator.noCallee(call, ctx.symbols(), ctx.reachedLocations());
             });
         }
+        RuntimeException refused = null;
         for (int idx : open) {
             Hir.FnParam p = h.params().get(idx);
             if (env.holds(p.binder().id())) {
                 continue;
             }
-            if (namesOneGivenUp) {
-                // What would have settled it may be what is reported already.
-                throw new Unanswerable(h.pos());
+            HelperParams.LeftOpen by = leftOpen.get(idx);
+            if (by.refused() != null) {
+                refused = refused == null ? by.refused() : refused;
+                continue;
             }
             // Two bodies leave a parameter with nothing, for two reasons, and an author who is told
             // only to annotate it cannot tell which. A field read off a value nothing names will
             // never determine one — reaching a type from a field is a question a nominal model does
             // not ask — where a body that says nothing at all might have said something.
-            HelperParams.OpenUse left = openUses.get(idx);
+            HelperParams.OpenUse left = by.use();
             boolean field = left != null && left.readAField();
             Diagnostic.Builder d = Diagnostic.at(p.written().reportedAt())
                     .say(field
@@ -531,6 +535,9 @@ public final class HelperTyping {
                                 : new HelperMessage.ThisUseNamesNoType());
             }
             throw CompileException.of(d.build());
+        }
+        if (refused != null) {
+            throw refused;
         }
     }
 
@@ -561,7 +568,7 @@ public final class HelperTyping {
         }
         if (!open.isEmpty()) {
             typeFromBody(h, open, env, body, new CheckContext(symbols, declarations,
-                    reachedLocations, null, Map.of()), false);
+                    reachedLocations, null, Map.of()));
         }
         return env;
     }

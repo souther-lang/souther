@@ -1,5 +1,7 @@
 package souther.compiler;
 
+import souther.compiler.check.CapabilityResult;
+import souther.compiler.check.ClauseDischarge;
 import souther.compiler.codegen.Backend;
 import souther.compiler.diag.msg.ModuleMessage.ACarriedHelperBuildsWhatIsKept;
 import souther.compiler.diag.msg.ParseMessage;
@@ -8,6 +10,8 @@ import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.Shapes;
+import souther.compiler.types.TypeKey;
+import souther.compiler.types.TypeSymbols;
 
 import org.junit.jupiter.api.Test;
 
@@ -168,8 +172,8 @@ class CompilePublishedHelperTest {
      * is read off a body, as a call to one of the module's own does: in {@code passed} the call
      * takes the parameter, and in {@code beside} the parameter stands next to it. In
      * {@code building} it does so once the application it is handed is read as a construction. A
-     * clause that names such a helper reads it the same way, for the checks and for what an editor
-     * shows of the clause. */
+     * clause that names such a helper is read for as much as the one {@code alone} writes over
+     * helpers of its own. */
     @Test
     void aCallToAPublishedHelperTypesTheParametersOfItsCaller() {
         Compilation model = ACompiledModel.checks(Compilation.ofSources(List.of("""
@@ -196,9 +200,26 @@ class CompilePublishedHelperTest {
                 behavior bill : (n: Int) -> Out constructs Out
                     ensures beside(value.v, value.v == n)
                 let bill (n) = Out { v = n }
+                """, """
+                module alone
+
+                let positive (n: Int): Bool = n > 0
+                let passed (n) = positive(n)
+                let beside (n: Int, more) = positive(n) && more
+
+                data Amount = Int
+                    invariant passed(value) && beside(value, value < 9)
                 """), ModulePath.EMPTY));
 
-        assertTrue(model.db().ask(new Shapes.InvariantCapabilities("order")).present());
+        List<CapabilityResult> own = readOfAmount(model, "alone");
+        assertInstanceOf(CapabilityResult.Analyzed.class, own.get(0));
+        assertEquals(own, readOfAmount(model, "order"));
+    }
+
+    private static List<CapabilityResult> readOfAmount(Compilation model, String module) {
+        return model.db().ask(new Shapes.InvariantCapabilities(module)).value()
+                .get(TypeSymbols.declared(new TypeKey(module, "Amount"))).stream()
+                .map(ClauseDischarge::capability).toList();
     }
 
     /** A recursion that does not say what it answers is reported once, where it is declared, and what

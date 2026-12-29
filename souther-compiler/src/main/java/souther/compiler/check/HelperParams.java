@@ -8,7 +8,10 @@ import souther.compiler.types.BindingId;
 import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -192,24 +195,10 @@ final class HelperParams {
         } catch (CompileException _) {
             return null;   // a written type or a call that does not resolve; the check reports it
         }
-        Map<Integer, Type> found;
-        try {
-            // Settling reports nothing, so what typing the body would say is not pointed anywhere.
-            found = determine(h, open, env, body, symbols, declarations,
-                    ReachedValueLocations.NOT_HELD, reqSigs, new HashMap<>());
-        } catch (Unanswerable _) {
-            // A body resting on a name that denotes nothing gives no type, which is an answer this
-            // reading is allowed to have: settling reports nothing, and the name was reported where
-            // it was written. One helper, so the helpers beside it are still settled — the same
-            // granularity `PipelineSigs.signatures` keeps for one composition.
-            //
-            // Caught at the call rather than inside the reading, because the check reads this same
-            // body through `determine` and needs the signal to reach it. There, a parameter left
-            // open is a parameter to annotate, and a parameter this body never named
-            // because the name beside it denotes nothing is that one mistake seen from another
-            // angle, not a type the author has to supply.
-            return null;
-        }
+        // Settling reports nothing, so neither what typing the body would say nor what left a
+        // parameter open is pointed anywhere.
+        Map<Integer, Type> found = determine(h, open, env, body, symbols, declarations,
+                ReachedValueLocations.NOT_HELD, reqSigs, new HashMap<>());
         if (found.isEmpty()) {
             return null;
         }
@@ -259,19 +248,19 @@ final class HelperParams {
      * The type {@code body} gives each of {@code open}, by index. A parameter a later round settles
      * can settle an earlier one — {@code f(x, y)} where {@code y}'s type follows from {@code x}'s —
      * so the rounds run to a fixpoint. {@code env} is completed as they are found, and
-     * {@code openUses} collects, for each parameter still open, a use of it that named no type.
+     * {@code leftOpen} collects, for each parameter still open, what left it so.
      *
      * <p>What a body gets wrong is not decided here. A type the rest of the body disagrees with is
-     * reported by the standalone check that follows, at the position of the disagreement, so a
-     * mistake beside an open element is reported as the mistake it is rather than as a parameter
-     * nothing determined.
+     * reported by the standalone check that follows, at the position of the disagreement, and a
+     * mistake that keeps a parameter from being settled is handed back with that parameter, so it
+     * is reported as the mistake it is rather than as a parameter nothing determined.
      */
     static Map<Integer, Type> determine(Hir.FnDef h, List<Integer> open, Scope env,
                                         Hir.Expr body, Symbols symbols,
                                         DeclarationAccess declarations,
                                         ReachedValueLocations reachedLocations,
                                         Map<ValueName.Behavior, ReqSig> reqSigs,
-                                        Map<Integer, OpenUse> openUses) {
+                                        Map<Integer, LeftOpen> leftOpen) {
         BodyTyping typing = new BodyTyping(symbols, declarations, reachedLocations, reqSigs);
         Type answers = declaredReturn(h);
         Map<Integer, Type> found = new LinkedHashMap<>();
@@ -283,6 +272,10 @@ final class HelperParams {
                 value.add(idx);
             }
         }
+        // Every one of them is open to the first reading, whichever is read first.
+        typing.leavingOut(value.stream().map(idx -> h.params().get(idx).binder().id()).toList());
+        Map<Integer, OpenUse> openUses = new HashMap<>();
+        Map<BindingId, Unread> why = new HashMap<>();
         boolean progress = true;
         while (progress) {
             progress = false;
@@ -294,11 +287,19 @@ final class HelperParams {
                 Type t = typing.typeOf(param, body, env, answers, othersOf(h, idx, env));
                 if (t == null) {
                     openUses.put(idx, typing.openUse());
+                    why.put(param.id(), typing.why());
                 } else {
+                    why.remove(param.id());
                     env = env.with(param, t);
                     found.put(idx, t);
                     progress = true;
                 }
+            }
+        }
+        for (int idx : value) {
+            BindingId param = h.params().get(idx).binder().id();
+            if (!env.holds(param)) {
+                leftOpen.put(idx, new LeftOpen(openUses.get(idx), refused(param, why)));
             }
         }
         // What the readings settled about a variable may be settled while a later parameter is read,
@@ -339,6 +340,35 @@ final class HelperParams {
      */
     record OpenUse(Hir.Var use, boolean readAField) {}
 
+    /**
+     * What a parameter was left open by. {@code use} is null where the body was read past none, and
+     * {@code refused} is null where the body was read and says nothing of the parameter. Otherwise
+     * it is the mistake standing where the body would have said it, in this parameter's own reading
+     * or in that of one it takes its type from: what is wrong is that, and not that nothing was
+     * written on the parameter.
+     */
+    record LeftOpen(OpenUse use, RuntimeException refused) {}
+
+    /** The mistake that keeps {@code at} open, met reading it or a parameter it waits for. */
+    private static RuntimeException refused(BindingId at, Map<BindingId, Unread> why) {
+        Set<BindingId> asked = new LinkedHashSet<>(List.of(at));
+        Deque<BindingId> toAsk = new ArrayDeque<>(asked);
+        while (!toAsk.isEmpty()) {
+            Unread left = why.get(toAsk.remove());
+            if (left == null) {
+                continue;   // settled, or a binding the walk read in place of the parameter
+            }
+            if (left.refused() != null) {
+                return left.refused();
+            }
+            for (BindingId next : left.waitsFor()) {
+                if (asked.add(next)) {
+                    toAsk.add(next);
+                }
+            }
+        }
+        return null;
+    }
 
     /**
      * Whether {@code param} is applied in {@code e} — the shape only a function parameter has.
@@ -428,11 +458,20 @@ final class HelperParams {
          * parameter's, because they are read in one body. */
         private final Readings readings = new Readings();
         private OpenUse openUse;
+        private Unread why = Unread.NOTHING;
+        /** What kept the arguments of the call being read from saying what a function handed over
+         *  beside them takes. */
+        private Unread besides = Unread.NOTHING;
+        /** Each binding the walk met whose type it could not state whole, with what kept it from
+         *  doing so. One for the body, as {@link #freshening} is: a binding is one binding however
+         *  many readings pass it, and each writes what it found. */
+        private final Map<BindingId, Unread> leftOut;
 
         BodyTyping(Symbols symbols, DeclarationAccess declarations,
                    ReachedValueLocations reachedLocations,
                    Map<ValueName.Behavior, ReqSig> reqSigs) {
-            this(symbols, declarations, reachedLocations, reqSigs, new Freshening());
+            this(symbols, declarations, reachedLocations, reqSigs, new Freshening(),
+                    new HashMap<>());
         }
 
         /** The walk one step inside a closure reads the calls of the same body, so what those calls
@@ -442,8 +481,9 @@ final class HelperParams {
         BodyTyping(Symbols symbols, DeclarationAccess declarations,
                    ReachedValueLocations reachedLocations,
                    Map<ValueName.Behavior, ReqSig> reqSigs,
-                   Freshening freshening) {
+                   Freshening freshening, Map<BindingId, Unread> leftOut) {
             this.freshening = freshening;
+            this.leftOut = leftOut;
             this.symbols = symbols;
             this.declarations = declarations;
             this.sums = declarations.sums();
@@ -471,6 +511,9 @@ final class HelperParams {
             this.pinned = null;
             this.readings.forParameter();
             this.openUse = null;
+            this.why = Unread.NOTHING;
+            this.besides = Unread.NOTHING;
+            this.leftOut.put(target.id(), new Unread(null, Set.of(target.id())));
             // A recursive helper's call is left standing rather than expanded, so the neighbouring
             // expression a parameter takes its type from can be one — `x + count(t)` reads `count(t)`
             // to type `x`. Its signature is in `env`, and every inner scope is derived from that one
@@ -496,6 +539,22 @@ final class HelperParams {
         /** {@code t} with what the readings of this body have settled written through it. */
         Type asSettled(Type t) {
             return readings.asSettled(t);
+        }
+
+        /** {@code open} have no type yet, and what is read with one of them waits for it. */
+        void leavingOut(List<BindingId> open) {
+            open.forEach(each -> leftOut.put(each, new Unread(null, Set.of(each))));
+        }
+
+        /** A position that would have said what the parameter is holds {@code refusal}. */
+        private void refusedFor(RuntimeException refusal) {
+            why = why.and(new Unread(refusal, Set.of()));
+        }
+
+        /** What kept the positions that would have said what the parameter is from saying it, from
+         *  the last {@link #typeOf} that found none. */
+        Unread why() {
+            return why;
         }
 
         /** A use of the parameter that named no type, from the last {@link #typeOf} that found none. */
@@ -736,6 +795,7 @@ final class HelperParams {
                     return;
                 }
                 OpenUse use = openUse;
+                leftOut.put(li.binder().id(), new Unread(null, Set.of(target)));
                 visit(li.body(), env, li.binder().id(), expected);   // the binding stands for the parameter
                 openUse = use;                      // its uses are the binding's, not the parameter's
                 if (pinned != null) {
@@ -777,6 +837,7 @@ final class HelperParams {
                         return;
                     }
                     OpenUse use = openUse;
+                    leftOut.put(b.binder().id(), new Unread(null, Set.of(target)));
                     // the binding stands for the parameter, so it is what the body is read for — and
                     // it is left out of the scope, or its uses would be answered by its own type
                     visit(ex.body(), inForce(ex, demands, env, i), b.binder().id(), answers);
@@ -791,6 +852,21 @@ final class HelperParams {
                 }
             }
             visit(ex.body(), inForce(ex, demands, env, -1), target, answers);
+            if (pinned != null) {
+                return;
+            }
+            // An argument that could not be read would have said what the variables of its own
+            // declaration are, to every argument declared by the same ones.
+            for (int i = 0; i < demands.size(); i++) {
+                for (int j = 0; j < demands.size(); j++) {
+                    if (mentions(ex.bound().get(i).value(), target)
+                            && !mentions(ex.bound().get(j).value(), target)
+                            && shareAVariable(demands.get(i), demands.get(j))) {
+                        why = why.and(leftOut.getOrDefault(ex.bound().get(j).binder().id(),
+                                Unread.NOTHING));
+                    }
+                }
+            }
         }
 
         /**
@@ -882,18 +958,18 @@ final class HelperParams {
                             Scope env) {
             Type type = demanded;
             if (type == null || Type.mentions(type, x -> x instanceof Type.Open)) {
-                Type carried = carried(declared, value, env);
+                Neighbour is = read(value, env);
+                Type carried = is.type() == null ? null
+                        : Elaborator.carriedType(declared, is.type(), kinds, sums);
                 if (carried != null) {
                     type = carried;
                 }
+                // Told to whoever reads the binding: one nothing asks about costs the parameter
+                // nothing.
+                leftOut.put(binder.id(), is.type() == null ? is.why()
+                        : whyOpen(value, env, new boolean[1]));
             }
             return type == null ? env : env.with(binder, type);
-        }
-
-        /** The type a binding carries into its body, or null where this scope cannot type its value. */
-        private Type carried(Hir.RetType declared, Hir.Expr value, Scope env) {
-            Type is = typed(value, env);
-            return is == null ? null : Elaborator.carriedType(declared, is, kinds, sums);
         }
 
         /**
@@ -907,12 +983,30 @@ final class HelperParams {
             if (pinned != null) {
                 return;
             }
-            Type scrutinee = typed(m.scrutinee(), env);
+            Type scrutinee = read(m.scrutinee(), env).type();
             List<Reading> arms = new ArrayList<>();
+            boolean unread = false;
             for (Hir.Case c : m.cases()) {
-                inArm(c, scrutinee, env).ifPresent(scope -> arms.add(new Reading(c.body(), scope)));
+                Optional<Scope> scope = inArm(c, scrutinee, env);
+                scope.ifPresent(in -> arms.add(new Reading(c.body(), in)));
+                unread |= scope.isEmpty() && mentions(c.body(), target);
             }
             visitShared(arms, target, expected);
+            if (pinned == null && unread) {
+                why = why.and(read(withoutItsAnswers(m), env).why());
+            }
+        }
+
+        /** {@code m} with nothing answered in its arms, which is refused for what is wrong with its
+         *  subject or with what its arms select, and for nothing in what they answer. */
+        private static Hir.Match withoutItsAnswers(Hir.Match m) {
+            List<Hir.Case> cases = new ArrayList<>();
+            for (Hir.Case c : m.cases()) {
+                cases.add(new Hir.Case(c.caseTypes(), c.binding(),
+                        new Hir.Unreachable("", c.body().pos(), c.body().region()),
+                        c.unwrapAsserts(), c.pos()));
+            }
+            return new Hir.Match(m.scrutinee(), cases, m.origin(), m.pos(), m.region());
         }
 
         /**
@@ -948,17 +1042,33 @@ final class HelperParams {
          * parameter stays as open as it was.
          */
         private void visitArgs(Hir.Apply call, Scope env, BindingId target, Type expected) {
-            Type.FnOf sig = calleeSignature(call, env);
+            Type.FnOf sig = null;
+            try {
+                sig = calleeSignature(call, env);
+                if (call.answered() == null) {
+                    refusedFor(new Unanswerable(call.pos()));   // reported where the name is written
+                }
+            } catch (Unanswerable refusal) {
+                refusedFor(refusal);
+            }
+            Unread outside = besides;
+            besides = Unread.NOTHING;
             List<Type> params = sig == null || sig.params().size() != call.args().size()
                     ? null : solved(call, sig, env, target, expected);
+            if (sig != null && params == null) {
+                refusedFor(AnotherNumberOfArguments.ofWhatIsDeclared(call, sig.params().size()));
+            }
+            Unread here = besides;
             for (int i = 0; i < call.args().size(); i++) {
                 // a closure argument is asked for the declared parameter type like any other, and
                 // reading a closure against what it was handed is what that asking means
+                besides = here;
                 visit(call.args().get(i), env, target, params == null ? null : params.get(i));
                 if (pinned != null) {
-                    return;
+                    break;
                 }
             }
+            besides = outside;
             visit(call.function(), env, target, null);
         }
 
@@ -983,10 +1093,12 @@ final class HelperParams {
             // and `v` is the element, so it settles what `xs` holds.
             Scope inner = walking(env, lambda, known);
             for (int i = 0; i < lambda.params().size(); i++) {
-                Type t = new BodyTyping(symbols, declarations, ctx.reachedLocations(), reqSigs,
-                                freshening)
-                        .typeOf(lambda.params().get(i), lambda.body(), inner, known.result());
-                if (t != null) {
+                BodyTyping within = new BodyTyping(symbols, declarations, ctx.reachedLocations(),
+                        reqSigs, freshening, leftOut);
+                Type t = within.typeOf(lambda.params().get(i), lambda.body(), inner, known.result());
+                if (t == null) {
+                    besides = besides.and(within.why);
+                } else {
                     // only a position the closure's body settled
                     taking.add(taking(step.params().get(i)));
                     takes.add(taking(t));
@@ -1013,6 +1125,8 @@ final class HelperParams {
                 Type t = step.params().get(i);
                 if (settles(t)) {
                     walked = walked.with(lambda.params().get(i), t);
+                } else {
+                    leftOut.put(lambda.params().get(i).id(), besides);
                 }
             }
             return walked;
@@ -1053,11 +1167,17 @@ final class HelperParams {
                     Hir.Expr arg = call.args().get(i);
                     // a closure waits for the stage below; and an argument holding the parameter is
                     // the one being typed, and typing it is the question being worked out
-                    Type is = params.get(i) instanceof Type.FnOf || mentions(arg, target)
-                            ? null : typed(arg, env);
-                    if (is != null) {
+                    if (params.get(i) instanceof Type.FnOf || mentions(arg, target)) {
+                        continue;
+                    }
+                    Neighbour is = read(arg, env);
+                    besides = besides.and(is.type() == null ? is.why()
+                            : whyOpen(arg, env, new boolean[1]));
+                    if (is.type() != null) {
                         values.add(params.get(i));
-                        stated.add(is);
+                        stated.add(is.type());
+                    } else if (saysOfTheParameter(params.get(i), call, params, target)) {
+                        why = why.and(is.why());
                     }
                 }
                 List<Fit> fits = applied.decide(values, stated);
@@ -1091,14 +1211,34 @@ final class HelperParams {
             return params.stream().map(param -> applied.leaving(param, decided)).toList();
         }
 
+        /** Whether what an argument declared {@code declared} is would say something of an argument
+         *  of {@code call} that holds {@code target}. */
+        private static boolean saysOfTheParameter(Type declared, Hir.Apply call, List<Type> params,
+                                                  BindingId target) {
+            for (int i = 0; i < params.size(); i++) {
+                if (mentions(call.args().get(i), target) && shareAVariable(declared, params.get(i))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         /** Each field of a construction, asked for the type that field holds. */
         private void visitInits(Hir.NewData nd, Scope env, BindingId target) {
             Hir.Data data = nd.typeName() instanceof Hir.Name.Denoting names
                     && symbols.declaredNode(names.type()) instanceof Hir.Data d
                     ? d : null;
             for (Hir.FieldInit init : nd.inits()) {
-                visit(init.value(), env, target,
-                        data == null ? null : TypeOps.fieldType(data, init.name(), symbols));
+                Type field = data == null ? null
+                        : TypeOps.fieldType(data, init.name(), symbols);
+                if (field == null && mentions(init.value(), target)) {
+                    if (data != null) {
+                        refusedFor(DataChecker.notAFieldOf(init, nd.typeName().written()));
+                    } else if (!(nd.typeName() instanceof Hir.Name.Denoting)) {
+                        refusedFor(new Unanswerable(nd.pos()));   // reported where it is written
+                    }
+                }
+                visit(init.value(), env, target, field);
                 if (pinned != null) {
                     return;
                 }
@@ -1244,11 +1384,83 @@ final class HelperParams {
 
         /** The type of a neighbouring expression, or null where this scope cannot type it. */
         private Type typed(Hir.Expr e, Scope env) {
+            Neighbour read = read(e, env);
+            why = why.and(read.why());
+            return read.type();
+        }
+
+        /** What a neighbouring expression came to: its type, or null and what kept it from having
+         *  one. Whether that is what leaves the parameter open is the reader's to say. */
+        private record Neighbour(Type type, Unread why) {}
+
+        private Neighbour read(Hir.Expr e, Scope env) {
             try {
-                return Elaborator.typeOf(e, env, ctx);
-            } catch (CompileException _) {
-                return null;
+                return new Neighbour(Elaborator.typeOf(e, env, ctx), Unread.NOTHING);
+            } catch (CompileException | Unanswerable refusal) {
+                return new Neighbour(null, whyNot(e, env, refusal));
             }
+        }
+
+        /**
+         * What kept {@code e} from being typed in {@code env}, refused there with {@code refusal}.
+         *
+         * <p>The refusal is a mistake of the body only where everything {@code e} is read with is
+         * known. Where it names a binding this walk left out of the scope, or one held at a type
+         * that is not stated whole, the refusal may be of the reading and not of the body, and what
+         * kept that binding is what kept this. A function is not read on its own anywhere, so a
+         * refusal of one says nothing either.
+         */
+        private Unread whyNot(Hir.Expr e, Scope env, RuntimeException refusal) {
+            boolean[] known = {!Elaborator.producesFunction(e)};
+            Unread left = whyOpen(e, env, known);
+            return known[0] ? new Unread(refusal, Set.of()) : left;
+        }
+
+        /** What kept the bindings {@code e} names from being known, {@code known} being made false
+         *  where one of them is not. */
+        private Unread whyOpen(Hir.Expr e, Scope env, boolean[] known) {
+            Unread left = Unread.NOTHING;
+            if (e instanceof Hir.Var.Denoting v && v.denotes() instanceof ValueName.Local local) {
+                Type held = env.typeOf(local.id());
+                boolean open = held == null ? leftOut.containsKey(local.id())
+                        : Type.mentions(held, x -> x instanceof Type.Open);
+                if (open) {
+                    known[0] = false;
+                    left = leftOut.getOrDefault(local.id(), Unread.NOTHING);
+                }
+            }
+            Unread[] all = {left};
+            TypeChecker.forEachChild(e, c -> all[0] = all[0].and(whyOpen(c, env, known)));
+            return all[0];
+        }
+
+        /** Whether {@code a} and {@code b} leave one variable open between them, so that what
+         *  settles it in either says it of the other. */
+        private static boolean shareAVariable(Type a, Type b) {
+            return a != null && b != null && Type.mentions(a,
+                    x -> x instanceof Type.Open && Type.mentions(b, x::equals));
+        }
+    }
+
+    /**
+     * Why a reading came to no type: a mistake it met, reported or to be, and the parameters it
+     * needed that have no type themselves. Neither where the body simply says nothing.
+     */
+    private record Unread(RuntimeException refused, Set<BindingId> waitsFor) {
+
+        static final Unread NOTHING = new Unread(null, Set.of());
+
+        Unread and(Unread other) {
+            if (other == NOTHING || other == this) {
+                return this;
+            }
+            if (this == NOTHING) {
+                return other;
+            }
+            Set<BindingId> both = new HashSet<>(waitsFor);
+            both.addAll(other.waitsFor);
+            return new Unread(refused != null ? refused : other.refused,
+                    Collections.unmodifiableSet(both));
         }
     }
 }
