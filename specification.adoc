@@ -5443,6 +5443,8 @@ Reflection, Unsafe, and bytecode manipulation are out of scope for guarantees.
 
 An invariant violation inside the domain (<<algebraic-types>>, <<violation-destination>>) appears in generated code as throwing `+souther.runtime.ConstraintViolation+`. It carries the broken data name and the invariant's location.
 
+An `+ensures+` an answer did not keep, an operation given a zero divisor, an answer with no place in its type, bounds that name nothing, and a value a host handed over that is no value of its type (<<a-value-java-hands-over-is-let-in-as-its-type>>) arrive as the same class. Which of them it was is `+ConstraintViolation.reason()+`, a `+souther.runtime.ViolationReason+`; the message is for a person to read and is not stated here.
+
 Souther code cannot catch this. There is no catching syntax, so it cannot control business flow (<<out-of-scope>>). The boundary Java can catch it, but handles it as distinct from a business failure. A business failure arrives as an output case (<<unmarked-sum>>) and maps to 400; an abort is a model bug and maps to 500.
 
 A decode violation is not this; it returns as a Raoh `+Result+` failure (<<decoder-error>>).

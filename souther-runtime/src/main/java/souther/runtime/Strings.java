@@ -77,9 +77,14 @@ public final class Strings {
 
     private static void holds(long codePoints, String what, long longest) {
         if (codePoints > longest) {
-            throw new ConstraintViolation(
+            throw noPlace(
                     what + " is " + codePoints + " code points, longer than a String holds");
         }
+    }
+
+    /** What an operation ends with where its text is one no {@code String} holds. */
+    private static ConstraintViolation noPlace(String said) {
+        return new ConstraintViolation(ViolationReason.REQUIRED_FORM_HAS_NO_PLACE, said);
     }
 
     /** {@link #holds} of {@code copies} copies of a text {@code codePoints} long, asked by division
@@ -87,7 +92,7 @@ public final class Strings {
      *  counts. */
     private static void holdsCopies(long copies, long codePoints, String what, long longest) {
         if (copies > longest / codePoints) {
-            throw new ConstraintViolation(what + ", " + copies + " copies of " + codePoints
+            throw noPlace(what + ", " + copies + " copies of " + codePoints
                     + " code points, is longer than a String holds");
         }
     }
@@ -102,7 +107,7 @@ public final class Strings {
     private static String canonical(String joined, String what, long longest, WorkCheckpoint checkpoint) {
         String canonical = TextRules.nfcWithin(joined, longest, checkpoint);
         if (canonical == null) {
-            throw new ConstraintViolation(what + " is longer than a String holds once canonicalized");
+            throw noPlace(what + " is longer than a String holds once canonicalized");
         }
         return canonical;
     }
@@ -161,10 +166,10 @@ public final class Strings {
     public static String admit(String text, WorkCheckpoint checkpoint) {
         return switch (admission(text, checkpoint)) {
             case TextAdmission.Admitted a -> a.text();
-            case TextAdmission.NotText n -> throw new ConstraintViolation(
+            case TextAdmission.NotText n -> throw Admissions.notAdmitted(
                     "text crossing into the domain holds half of a surrogate pair at UTF-16 index "
                             + n.at() + ", which is not a character");
-            case TextAdmission.NoPlace _ -> throw new ConstraintViolation(
+            case TextAdmission.NoPlace _ -> throw Admissions.notAdmitted(
                     "text crossing into the domain is longer than a String holds once canonicalized");
         };
     }
@@ -215,7 +220,8 @@ public final class Strings {
      *  reported the same way wherever it was written. */
     private static int offsetOf(String s, long index, String what, WorkCheckpoint checkpoint) {
         if (index < 0 || index > length(s, checkpoint)) {
-            throw new ConstraintViolation(what + " out of range: " + index);
+            throw new ConstraintViolation(ViolationReason.INVALID_BOUNDS,
+                    what + " out of range: " + index);
         }
         if (checkpoint == WorkCheckpoint.NONE) {
             return s.offsetByCodePoints(0, (int) index);
@@ -239,7 +245,7 @@ public final class Strings {
         int from = offsetOf(s, fromInclusive, "String.slice fromInclusive", checkpoint);
         int to = offsetOf(s, toExclusive, "String.slice toExclusive", checkpoint);
         if (to < from) {
-            throw new ConstraintViolation(
+            throw new ConstraintViolation(ViolationReason.INVALID_BOUNDS,
                     "String.slice toExclusive " + toExclusive + " is before fromInclusive "
                             + fromInclusive);
         }
@@ -842,7 +848,7 @@ public final class Strings {
      *  as. */
     private static String mapped(@Nullable String mapped, String what) {
         if (mapped == null) {
-            throw new ConstraintViolation(what + " maps to more code points than a String holds");
+            throw noPlace(what + " maps to more code points than a String holds");
         }
         return mapped;
     }

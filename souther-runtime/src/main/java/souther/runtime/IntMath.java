@@ -17,7 +17,7 @@ public final class IntMath {
         try {
             return Math.addExact(a, b);
         } catch (ArithmeticException _) {
-            throw new ConstraintViolation("Int overflow: " + a + " + " + b);
+            throw overflow(a + " + " + b);
         }
     }
 
@@ -25,7 +25,7 @@ public final class IntMath {
         try {
             return Math.subtractExact(a, b);
         } catch (ArithmeticException _) {
-            throw new ConstraintViolation("Int overflow: " + a + " - " + b);
+            throw overflow(a + " - " + b);
         }
     }
 
@@ -33,7 +33,7 @@ public final class IntMath {
         try {
             return Math.multiplyExact(a, b);
         } catch (ArithmeticException _) {
-            throw new ConstraintViolation("Int overflow: " + a + " * " + b);
+            throw overflow(a + " * " + b);
         }
     }
 
@@ -43,7 +43,7 @@ public final class IntMath {
         try {
             return Math.negateExact(value);
         } catch (ArithmeticException _) {
-            throw new ConstraintViolation("Int overflow: -(" + value + ")");
+            throw overflow("-(" + value + ")");
         }
     }
 
@@ -58,13 +58,20 @@ public final class IntMath {
      */
     public static long divideExact(long a, long b) {
         if (b == 0) {
-            throw new ConstraintViolation("division by zero: " + a + " / 0");
+            throw new ConstraintViolation(ViolationReason.DIVISION_BY_ZERO,
+                    "division by zero: " + a + " / 0");
         }
         try {
             return Math.divideExact(a, b);
         } catch (ArithmeticException _) {
-            throw new ConstraintViolation("Int overflow: " + a + " / " + b);
+            throw overflow(a + " / " + b);
         }
+    }
+
+    /** What an operation asked for as {@code what} ends with where no {@code Int} is its answer. */
+    static ConstraintViolation overflow(String what) {
+        return new ConstraintViolation(ViolationReason.REQUIRED_FORM_HAS_NO_PLACE,
+                "Int overflow: " + what);
     }
 
     /** {@code Int.compare(a, b)}: -1, 0, or 1. The function form of the comparison operators. */
@@ -85,7 +92,8 @@ public final class IntMath {
      */
     public static long floorMod(long dividend, long divisor) {
         if (divisor == 0) {
-            throw new ConstraintViolation("modulo by zero: floorMod(" + dividend + ", 0)");
+            throw new ConstraintViolation(ViolationReason.DIVISION_BY_ZERO,
+                    "modulo by zero: floorMod(" + dividend + ", 0)");
         }
         return Math.floorMod(dividend, divisor);
     }

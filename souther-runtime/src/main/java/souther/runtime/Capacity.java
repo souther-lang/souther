@@ -30,7 +30,7 @@ public final class Capacity {
     /** Aborts where a {@code container} already {@code size} long is asked to hold one more. */
     static void oneMore(int size, String container) {
         if (size >= MOST_ELEMENTS) {
-            throw new ConstraintViolation(
+            throw new ConstraintViolation(ViolationReason.REQUIRED_FORM_HAS_NO_PLACE,
                     "a " + container + " holds at most " + MOST_ELEMENTS + " elements");
         }
     }
@@ -43,7 +43,8 @@ public final class Capacity {
     static void span(long from, long to) {
         long width = to - from + 1;
         if (width <= 0 || width > MOST_ELEMENTS) {
-            throw new ConstraintViolation("List.rangeInclusive is out of range: " + from + " to " + to);
+            throw new ConstraintViolation(ViolationReason.REQUIRED_FORM_HAS_NO_PLACE,
+                    "List.rangeInclusive is out of range: " + from + " to " + to);
         }
     }
 }

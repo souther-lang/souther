@@ -236,7 +236,7 @@ public final class Lists {
             return acc;
         }
         if (wide.bitLength() >= Long.SIZE) {
-            throw new ConstraintViolation("Int overflow: the sum of a list is " + wide);
+            throw IntMath.overflow("the sum of a list is " + wide);
         }
         return wide.longValueExact();
     }
@@ -290,8 +290,7 @@ public final class Lists {
         }
         if (pastAnyInt || wide.bitLength() >= Long.SIZE) {
             // Said of the list and not of the factor it was passed at, which is the order's.
-            throw new ConstraintViolation("Int overflow: the product of a list is past what an Int"
-                    + " holds");
+            throw IntMath.overflow("the product of a list is past what an Int holds");
         }
         return wide.longValueExact();
     }

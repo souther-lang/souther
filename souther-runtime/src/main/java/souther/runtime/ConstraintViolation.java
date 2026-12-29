@@ -22,8 +22,11 @@ import org.jspecify.annotations.Nullable;
 public final class ConstraintViolation extends RuntimeException {
     private static final long serialVersionUID = 1L;
 
+    /** Why the run ended. */
+    private final ViolationReason reason;
+
     /** What broke, where it is a declared constraint; none for the other ends this class stands
-     *  for, which have a message and no constraint (a division by zero, a number past its range). */
+     *  for, which have a reason and no constraint (a division by zero, a number past its range). */
     private final transient @Nullable ConstraintFailure failure;
 
     /** Where the step that ended the run is written, where the generated code said; none
@@ -34,16 +37,29 @@ public final class ConstraintViolation extends RuntimeException {
      *  say. A step that had none still ended it, and no step around it did. */
     private final boolean placed;
 
-    public ConstraintViolation(String message) {
-        this(message, null, null, false);
+    /** An end that is no broken constraint: a broken one leaves by {@link #notHeld}, which reads
+     *  its reason off what broke. */
+    ConstraintViolation(ViolationReason reason, String message) {
+        this(reason, message, null, null, false);
     }
 
-    private ConstraintViolation(String message, @Nullable ConstraintFailure failure,
-                                @Nullable Site site, boolean placed) {
+    private ConstraintViolation(ConstraintFailure broken, @Nullable Site site) {
+        this(ViolationReason.of(broken), broken.toString(), broken, site, false);
+    }
+
+    private ConstraintViolation(ViolationReason reason, String message,
+                                @Nullable ConstraintFailure failure, @Nullable Site site,
+                                boolean placed) {
         super(message);
+        this.reason = reason;
         this.failure = failure;
         this.site = site;
         this.placed = placed;
+    }
+
+    /** Why the run ended, as the code that ended it said. */
+    public ViolationReason reason() {
+        return reason;
     }
 
     /**
@@ -78,8 +94,8 @@ public final class ConstraintViolation extends RuntimeException {
         if (placed || failure != null) {
             return this;
         }
-        ConstraintViolation said = new ConstraintViolation(String.valueOf(getMessage()), null,
-                (module != null && line > 0) ? new Site(module, line, column) : null, true);
+        ConstraintViolation said = new ConstraintViolation(reason, String.valueOf(getMessage()),
+                null, (module != null && line > 0) ? new Site(module, line, column) : null, true);
         said.setStackTrace(getStackTrace());
         return said;
     }
@@ -87,9 +103,8 @@ public final class ConstraintViolation extends RuntimeException {
     /**
      * The constraint that was broken, or none where this ends a run for some other reason.
      *
-     * <p>The carrier is one class for every end that is a constraint of the language's, so the class
-     * says that a run ended and not why. A caller that has to tell a broken invariant from a
-     * division by zero asks here, and is not left to read the message.
+     * <p>Which declaration was not kept, and so more than {@link #reason} says; a caller that asks
+     * only why the run ended asks that.
      */
     public @Nullable ConstraintFailure failure() {
         return failure;
@@ -103,7 +118,7 @@ public final class ConstraintViolation extends RuntimeException {
      * third origin is written, an overload it forgot would be an origin that aborts some other way.
      */
     public static ConstraintViolation notHeld(ConstraintFailure failure) {
-        return new ConstraintViolation(failure.toString(), failure, null, false);
+        return new ConstraintViolation(failure, null);
     }
 
     /**
@@ -139,11 +154,10 @@ public final class ConstraintViolation extends RuntimeException {
         }
         Object failed = ((Result.Err<?, ?>) r).error();
         if (failed instanceof ConstraintFailure broken) {
-            throw new ConstraintViolation(broken.toString(), broken, site, false);
+            throw new ConstraintViolation(broken, site);
         }
-        // Nothing generated reaches here: the only results handed over are `__construct`'s. Said
-        // rather than cast, because a cast would report a caller this was not written for as a
-        // failure of the constraint it was asking about.
-        throw new ConstraintViolation(String.valueOf(failed));
+        // Nothing generated reaches here: the only results handed over are `__construct`'s. It is
+        // the caller that is wrong and no run that ended, so it is not a violation.
+        throw new IllegalArgumentException("not what a construction fails with: " + failed);
     }
 }

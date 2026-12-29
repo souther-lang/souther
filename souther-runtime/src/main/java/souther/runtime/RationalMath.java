@@ -46,7 +46,8 @@ public final class RationalMath {
      */
     public static Rational divide(Rational a, Rational b) {
         if (b.isZero()) {
-            throw new ConstraintViolation("division by zero: " + a + " / 0");
+            throw new ConstraintViolation(ViolationReason.DIVISION_BY_ZERO,
+                    "division by zero: " + a + " / 0");
         }
         return a.dividedBy(b);
     }
@@ -59,7 +60,8 @@ public final class RationalMath {
      *  exact arithmetic without naming it. */
     public static Rational divideWholeNumbers(long dividend, long divisor) {
         if (divisor == 0) {
-            throw new ConstraintViolation("division by zero: " + dividend + " / 0");
+            throw new ConstraintViolation(ViolationReason.DIVISION_BY_ZERO,
+                    "division by zero: " + dividend + " / 0");
         }
         return Rational.of(dividend).dividedBy(Rational.of(divisor));
     }

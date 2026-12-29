@@ -48,10 +48,15 @@ public final class Admissions {
     public static Object carrier(Class<?> carrier, @Nullable Object value) {
         Object held = present(carrier, value);
         if (held.getClass() != carrier && !(carrier.isSealed() && carrier.isInstance(held))) {
-            throw new ConstraintViolation("a " + held.getClass().getName()
+            throw notAdmitted("a " + held.getClass().getName()
                     + " crossed into the domain where a " + carrier.getName() + " was owed");
         }
         return held;
+    }
+
+    /** What a crossing ends with where what a host handed over is no value of the type owed. */
+    static ConstraintViolation notAdmitted(String said) {
+        return new ConstraintViolation(ViolationReason.NOT_ADMITTED, said);
     }
 
     /** {@code value} where it is any {@code kind} at all, for a part that rebuilds what it is
@@ -59,7 +64,7 @@ public final class Admissions {
     private static Object rebuiltFrom(Class<?> kind, @Nullable Object value) {
         Object held = present(kind, value);
         if (!kind.isInstance(held)) {
-            throw new ConstraintViolation("a " + held.getClass().getName()
+            throw notAdmitted("a " + held.getClass().getName()
                     + " crossed into the domain where a " + kind.getName() + " was owed");
         }
         return held;
@@ -67,7 +72,7 @@ public final class Admissions {
 
     private static Object present(Class<?> owed, @Nullable Object value) {
         if (value == null) {
-            throw new ConstraintViolation("a null crossed into the domain where a "
+            throw notAdmitted("a null crossed into the domain where a "
                     + owed.getName() + " was owed");
         }
         return value;
@@ -78,7 +83,7 @@ public final class Admissions {
     public static Object toTheSecond(Class<?> carrier, @Nullable Object value) {
         Object held = carrier(carrier, value);
         if (!Temporals.toTheSecond(held)) {
-            throw new ConstraintViolation("a " + carrier.getName() + " crossed into the domain"
+            throw notAdmitted("a " + carrier.getName() + " crossed into the domain"
                     + " holding a fraction of a second, which it does not hold: " + held);
         }
         return held;
@@ -151,7 +156,7 @@ public final class Admissions {
             checkpoint.pass();
             Object admitted = key.apply(entry.getKey());
             if (!out.add(admitted, value.apply(entry.getValue()))) {
-                throw new ConstraintViolation("two keys of a map crossing into the domain are one"
+                throw notAdmitted("two keys of a map crossing into the domain are one"
                         + " key: " + admitted);
             }
         }
@@ -170,7 +175,7 @@ public final class Admissions {
     public static Object either(Class<?> member, Function<Object, Object> admitted,
                                 Function<Object, Object> otherwise, @Nullable Object value) {
         if (value == null) {
-            throw new ConstraintViolation("a null crossed into the domain where a member of a union"
+            throw notAdmitted("a null crossed into the domain where a member of a union"
                     + " was owed");
         }
         return member.isInstance(value) ? admitted.apply(value) : otherwise.apply(value);

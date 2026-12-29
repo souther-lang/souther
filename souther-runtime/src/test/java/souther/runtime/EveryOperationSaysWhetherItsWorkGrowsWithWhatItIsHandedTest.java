@@ -126,6 +126,9 @@ class EveryOperationSaysWhetherItsWorkGrowsWithWhatItIsHandedTest {
         FIXED.put("InvariantFailure.of(String, String, String, String, String, int)", abort);
         FIXED.put("InvariantFailure.unnamed(String, String, String, String, int)", abort);
         FIXED.put("UnreachableReached.reached(String, String, int, int)", abort);
+        String reasons = "the reasons an abort is thrown for, as many as are written";
+        FIXED.put("ViolationReason.valueOf(String)", reasons);
+        FIXED.put("ViolationReason.values()", reasons);
         FIXED.put("Contract.require(Class, String, String, String, String[])",
                 "the version of each library class a generated class names, a list its compiler"
                         + " wrote, read once for each artifact they were loaded from and compared"

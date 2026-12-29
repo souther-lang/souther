@@ -5,6 +5,7 @@ import souther.compiler.abort.AbortKind;
 import souther.compiler.core.Kernel;
 import souther.compiler.core.KernelContracts;
 import souther.compiler.types.Type;
+import souther.runtime.Admissions;
 import souther.runtime.ConstraintFailure;
 import souther.runtime.ConstraintViolation;
 import souther.runtime.DecimalMath;
@@ -26,17 +27,20 @@ import org.junit.jupiter.api.function.Executable;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * {@link JvmAbortMapping} is exhaustive, and {@code souther-runtime} actually raises the class it
- * names — for a kernel's own {@link AbortKind}s and not only for the reason {@code Int} overflow
- * happens to share with the rest, so an operation whose runtime forgot one kind still fails here
- * even though the kind itself has a JVM representation.
+ * names, saying the very {@link AbortKind} the kernel's contract does — so an operation whose
+ * runtime ends for one kind and says another fails here, though the two are one class.
  */
 class JvmAbortMappingTest {
 
@@ -238,8 +242,8 @@ class JvmAbortMappingTest {
 
     @Test
     void unreachableAbortsAsTheClassJvmAbortMappingNames() {
-        assertThrows(JvmAbortMapping.representationOf(AbortKind.UNREACHABLE_REACHED),
-                () -> UnreachableReached.reached("never", "m", 1, 1));
+        assertAborts(AbortKind.UNREACHABLE_REACHED,
+                () ->UnreachableReached.reached("never", "m", 1, 1));
     }
 
     /**
@@ -255,8 +259,8 @@ class JvmAbortMappingTest {
         InvariantFailure failure = InvariantFailure.unnamed("demo", "Positive", "demo", "Positive",
                 0);
 
-        assertThrows(JvmAbortMapping.representationOf(AbortKind.INVARIANT_NOT_HELD),
-                () -> { throw ConstraintViolation.notHeld(failure); });
+        assertAborts(AbortKind.INVARIANT_NOT_HELD,
+                () ->{ throw ConstraintViolation.notHeld(failure); });
     }
 
     /**
@@ -269,13 +273,13 @@ class JvmAbortMappingTest {
     void ensuresNotHeldAbortsAsTheClassJvmAbortMappingNames() {
         EnsuresFailure failure = new EnsuresFailure("demo", "halve", null, null, null);
 
-        assertThrows(JvmAbortMapping.representationOf(AbortKind.ENSURES_NOT_HELD),
-                () -> { throw ConstraintViolation.notHeld(failure); });
+        assertAborts(AbortKind.ENSURES_NOT_HELD,
+                () ->{ throw ConstraintViolation.notHeld(failure); });
     }
 
     /**
-     * Calls {@code raises}, checks it aborts with the class {@link JvmAbortMapping} names for
-     * {@code kind}, and checks {@code kernel}'s own {@link KernelContracts} answer actually names
+     * Calls {@code raises}, checks it aborts for {@code kind} as {@link JvmAbortMapping} reads what
+     * it threw, and checks {@code kernel}'s own {@link KernelContracts} answer actually names
      * {@code kind} — so a kernel whose contract forgot the reason this call demonstrates fails here
      * rather than only in the runtime.
      */
@@ -283,16 +287,45 @@ class JvmAbortMappingTest {
         assertTrue(KERNELS.contractOf(kernel).aborts().contains(kind),
                 () -> kernel + "'s contract does not name " + kind
                         + ", which souther-runtime demonstrably raises");
-        Class<? extends RuntimeException> expected = JvmAbortMapping.representationOf(kind);
-        RuntimeException thrown = assertThrows(expected, raises,
-                () -> kernel + " was expected to abort with " + kind + " (" + expected + ")");
-        // ConstraintViolation carries several AbortKind at the JVM, so its own type says nothing
-        // about which one; UnreachableReached is exclusive to UNREACHABLE_REACHED, so it is.
-        if (expected == UnreachableReached.class) {
-            assertTrue(thrown instanceof UnreachableReached);
-        } else {
-            assertTrue(thrown instanceof ConstraintViolation);
+        assertAborts(kind, raises);
+    }
+
+    /** Calls {@code raises}, and checks it throws the class {@code kind} is represented by and that
+     *  what it threw says it is that kind and no other. */
+    private static void assertAborts(AbortKind kind, Executable raises) {
+        RuntimeException thrown = assertThrows(JvmAbortMapping.representationOf(kind), raises,
+                () -> "was expected to abort with " + kind);
+        assertEquals(Optional.of(kind), JvmAbortMapping.kindOf(thrown));
+    }
+
+    /** A value a host handed over that is no value of its type ended no run of the language's. */
+    @Test
+    void aValueRefusedAtACrossingIsNoAbortKind() {
+        for (Executable refused : List.<Executable>of(
+                () -> Admissions.carrier(Long.class, null),
+                () -> Admissions.carrier(Long.class, "text"),
+                () -> Admissions.list(each -> each, "text"),
+                () -> Admissions.toTheSecond(LocalTime.class, LocalTime.of(1, 2, 3, 4)),
+                () -> Admissions.map(_ -> "one key", each -> each, Map.of("a", 1L, "b", 2L)),
+                () -> Admissions.either(String.class, each -> each, each -> each, null),
+                () -> Strings.admit("\ud800"))) {
+            assertEquals(Optional.empty(), JvmAbortMapping.kindOf(
+                    assertThrows(ConstraintViolation.class, refused)));
         }
+    }
+
+    /** The two operators that divide exactly, which no kernel is. */
+    @Test
+    void anExactDivisionAbortsOnAZeroDivisor() {
+        assertAborts(AbortKind.DIVISION_BY_ZERO, () -> RationalMath.divideWholeNumbers(1, 0));
+        assertAborts(AbortKind.DIVISION_BY_ZERO,
+                () -> RationalMath.divide(Rational.of(1), Rational.of(0)));
+    }
+
+    @Test
+    void whatIsNoAbortIsNoKind() {
+        assertEquals(Optional.empty(), JvmAbortMapping.kindOf(new OutOfRoom("a number")));
+        assertEquals(Optional.empty(), JvmAbortMapping.kindOf(new IllegalStateException("x")));
     }
 
     /**

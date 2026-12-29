@@ -7,6 +7,7 @@ import souther.compiler.examples.Deadline;
 import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.observe.Shortage;
 import souther.runtime.ConstraintViolation;
+import souther.runtime.InvariantFailure;
 import souther.runtime.OutOfRoom;
 import souther.runtime.UnreachableReached;
 
@@ -25,7 +26,8 @@ class GeneratedCodeEndingTest {
 
     @Test
     void whatAProgramCanEndWithIsNotADefect() {
-        for (Throwable each : List.of(new ConstraintViolation("a rule"),
+        for (Throwable each : List.of(ConstraintViolation.notHeld(
+                        InvariantFailure.unnamed("demo", "Positive", "demo", "Positive", 0)),
                 new UnreachableReached("a point", null, 0, 0), new OutOfRoom("a number"),
                 new StackOverflowError(), new OutOfMemoryError(),
                 new NoClassDefFoundError("souther/runtime/Sets"))) {
