@@ -28,6 +28,8 @@ final class PartsOfABody {
 
     private final OneTypeForABinding functions;
     private final WrittenOver writtenOver;
+    /** Whether the parts of what is read are held at all. */
+    private boolean recorded;
     /** The body, or null until it is read. */
     private PartOfABody body;
     /** The part being read, or null outside the body. */
@@ -49,8 +51,9 @@ final class PartsOfABody {
         this.writtenOver = writtenOver;
     }
 
-    /** Begins a reading of the whole body. */
-    void clear() {
+    /** Begins a reading of the whole body, whose parts are held where that is {@code recorded}. */
+    void begins(boolean recorded) {
+        this.recorded = recorded;
         body = null;
         within = null;
         tail = null;
@@ -144,7 +147,8 @@ final class PartsOfABody {
     }
 
     private boolean readsParts(Scope env) {
-        return !whole && env.decisions() == null && functions.readsTheWholeForItsUses();
+        return recorded && !whole && env.decisions() == null
+                && functions.readsTheWholeForItsUses();
     }
 
     private Place opens(Hir.Expr at, boolean binding, Scope env, Type expected,

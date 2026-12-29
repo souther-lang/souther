@@ -58,6 +58,11 @@ final class ApplicationsRead {
         this.functions = functions;
     }
 
+    /** One that holds no reading, which this is where none was held. */
+    ApplicationsRead anew() {
+        return readings.isEmpty() ? this : new ApplicationsRead(functions);
+    }
+
     /** Says the application being read asks of the function {@code function} binds, before it is
      *  answered. */
     void asks(BindingId function) {

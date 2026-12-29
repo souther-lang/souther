@@ -120,6 +120,8 @@ final class OneTypeForABinding {
     /** The parameters that took more by the end of the last reading, where that is all there was to
      *  weigh, or none where the name of a sum is in question then or some parameter ever lost one. */
     private Set<Parameter> tookMore = Set.of();
+    /** Whether the body was read again already for what its functions take. */
+    private boolean settlesInTurn;
     /** What the rounds that read the body in parts settle, or null outside them. */
     private SettledInRounds settledInRounds;
 
@@ -294,15 +296,15 @@ final class OneTypeForABinding {
         cameTo.clear();
         cameToBe.clear();
         unsaid.clear();
-        parts.clear();
+        parts.begins(settlesInTurn && !goingOn);
         forgetsApplications();
     }
 
     /** Has every application read anew where it is come to again. */
     void forgetsApplications() {
-        applications = new ApplicationsRead(this);
-        applicationsAlone = new ApplicationsRead(this);
-        applicationsBesideSettled = new ApplicationsRead(this);
+        applications = applications.anew();
+        applicationsAlone = applicationsAlone.anew();
+        applicationsBesideSettled = applicationsBesideSettled.anew();
     }
 
     /**
@@ -945,8 +947,14 @@ final class OneTypeForABinding {
     }
 
     /** Settles further what the functions take by reading again the parts of the body that rest on
-     *  one that took more by the end of this reading, where that is all there is to weigh. */
+     *  one that took more by the end of this reading, where that is all there is to weigh. Most
+     *  bodies take no more after one reading, and holding the parts of those would be for nothing:
+     *  they are held from the second reading that something took more by. */
     void settleByParts() {
+        if (!settlesInTurn) {
+            settlesInTurn = true;
+            return;
+        }
         if (tookMore.isEmpty()) {
             return;
         }
