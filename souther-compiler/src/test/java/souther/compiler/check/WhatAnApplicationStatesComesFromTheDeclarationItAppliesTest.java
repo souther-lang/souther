@@ -1,11 +1,10 @@
 package souther.compiler.check;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
-import souther.compiler.Compiler;
 import souther.compiler.ast.Hir;
-import souther.compiler.diag.CompileException;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.observe.FieldTypes;
 import souther.compiler.query.Bodies;
@@ -19,11 +18,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * What an application is declared to answer, and what says so.
@@ -205,22 +202,17 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
     private final Map<String, Hir.FnDef> values =
             compilation.db().ask(new Bodies.ModuleDefinitions(module)).value();
 
+    private static final ACompiledModel.Shared MODELS = new ACompiledModel.Shared();
+
+    @AfterAll
+    static void letGoOfTheModels() {
+        MODELS.release();
+    }
+
+    /** The model these answers are read off, held to compile, so an answer of nothing here is this
+     *  reading and not a name that reaches no declaration. */
     private static Compilation compiled() {
-        return ACompiledModel.answered(MODULE);
-    }
-
-    /** The model these answers are read off compiles, so an answer of nothing here is this reading
-     *  and not a name that reaches no declaration. */
-    @Test
-    void theModelUnderTestIsAccepted() {
-        assertDoesNotThrow(() -> Compiler.compile(MODULE));
-    }
-
-    /** And so is the pair, which is the other model these answers are read off. A name one of them
-     *  does not publish would leave the reading nothing to reach rather than nothing to say. */
-    @Test
-    void andSoIsTheModelReadAcrossTwoOfThem() {
-        assertDoesNotThrow(() -> Compiler.compileModules(ACROSS_A_PUBLISHED_DEFINITION));
+        return MODELS.compiles(MODULE, () -> Compilation.ofSource(MODULE, "Main"));
     }
 
     /** What a helper answers is what its body states, read with its parameters standing for what
@@ -338,11 +330,11 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
      */
     @Test
     void anApplicationTheDeclarationDoesNotAdmitStatesNothing() {
-        assertThrows(CompileException.class,
-                () -> Compiler.compile(APPLIED_TO_WHAT_IT_DOES_NOT_TAKE),
-                "the check refuses a `Basket` where a `Draft` is taken");
+        // a `Basket` where a `Draft` is taken
+        Compilation read = ACompiledModel.refusedWith(List.of("E1317"),
+                Compilation.ofSource(APPLIED_TO_WHAT_IT_DOES_NOT_TAKE, "Main"));
 
-        assertNull(declaredTypeIn(APPLIED_TO_WHAT_IT_DOES_NOT_TAKE, "wrong"),
+        assertNull(declaredTypeOf(read, "demo", "wrong"),
                 "and nothing states what a call the declarations do not admit answers");
     }
 
@@ -356,13 +348,12 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
      */
     @Test
     void andSoDoesAConstructionTheDeclarationsDoNotAdmit() {
-        assertThrows(CompileException.class,
-                () -> Compiler.compile(CONSTRUCTED_FROM_ANOTHER_NUMBER),
-                "the check refuses both of these constructions");
+        Compilation read = ACompiledModel.refusedWith(List.of("E1802", "E1322"),
+                Compilation.ofSource(CONSTRUCTED_FROM_ANOTHER_NUMBER, "Main"));
 
-        assertNull(declaredTypeIn(CONSTRUCTED_FROM_ANOTHER_NUMBER, "overWritten"),
+        assertNull(declaredTypeOf(read, "demo", "overWritten"),
                 "a newtype is written with one value, so nothing states what two of them build");
-        assertNull(declaredTypeIn(CONSTRUCTED_FROM_ANOTHER_NUMBER, "ofNoString"),
+        assertNull(declaredTypeOf(read, "demo", "ofNoString"),
                 "and a temporal is built from a string, not from whatever stands there");
     }
 
@@ -416,10 +407,6 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
      */
     @Test
     void anExpansionHoldingWhatTheDeclarationDoesNotTakeStatesNothing() {
-        assertThrows(CompileException.class,
-                () -> Compiler.compileModules(ACROSS_ONE_THAT_DOES_NOT_CHECK),
-                "the check refuses a `Basket` where a `Draft` is taken, wherever it is written");
-
         assertNull(declaredTypeAcross(ACROSS_ONE_THAT_DOES_NOT_CHECK, "app", "read"),
                 "and nothing states what an application the declarations do not admit answers");
     }
@@ -513,26 +500,13 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
                 values, compilation.db().ask(new Bodies.Reachable(module)).value());
     }
 
-    /** What the declarations of {@code source} state about the value it declares as {@code name} —
-     *  for a model this class does not hold, read the same way this one is. */
-    private static Type declaredTypeIn(String source, String name) {
-        List<String> refusedWith = List.of();
-        if (source.equals(APPLIED_TO_WHAT_IT_DOES_NOT_TAKE)) {
-            refusedWith = List.of("E1317");
-        } else if (source.equals(CONSTRUCTED_FROM_ANOTHER_NUMBER)) {
-            refusedWith = List.of("E1802", "E1322");
-        }
-        Compilation read = ACompiledModel.refusedWith(refusedWith,
-                Compilation.ofSource(source, "Main"));
-        return declaredTypeOf(read, read.modules().get(0), name);
-    }
-
-    /** The same, for a value one module of a compile of several declares. */
+    /** What the declarations of {@code sources} state about the value {@code module} declares as
+     *  {@code name} — for a model this class does not hold, read the same way this one is. */
     private static Type declaredTypeAcross(List<String> sources, String module, String name) {
         List<String> refusedWith = sources.equals(ACROSS_ONE_THAT_DOES_NOT_CHECK)
                 ? List.of("E1317", "E1611") : List.of();
-        Compilation read = ACompiledModel.refusedWith(refusedWith,
-                Compilation.ofSources(sources, ModulePath.EMPTY));
+        Compilation read = MODELS.refusedWith(refusedWith, String.join("\n", sources),
+                () -> Compilation.ofSources(sources, ModulePath.EMPTY));
         return declaredTypeOf(read, module, name);
     }
 
