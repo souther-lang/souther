@@ -85,9 +85,8 @@ public final class Linkages {
      * The modules one module depends on: what its model imports or writes as a qualifier, and, for
      * a module off the path, what it carries beside its text as reaching.
      *
-     * <p>Its own question so a module's text is walked for these once, whichever module asks, and
-     * so that what asks is behind which modules those are and not behind the text: they are the
-     * same after almost every edit.
+     * <p>Its own question so that what asks is behind which modules those are, and not behind where
+     * they are named.
      */
     public record Named(String name) implements Key<List<String>> {
         @Override
@@ -101,9 +100,8 @@ public final class Linkages {
             if (onThePath != null) {
                 return Answer.of(onThePath.reaches());
             }
-            Ast.Module written = db.ask(new Front.Available(name)).value();
-            return Answer.of(written == null ? List.of()
-                    : modulesOf(db, name, NamedModules.byTheModel(written)));
+            return Answer.of(modulesOf(db, name,
+                    db.ask(new Front.ModulesNamed(name)).value().byTheModel()));
         }
     }
 
@@ -120,9 +118,8 @@ public final class Linkages {
 
         @Override
         public Answer<List<String>> compute(Db db) {
-            Ast.Module written = db.ask(new Front.Available(name)).value();
-            return Answer.of(written == null ? List.of()
-                    : modulesOf(db, name, NamedModules.byTheRows(written)));
+            return Answer.of(modulesOf(db, name,
+                    db.ask(new Front.ModulesNamed(name)).value().byTheRows()));
         }
     }
 

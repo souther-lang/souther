@@ -548,6 +548,34 @@ public final class Front {
     }
 
     /**
+     * Where one module a source declares names others ({@link NamedModules}). Nothing where the
+     * module did not come out.
+     *
+     * <p>Its own question because what reads it reads it of every module there is: which modules
+     * the path is read for, and which close a cycle. An edit walks the module it is in again and no
+     * other, and one that names what was named before leaves both of those as they were — the path
+     * is not read again for it.
+     */
+    public record ModulesNamed(String name) implements Key<ModulesNamed.Places> {
+
+        /** Where the model names one, and where only the rows do. */
+        public record Places(List<NamedModules.Reference> byTheModel,
+                             List<NamedModules.Reference> byTheRows) {}
+
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<Places> compute(Db db) {
+            Ast.Module m = db.ask(new Exposed(name)).value();
+            return Answer.of(m == null ? new Places(List.of(), List.of())
+                    : new Places(NamedModules.byTheModel(m), NamedModules.byTheRows(m)));
+        }
+    }
+
+    /**
      * The modules this compilation reaches that no source declares, read off the path. A module
      * found there brings its own reaches with it, so a dependency of a dependency arrives too.
      *
@@ -690,19 +718,16 @@ public final class Front {
             Map<String, Readback.Failure> unreadable = new LinkedHashMap<>();
             Deque<String> pending = new ArrayDeque<>();
             for (String declared : layout.idOfModule().keySet()) {
-                Ast.Module m = db.ask(new Exposed(declared)).value();
-                if (m != null) {
-                    // What the rows name as well: they are run by the compile this is.
-                    List<NamedModules.Reference> written =
-                            new ArrayList<>(NamedModules.byTheModel(m));
-                    written.addAll(NamedModules.byTheRows(m));
-                    named(declared, written, classes).forEach((reach, where) -> {
-                        if (where != null) {
-                            named.computeIfAbsent(reach, k -> new ArrayList<>()).add(where);
-                        }
-                        pending.add(reach);
-                    });
-                }
+                // What the rows name as well: they are run by the compile this is.
+                ModulesNamed.Places names = db.ask(new ModulesNamed(declared)).value();
+                List<NamedModules.Reference> written = new ArrayList<>(names.byTheModel());
+                written.addAll(names.byTheRows());
+                named(declared, written, classes).forEach((reach, where) -> {
+                    if (where != null) {
+                        named.computeIfAbsent(reach, k -> new ArrayList<>()).add(where);
+                    }
+                    pending.add(reach);
+                });
             }
             Set<String> tried = new HashSet<>();
             while (!pending.isEmpty()) {

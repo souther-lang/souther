@@ -2137,10 +2137,8 @@ public final class Names {
             }
             Map<String, List<NamedModules.Reference>> deps = new LinkedHashMap<>();
             for (String name : declared) {
-                Ast.Module m = db.ask(new Front.Available(name)).value();
-                if (m != null) {
-                    deps.put(name, Front.namingAModule(db, NamedModules.byTheModel(m)));
-                }
+                deps.put(name, Front.namingAModule(db,
+                        db.ask(new Front.ModulesNamed(name)).value().byTheModel()));
             }
             Map<String, Report> found = new LinkedHashMap<>();
             Set<String> members = new LinkedHashSet<>();
