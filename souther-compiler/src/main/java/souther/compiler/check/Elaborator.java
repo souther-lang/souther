@@ -228,14 +228,13 @@ public final class Elaborator {
             return elaborateWhole(e, env, ctx, expected);
         }
         int before = ctx.functions().begins(e);
-        PartsOfABody parts = ctx.functions().parts();
+        PartsOfABody.Place place = opens(e, env, ctx, expected);
+        if (place != null) {
+            return elaborateAt(place, e, env, ctx, expected);
+        }
         Core read;
         try {
-            read = parts.standsApart(e)
-                    ? parts.reading(e, env, expected, new PartsOfABody.Reader<>(
-                            scope -> equatableCollections(elaborating(e, scope, ctx, expected),
-                                    ctx), Core::type, (is, _) -> is))
-                    : equatableCollections(elaborating(e, env, ctx, expected), ctx);
+            read = equatableCollections(elaborating(e, env, ctx, expected), ctx);
         } catch (CompileException refused) {
             if (!goingOn(ctx)) {
                 throw refused;
@@ -247,6 +246,52 @@ public final class Elaborator {
         }
         ctx.functions().comesTo(e, read.type());
         return read;
+    }
+
+    /** {@code e} read at {@code opened}, which no reading that goes on past a refusal opens. It is
+     *  apart from what is read at none: that stands on the call stack at each body in a body, and
+     *  would hold there what it has no use for. */
+    private static Core elaborateAt(PartsOfABody.Place opened, Hir.Expr e, Scope env,
+                                    CheckContext ctx, Type expected) {
+        try (PartsOfABody.Place place = opened) {
+            Core read = place.standsAs() instanceof Core stood ? stood
+                    : equatableCollections(elaborating(e, env, ctx, expected), ctx);
+            place.comesTo(read, read.type());
+            ctx.functions().comesTo(e, read.type());
+            return read;
+        }
+    }
+
+    /** The place {@code e} is read at as a part of the body, or null where it is none. */
+    private static PartsOfABody.Place opens(Hir.Expr e, Scope env, CheckContext ctx,
+                                            Type expected) {
+        return ctx.functions().parts().opens(e, env, expected, (scope, place) -> {
+            Core again = equatableCollections(elaborating(e, scope, ctx, expected), ctx);
+            place.comesTo(again, again.type());
+        });
+    }
+
+    /** What {@code li} binds, read as a part of the body where it is one. */
+    private static Bound boundHere(Hir.LetIn li, Scope env, CheckContext ctx) {
+        BindingId binding = li.binder().id();
+        try (PartsOfABody.Place place = opensBinding(li, env, ctx)) {
+            Bound bound = (place != null && place.standsAs() instanceof Bound stood)
+                    ? new Bound(stood.value(), stood.type(), env.binding(li.binder(),
+                            stood.type(), stood.inner().writtenAs(binding), li.value()))
+                    : bound(li, env, ctx);
+            if (place != null) {
+                place.comesTo(bound, bound.inner().bindings().get(binding));
+            }
+            return bound;
+        }
+    }
+
+    /** The place what {@code li} binds is read at as a part of the body, or null likewise. */
+    private static PartsOfABody.Place opensBinding(Hir.LetIn li, Scope env, CheckContext ctx) {
+        return ctx.functions().parts().opensBinding(li, env, (scope, place) -> {
+            Bound again = bound(li, scope, ctx);
+            place.comesTo(again, again.inner().bindings().get(li.binder().id()));
+        });
     }
 
     /** Whether {@code e} compares two values or joins two conditions, and so is a {@code Bool}
@@ -423,16 +468,10 @@ public final class Elaborator {
                 yield new Core.Neg(operand, t, ctx.lineage(), neg.pos());
             }
             case Hir.LetIn li -> {
-                BindingId binding = li.binder().id();
                 // Asked ahead of the body, so that the outermost let is what it is first asked of.
                 boolean onlyChecked = li.value() instanceof Hir.Block
                         && !ctx.functions().readInTheirScope().reads(li);
-                Bound bound = ctx.functions().parts().reading(li, env, null,
-                        new PartsOfABody.Reader<>(scope -> bound(li, scope, ctx),
-                                made -> made.inner().bindings().get(binding),
-                                (made, scope) -> new Bound(made.value(), made.type(),
-                                        scope.binding(li.binder(), made.type(),
-                                                made.inner().writtenAs(binding), li.value()))));
+                Bound bound = boundHere(li, env, ctx);
                 Core body = elaborate(li.body(), bound.inner(), ctx, expected);
                 if (onlyChecked) {
                     yield body;   // it stood here to be checked
@@ -2814,7 +2853,7 @@ public final class Elaborator {
     }
 
     /** {@code body} with the bindings written above its answer stepped over. */
-    private static Hir.Expr answering(Hir.Expr body) {
+    static Hir.Expr answering(Hir.Expr body) {
         return body instanceof Hir.LetIn li ? answering(li.body()) : body;
     }
 

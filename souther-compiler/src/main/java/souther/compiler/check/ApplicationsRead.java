@@ -1,6 +1,7 @@
 package souther.compiler.check;
 
 import souther.compiler.ast.Hir;
+import souther.compiler.check.SaidOrGiven.Said;
 import souther.compiler.core.Core;
 import souther.compiler.diag.CompileException;
 import souther.compiler.types.BindingId;
@@ -43,7 +44,7 @@ final class ApplicationsRead {
                            OccurrenceLineage lineage,
                            Map<BindingId, OneTypeForABinding.Known> asked, Core read,
                            CompileException refused, Runnable said,
-                           PartsOfABody.Said saidIn) {}
+                           Said saidIn) {}
 
     private final OneTypeForABinding functions;
     private final Map<Hir.Expr, List<Reading>> readings = new IdentityHashMap<>();
@@ -69,47 +70,73 @@ final class ApplicationsRead {
      *  same. */
     static Core of(Hir.Expr application, Scope env, CheckContext ctx, Type expected,
                    Supplier<Core> reader) {
-        return ctx.functions() == null ? reader.get()
-                : ctx.functions().applications().read(application, env, ctx, expected, reader);
+        if (ctx.functions() == null) {
+            return reader.get();
+        }
+        ApplicationsRead applications = ctx.functions().applications();
+        Reading before = applications.before(application, env, ctx, expected);
+        if (before != null) {
+            return applications.again(before);
+        }
+        Begun begun = applications.new Begun(env);
+        try {
+            begun.read = reader.get();
+        } catch (CompileException e) {
+            begun.refused = e;
+        } finally {
+            begun.ends();
+        }
+        return begun.answers(application, env, ctx, expected);
     }
 
-    private Core read(Hir.Expr application, Scope env, CheckContext ctx, Type expected,
-                      Supplier<Core> reader) {
-        Reading before = before(application, env, ctx, expected);
-        if (before != null) {
-            alsoAsked(before.asked());
-            functions.parts().restsOn(before.saidIn());
-            before.said().run();
-            if (before.refused() != null) {
-                throw before.refused();
-            }
-            return before.read();
+    /** What was read {@code before}, all that it said being said again. */
+    private Core again(Reading before) {
+        alsoAsked(before.asked());
+        functions.parts().restsOn(before.saidIn());
+        before.said().run();
+        if (before.refused() != null) {
+            throw before.refused();
         }
-        long decided = askedOfDecisions(env);
-        int said = functions.said();
-        Map<BindingId, OneTypeForABinding.Known> here = new HashMap<>();
-        asked.addLast(here);
-        Core[] answered = {null};
-        CompileException refused = null;
-        PartsOfABody.Said saidIn = new PartsOfABody.Said();
-        try {
-            functions.parts().into(saidIn, () -> answered[0] = reader.get());
-        } catch (CompileException e) {
-            refused = e;
-        } finally {
+        return before.read();
+    }
+
+    /** The reading of an application. What is held of it is held here and not where it is read,
+     *  which stands on the call stack once for every application it is inside. */
+    private final class Begun {
+
+        private final long decided;
+        private final int said = functions.said();
+        private final Map<BindingId, OneTypeForABinding.Known> here = new HashMap<>();
+        private final Said saidIn = new Said();
+        private final PartsOfABody.Place place = functions.parts().opensInto(saidIn);
+        private Core read;
+        private CompileException refused;
+
+        private Begun(Scope env) {
+            decided = askedOfDecisions(env);
+            asked.addLast(here);
+        }
+
+        private void ends() {
+            if (place != null) {
+                place.close();
+            }
             asked.removeLast();
             alsoAsked(here);
         }
-        Core read = answered[0];
-        if (askedOfDecisions(env) == decided) {
-            readings.computeIfAbsent(application, _ -> new ArrayList<>(1))
-                    .add(new Reading(env, expected, ctx.within(), ctx.lineage(), here, read,
-                            refused, functions.saidSince(said), saidIn));
+
+        /** What it was read as, held for whatever comes to it again. */
+        private Core answers(Hir.Expr application, Scope env, CheckContext ctx, Type expected) {
+            if (askedOfDecisions(env) == decided) {
+                readings.computeIfAbsent(application, _ -> new ArrayList<>(1))
+                        .add(new Reading(env, expected, ctx.within(), ctx.lineage(), here, read,
+                                refused, functions.saidSince(said), saidIn));
+            }
+            if (refused != null) {
+                throw refused;
+            }
+            return read;
         }
-        if (refused != null) {
-            throw refused;
-        }
-        return read;
     }
 
     /** Says the application being read asked what one standing in it did. */

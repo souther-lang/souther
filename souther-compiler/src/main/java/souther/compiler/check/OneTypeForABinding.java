@@ -1,6 +1,7 @@
 package souther.compiler.check;
 
 import souther.compiler.ast.Hir;
+import souther.compiler.check.SaidOrGiven.Said;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.SourcePos;
@@ -188,13 +189,13 @@ final class OneTypeForABinding {
     private static final class Answered {
         private final Apart read;
         private final Runnable again;
-        private final PartsOfABody.Said saidIn;
+        private Said saidIn;
         private boolean said;
 
-        private Answered(Apart read, Runnable again, PartsOfABody.Said saidIn) {
+        private Answered(Apart read, Runnable again) {
             this.read = read;
             this.again = again;
-            this.saidIn = saidIn;
+            saidIn = read.saidIn();
         }
     }
 
@@ -210,10 +211,8 @@ final class OneTypeForABinding {
         Answered answered = function.read().get(at);
         if (answered == null) {
             int before = said();
-            PartsOfABody.Said saidIn = new PartsOfABody.Said();
-            Apart[] read = {null};
-            parts.intoOneHeld(saidIn, () -> read[0] = read(function, at.takes(), at.answers()));
-            answered = new Answered(read[0], saidSince(before), saidIn);
+            Apart read = read(function, at);
+            answered = new Answered(read, saidSince(before));
             function.read().put(at, answered);
             saidHere(answered);
         } else {
@@ -222,11 +221,18 @@ final class OneTypeForABinding {
         return answered.read;
     }
 
-    private static Apart read(Standing function, List<Type> takes, Type answers) {
+    /** What the body of {@code function} comes to there. */
+    private Apart read(Standing function, At at) {
+        Said saidIn = new Said();
+        PartsOfABody.Place place = parts.opensOneHeld(saidIn);
         try {
-            return new Apart(function.reader().apply(takes, answers), null);
+            return new Apart(function.reader().apply(at.takes(), at.answers()), null, saidIn);
         } catch (CompileException | Unanswerable e) {
-            return new Apart(null, e);
+            return new Apart(null, e, saidIn);
+        } finally {
+            if (place != null) {
+                place.close();
+            }
         }
     }
 
@@ -245,7 +251,13 @@ final class OneTypeForABinding {
             parts.again(answered.saidIn);
             saying(() -> says(answered));
         } else {
-            parts.intoOneHeld(answered.saidIn, answered.again);
+            // What was said before was put back, and is rested on by whoever held it as that.
+            Said saidIn = new Said();
+            saidIn.restsOn(answered.saidIn);
+            answered.saidIn = saidIn;
+            try (PartsOfABody.Place _ = parts.opensOneHeld(saidIn)) {
+                answered.again.run();
+            }
             saidHere(answered);
         }
     }
@@ -256,13 +268,8 @@ final class OneTypeForABinding {
     }
 
     /** What the body of a function {@code answers} taking something, or why it does not read
-     *  there. {@code saidIn} is what reading it apart rests on, or null where it was not so
-     *  read. */
-    private record Apart(Type answers, RuntimeException failed, PartsOfABody.Said saidIn) {
-        Apart(Type answers, RuntimeException failed) {
-            this(answers, failed, null);
-        }
-
+     *  there, with what reading it said. */
+    private record Apart(Type answers, RuntimeException failed, Said saidIn) {
         Type orThrow() {
             if (failed != null) {
                 throw failed;
@@ -911,10 +918,7 @@ final class OneTypeForABinding {
             parts.restsOn(before.saidIn());
             return before;
         }
-        PartsOfABody.Said saidIn = new PartsOfABody.Said();
-        Apart[] found = {null};
-        parts.intoOneHeld(saidIn, () -> found[0] = read(function, given, null));
-        Apart now = new Apart(found[0].answers(), found[0].failed(), saidIn);
+        Apart now = read(function, new At(given, null, goingOn));
         read.put(given, now);
         return now;
     }
@@ -943,8 +947,7 @@ final class OneTypeForABinding {
     /** Settles further what the functions take by reading again the parts of the body that rest on
      *  one that took more by the end of this reading, where that is all there is to weigh. */
     void settleByParts() {
-        if (tookMore.isEmpty()
-                || came.values().stream().anyMatch(each -> Fillings.fills(each, each))) {
+        if (tookMore.isEmpty()) {
             return;
         }
         settledInRounds = new SettledInRounds();
@@ -979,8 +982,7 @@ final class OneTypeForABinding {
             }
             if (!every.equals(least)) {
                 Type before = came.get(parameter);
-                if (Fillings.fills(every, every)
-                        || (before != null && Fillings.fills(before, every))) {
+                if (before != null && Fillings.fills(before, every)) {
                     return null;
                 }
                 now.put(parameter, every);
@@ -1006,6 +1008,12 @@ final class OneTypeForABinding {
         Type alone = given.isEmpty() ? null : comeTo(given);
         return alone != null && TypeOps.assignable(alone, every, kinds, sums)
                 && isAnotherNameOf(alone, every);
+    }
+
+    /** Whether {@code part} is of the type it was, {@code times} of what it hands on having come
+     *  from {@code was} to {@code now} ({@link PartOfABody#staysAsItIs}). */
+    boolean staysAsItIs(PartOfABody part, Type was, Type now, int times) {
+        return part.staysAsItIs(was, now, times, kinds, sums);
     }
 
     /** What rounds that read the body in parts leave of how its readings come to an end
