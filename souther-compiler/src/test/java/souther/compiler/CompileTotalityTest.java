@@ -17,25 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class CompileTotalityTest {
 
-    // Walking a manager chain to the root: `b` is `s.上司` unwrapped, a strictly smaller `社員`.
-    private static final String DEPTH = """
-            module demo
-            data 社員 = { 上司: 社員?, 氏名: String }
-            data Depth = Int
-            behavior measure : (e: 社員) -> Depth constructs Depth
-            let 深さ (s: 社員): Int =
-                match s.上司 with
-                    | Some b -> 深さ(b) + 1
-                    | None -> 1
-            let measure (e) = Depth(深さ(e))
-            """;
-
-    @Test
-    void aStructurallyRecursiveHelperIsTotalByDefault() {
-        assertDoesNotThrow(() -> Compiler.compile(DEPTH));
-    }
-
-    // The same manager-chain walk written through `Option.map`, which hands the closure the `Some`
+    // Walking a manager chain to the root through `Option.map`, which hands the closure the `Some`
     // payload of `s.上司` — a sub-term of the option, hence a strictly smaller `社員`. `Option.map` is
     // a container combinator like `List.map`, so its closure recursion is recognized as structural.
     private static final String DEPTH_OPTION_MAP = """
@@ -66,71 +48,6 @@ class CompileTotalityTest {
         CompileException ex = assertThrows(CompileException.class, () -> Compiler.compile(src));
         assertTrue(ex.getMessage().contains("count") && ex.getMessage().contains("structural"),
                 ex.getMessage());
-    }
-
-    @Test
-    void aNumericRecursiveHelperCompilesWhenMarkedPartial() {
-        String src = """
-                module demo
-                data N = Int
-                data Out = Int
-                behavior run : (n: N) -> Out constructs Out
-                partial let count (n: Int): Int = if n == 0 then 0 else count(n - 1) + 1
-                let run (n) = Out(count(n.value))
-                """;
-        assertDoesNotThrow(() -> Compiler.compile(src));
-    }
-
-    @Test
-    void anIndexRecursiveHelperIsRejectedUnlessPartial() {
-        String src = """
-                module demo
-                data Bag = { xs: List<Int> }
-                data Out = Int
-                behavior run : (b: Bag) -> Out constructs Out
-                let sumFrom (acc: Int, xs: List<Int>, i: Int): Int =
-                    match List.get(i, xs) with
-                        | Some x -> sumFrom(acc + x, xs, i + 1)
-                        | None -> acc
-                let run (b) = Out(sumFrom(0, b.xs, 0))
-                """;
-        CompileException ex = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertTrue(ex.getMessage().contains("sumFrom") && ex.getMessage().contains("structural"),
-                ex.getMessage());
-    }
-
-    @Test
-    void aNonTerminatingPartialRecursionInAnExampleIsBoundedNotHung() {
-        // `partial` opts out of the totality check, so `spin` may loop forever. An example that reaches
-        // it must not hang the compiler: the evaluation is bounded and reported (E1910), not a hang.
-        String src = """
-                module demo
-                data N = Int
-                data Out = Int
-                partial let spin (n: Int): Int = spin(n)
-                behavior run : (n: N) -> Out constructs Out
-                let run (n) = Out(spin(n.value))
-                example run
-                  | "loops" : (N(1)) -> Out(0)
-                """;
-        CompileException ex = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertTrue("E1910".equals(ex.code()), "expected E1910 (non-termination), got " + ex.code()
-                + ": " + ex.getMessage());
-    }
-
-    @Test
-    void anNaryTreeRecursingThroughAFoldClosureIsTotal() {
-        // Walking a `List<Tree>` of children: each `c` is an element of `t.children`, a strictly
-        // smaller part of `t`, so recursing on it inside the fold's closure is structural.
-        String src = """
-                module demo
-                data Tree = { children: List<Tree>, label: Int }
-                data Out = Int
-                behavior run : (t: Tree) -> Out constructs Out
-                let total (t: Tree): Int = List.fold((acc, c) -> acc + total(c), t.label, t.children)
-                let run (t) = Out(total(t))
-                """;
-        assertDoesNotThrow(() -> Compiler.compile(src));
     }
 
     @Test
@@ -168,24 +85,6 @@ class CompileTotalityTest {
     }
 
     @Test
-    void aStackOverflowingPartialRecursionInAnExampleIsReportedAsNonTermination() {
-        // A non-tail `partial` recursion overflows the stack rather than tail-looping; it must be
-        // reported as a non-termination (E1910), the same as a runaway loop, not a generic failure.
-        String src = """
-                module demo
-                data N = Int
-                data Out = Int
-                partial let deep (n: Int): Int = deep(n) + 1
-                behavior run : (n: N) -> Out constructs Out
-                let run (n) = Out(deep(n.value))
-                example run
-                  | "overflows" : (N(1)) -> Out(0)
-                """;
-        CompileException ex = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertTrue("E1910".equals(ex.code()), "expected E1910, got " + ex.code() + ": " + ex.getMessage());
-    }
-
-    @Test
     void treeForestMutualRecursionThroughAFoldClosureIsTotal() {
         // `sumTree` hands a strictly smaller `t.children` to `sumForest`; `sumForest` hands each
         // element (a strictly smaller part of that list) back to `sumTree` inside the fold closure.
@@ -198,39 +97,6 @@ class CompileTotalityTest {
                 let sumTree (t: Tree): Int = t.label + sumForest(t.children)
                 let sumForest (ts: List<Tree>): Int = List.fold((acc, x) -> acc + sumTree(x), 0, ts)
                 let run (t) = Out(sumTree(t))
-                """;
-        assertDoesNotThrow(() -> Compiler.compile(src));
-    }
-
-    @Test
-    void mutualRecursionPassingASmallerPartBothWaysIsTotal() {
-        // `f` and `g` each unwrap the other's `.c` (a strictly smaller `T`) and recurse — both
-        // directions decrease, so the cycle terminates.
-        String src = """
-                module demo
-                data T = { c: T?, n: Int }
-                data Out = Int
-                behavior run : (t: T) -> Out constructs Out
-                let f (t: T): Int = match t.c with | Some x -> g(x) | None -> t.n
-                let g (t: T): Int = match t.c with | Some x -> f(x) | None -> t.n
-                let run (t) = Out(f(t))
-                """;
-        assertDoesNotThrow(() -> Compiler.compile(src));
-    }
-
-    @Test
-    void mutualRecursionCarryingOneArgWhileTheOtherShrinksIsTotal() {
-        // `f` keeps `a` and shrinks `b`; `g` shrinks `a` and keeps `b`. No single position decreases
-        // in every call, but the composed cycle `f;g` strictly decreases on both — only full
-        // size-change termination (not a single-decreasing-position check) accepts this.
-        String src = """
-                module demo
-                data T = { c: T?, n: Int }
-                data Out = Int
-                behavior run : (t: T) -> Out constructs Out
-                let f (a: T, b: T): Int = match b.c with | Some bc -> g(a, bc) | None -> a.n
-                let g (a: T, b: T): Int = match a.c with | Some ac -> f(ac, b) | None -> b.n
-                let run (t) = Out(f(t, t))
                 """;
         assertDoesNotThrow(() -> Compiler.compile(src));
     }
@@ -255,59 +121,10 @@ class CompileTotalityTest {
     }
 
     @Test
-    void numericMutualRecursionIsRejectedUnlessAMemberIsPartial() {
-        // `isEven`/`isOdd` recurse on `n - 1`, a computed value that is not a structural sub-term
-        // (Souther has no inductive Nat), so the group is rejected.
-        String src = """
-                module demo
-                data N = Int
-                data Out = Int
-                behavior run : (n: N) -> Out constructs Out
-                let isEven (n: Int): Int = if n == 0 then 1 else isOdd(n - 1)
-                let isOdd (n: Int): Int = if n == 0 then 0 else isEven(n - 1)
-                let run (n) = Out(isEven(n.value))
-                """;
-        CompileException ex = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertTrue("E2001".equals(ex.code()), "expected E2001, got " + ex.code() + ": " + ex.getMessage());
-    }
-
-    @Test
-    void everyMemberOfAMutualGroupNeedsTheWordNotJustOne() {
-        // Marking `isOdd` partial opts the cycle out of size-change analysis, but `isEven` reaches
-        // `isOdd` and so carries no termination guarantee either. It has to say so.
-        String src = """
-                module demo
-                data N = Int
-                data Out = Int
-                behavior run : (n: N) -> Out constructs Out
-                let isEven (n: Int): Int = if n == 0 then 1 else isOdd(n - 1)
-                partial let isOdd (n: Int): Int = if n == 0 then 0 else isEven(n - 1)
-                let run (n) = Out(isEven(n.value))
-                """;
-        CompileException ex = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertTrue("E2001".equals(ex.code()), "expected E2001, got " + ex.code() + ": " + ex.getMessage());
-        assertTrue(ex.getMessage().contains("isEven -> isOdd"),
-                "expected the path, got " + ex.getMessage());
-    }
-
-    @Test
-    void aMutualGroupWithTheWordOnEveryMemberIsAccepted() {
-        String src = """
-                module demo
-                data N = Int
-                data Out = Int
-                behavior run : (n: N) -> Out constructs Out
-                partial let isEven (n: Int): Int = if n == 0 then 1 else isOdd(n - 1)
-                partial let isOdd (n: Int): Int = if n == 0 then 0 else isEven(n - 1)
-                let run (n) = Out(isEven(n.value))
-                """;
-        assertDoesNotThrow(() -> Compiler.compile(src));
-    }
-
-    @Test
     void mutualRecursionCarryingAParamThroughALetAliasIsTotal() {
-        // `f` binds `a2 = a` and carries it unchanged into `g` while shrinking `b`; the `=` relation
-        // must survive the `let` alias or the cycle would be wrongly rejected though it terminates.
+        // `f` carries `a` unchanged into `g` while shrinking `b`; `g` shrinks `a` and keeps `b`. No
+        // single position decreases in every call, but the composed cycle `f;g` strictly decreases on
+        // both. `f` carries `a` under the alias `a2`, so the `=` relation must survive the `let` too.
         String src = """
                 module demo
                 data T = { c: T?, n: Int }

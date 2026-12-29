@@ -51,20 +51,6 @@ final class EvaluationId implements SaysWhatStandsForIt {
         this.where = where;
     }
 
-    /** What was written where this stands. */
-    String what() {
-        return named.what();
-    }
-
-    /** Which one this is of the evaluations its reading has named. */
-    int occurrence() {
-        return named.occurrence();
-    }
-
-    SourcePos where() {
-        return where;
-    }
-
     @Override
     public Named standsFor() {
         return named;

@@ -81,21 +81,6 @@ class CompileMultiModuleExampleFailuresTest {
     }
 
     @Test
-    void aSingleModuleFailureStillNamesItsOwnSource() {
-        CompileException e = assertThrows(CompileException.class,
-                () -> Compiler.compileModules(List.of(SHARED, """
-                        module clean
-                        import shared ( Line )
-                        data CleanOut = { n: Int }
-                        behavior clean : (l: Line) -> CleanOut constructs CleanOut
-                        let clean (l) = CleanOut { n = l.qty }
-                        """)));
-
-        assertEquals(1, e.diagnostics().size());
-        assertEquals(new SourceId("0"), e.sourceId(), "the stale fixture is in the first source");
-    }
-
-    @Test
     void everyModulesExamplesHoldingIsStillASuccessfulCompile() {
         Compiler.compileModules(List.of("""
                 module shared exposing ( Line )

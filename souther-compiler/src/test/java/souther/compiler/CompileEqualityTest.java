@@ -43,12 +43,10 @@ class CompileEqualityTest {
             behavior 料金が同じか : (x: Rates, y: Rates) -> R constructs R
             let 料金が同じか (x, y) = R { v = x.values == y.values }
 
-            behavior 同じか : (p: Pair) -> R constructs R
             behavior 違うか : (p: Pair) -> R constructs R
             behavior 金額が同じか : (x: Money, y: Money) -> R constructs R
             behavior 答えが同じか : (x: Answer, y: Answer) -> R constructs R
 
-            let 同じか (p) = R { v = p.a == p.b }
             let 違うか (p) = R { v = p.a /= p.b }
             let 金額が同じか (x, y) = R { v = x.amount == y.amount }
             let 答えが同じか (x, y) = R { v = x == y }
@@ -74,16 +72,8 @@ class CompileEqualityTest {
         return (Boolean) f.get(r);
     }
 
-    @Test
-    void dataComparesByItsFieldsNotByReference() throws Exception {
-        BytesClassLoader loader = loader();
-        Object a = make(loader, "Id", "e1");
-        Object b = make(loader, "Id", "e1");
-        assertFalse(a == b, "distinct instances — a reference comparison would say not equal");
-        assertTrue(run(loader, "同じか", make(loader, "Pair", a, b)));
-    }
-
-    /** {@code /=} is inequality (Elm/Haskell form; ADR-0028), the negation of {@code ==}. */
+    /** {@code /=} is inequality (Elm/Haskell form; ADR-0028), the negation of {@code ==}. The two
+     *  equal values are distinct instances, which a reference comparison would call unequal. */
     @Test
     void slashEqualsIsInequality() throws Exception {
         BytesClassLoader loader = loader();

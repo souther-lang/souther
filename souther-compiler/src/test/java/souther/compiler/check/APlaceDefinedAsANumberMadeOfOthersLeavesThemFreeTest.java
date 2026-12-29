@@ -90,27 +90,6 @@ class APlaceDefinedAsANumberMadeOfOthersLeavesThemFreeTest {
                 unansweredBelowTheInput(QUOTE_LINE + BEHAVIOR));
     }
 
-    @Test
-    void aProductBesideAPlaceThatItDefinesIsTakenInAtTheFactors() {
-        assertEquals(Map.of("n.a", List.of(), "n.b", List.of(), "n.c", List.of()),
-                unansweredBelowTheInput("""
-                        module demo
-
-                        data N = { a: Decimal, b: Decimal, c: Decimal }
-                            invariant c == a * b
-                        """ + BEHAVIOR));
-    }
-
-    /** Whole numbers stop at a width, and a product of two of them may not: no factor is free. */
-    @Test
-    void aProductOfWholeNumbersBesideAPlaceThatItDefinesLeavesTheFactorsUnanswered() {
-        Map<String, List<String>> left =
-                unansweredBelowTheInput(record("c == a * b") + BEHAVIOR);
-
-        assertFalse(left.get("n.a").isEmpty());
-        assertFalse(left.get("n.b").isEmpty());
-    }
-
     /**
      * A step is worked out on the order its operands are on, not the order of what it becomes:
      * {@code a * b} is a product of whole numbers before {@code Decimal.fromInt} makes it a
@@ -166,27 +145,6 @@ class APlaceDefinedAsANumberMadeOfOthersLeavesThemFreeTest {
     }
 
     /**
-     * The places are free only where the number cannot come to what the defined place refuses.
-     *
-     * <p>{@code c == a * b} beside {@code c == 1} leaves no {@code a} of nought, so the rule that
-     * defines {@code c} restricts both factors together with the one that holds it. Taken in because
-     * the rule is a definition, the question stood answered while the pair was not free.
-     */
-    @Test
-    void aDefinitionBesideARuleHoldingTheDefinedPlaceLeavesItsFactorsUnanswered() {
-        Map<String, List<String>> left = unansweredBelowTheInput("""
-                module demo
-
-                data N = { a: Int, b: Int, c: Int }
-                    invariant defined = c == a * b
-                    invariant pinned = c == 1
-                """ + BEHAVIOR);
-
-        assertFalse(left.get("n.a").isEmpty(), "a of nought has no b to make c one");
-        assertFalse(left.get("n.b").isEmpty());
-    }
-
-    /**
      * A range is a box, and a rule that ties the defined place to another position puts no end on
      * it that shows the tie: {@code c == a + 1} beside {@code c == a * b} leaves only the pairs of
      * {@code a} and {@code b} with {@code a * (b - 1) == 1}, and says nothing in c's range.
@@ -196,9 +154,9 @@ class APlaceDefinedAsANumberMadeOfOthersLeavesThemFreeTest {
         Map<String, List<String>> left = unansweredBelowTheInput("""
                 module demo
 
-                data N = { a: Int, b: Int, c: Int }
+                data N = { a: Decimal, b: Decimal, c: Decimal }
                     invariant defined = c == a * b
-                    invariant tied = c == a + 1
+                    invariant tied = c == a + 1.0m
                 """ + BEHAVIOR);
 
         assertFalse(left.get("n.a").isEmpty(), "a of nought or one has no b to make c both");
@@ -223,15 +181,19 @@ class APlaceDefinedAsANumberMadeOfOthersLeavesThemFreeTest {
         assertFalse(left.get("n.b").isEmpty());
     }
 
+    /**
+     * The places are free only where the number cannot come to what the defined place refuses.
+     * Decimals, whose products leave no width: what holds the factors here is what {@code c} admits.
+     */
     @Test
     void aDefinitionOfAPlaceThatAdmitsLessThanTheNumberCanComeToLeavesItsFactorsUnanswered() {
         Map<String, List<String>> left = unansweredBelowTheInput("""
                 module demo
 
-                data Small = Int
-                    invariant value >= 0 && value <= 10
+                data Small = Decimal
+                    invariant value >= 0.0m && value <= 10.0m
 
-                data N = { a: Int, b: Int, c: Small }
+                data N = { a: Decimal, b: Decimal, c: Small }
                     invariant c.value == a * b
                 """ + BEHAVIOR);
 

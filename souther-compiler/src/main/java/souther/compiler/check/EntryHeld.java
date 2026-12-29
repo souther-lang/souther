@@ -62,13 +62,7 @@ public final class EntryHeld {
      * the record or a value the rule writes, and the numbers the value under it is to be one of, or
      * null where nothing is asked of the value.
      */
-    public record Requirement(Operand<RuleKey> key, ValueAsked valueIn) {
-
-        /** The key being the value at the place {@code at}. */
-        public Requirement(RuleKey at, ValueAsked valueIn) {
-            this(new Operand.At<>(at), valueIn);
-        }
-    }
+    public record Requirement(Operand<RuleKey> key, ValueAsked valueIn) {}
 
     /**
      * What {@code key}, the key a rule of {@code rules} names, is: a place of the record, or a

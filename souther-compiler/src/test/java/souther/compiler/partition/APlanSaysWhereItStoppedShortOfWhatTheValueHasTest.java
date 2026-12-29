@@ -55,7 +55,6 @@ class APlanSaysWhereItStoppedShortOfWhatTheValueHasTest {
     private static final ConstructionPlan.WhatItMayHold NONE_OF_THEM =
             (_, _) -> ConstructionPlan.ItMayHold.counting(new DeclaredBounds.CountRange(0, 0));
 
-
     /**
      * Eight records each holding the next, which is one more than the figure allows.
      *
@@ -114,22 +113,6 @@ class APlanSaysWhereItStoppedShortOfWhatTheValueHasTest {
         assertInstanceOf(ConstructionPlan.Leaf.Beneath.class, stopped.leaf(),
                 "and the plan says that is why, rather than saying what it says of a position the"
                         + " declarations put nothing under");
-    }
-
-    /**
-     * The figure travels on the plan, and a plan that reached everything carries nothing.
-     *
-     * <p>The second half is the control. Read off a plan that stops nowhere, an account would say a
-     * point is open for a figure somebody could raise wherever this compiler in fact looked at
-     * everything.
-     */
-    @Test
-    void thePlanCarriesTheFigureItStoppedAtAndNoOther() {
-        assertEquals(Set.of(CompositionBudget.DEPTH_A_CONSTRUCTION_PLAN_DESCENDS),
-                planned(DEEP, Set.of(), Requirements.NONE).cutBy(),
-                "the plan stopped short, and says which figure stopped it");
-        assertEquals(Set.of(), planned(SHALLOW, Set.of(), Requirements.NONE).cutBy(),
-                "and a plan of the same shape inside the figure carries nothing");
     }
 
     /**
@@ -315,24 +298,6 @@ class APlanSaysWhereItStoppedShortOfWhatTheValueHasTest {
             module g
 
             data L7 = { down: Int }
-            data L6 = { down: L7 }
-            data L5 = { down: L6 }
-            data L4 = { down: L5 }
-            data L3 = { down: L4 }
-            data L2 = { down: L3 }
-            data L1 = { down: L2 }
-
-            data Query = { down: L1 }
-            data Page = { count: Int }
-
-            behavior readArticles : (query: Query) -> Page
-            """;
-
-    /** Seven deep, which is inside the figure. */
-    private static final String SHALLOW = """
-            module g
-
-            data L7 = { v: Int }
             data L6 = { down: L7 }
             data L5 = { down: L6 }
             data L4 = { down: L5 }

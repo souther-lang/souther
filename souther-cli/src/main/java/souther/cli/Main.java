@@ -172,18 +172,6 @@ public final class Main {
         }
     }
 
-    /**
-     * The command's answer as its exit code, which only {@link #main} turns into one.
-     *
-     * <p>Ending the process is a fact about the process, not about the command, and a command that
-     * ends it has no answer left to give: everything it decides — that an option is not one of its
-     * own, that a file is not formatted — is unreachable from anywhere but a shell. Read as a number
-     * here, each of those is an ordinary result.
-     */
-    static int dispatch(String[] args, Environment environment) {
-        return new Main(environment).answer(args);
-    }
-
     private final Environment environment;
     private final PrintStream out;
     private final PrintStream err;

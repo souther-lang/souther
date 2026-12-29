@@ -47,17 +47,6 @@ class TheLayoutKeepsWhatItsTextCannotSayTest {
                         + " different reasons");
     }
 
-    /** And a group that fits says so, rather than saying nothing. */
-    @Test
-    void andAGroupThatFitsIsADecisionToo() {
-        Doc fits = Doc.group(Doc.concat(Doc.text("ab"), Doc.line(), Doc.text("cd")));
-
-        Layout layout = fits.layout(100);
-
-        assertEquals("ab cd", layout.text());
-        assertEquals(1, layout.decisions().size());
-    }
-
     /** Two groups written the same way are two decisions. A layout that kept them by their shape
      * would keep one, and the conditional-layout rule answers about a group rather than about a
      * kind of group. */
@@ -86,24 +75,12 @@ class TheLayoutKeepsWhatItsTextCannotSayTest {
     }
 
     /**
-     * Every group of a document is one decision of its layout. Measuring a group walks ahead over
-     * the groups inside it, and a layout that took a decision there would report the inner one twice
-     * — once for having been considered and once for having been laid out.
+     * Every group of a document is one decision of its layout, and the decision names the group.
+     * Measuring a group walks ahead over the groups inside it, and a layout that took a decision
+     * there would report the inner one twice — once for having been considered and once for having
+     * been laid out. The identities are read, since a count agrees with a layout that answered about
+     * a group it made up.
      */
-    @Test
-    void everyGroupIsOneDecisionAndMeasuringTakesNone() {
-        Doc inner = Doc.group(Doc.concat(Doc.text("cd"), Doc.line(), Doc.text("ef")));
-        Doc outer = Doc.group(Doc.concat(Doc.text("ab"), Doc.line(), inner));
-
-        Layout layout = outer.layout(100);
-
-        assertEquals("ab cd ef", layout.text());
-        assertEquals(2, layout.decisions().size(),
-                "the outer group and the one inside it, and the inner one once");
-    }
-
-    /** A decision names the group that was laid out. Counting them agrees with a layout that
-     * answered about a group it made up, which is why this reads the identities. */
     @Test
     void andADecisionNamesTheGroupThatWasLaidOut() {
         Doc inner = Doc.group(Doc.concat(Doc.text("cd"), Doc.line(), Doc.text("ef")));

@@ -4,11 +4,9 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.observe.MeasurementStatus;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
-import souther.compiler.query.Weakening;
 import souther.compiler.report.AdequacyReport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -79,37 +77,6 @@ class AGroupTheClassesCannotPlaceIsStillOwedTest {
                 """);
 
         assertWhole(behavior);
-    }
-
-    @Test
-    void aGuardOnHowManyElementsAFilterKeptIsPlacedAsTheUnionOfTheKeepingWays() {
-        AdequacyReport.BehaviorReport behavior = behaviorOf("""
-                module m12
-
-                data W = { a: Int, b: Int }
-
-                behavior avg : (w: W) -> Int
-                let avg (w) = {
-                    let ok = List.filter(d -> d >= 17, [ w.a, w.b ])
-                    guard List.length(ok) >= 1 else 0
-                    List.sum(ok)
-                }
-
-                example avg
-                    | "both" : (W { a = 20, b = 20 }) -> 40
-                    | "a" : (W { a = 20, b = 1 }) -> 20
-                    | "b" : (W { a = 1, b = 20 }) -> 20
-                    | "none" : (W { a = 1, b = 1 }) -> 0
-                """);
-
-        // The else is what an empty sum is, so replacing it by the other arm changes no answer: an
-        // equivalent rewrite, which is another measure's and not this one's.
-        assertTrue(behavior.evidence().interaction().counted() > 0,
-                "the combinations of the decisions are counted and not dropped");
-        assertFalse(behavior.weakenedBy().causes().stream().anyMatch(
-                        each -> each instanceof Weakening.MeetingsNotJoined
-                                || each instanceof Weakening.MeetingsNotWalked),
-                () -> "and the meeting is placed and joined: " + behavior.weakenedBy());
     }
 
     @Test

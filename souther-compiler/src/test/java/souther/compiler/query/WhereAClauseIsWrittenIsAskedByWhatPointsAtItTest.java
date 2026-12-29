@@ -63,16 +63,9 @@ class WhereAClauseIsWrittenIsAskedByWhatPointsAtItTest {
             let make (n) = Amount(n)
             """;
 
+    /** Which reads the check of the body, and so says it of that as well. */
     @Test
-    void checkingABodyNeverAsksWhereAClauseIsWritten() {
-        Compilation c = compiled();
-
-        assertEquals(List.of(), placesRead(c, new Bodies.CheckedBehavior("shop.cart", "make")),
-                "the body was judged against a rule, and asked where that rule is written");
-    }
-
-    @Test
-    void norDoesCheckingTheModuleAroundIt() {
+    void checkingAModuleNeverAsksWhereAClauseIsWritten() {
         Compilation c = compiled();
 
         assertEquals(List.of(), placesRead(c, new Bodies.Checked("shop.cart")),
@@ -84,7 +77,7 @@ class WhereAClauseIsWrittenIsAskedByWhatPointsAtItTest {
         Compilation c = compiled();
 
         assertFalse(placesRead(c, new Bodies.InvariantWarnings("shop.cart")).isEmpty(),
-                "nothing in this workspace asks where a clause is written, so the two above are"
+                "nothing in this workspace asks where a clause is written, so the one above is"
                         + " held over a store that could not have answered otherwise");
     }
 

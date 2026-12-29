@@ -208,11 +208,6 @@ public sealed interface Cardinality {
         return this instanceof None;
     }
 
-    /** Whether no finite bound was proven. */
-    default boolean unknown() {
-        return this instanceof Unknown;
-    }
-
     /** The proof that there is no value, or null where one was not shown. */
     default Emptiness why() {
         return this instanceof None it ? it.why() : null;

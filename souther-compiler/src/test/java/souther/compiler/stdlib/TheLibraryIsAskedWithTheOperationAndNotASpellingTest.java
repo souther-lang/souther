@@ -34,14 +34,13 @@ class TheLibraryIsAskedWithTheOperationAndNotASpellingTest {
      * The questions a written name is the subject of, and why each of them is.
      *
      * <p>One turns a spelling into the operation it reaches, which is the way in for a reader that
-     * has only a spelling and the only place the two meet. One names a module. Two answer what a
-     * reader might have meant by a bare word, which is a question about words.
+     * has only a spelling and the only place the two meet. One names a module. One answers what
+     * a reader might have meant by a bare word, which is a question about words.
      */
     private static final Map<String, String> ABOUT_A_SPELLING = Map.of(
             "operation", "turns a written name into the operation it reaches",
             "languageDeclarationsIn", "names a library module",
-            "qualifiedCandidates", "what a bare word could have meant",
-            "candidateList", "and the same, written out for a reader");
+            "qualifiedCandidates", "what a bare word could have meant");
 
     @Test
     void nothingElseTheLibraryAnswersIsAskedWithAWrittenName() {
@@ -63,7 +62,7 @@ class TheLibraryIsAskedWithTheOperationAndNotASpellingTest {
                         + " a question about the spelling");
     }
 
-    /** The control: the four are still there, so an empty answer above is an answer and not a
+    /** The control: the three are still there, so an empty answer above is an answer and not a
      *  reading of the wrong class. */
     @Test
     void andTheOnesThatAreAboutASpellingAreStillAsked() {

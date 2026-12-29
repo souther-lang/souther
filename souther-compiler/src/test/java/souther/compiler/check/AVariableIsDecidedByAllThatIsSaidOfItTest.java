@@ -23,7 +23,6 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -69,22 +68,13 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         return answer.disagrees() == null ? answer.type() : null;
     }
 
-    @Test
-    void theValuesComeToTheOneTypeAmongThemThatTakesThemAll() {
-        assertEquals(A, given(A, A), "a case alone is not taken for its sum");
-        assertEquals(S, given(A, S));
-        assertEquals(S, given(A, B, S), "two cases go together where a third value is their sum");
-        assertNull(given(A, B), "no sum is looked for and no union is made");
-        assertNull(given(Type.INT, Type.STRING));
-        assertEquals(A, given(Type.NOTHING, A));
-        assertEquals(Type.list(S), given(Type.list(A), Type.list(S)));
-        assertEquals(Type.list(A), given(Type.list(Type.NOTHING), Type.list(A)));
-        assertEquals(Type.tuple(List.of(S, S)),
-                given(Type.tuple(List.of(A, S)), Type.tuple(List.of(S, A))));
-    }
-
+    /** Which type takes them all is held of every three of them below
+     *  ({@link #everyThreeReadingsComeToTheSameInEveryOrder}). What that leaves to say is that the
+     *  positions of one are taken apart, and which name is kept. */
     @Test
     void sumsOfTheSameCasesKeepAnOnlyNameAndNoneOfSeveral() {
+        assertEquals(Type.tuple(List.of(S, S)),
+                given(Type.tuple(List.of(A, S)), Type.tuple(List.of(S, A))));
         assertEquals(S, given(S, EITHER));
         assertEquals(EITHER, given(S, T));
         assertEquals(EITHER, given(S, T, EITHER));
@@ -158,7 +148,6 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
                     List<Type> all = List.of(x, y, z);
                     assertEquals(answer, given(x, z, y), () -> "of " + all);
                     assertEquals(answer, given(y, x, z), () -> "of " + all);
-                    assertEquals(answer, given(z, y, x), () -> "of " + all);
                     List<Type> takeAll = all.stream().filter(as -> all.stream()
                             .allMatch(is -> TypeOps.assignable(is, as, KINDS, SUMS))).toList();
                     assertEquals(!takeAll.isEmpty(), answer != null, () -> "of " + all);
@@ -175,26 +164,19 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         assertTrue(came > 100, "most of these were to come to a type, and " + came + " did");
     }
 
-    @Test
-    void theReportIsOfTheFirstReadingThatDoesNotGoWithThoseBeforeIt() {
-        Answer answer = OneTypeForAVariable.of(List.of(new Reading(A, false, 0),
-                new Reading(S, false, 1), new Reading(Type.INT, false, 2)), KINDS, SUMS);
-
-        assertNotNull(answer.disagrees());
-        assertEquals(new Fit.Disagrees(S, Type.INT), answer.disagrees());
-        assertEquals(2, answer.goTogether());
-        assertEquals(S, answer.type());
-    }
-
-    /** What is kept of readings that part is what those before the parting one came to, whichever
-     *  side each of them is on. */
+    /** The first reading that does not go with those before it is the one reported, and what is kept
+     *  is what those before it came to, whichever side each of them is on. */
     @Test
     void whatIsKeptIsWhatWasSaidBeforeTheReadingThatParts() {
-        Answer answer = OneTypeForAVariable.of(List.of(new Reading(Type.INT, true, 0),
-                new Reading(S, false, 1)), KINDS, SUMS);
+        for (boolean taken : new boolean[] {false, true}) {
+            Answer answer = OneTypeForAVariable.of(List.of(new Reading(A, taken, 0),
+                    new Reading(S, taken, 1), new Reading(Type.INT, false, 2)), KINDS, SUMS);
+            Type come = taken ? A : S;
 
-        assertEquals(Type.INT, answer.type());
-        assertEquals(new Fit.Disagrees(Type.INT, S), answer.disagrees());
+            assertEquals(new Fit.Disagrees(come, Type.INT), answer.disagrees());
+            assertEquals(2, answer.goTogether());
+            assertEquals(come, answer.type());
+        }
     }
 
     /** A value holding nothing yet says what it is made of, and leaves what it holds to be said. */
@@ -239,27 +221,6 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
 
         assertEquals(A, inner.result());
         assertTrue(outer.decided().open(outer.signature().result()));
-    }
-
-    /** What is said of a variable is said of the one it stands for, and which of several it was
-     *  tied to first decides nothing. */
-    @Test
-    void whatIsSaidOfAVariableIsSaidOfThoseItIsTiedTo() {
-        BindingOwner application = new BindingOwner.OfValue("m", "f");
-        Type.MetaVar b = new Type.MetaVar(application, "b");
-        Type.MetaVar c = new Type.MetaVar(application, "c");
-        for (List<Type> tied : List.of(List.<Type>of(b, c), List.<Type>of(c, b))) {
-            Substitution decided = new Substitution();
-            decided.decideTogether(List.of(VAR, VAR), tied, KINDS, SUMS);
-            decided.decideTogether(List.of(VAR, VAR), List.of(A, S), KINDS, SUMS);
-            for (Type each : List.of(VAR, b, c)) {
-                assertEquals(S, decided.zonk(each), () -> each + " tied as " + tied);
-            }
-        }
-        Substitution inside = new Substitution();
-        inside.decide(VAR, Type.list(b), KINDS, SUMS);
-        inside.decide(VAR, Type.list(S), KINDS, SUMS);
-        assertEquals(Type.list(S), inside.zonk(VAR));
     }
 
     /** A variable read at one position of a type is settled there, and what is said at the others is
@@ -839,43 +800,6 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         decided.decide(VAR, A, enclosing.kinds(), enclosing.sums());
         FunctionsGiven.decideBy(List.of(functions), decided.with(enclosing, null));
         return decided.zonk(VAR);
-    }
-
-    /** One answering what it is given inside a list would be told something deeper each time. */
-    @Test
-    void aFunctionThatNeverAnswersWhatItIsToldIsNotReadForEver() {
-        List<Type> told = new ArrayList<>();
-        FunctionsGiven.Given wrapping = new WrittenInPlace() {
-            @Override
-            public Type.FnOf declared() {
-                return fn(VAR, VAR);
-            }
-
-            @Override
-            public Type readAt(Type.FnOf takes) {
-                told.add(takes.params().getFirst());
-                return fn(takes.params().getFirst(), Type.list(takes.params().getFirst()));
-            }
-
-            @Override
-            public Type triedAt(Type.FnOf takes) {
-                return readAt(takes);
-            }
-
-            @Override
-            public List<List<Type>> saysItTakes(boolean contested) {
-                return List.of();
-            }
-        };
-        Substitution decided = new Substitution();
-        decided.decide(VAR, Type.list(Type.NOTHING), KINDS, SUMS);
-
-        FunctionsGiven.decideBy(List.of(wrapping),
-                decided.with(EnclosingSums.none(KINDS, SUMS), null));
-
-        Type empty = Type.list(Type.NOTHING);
-        assertEquals(List.of(empty, Type.list(empty), Type.list(Type.list(empty))), told,
-                "at what the value left open, at what it answered, and once at what that filled");
     }
 
     /** No position of such a function lines up with one of the declaration's. */

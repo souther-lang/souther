@@ -2,7 +2,6 @@ package souther.compiler.partition;
 
 
 import souther.compiler.check.ComparisonClaim;
-import souther.compiler.check.DeclaredBorders;
 import souther.compiler.check.DeclaredLine;
 import souther.compiler.check.PartId;
 import souther.compiler.check.RuleCitation;
@@ -629,45 +628,6 @@ public sealed interface LineOrigin extends RuleEvidenceOrigin {
      */
     default boolean isWrittenRatherThanNamed() {
         return rule() instanceof RuleRef.Written;
-    }
-
-    /**
-     * The declaration this line is owed to, where it is a declaration's line rather than a body's.
-     *
-     * <p>Whose debt a row at the line is. A clause of a {@code data} says something about the type
-     * wherever the type is carried, so a row standing at the line is evidence about the type and the
-     * behaviors carrying it have nothing to add — one line, owed once, at the declaration that wrote
-     * it. A comparison and an {@code ensures} clause are written in a body and say something about
-     * that body at that position, so they are owed per behavior, as they were.
-     *
-     * <p>Asked of the rule rather than matched on which kind it is. Read by a caller as "is this an
-     * invariant", the question would be asked again wherever a report, a build's refusal or an
-     * editor wanted it, and a rule added later would be whatever the arm it was written next to
-     * happened to say (issue #1062).
-     *
-     * <p>A narrowed end is the bound's declaration. The declarations that took it in are what
-     * {@link #describe} says beside the rule, and each of them is one where taking any away leaves
-     * the end where it is — so there is no one of them to send a reader to, and the rule that placed
-     * the end is where the line came from.
-     */
-    default Optional<TypeSymbol> owedToTheDeclaration() {
-        return authoredLine().owedToTheDeclaration();
-    }
-
-    /**
-     * Which authored line of a declaration this is, where it is a declaration's line.
-     *
-     * <p>The clause and the conjunct that drew the end, which together name one line the author
-     * wrote — a clause places as many as it has conjuncts with an end in them, and they are not each
-     * other's ({@link souther.compiler.check.DeclaredBorders}).
-     *
-     * <p>Here rather than at the reader that needs it, for the reason {@link #owedToTheDeclaration}
-     * is: a caller taking the clause and the conjunct apart has to know which arms have them, and a
-     * rule added later is then answered by whichever arm it was written beside. Both questions are
-     * the rule's, so both are asked of it.
-     */
-    default Optional<DeclaredBorders.Key> declaredLine() {
-        return authoredLine().declaredLine();
     }
 
     /** The copy of the comparison this line was read at, where it was read at one. */

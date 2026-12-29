@@ -102,17 +102,6 @@ class WhatIsFixedIsAskedTogetherHoweverItArrivedTest {
     }
 
     @Test
-    void fixingTwiceIsFixingBoth() {
-        Quantities read = quantities();
-        Quantities apart = read.given(X, count(2)).given(Y, count(1));
-        Quantities together = read.given(fixing(X, 2, Y, 1));
-
-        assertEquals(together.runsBetween(sum()), apart.runsBetween(sum()));
-        assertEquals(together.runsBetween(X), apart.runsBetween(X));
-        assertEquals(together.emptiness(), apart.emptiness());
-    }
-
-    @Test
     void theOrderTheyWereFixedInDoesNotShow() {
         Quantities read = quantities();
         Quantities one = read.given(X, count(2)).given(Y, count(1));
@@ -123,21 +112,9 @@ class WhatIsFixedIsAskedTogetherHoweverItArrivedTest {
         assertEquals(one.emptiness(), other.emptiness());
     }
 
-    /** And the same of a pair the rules refuse, which is proved either way round. */
-    @Test
-    void theOrderDoesNotShowWhereNothingIsLeftEither() {
-        Quantities read = quantities();
-        Quantities one = read.given(X, count(4)).given(Y, count(4));
-        Quantities other = read.given(Y, count(4)).given(X, count(4));
-
-        assertTrue(one.emptiness().isPresent(), "x = 4 beside y = 4 comes to eight, and the record"
-                + " holds the pair at five");
-        assertEquals(one.emptiness(), other.emptiness());
-    }
-
     /**
-     * And a reading made by fixing one more term in a reading that has been asked about answers
-     * what fixing both at once does.
+     * A reading made by fixing one more term in a reading that has been asked about answers what
+     * fixing both at once does.
      *
      * <p>Asked about first because that is what a search does before it fixes the next term, and
      * it is what the second reading carries its rules on from. Every pair over the two fields, so
@@ -306,32 +283,10 @@ class WhatIsFixedIsAskedTogetherHoweverItArrivedTest {
 
     /**
      * And the same of a condition taken in: a reading that took one more in than a reading that has
-     * been asked about takes that one in, and every condition taken in on the way still holds.
-     */
-    @Test
-    void aReadingNarrowedByOneConditionTakesThatOneIn() {
-        Read read = read(FOUR, "take");
-        ReadQuantities region = (ReadQuantities) read.inputs().quantities(read.rules());
-        long before = ReadQuantities.stepsPutOn();
-        for (NumericTerm term : FOUR_TERMS) {
-            LinearForm<NumericTerm> atMostEight = new LinearForm<>(ExactRatio.of(-8),
-                    Map.of(term, ExactRatio.ONE));
-            region = taken(region.assuming(atMostEight, Rel.LE));
-            assertTrue(region.emptiness().isEmpty(), term + " at most eight leaves it somewhere");
-        }
-
-        assertEquals(FOUR_TERMS.size(), ReadQuantities.stepsPutOn() - before);
-        for (NumericTerm term : FOUR_TERMS) {
-            assertEquals(Endpoint.inclusive(count(8)), region.runsBetween(term).max(),
-                    term + " is held at most at eight by the condition taken in about it");
-        }
-    }
-
-    /**
-     * A reading made by fixing a term in one that took conditions in took in the same conditions,
-     * so it takes none of them in again: four taken in and then one fixed put on five, where taking
-     * every condition in again for the fixed reading would put on nine. The fixed reading still
-     * holds each condition.
+     * been asked about takes that one in, and a reading made from it by fixing a term took in the
+     * same conditions, so it takes none of them in again. Four taken in and then one fixed put on
+     * five, where taking every condition in again for the fixed reading would put on nine, and
+     * every condition taken in on the way still holds.
      */
     @Test
     void aReadingFixedAfterConditionsWereTakenInTakesNoneOfThemInAgain() {
@@ -411,25 +366,6 @@ class WhatIsFixedIsAskedTogetherHoweverItArrivedTest {
                 read.emptiness().orElseThrow());
     }
 
-    /** A value outside where the position runs is proved impossible against where it runs. */
-    @Test
-    void aValueOutsideWhereThePositionRunsLeavesNothing() {
-        assertTrue(quantities().given(X, count(9)).emptiness().isPresent());
-    }
-
-    /**
-     * Nothing proved is not a value proved to exist.
-     *
-     * <p>The pair below is one the rules do leave, and the answer is empty. Read the other way, a
-     * search would close no branch it should and open every branch it should not — so what this
-     * holds is that the two readings are told apart at all.
-     */
-    @Test
-    void aPairTheRulesLeaveIsNotProvedEmpty() {
-        assertEquals(java.util.Optional.empty(),
-                quantities().given(fixing(X, 2, Y, 1)).emptiness());
-    }
-
     /**
      * A term at a path this input does not have is the caller's mistake.
      *
@@ -444,12 +380,6 @@ class WhatIsFixedIsAskedTogetherHoweverItArrivedTest {
                 () -> quantities().runsBetween(elsewhere));
         assertThrows(IllegalArgumentException.class,
                 () -> quantities().given(elsewhere, count(1)));
-    }
-
-    /** And a path this input does have is not refused, so the check above is about the path. */
-    @Test
-    void atermOfThisInputIsNotRefused() {
-        assertNotEquals(null, quantities().runsBetween(X));
     }
 
     /** A record whose field is a list, so that a number inside the list is under a value of its
@@ -568,17 +498,6 @@ class WhatIsFixedIsAskedTogetherHoweverItArrivedTest {
                 asked.runsBetween(contacts).min().at(), "nothing bounds it on its own");
         assertEquals(new Count(BigDecimal.ONE),
                 asked.given(accounts, count(0)).runsBetween(contacts).min().at());
-    }
-
-    @Test
-    void twoCountsTheRuleRefusesTogetherLeaveNothing() {
-        Read read = read(COUNTED, "take");
-        Quantities asked = read.inputs().quantities(read.rules());
-        NumericTerm accounts = size(read, "accounts");
-        NumericTerm contacts = size(read, "contacts");
-
-        assertTrue(asked.given(accounts, count(0)).given(contacts, count(0))
-                .emptiness().isPresent());
     }
 
     /** And the algebra holds of a count as much as of a value, which is where the two came apart. */

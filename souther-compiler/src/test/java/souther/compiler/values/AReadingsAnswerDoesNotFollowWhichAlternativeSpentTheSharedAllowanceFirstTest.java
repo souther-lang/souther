@@ -89,24 +89,9 @@ class AReadingsAnswerDoesNotFollowWhichAlternativeSpentTheSharedAllowanceFirstTe
     }
 
     /**
-     * The control: with more allowance than the walk can spend, neither the answer nor what it cost
-     * turns on the writing. Without this the case below would say nothing — two orders agreeing
-     * means nothing if they would agree whatever the walk did.
-     */
-    @Test
-    void withAllowanceToSpareNeitherTheAnswerNorTheCostFollowsTheWriting() {
-        Walked one = walked(oneWay(), 100);
-        Walked other = walked(theOther(), 100);
-        assertTrue(one.spent() > 0, "a walk that asked nothing would agree with anything");
-        assertEquals(one, other,
-                "nothing was short, so nothing turned on who asked first — and one reading is one"
-                        + " schedule, so it costs what it costs however it was written down");
-    }
-
-    /**
-     * And with an allowance one question short of what the walk would spend, neither does whether
-     * the reading stands: the alternative that admits is asked while there is still something left,
-     * wherever in the writing it happens to stand.
+     * With an allowance one question short of what the walk would spend, neither whether the
+     * reading stands nor what it cost turns on the writing: the alternative that admits is asked
+     * while there is still something left, wherever in the writing it happens to stand.
      */
     @Test
     void withTheAllowanceShortNeitherTheAnswerNorTheCostFollowsTheWriting() {

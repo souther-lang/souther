@@ -41,16 +41,10 @@ class ADeniedComparisonDrawsTheLineItStatesTest {
     /** The same rule written twice: as itself, and as the denial of the comparison that holds
      *  exactly where it does not. */
     @Test
-    void anOrderWrittenAsADeniedOppositeDrawsOneLine() {
-        assertEquals(linesOf("lo <= hi"), linesOf("Bool.not(lo > hi)"),
-                "the denial of an order is the order that holds where it does not, and it keeps"
-                        + " that order's end");
-    }
-
-    @Test
     void andTheSameForTheOrderThatRefusesItsOwnValue() {
         assertEquals(linesOf("lo < hi"), linesOf("Bool.not(lo >= hi)"),
-                "and the same where the rule refuses the value it names");
+                "the denial of an order is the order that holds where it does not, and it keeps"
+                        + " that order's end");
     }
 
     /**

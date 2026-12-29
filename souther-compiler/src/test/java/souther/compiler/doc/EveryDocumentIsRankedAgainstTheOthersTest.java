@@ -29,14 +29,6 @@ class EveryDocumentIsRankedAgainstTheOthersTest {
     }
 
     @Test
-    void aTopicNamedForTheTermOutranksSectionsThatMerelyMentionIt() {
-        List<String> hits = search("input");
-
-        assertTrue(hits.stream().anyMatch(l -> l.startsWith("cli/run\t")),
-                "the topic written to answer this is on the page:\n" + String.join("\n", hits));
-    }
-
-    @Test
     void aTitleMatchAnywhereBeatsABodyMatchAnywhere() {
         List<String> hits = search("start");
 

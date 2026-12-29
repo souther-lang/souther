@@ -70,11 +70,17 @@ class WhatReadsAskOfAnAnswerIsAskedOfItsOwnerTest {
      */
     private static void assertCostIsOfTheCallsAndNotTheWaysDown(IntFunction<Runnable> asked) {
         try (Visits visits = Visits.into(THE_VALUES_READ)) {
-            SequencedMap<Integer, Long> bySize = new LinkedHashMap<>();
-            bySize.put(HALF, visits.during(asked.apply(HALF)));
-            bySize.put(DEEP, visits.during(asked.apply(DEEP)));
-            Growth.eachAtMost(bySize, 8, 1);
+            assertCostIsOfTheCallsAndNotTheWaysDown(visits, asked);
         }
+    }
+
+    /** The same, counted by a counter already open. */
+    private static void assertCostIsOfTheCallsAndNotTheWaysDown(Visits visits,
+                                                                IntFunction<Runnable> asked) {
+        SequencedMap<Integer, Long> bySize = new LinkedHashMap<>();
+        bySize.put(HALF, visits.during(asked.apply(HALF)));
+        bySize.put(DEEP, visits.during(asked.apply(DEEP)));
+        Growth.eachAtMost(bySize, 8, 1);
     }
 
     @Test
@@ -119,14 +125,16 @@ class WhatReadsAskOfAnAnswerIsAskedOfItsOwnerTest {
         assertEquals(PositionsAStatementReads.everyPlaceOf(comparing(chain(2))),
                 PositionsAStatementReads.everyPlaceOf(comparing(chain(DEEP))));
 
-        assertCostIsOfTheCallsAndNotTheWaysDown(depth -> {
-            Quantity answer = chain(depth);
-            return () -> PositionsAStatementReads.ofANumber(answer);
-        });
-        assertCostIsOfTheCallsAndNotTheWaysDown(depth -> {
-            Proposition compared = comparing(chain(depth));
-            return () -> PositionsAStatementReads.everyPlaceOf(compared);
-        });
+        try (Visits visits = Visits.into(THE_VALUES_READ)) {
+            assertCostIsOfTheCallsAndNotTheWaysDown(visits, depth -> {
+                Quantity answer = chain(depth);
+                return () -> PositionsAStatementReads.ofANumber(answer);
+            });
+            assertCostIsOfTheCallsAndNotTheWaysDown(visits, depth -> {
+                Proposition compared = comparing(chain(depth));
+                return () -> PositionsAStatementReads.everyPlaceOf(compared);
+            });
+        }
     }
 
     @Test

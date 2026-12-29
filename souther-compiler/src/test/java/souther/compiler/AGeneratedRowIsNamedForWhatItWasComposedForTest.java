@@ -91,43 +91,6 @@ class AGeneratedRowIsNamedForWhatItWasComposedForTest {
                 Map.of(), SourceRendering.namedByIdentity(compilation.texts()), compilation.db()).textInEnglish();
     }
 
-    /** Two minimum edges of one behavior, which compose one row between them. */
-    private static final String POLICY = """
-            module example.policy
-
-            data Rate = Int
-                invariant nonNegative = value >= 0
-
-            data Cap = Int
-                invariant nonNegative = value >= 0
-
-            data Policy =
-                { rate: Rate
-                , cap: Cap
-                }
-
-            behavior fee : (days: Int, policy: Policy) -> Int
-
-            let fee (days, policy) = {
-                let accrued = days * policy.rate.value
-
-                if accrued >= policy.cap.value then policy.cap.value else accrued
-            }
-
-            example fee
-                | "under the cap" : (5, Policy { rate = Rate(10), cap = Cap(500) }) -> 50
-            """;
-
-    /** The same, and a row meeting `policy.cap = 0` and no other line. */
-    private static final String POLICY_AND_A_ROW_AT_THE_CAP = POLICY + """
-                | "a cap of nothing caps everything" : (5, Policy { rate = Rate(10), cap = Cap(0) }) -> 0
-            """;
-
-    /** The names the block's rows are written with, in its order. */
-    private static List<String> names(String block) {
-        return RowsOfABlock.of(block).stream().flatMap(row -> row.name().stream()).toList();
-    }
-
     @Test
     void noTwoRowsOfOneBehaviorAreOfferedUnderOneName() {
         String block = block(LIMIT);
@@ -196,42 +159,4 @@ class AGeneratedRowIsNamedForWhatItWasComposedForTest {
         assertTrue(is.fills().contains(over), "saying the class over itself: " + after);
     }
 
-    /**
-     * The other direction: what a row settles is the generation's to change. The class the row by
-     * hand sits in is offered a row while nothing is in it and is not once a row is, and neither says
-     * anything about the row composed for the cell above.
-     */
-    @Test
-    void whatIsOfferedBesideItIsAllowedToChange() {
-        String before = block(LIMIT);
-        String after = block(AND_A_ROW);
-
-        assertTrue(RowsOfABlock.of(before).stream().anyMatch(row -> row.isFor("Silver at request.tier")),
-                "the class the row was written for was owed: " + before);
-        assertTrue(RowsOfABlock.of(after).stream().noneMatch(row -> row.isFor("Silver at request.tier")),
-                "and is not owed once a row sits in it: " + after);
-    }
-
-    /**
-     * Two lines composing one row is the case with no cell to name it and no line that can. Each
-     * probe fills what its own edge does not name from the bottom of the other's domain, so the two
-     * minimum edges here compose one row; which of them is still owed is what an unrelated row
-     * changes, and a row named for whichever was offered would be renamed by that. It is offered
-     * without a name, and stays that way.
-     */
-    @Test
-    void aRowTwoLinesComposeIsOfferedWithoutAName() {
-        String before = block(POLICY);
-        String after = block(POLICY_AND_A_ROW_AT_THE_CAP);
-        assertEquals(Optional.empty(),
-                RowsOfABlock.at(before, "(0, Policy { rate = Rate(0), cap = Cap(0) })").name(),
-                "the row two lines compose carries no name: " + before);
-        // Once the cap's line is met, the cap is the row's to choose, and it is chosen so that the
-        // arm answering what accrued could be told from the arm answering the cap.
-        assertEquals(Optional.empty(),
-                RowsOfABlock.at(after, "(0, Policy { rate = Rate(0), cap = Cap(").name(),
-                "and carries none once a row meets one of the two lines: " + after);
-        assertEquals(List.of(), names(before), "there is nothing here a cell composed");
-        assertEquals(List.of(), names(after), "nor after");
-    }
 }

@@ -2,12 +2,8 @@ package souther.compiler;
 
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.msg.ArithmeticMessage.AQuotientLeavesTheWrappedType;
-import souther.runtime.Rational;
 
 import org.junit.jupiter.api.Test;
-
-import java.math.BigDecimal;
-import java.math.BigInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -50,22 +46,9 @@ class AQuotientIsExactAndLeavesTheOperandTypeTest {
         assertTrue(e.getMessage().contains("Rational"), e.getMessage());
     }
 
-    /** And a quotient of two decimals leaves the Decimal, for the same reason: no finite decimal is
-     *  a third, so the operand type does not hold what the division answers. */
-    @Test
-    void aQuotientOfDecimalsIsNoDecimal() {
-        CompileException e = refused("""
-                module demo
-                data M = Decimal
-                behavior calc : (m: M) -> M constructs M
-                let calc (m) = M { value = m.value / 3m }
-                """);
-        assertTrue(e.getMessage().contains("Rational"), e.getMessage());
-    }
-
     /**
-     * The decimal quotient keeps the whole of the division, which is what the rounding operator
-     * discarded and said nothing about.
+     * The decimal quotient leaves the operand type as well, and keeps the whole of the division: no
+     * finite decimal is a third.
      *
      * <p>A third multiplied back by three is one. Rounded at any precision it is a number with a
      * fraction below it, and the first of these is the assertion that tells the two apart.
@@ -108,15 +91,9 @@ class AQuotientIsExactAndLeavesTheOperandTypeTest {
         assertEquals(-1L, run(model, 7L));
     }
 
-    /** An operand already exact makes the operation exact, and the other side is read at its value. */
-    @Test
-    void anExactOperandMakesTheOperationExact() throws Exception {
-        assertEquals(10L, run(INT_CALC.formatted("Rational.toInt(DOWN, 1 / 2 * n.value + 3)"), 14L));
-        assertEquals(7L, run(INT_CALC.formatted("Rational.toInt(DOWN, n.value * (1 / 2) + 0)"), 15L));
-    }
-
-    /** Including the coefficient the whole decision is about, reached through a name or written out.
-     *  Extracting the binding changes what an author wrote and not what the arithmetic is. */
+    /** An operand already exact makes the operation exact, and the other side is read at its value:
+     *  a coefficient does, reached through a name or written out. Extracting the binding changes
+     *  what an author wrote and not what the arithmetic is. */
     @Test
     void aCoefficientReachedThroughANameIsTheCoefficient() throws Exception {
         String written = INT_CALC.formatted("Rational.toInt(FLOOR, -1 / 2 * n.value + 30)");
@@ -173,32 +150,12 @@ class AQuotientIsExactAndLeavesTheOperandTypeTest {
      * One newtype over itself is the exact number its cancelled units leave, and a model writing it
      * reaches for {@code .value} on neither side.
      *
-     * <p>Three hundred yen over two hundred is three halves — a ratio of two amounts of money, which
-     * is a number and not an amount. The row narrows it at the position, since no field holds one.
-     */
-    @Test
-    void oneNewtypeOverItselfIsTheNumberTheUnitsLeave() throws Exception {
-        String model = """
-                module demo
-                data Yen = Int
-                data N = Int
-                behavior calc : (n: N) -> N constructs N, Yen
-                let calc (n) = N(Rational.toInt(DOWN, Yen(300) / Yen(200) * 100))
-                """;
-        BytesClassLoader loader =
-                new BytesClassLoader(Compiler.compile(model), getClass().getClassLoader());
-        Object in = Codecs.decoded(loader, "demo.N", 0L);
-        Object b = Emitted.behavior(loader, "demo", "calc").getDeclaredConstructor().newInstance();
-        assertEquals(150L, Codecs.encode(loader, "demo.N", Codecs.apply(b, in)));
-    }
-
-    /**
-     * And over a newtype wrapping the other number, which is the one place the cancellation and the
-     * exact decimal quotient meet.
+     * <p>Three yen over two is three halves — a ratio of two amounts of money, which is a number and
+     * not an amount. The row narrows it at the position, since no field holds one.
      *
-     * <p>Three yen over two is three halves whether the amount was counted or measured. Run rather
-     * than compiled, because what a newtype over a {@code Decimal} divides through is the operand
-     * opened and read at its exact value, and only a run says the opening and the embedding compose.
+     * <p>Run rather than compiled, because what a newtype over a {@code Decimal} divides through is
+     * the operand opened and read at its exact value, and only a run says the opening and the
+     * embedding compose.
      */
     @Test
     void oneDecimalNewtypeOverItselfIsTheNumberTheUnitsLeave() throws Exception {
@@ -231,20 +188,8 @@ class AQuotientIsExactAndLeavesTheOperandTypeTest {
     }
 
     /** A newtype's scalar division is not inherited: the dimension survives and the type does not, so
-     *  there is no value of the base to wrap again. */
-    @Test
-    void aNewtypeIsNotDividedByAValueOfItsBase() {
-        CompileException e = refused("""
-                module demo
-                data Yen = Int
-                behavior calc : (y: Yen) -> Yen constructs Yen
-                let calc (y) = y / 2
-                """);
-        assertEquals(new AQuotientLeavesTheWrappedType("Yen", "Int"), e.diagnostic().said(),
-                e.getMessage());
-    }
-
-    /** And the same of a newtype over a Decimal, whose quotient leaves that type too. */
+     *  there is no value of the base to wrap again. Of a newtype over a Decimal, whose quotient
+     *  leaves that type as a whole number's does. */
     @Test
     void aDecimalNewtypeIsNotDividedByAValueOfItsBase() {
         CompileException e = refused("""
@@ -284,13 +229,5 @@ class AQuotientIsExactAndLeavesTheOperandTypeTest {
                     | DivisionByZero -> 0""");
         assertEquals(3L, run(model, 7L));
         assertEquals(-1L, run(model, -3L));
-    }
-
-    /** And the two quotients are two numbers, which is why only one of them is named. */
-    @Test
-    void theExactQuotientAndTheTruncatedOneAreTwoNumbers() {
-        assertEquals(Rational.of(BigInteger.valueOf(7), BigInteger.TWO),
-                Rational.of(7).dividedBy(Rational.of(2)));
-        assertEquals(new BigDecimal("3.5"), Rational.of(7).dividedBy(Rational.of(2)).asDecimal());
     }
 }

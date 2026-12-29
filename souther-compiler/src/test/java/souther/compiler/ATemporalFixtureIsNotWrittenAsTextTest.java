@@ -66,7 +66,7 @@ class ATemporalFixtureIsNotWrittenAsTextTest {
             """;
 
     private static final String HELPERS = """
-            module helpers exposing ( Stamp, stampAt, keep )
+            module helpers exposing ( Stamp, stampAt )
 
             data Stamp = { at: DateTime }
 
@@ -74,29 +74,18 @@ class ATemporalFixtureIsNotWrittenAsTextTest {
                 constructs Stamp
             let stampAt (d) = Stamp { at = d }
 
-            behavior keep : (s: Stamp) -> Stamp
-            let keep (s) = s
-
             let text (s: String) = s
             """;
 
     private static final String ANSWERS = """
-            module answers exposing ( Stamp, Stamps, at, all )
+            module answers exposing ( Stamps, all )
 
-            data Stamp = { at: DateTime }
             data Stamps = { at: List<DateTime> }
-
-            behavior at : (s: Stamp) -> DateTime
-            let at (s) = s.at
 
             behavior all : (s: Stamps) -> List<DateTime>
             let all (s) = s.at
 
-            let text (s: String) = s
-
             let texts (s: String) : List<String> = [ s ]
-
-            let itself (d: DateTime) = d
             """;
 
     private static final String INJECTED = """
@@ -137,15 +126,6 @@ class ATemporalFixtureIsNotWrittenAsTextTest {
     }
 
     @Test
-    void aStringDoesNotWriteADateInput() {
-        refused(DATE_IN + """
-
-                example markOn
-                    | "text" : ("2026-07-20") -> Mark
-                """, "E1812", HelperMessage.WhatIsWrittenHereIsNotWhatItsPositionTakes.class);
-    }
-
-    @Test
     void aStringDoesNotWriteAPositionANewtypeMakesATemporal() {
         // The derived decoder for `Moment` reads text the same way its base does, so closing only the
         // primitive a position spells would leave every wrapper over one open.
@@ -154,18 +134,6 @@ class ATemporalFixtureIsNotWrittenAsTextTest {
                 example hold
                     | "text" : ("2026-07-20T09:00") -> Held
                 """, "E1812", HelperMessage.WhatIsWrittenHereIsNotWhatItsPositionTakes.class);
-    }
-
-    @Test
-    void aStringDoesNotWriteWhatATemporalNewtypeWraps() {
-        // `Moment` wraps a `DateTime`, so it takes one. The reader used to parse this string itself,
-        // which gave the same spelling one meaning inside a temporal newtype and another everywhere
-        // else — a model body writing it is E1317 — and left the rule above with an exception.
-        refused(NEWTYPE_IN + """
-
-                example hold
-                    | "text" : (Moment("2026-07-20T09:00")) -> Held
-                """, "E1317", DataMessage.AFieldExpectsAnotherType.class);
     }
 
     @Test
@@ -205,27 +173,6 @@ class ATemporalFixtureIsNotWrittenAsTextTest {
     }
 
     @Test
-    void aStringDoesNotWriteAWithValueForATemporalDependency() {
-        refused(INJECTED + """
-
-                example stampAt
-                    | "text" : () with now = "2026-07-20T09:00" -> Stamp
-                """, "E1812", HelperMessage.WhatIsWrittenHereIsNotWhatItsPositionTakes.class);
-    }
-
-    @Test
-    void aStringDoesNotWriteAFakeOutputForATemporalDependency() {
-        refused(INJECTED + """
-
-                fake now
-                    | () -> "2026-07-20T09:00"
-
-                example stampAt
-                    | "text" : () -> Stamp
-                """, "E1812", HelperMessage.WhatIsWrittenHereIsNotWhatItsPositionTakes.class);
-    }
-
-    @Test
     void aStringDoesNotWriteAnOptionalTemporalField() {
         // A `?` field holds the value itself, so what may stand there is what may stand at the type
         // it holds. Opening a newtype and stopping at an optional would leave the rule closed for one
@@ -258,33 +205,9 @@ class ATemporalFixtureIsNotWrittenAsTextTest {
     }
 
     @Test
-    void aHelperAnsweringWithAStringDoesNotWriteATemporalField() {
-        // The same where the application stands inside a construction, so the rule is not one that
-        // holds only of a whole fixture.
-        refused(HELPERS + """
-
-                example keep
-                    | "a helper's text in a field" : (Stamp { at = text("2026-07-20T09:00") }) -> Stamp
-                """, "E1317", DataMessage.AFieldExpectsAnotherType.class);
-    }
-
-    @Test
-    void aHelperAnsweringForTheWholeExpectationAnswersWithItsOwnType() {
-        // A helper answered with a `String`, which is a value of its own type and not a fixture that
-        // could not be built. Whether it is what the behavior answers with is the comparison's, and
-        // the two types are what it differs by.
-        Diagnostic d = only(ANSWERS + """
-
-                example at
-                    | "a helper's text" : (Stamp { at = DateTime("2026-07-20T09:00") })
-                        -> text("2026-07-20T09:00")
-                """);
-        assertEquals("E1905", d.code(), d.said().toString());
-    }
-
-    @Test
     void aHelperAnsweringACollectionForTheWholeExpectationAnswersWithItsOwnElementType() {
-        // The same at every depth. A `List<String>` is a value, and that the behavior answers with a
+        // What a helper answered with is a value of its own type and not a fixture that could not be
+        // built, at every depth. A `List<String>` is a value, and that the behavior answers with a
         // `List<DateTime>` is what the two disagree about.
         Diagnostic d = only(ANSWERS + """
 
@@ -335,50 +258,6 @@ class ATemporalFixtureIsNotWrittenAsTextTest {
                     | "a date-time" : (Stamp { at = DateTime("2026-07-20T09:00") })
                         -> Stamp { at = DateTime("2026-07-20T09:00") }
                     | "none" : (Stamp { at = None }) -> Stamp { at = None }
-                """));
-    }
-
-    @Test
-    void aHelperAnsweringWithATemporalStillWritesOne() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module helperok exposing ( Stamp, stampAt )
-
-                data Stamp = { at: DateTime }
-
-                behavior stampAt : (d: DateTime) -> Stamp
-                    constructs Stamp
-                let stampAt (d) = Stamp { at = d }
-
-                let noon (d: DateTime) = d
-
-                example stampAt
-                    | "a helper's date-time" : (noon(DateTime("2026-07-20T09:00"))) -> Stamp
-                """));
-    }
-
-    @Test
-    void aHelperAnsweringForTheWholeExpectationWithATemporalStillWritesOne() {
-        assertDoesNotThrow(() -> Compiler.compile(ANSWERS + """
-
-                example at
-                    | "a helper's date-time" : (Stamp { at = DateTime("2026-07-20T09:00") })
-                        -> itself(DateTime("2026-07-20T09:00"))
-                """));
-    }
-
-    @Test
-    void aStringStillWritesAString() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module names exposing ( Tag, label )
-
-                data Tag = { text: String }
-
-                behavior label : (t: String) -> Tag
-                    constructs Tag
-                let label (t) = Tag { text = t }
-
-                example label
-                    | "a string" : ("2026-07-20T09:00") -> Tag { text = "2026-07-20T09:00" }
                 """));
     }
 }

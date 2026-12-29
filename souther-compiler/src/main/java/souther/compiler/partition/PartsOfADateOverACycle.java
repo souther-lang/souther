@@ -63,11 +63,6 @@ final class PartsOfADateOverACycle {
         public BitSet years() {
             return (BitSet) years.clone();
         }
-
-        /** Whether a day giving these is in the year {@code ofTheCycle} of the cycle. */
-        boolean in(int ofTheCycle) {
-            return years.get(ofTheCycle);
-        }
     }
 
     private PartsOfADateOverACycle() {

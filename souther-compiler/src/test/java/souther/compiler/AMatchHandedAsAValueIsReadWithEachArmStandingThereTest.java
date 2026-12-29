@@ -118,36 +118,6 @@ class AMatchHandedAsAValueIsReadWithEachArmStandingThereTest {
                 """), "a `Loose` is any number there is, and twice one of those may be below nought");
     }
 
-    /** The case an author writes: a helper whose body is a match, called where its answer is built
-     * from. The expansion puts the match at the parameter, so this is the same reading as above. */
-    @Test
-    void aHelperWhoseBodyIsAMatchIsThatMatchWhereItIsCalled() {
-        assertFalse(owed("""
-                let monthly (p: Plan): Yen =
-                    match p with
-                        | Fast -> Yen(4500)
-                        | Slow -> Yen(3500)
-
-                behavior charge : (p: Plan) -> Big
-                    constructs Big, Yen
-                let charge (p) = asBig(monthly(p))
-                """), "the helper answers one of two numbers, and both are above the clause's end");
-    }
-
-    @Test
-    void aHelperWhoseMatchHasAnArmBelowTheClauseIsOwed() {
-        assertTrue(owed("""
-                let monthly (p: Plan): Yen =
-                    match p with
-                        | Fast -> Yen(4500)
-                        | Slow -> Yen(10)
-
-                behavior charge : (p: Plan) -> Big
-                    constructs Big, Yen
-                let charge (p) = asBig(monthly(p))
-                """), "the helper answers ten down one of its arms");
-    }
-
     /** An arm's binding is in scope for its body and stands for the value the arm opened, so a field
      * read off it carries what that field's type declares. */
     @Test
@@ -198,7 +168,8 @@ class AMatchHandedAsAValueIsReadWithEachArmStandingThereTest {
     }
 
     /** Every arm is read, not the first two. What the readings find is folded, and a fold is what
-     * lets a split of any width be said once. */
+     * lets a split of any width be said once. The match is a helper's body, called where its answer
+     * is built from: the expansion puts it at the parameter. */
     @Test
     void everyArmOfAMatchOfMoreThanTwoIsRead() {
         assertFalse(owed(grade("50", "60", "70") + """

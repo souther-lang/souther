@@ -3,6 +3,7 @@ package souther.compiler;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.diag.SourceRendering;
+import souther.compiler.partition.Generator;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.RuleRequirement;
@@ -150,6 +151,38 @@ class WhatAWayAsksOfAnAnswerAndNothingMetReachesTheReaderTest {
 
     private static final String LEFT_OUT = "not composed against: ";
 
+    /**
+     * A value for a dependency's answer is composed against every demand or against none of them:
+     * nothing is composed for the rules of a decision whose demand no region carries.
+     *
+     * <p>Composed without the demand, a value is looked for in a region wider than what was
+     * demanded, and takes the other rule of the decision as readily as this one.
+     */
+    @Test
+    void nothingIsComposedForADemandTheRegionCannotCarry() {
+        AdequacyReport.BehaviorReport behavior = reportOf(RECORDS_COMPARED);
+
+        assertFalse(behavior.ruleSettlements().isEmpty(),
+                "the body decides, so it has rules a row is looked for at");
+        behavior.ruleSettlements().forEach((rule, at) -> {
+            RuleSettlement settled = at.answer().settlement();
+            assertInstanceOf(RuleRequirement.Unsettled.NothingWasComposedToTry.class,
+                    settled.requirement(),
+                    () -> "nothing was composed for " + rule + ": " + settled);
+            assertTrue(reasons(settled).contains(
+                            Generator.UnresolvedCombination.Reason
+                                    .NOTHING_STANDS_IN_FOR_A_DEPENDENCY),
+                    () -> "and the reason says which shortfall it is: " + settled);
+        });
+    }
+
+    /** The reasons a search that came to nothing came back with. */
+    private static List<Generator.UnresolvedCombination.Reason> reasons(RuleSettlement settled) {
+        return settled.search() instanceof RuleSearch.CameToNothing(var ways)
+                ? ways.stream().map(each -> each.why().reason()).toList()
+                : List.of();
+    }
+
     /** What the composer could not carry is named, and where it is written. */
     @Test
     void aDemandTheAnswersRegionCannotCarryIsNamedWhereItIsWritten() {
@@ -190,20 +223,7 @@ class WhatAWayAsksOfAnAnswerAndNothingMetReachesTheReaderTest {
     /**
      * A condition the answer side answered for is named by neither account.
      *
-     * <p>The other half of the sentence above. Without it, the clause could be one every body that
-     * decides on what a dependency answers carries, which says nothing about the ones that are
-     * short of something.
-     */
-    @Test
-    void aConditionTheAnswerSideTookUpIsNotReportedAsLeftOut() {
-        String page = human(NUMBERS_COMPARED);
-
-        assertFalse(page.contains(LEFT_OUT),
-                () -> "the demand was stated and a value was composed against it: " + page);
-    }
-
-    /**
-     * Two calls of one dependency are two answers, and a row stands the dependency in with one
+     * <p>Two calls of one dependency are two answers, and a row stands the dependency in with one
      * value that answers both — so a comparison of two places across them is a comparison inside
      * that value, stated and composed against like one written over a single call.
      */

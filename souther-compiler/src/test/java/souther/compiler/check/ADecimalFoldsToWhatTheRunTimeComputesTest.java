@@ -13,8 +13,11 @@ import souther.runtime.DecimalMath;
 import souther.runtime.RoundingMode;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -49,44 +52,74 @@ class ADecimalFoldsToWhatTheRunTimeComputesTest {
 
     /** Whether a value of the subject is shown to exist, the model being refused with {@code codes}. */
     private static boolean holdsAValue(String rule, List<String> codes) {
-        String source = """
-                module example.folded
+        return holdingAValue(List.of(rule), codes).contains(rule);
+    }
 
-                data Subject = { a: Int, b: Int }
-                    invariant only = %s
+    /** Which of {@code rules} a value is shown to exist under, each the rule of a declaration of
+     *  its own in one model, which is refused with {@code codes}. */
+    private static Set<String> holdingAValue(List<String> rules, List<String> codes) {
+        StringBuilder source = new StringBuilder("module example.folded\n");
+        for (int at = 0; at < rules.size(); at++) {
+            source.append("""
+
+                    data Subject%d = { a: Int, b: Int }
+                        invariant only = %s
+                    """.formatted(at, rules.get(at)));
+        }
+        source.append("""
 
                 data Ok
 
-                behavior take : (n: Subject) -> Ok
+                behavior take : (n: Subject0) -> Ok
                 let take (n) = Ok
-                """.formatted(rule);
-        Compilation compilation = ACompiledModel.refusedWith(codes, Compilation.ofSource(source, "Main"));
+                """);
+        Compilation compilation = ACompiledModel.refusedWith(codes,
+                Compilation.ofSource(source.toString(), "Main"));
         String module = compilation.modules().get(0);
-        TypeSymbol subject = TypeSymbols.declared(new TypeKey(module, "Subject"));
-        return Rules.of(subject, RuleReadingContext.unshared(RuleReadings.of(compilation, module),
-                ReadAs.THE_COMPILATION_DOES, TestDay.TODAY)).bounds().shownToHoldAValue();
+        RuleReadingContext reading = RuleReadingContext.unshared(
+                RuleReadings.of(compilation, module), ReadAs.THE_COMPILATION_DOES, TestDay.TODAY);
+        Set<String> holding = new HashSet<>();
+        for (int at = 0; at < rules.size(); at++) {
+            TypeSymbol subject = TypeSymbols.declared(new TypeKey(module, "Subject" + at));
+            if (Rules.of(subject, reading).bounds().shownToHoldAValue()) {
+                holding.add(rules.get(at));
+            }
+        }
+        return holding;
     }
 
     /** A rule needing the product of the two numbers to fold, so no bound speaks for it. */
     private static String about(String decimal, String expected) {
-        return "a * b == 0 && Decimal.compare(" + decimal + ", " + expected + ") == 0";
+        return "a * b == 0 && " + comparedEqual(decimal, expected);
     }
 
+    private static String comparedEqual(String decimal, String expected) {
+        return "Decimal.compare(" + decimal + ", " + expected + ") == 0";
+    }
+
+    /**
+     * One rule for each way of rounding to each scale, of every number at once: no value is shown to
+     * exist under it where any one of them folds to another answer.
+     */
     @Test
     void aRoundingIsWhatTheRunTimeRoundsTo() {
+        List<String> rules = new ArrayList<>();
         for (Map.Entry<String, RoundingMode> mode : MODES.entrySet()) {
-            for (String number : NUMBERS) {
-                for (int scale = 0; scale <= 2; scale++) {
+            for (int scale = 0; scale <= 2; scale++) {
+                StringBuilder rule = new StringBuilder("a * b == 0");
+                for (String number : NUMBERS) {
                     BigDecimal written = new BigDecimal(number.substring(0, number.length() - 1));
                     String expected = DecimalMath.round(scale, mode.getValue(), written)
                             .toPlainString() + "m";
-                    String rounded = "Decimal.round(" + scale + ", " + mode.getKey() + ", "
-                            + number + ")";
-                    assertTrue(holdsAValue(about(rounded, expected)),
-                            rounded + " is " + expected + " at run time");
+                    rule.append(" && ").append(comparedEqual("Decimal.round(" + scale + ", "
+                            + mode.getKey() + ", " + number + ")", expected));
                 }
+                rules.add(rule.toString());
             }
         }
+        Set<String> holding = holdingAValue(rules, List.of());
+        assertEquals(List.of(), rules.stream().filter(rule -> !holding.contains(rule)).toList(),
+                "each of these holds at run time");
     }
 
     @Test

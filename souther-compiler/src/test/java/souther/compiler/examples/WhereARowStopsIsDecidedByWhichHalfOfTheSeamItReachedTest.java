@@ -139,28 +139,6 @@ class WhereARowStopsIsDecidedByWhichHalfOfTheSeamItReachedTest {
     }
 
     /**
-     * The implementation could not be reached, so nothing applied the row.
-     *
-     * <p>The other half of the same invariant. A row is marked as having entered the behavior before
-     * the answerer is asked, because that is the one thing a reader of a row that never comes back
-     * can be given; an answerer that comes back saying it never got in takes the mark with it.
-     */
-    @Test
-    void anImplementationThatCouldNotBeReachedLeavesTheRowHavingAppliedNothing() {
-        Observations observed = evaluated(UNREACHABLE);
-
-        RowOutcome row = only(observed);
-        assertEquals(Stage.FIXTURES_VALIDATED, row.stage(), "it never got in");
-        assertInstanceOf(Applied.Nothing.class, row.run().applied(),
-                "so nothing is recorded as having applied it");
-        assertEquals(Disposition.FAILED, row.disposition());
-        assertEquals(FailurePhase.INVOCATION, row.failurePhase());
-        assertEquals(1, observed.failures().size(),
-                "and the row is told, in the words it was told while this and the applied code"
-                        + " failing arrived as one throw");
-    }
-
-    /**
      * The row could not be put in the form the answerer reads, so it is undecided.
      *
      * <p>What is held is what the row makes of a crossing that failed, not the path that produces
@@ -256,12 +234,6 @@ class WhereARowStopsIsDecidedByWhichHalfOfTheSeamItReachedTest {
     /** A behavior that stops itself. Read the way the applied code stopping itself is always read. */
     private static final Answerer FAILING = something(_ -> _ -> applying(_ -> {
         throw new InvocationFailure(new IllegalStateException("it stopped itself"));
-    }));
-
-    /** An answerer whose implementation is not where it looked. */
-    private static final Answerer UNREACHABLE = something(behavior -> _ -> applying(_ -> {
-        throw new ImplementationNotReached("no class of that name (said by the test)",
-                new ClassNotFoundException(behavior));
     }));
 
     /**

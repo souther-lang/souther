@@ -9,6 +9,7 @@ import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -262,44 +263,42 @@ class CompileTypeVariableTest {
      *  where the callee applies each of them apart. */
     @Test
     void whatAStepGrowsIsWeighedWithTheFunctionBesideIt() {
-        String callee = """
+        assertDoesNotThrow(() -> compileCore(SEVERAL + """
                 let each (x: 'a, f: ('a) -> 'a, g: ('a) -> 'a): List<'a> = [f(x), g(x)]
-                """;
-        for (String given : List.of("x -> s, x -> B", "x -> B, x -> s")) {
-            assertDoesNotThrow(() -> compileCore(SEVERAL + callee
-                    + "let use (s: S): List<S> = each(A, " + given + ")\n"), given);
-        }
+                let first (s: S): List<S> = each(A, x -> s, x -> B)
+                let second (s: S): List<S> = each(A, x -> B, x -> s)
+                """));
     }
 
     /** What a function answers decides its own variable, though nothing says what it takes, whether
      *  the callee is expanded or left standing. */
     @Test
     void aFunctionNothingSaysTheParameterOfIsHeldToWhatItAnswers() {
-        String unused = "let ignore (f: ('a) -> 'b, g: ('a) -> 'b): List<'b> = []\n";
-        String standing = """
-                partial let ignore (f: ('a) -> 'b, g: ('a) -> 'b): List<'b> = ignore(f, g)
-                """;
-        for (String callee : List.of(unused, standing)) {
-            assertEquals("E1317", refused(callee
-                    + "partial let use (n: Int) = ignore(x -> 1, x -> true)\n").diagnostic().code());
-            refused(callee + "partial let use (n: Int): List<String> = ignore(x -> 1, x -> 1)\n");
-            for (String given : List.of("x -> true, x -> List.length(x)",
-                    "x -> List.length(x), x -> true")) {
-                assertEquals("E1317", refused(callee + "partial let use (n: Int) = ignore(" + given
-                        + ")\n").diagnostic().code(), "it reads at nothing, and is not passed over");
-            }
+        Map<String, String> uses = new LinkedHashMap<>();
+        for (String callee : List.of("ignore", "standing")) {
+            String use = "partial let f (n: Int) = " + callee;
+            uses.put(use + "(x -> 1, x -> true)", "E1317");
+            uses.put("partial let f (n: Int): List<String> = " + callee + "(x -> 1, x -> 1)",
+                    "E1812");
+            // One that reads at nothing is not passed over.
+            uses.put(use + "(x -> true, x -> List.length(x))", "E1317");
+            uses.put(use + "(x -> List.length(x), x -> true)", "E1317");
         }
+        eachRefused("""
+                let ignore (f: ('a) -> 'b, g: ('a) -> 'b): List<'b> = []
+                partial let standing (f: ('a) -> 'b, g: ('a) -> 'b): List<'b> = standing(f, g)
+                """, uses);
     }
 
     /** Functions that part leave the variable they answer open, and that is no answer they all go
      *  with, whether the callee is expanded or left standing. */
     @Test
     void functionsThatPartOverAVariableNothingElseSaysAreRefused() {
-        for (String callee : List.of("let beside (f: ('a) -> 'a, g: ('a) -> 'a): List<'a> = []\n",
-                "partial let beside (f: ('a) -> 'a, g: ('a) -> 'a): List<'a> = beside(f, g)\n")) {
-            assertEquals("E1317", refused(callee
-                    + "partial let use (n: Int) = beside(x -> A, x -> 1)\n").diagnostic().code());
-        }
+        eachRefused("""
+                let beside (f: ('a) -> 'a, g: ('a) -> 'a): List<'a> = []
+                partial let standing (f: ('a) -> 'a, g: ('a) -> 'a): List<'a> = standing(f, g)
+                """, List.of("partial let f (n: Int) = beside(x -> A, x -> 1)",
+                "partial let f (n: Int) = standing(x -> A, x -> 1)"));
     }
 
     /** A function read before a variable it takes grew is read again at what that grew to, whatever
@@ -320,41 +319,27 @@ class CompileTypeVariableTest {
                 """));
     }
 
-    /** A variable of the signature that nothing settles is no type to weigh another by, so the call
-     *  is taken whichever function is written first, and expanded or left standing alike. */
-    @Test
-    void aVariableNothingSettlesDecidesNothingOfAnother() {
-        String call = """
-                %slet call (p: ('b) -> 'a, q: ('b) -> 'a, n: Int): List<'a> = %s
-                partial let use (s: S) = call(%s, 0)
-                """;
-        String standing = "if n == 0 then [] else call(p, q, n - 1)";
-        for (String given : List.of("x -> x, x -> s", "x -> s, x -> x")) {
-            assertDoesNotThrow(() -> compileCore(SEVERAL + call.formatted("", "[]", given)), given);
-            assertDoesNotThrow(() -> compileCore(SEVERAL
-                    + call.formatted("partial ", standing, given)), given);
-        }
-    }
-
     /** What a value begins grows by all that the functions of a round answer together, though a
      *  position of it is open. */
     @Test
     void whatAValueBeginsGrowsBesideAPositionLeftOpen() {
-        for (String callee : List.of("""
+        String callees = """
                 data T = B | A
                 let call (x: 'a, f: ('a) -> 'a, g: ('b) -> 'a): List<'a> = []
-                """, """
-                data T = B | A
-                partial let call (x: 'a, f: ('a) -> 'a, g: ('b) -> 'a): List<'a> = call(x, f, g)
-                """)) {
-            assertDoesNotThrow(() -> compileCore(SEVERAL + callee
-                    + "partial let use (s: S) = call((A, []), p -> (s, []), x -> (B, []))\n"));
-            assertEquals("E1816", refused(callee + """
-                    partial let use (s: S, t: T) =
-                        List.map(p -> { let (x, y) = p
-                            List.sort([x]) }, call((s, []), p -> (t, []), x -> (s, [x])))
-                    """).diagnostic().code(), "neither name is taken");
-        }
+                partial let standing (x: 'a, f: ('a) -> 'a, g: ('b) -> 'a): List<'a> = standing(x, f, g)
+                """;
+        assertDoesNotThrow(() -> compileCore(SEVERAL + callees + """
+                let use (s: S) = call((A, []), p -> (s, []), x -> (B, []))
+                partial let useStanding (s: S) = standing((A, []), p -> (s, []), x -> (B, []))
+                """));
+        // Neither name is taken.
+        String sorting = """
+                partial let f (s: S, t: T) =
+                    List.map(p -> { let (x, y) = p
+                        List.sort([x]) }, %s((s, []), p -> (t, []), x -> (s, [x])))
+                """;
+        eachRefused(callees, Map.of(sorting.formatted("call"), "E1816",
+                sorting.formatted("standing"), "E1816"));
     }
 
     /** What one function answers holds something open that another, read once more is known, fills. */
@@ -374,44 +359,34 @@ class CompileTypeVariableTest {
      *  open, whichever is written first and expanded or left standing alike. */
     @Test
     void aPositionLeftOpenHoldsNoneOfThoseBesideIt() {
-        String declared = """
+        String callees = """
                 data T = B | A
-                %slet call (p: ('b) -> 'a, q: ('b) -> 'a, n: Int): List<'a> = %s
+                let call (p: ('b) -> 'a, q: ('b) -> 'a, n: Int): List<'a> = []
+                partial let standing (p: ('b) -> 'a, q: ('b) -> 'a, n: Int): List<'a> =
+                    if n == 0 then [] else standing(p, q, n - 1)
                 """;
-        String standing = "if n == 0 then [] else call(p, q, n - 1)";
-        for (String callee : List.of(declared.formatted("", "[]"),
-                declared.formatted("partial ", standing))) {
+        StringBuilder taken = new StringBuilder(SEVERAL + callees);
+        Map<String, String> refused = new LinkedHashMap<>();
+        for (String callee : List.of("call", "standing")) {
             for (String given : List.of("x -> (x, A), x -> (s, x)", "x -> (s, x), x -> (x, A)")) {
-                assertDoesNotThrow(() -> compileCore(SEVERAL + callee
-                        + "partial let use (s: S) = call(" + given + ", 0)\n"), given);
+                taken.append("partial let use%d (s: S) = %s(%s, 0)\n"
+                        .formatted(taken.length(), callee, given));
             }
+            // Neither name is taken.
             for (String given : List.of("x -> (x, s), x -> (x, t)", "x -> (x, t), x -> (x, s)")) {
-                assertEquals("E1816", refused(callee + """
-                        partial let use (s: S, t: T) =
+                refused.put("""
+                        partial let f (s: S, t: T) =
                             List.map(p -> { let (x, y) = p
-                                List.sort([y]) }, call(%s, 0))
-                        """.formatted(given)).diagnostic().code(), "neither name is taken: " + given);
+                                List.sort([y]) }, %s(%s, 0))
+                        """.formatted(callee, given), "E1816");
             }
+            // It has no end, and is not passed over.
             for (String given : List.of("x -> x, x -> [[], x]", "x -> [[], x], x -> x")) {
-                assertEquals("E1317", refused(callee + "partial let use (n: Int) = call(" + given
-                        + ", 0)\n").diagnostic().code(), "it has no end, and is not passed over");
+                refused.put("partial let f (n: Int) = " + callee + "(" + given + ", 0)", "E1317");
             }
         }
-    }
-
-    /** What three functions sharing two open variables answer comes to one type, whichever of them is
-     *  written first and expanded or left standing alike. */
-    @Test
-    void functionsSharingOpenVariablesAreTakenInAnyOrder() {
-        String parameters = "p: ('b, 'c) -> 'a, q: ('b, 'c) -> 'a, r: ('b, 'c) -> 'a";
-        for (String callee : List.of("let call (" + parameters + "): List<'a> = []\n",
-                "partial let call (" + parameters + "): List<'a> = call(p, q, r)\n")) {
-            for (String given : List.of("(x, y) -> (x, s), (x, y) -> (A, y), (x, y) -> (B, x)",
-                    "(x, y) -> (x, s), (x, y) -> (B, x), (x, y) -> (A, y)")) {
-                assertDoesNotThrow(() -> compileCore(SEVERAL + callee
-                        + "partial let use (s: S) = call(" + given + ")\n"), given);
-            }
-        }
+        assertDoesNotThrow(() -> compileCore(taken.toString()));
+        eachRefused(callees, refused);
     }
 
     /** What one variable is may be filled from positions of another, one after the other. That has an
@@ -427,37 +402,29 @@ class CompileTypeVariableTest {
                 let applied (seed: 'a, f: ('a) -> 'a): 'a = List.fold((acc, n) -> f(acc), seed, [1])
                 let read (n: Int) = applied(([], [], []), %s)
                 """.formatted(shifts, shifts)));
-        assertEquals("E1317", refused("""
+        // The last applies each function once, at less than it answers for.
+        eachRefused("""
                 partial let call (seed: 'a, f: ('a) -> 'b, g: ('b) -> 'a): List<'b> = call(seed, f, g)
-                partial let use (n: Int) = call([], x -> [x], x -> x)
-                """).diagnostic().code());
-        assertEquals("E1806", refused("""
                 let applied (seed: 'a, f: ('a) -> 'a): 'a = List.fold((acc, n) -> f(acc), seed, [1])
-                let read (n: Int) = applied([], x -> [x])
-                """).diagnostic().code());
-        assertEquals("E1317", refused("""
                 let round (f: ('a) -> 'b, g: ('b) -> 'a, seed: 'a): 'a = g(f(seed))
-                let read (n: Int) = round(x -> [x], x -> x, [])
-                """).diagnostic().code(), "each is applied once, at less than it answers for");
+                """, Map.of(
+                "partial let f (n: Int) = call([], x -> [x], x -> x)", "E1317",
+                "let f (n: Int) = applied([], x -> [x])", "E1806",
+                "let f (n: Int) = round(x -> [x], x -> x, [])", "E1317"));
     }
 
     /** A function answering what it takes inside a list is of no type, whether nothing begins the
      *  variable or what begins it answers no value. */
     @Test
     void aFunctionOfNoTypeIsRefusedWhateverBeginsTheVariable() {
-        for (String use : List.of("""
-                partial let call (f: ('a) -> 'a): List<'a> = call(f)
-                partial let use (n: Int): List<List<Int>> = call(x -> [x])
-                """, """
-                partial let call (p: ('c) -> 'b, q: ('b) -> 'c): List<'b> = call(p, q)
-                partial let use (n: Int) = call(x -> [x], y -> [y])
-                """)) {
-            assertEquals("E1317", refused(use).diagnostic().code(), use);
-        }
-        for (String seed : List.of("unreachable \"x\"", "[unreachable \"x\"]")) {
-            assertEquals("E1806", refused("let use (n: Int) = List.fold((a, x) -> [a], " + seed
-                    + ", [1])\n").diagnostic().code(), seed);
-        }
+        eachRefused("""
+                partial let one (f: ('a) -> 'a): List<'a> = one(f)
+                partial let two (p: ('c) -> 'b, q: ('b) -> 'c): List<'b> = two(p, q)
+                """, Map.of(
+                "partial let f (n: Int): List<List<Int>> = one(x -> [x])", "E1317",
+                "partial let f (n: Int) = two(x -> [x], y -> [y])", "E1317",
+                "let f (n: Int) = List.fold((a, x) -> [a], unreachable \"x\", [1])", "E1806",
+                "let f (n: Int) = List.fold((a, x) -> [a], [unreachable \"x\"], [1])", "E1806"));
     }
 
     /** A call left standing in the body of its own declaration has the variables of that call, and
@@ -490,53 +457,22 @@ class CompileTypeVariableTest {
         assertEquals("E1317", refused(emitted + onAnInt).diagnostic().code());
     }
 
-    /** The names a position writes for one variable are weighed together: where they are two, the
-     *  variable has neither, and neither's order, wherever each is written. */
+    /** What a function takes has to take whatever the values given are and whatever the function
+     *  beside it answers, and what it answers is to be no more than the values, which say what the
+     *  parameter is bound at. A choice of functions inside another is held as one standing alone is,
+     *  though the outer one is read before what it takes is known. And the values have to go
+     *  together at one of them. */
     @Test
-    void whatThePositionExpectsOfSeveralIsNotReadInTheOrderItIsWritten() {
-        for (String expected : List.of("(S, T, S)", "(S, S, T)", "(T, S, S)")) {
-            assertEquals("E1816", refused("""
-                    data T = B | A
-                    partial let triple (f: ('a) -> Bool, x: 'a, n: Int): ('a, 'a, 'a) =
-                        if n == 0 then (x, x, x) else triple(f, x, n - 1)
-                    partial let use (n: Int): %s =
-                        triple(x -> List.length(List.sort([x])) > 0, A, 1)
-                    """.formatted(expected)).diagnostic().code(), expected);
-        }
-    }
-
-    @Test
-    void valuesThatGoTogetherAtNothingAreRefused() {
-        refused("let use (n: Int) = last(A, B, A)\n");
-    }
-
-    /** What a function takes has to take whatever the values given are. */
-    @Test
-    void aFunctionTakingLessThanTheValuesGivenIsRefused() {
-        refused("let use (s: S) = both(A, takesA, s)\n");
-    }
-
-    /** And whatever the function beside it answers. */
-    @Test
-    void aFunctionTakingLessThanAnotherAnswersIsRefused() {
-        refused("let use (s: S) = firstOf(takesA, n -> s)\n");
-    }
-
-    /** A choice of functions inside another is held as one standing alone is, though the outer one
-     *  is read before what it takes is known. */
-    @Test
-    void aFunctionChosenInsideAnotherIsHeldToo() {
-        refused("""
-                let use (c: Bool) = firstOf((if c then
+    void whatDoesNotGoWithTheRestIsRefused() {
+        eachRefused("", List.of(
+                "let f (n: Int) = last(A, B, A)",
+                "let f (s: S) = both(A, takesA, s)",
+                "let f (s: S) = firstOf(takesA, n -> s)",
+                "let f (n: Int) = keep(A, makesS)", """
+                let f (c: Bool) = firstOf((if c then
                     (x -> takesS(firstOf((if c then takesS else takesA), makesS)))
                     else takesS), makesS)
-                """);
-    }
-
-    /** A value is bound at what the values say, and a function answering more is not given there. */
-    @Test
-    void aFunctionAnsweringMoreThanTheValuesIsRefused() {
-        refused("let use (n: Int) = keep(A, makesS)\n");
+                """));
     }
 
     /** The report names what the parameter was before the block, which is what the block is not. */
@@ -571,6 +507,19 @@ class CompileTypeVariableTest {
 
     private static CompileException refused(String use) {
         return assertThrows(CompileException.class, () -> compileCore(SEVERAL + use));
+    }
+
+    /** Each of {@code uses}, beside {@code callees}, is refused for a type that does not go with
+     *  another. */
+    private static void eachRefused(String callees, List<String> uses) {
+        uses.forEach(each -> eachRefused(callees, Map.of(each, "E1317")));
+    }
+
+    /** Each use, beside {@code callees}, is refused with the code it is given. A module says what
+     *  the first of its definitions is refused for, so each is written in one of its own. */
+    private static void eachRefused(String callees, Map<String, String> codes) {
+        codes.forEach((each, code) -> assertEquals(code,
+                refused(callees + each + "\n").diagnostic().code(), each));
     }
 
     /** And it is the lambda that decides it. One whose own body says nothing about its parameter

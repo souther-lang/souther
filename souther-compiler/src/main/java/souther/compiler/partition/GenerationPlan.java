@@ -59,24 +59,17 @@ public final class GenerationPlan {
     private final RewriteSearch rewrites;
 
     /**
-     * A plan asking about no rewrite of the body.
-     *
-     * @param subject     the behavior a row would be written for
-     * @param obligations every class, arm, combination of two classes and meeting of the body's
-     *                    decisions this run is asked for, in the order gathered — classes, then
-     *                    arms, then the combinations of two classes, then the meetings, which is the
-     *                    order {@link #of} takes them in and the order {@link #obligations()} hands
-     *                    them back
-     */
-    public GenerationPlan(MeasuredInput subject, List<GenerationObligation> obligations) {
-        this(subject, obligations, null);
-    }
-
-    /**
      * A plan that may ask about rewrites of the body, and says how they are looked for.
      *
-     * @param rewrites how the rewrites among {@code obligations} are looked for; required exactly
-     *                 where there are any, since who a row is for decides what stops the search
+     * @param subject     the behavior a row would be written for
+     * @param obligations every class, arm, combination of two classes, meeting of the body's
+     *                    decisions and rewrite of the body this run is asked for, in the order
+     *                    gathered — classes, then arms, then the combinations of two classes, then
+     *                    the meetings, then the rewrites, which is the order {@link #of} takes them
+     *                    in and the order {@link #obligations()} hands them back
+     * @param rewrites    how the rewrites among {@code obligations} are looked for; required exactly
+     *                    where there are any, since who a row is for decides what stops the search,
+     *                    and null where there are none
      */
     public GenerationPlan(MeasuredInput subject, List<GenerationObligation> obligations,
                           RewriteSearch rewrites) {
@@ -195,11 +188,6 @@ public final class GenerationPlan {
                                     List<ObligationIdentity.OfACombinationOfDecisions>
                                             meetingsOwed) {
         return of(subject, classesOwed, armsOwed, pairsOwed, meetingsOwed, List.of(), null);
-    }
-
-    /** Whether anything at all is owed, which is what a run with nothing to do looks like. */
-    public boolean isEmpty() {
-        return obligations.isEmpty();
     }
 
     /** One class of one position apiece, in the order they were gathered. */

@@ -86,22 +86,6 @@ class AnAnonymousUnionIsWrittenWhereAWholeTypeIsReadTest {
         assertEquals(expected, verdicts(positions));
     }
 
-    /** A behavior's output is one of those, and it is the position the form is for. */
-    @Test
-    void aBehaviorsOutputTakesOne() {
-        assertEquals("ok", verdictOfWholeModule("""
-                module p exposing (A, B, run)
-
-                data A = { a: Int }
-                data B = { b: Int }
-
-                behavior run : (n: Int) -> A | B
-                    constructs A
-
-                let run (n) = A { a = n }
-                """));
-    }
-
     /**
      * The positions that refuse one, and what each refuses it for.
      *

@@ -125,23 +125,13 @@ class AnAverageOfAmountsBoundedOnePlaceEachIsReadWhereItIsLookedUpTest {
                 bordersOfTheLookup(BOUNDS, "", AVERAGE_WRITTEN_AT_THE_CALL));
     }
 
-    /** The months are what a helper answers: a list is written out where the helper's body writes
-     *  it, with the parameter it was handed read as the value it was handed. */
-    @Test
-    void anAverageOfMonthsAHelperListsIsRead() {
-        String looked = """
-                Yen(Rational.toInt(DOWN,
-                    List.sum(List.map(p -> totalOf(p).value, monthsOf(w))) / 3))""";
-        assertEquals(List.of(), unread(BOUNDS, MONTHS_HELPER, looked));
-        assertEquals(THE_BORDERS_OF_THE_TABLE, bordersOfTheLookup(BOUNDS, MONTHS_HELPER, looked));
-    }
-
     private static final String AVERAGE_OVER_THE_HELPERS_MONTHS = """
             Yen(Rational.toInt(DOWN,
                 List.sum(List.map(p -> totalOf(p).value, monthsOf(w))) / 3))""";
 
-    /** A {@code let} before the list works nothing out that can stop a run: the months are the same
-     *  list, and are read as they are without it. */
+    /** The months are what a helper answers: a list is written out where the helper's body writes
+     *  it, with the parameter it was handed read as the value it was handed. A {@code let} before
+     *  the list works nothing out that can stop a run, and the months are the same list. */
     @Test
     void aHelperThatBindsAValueBeforeItsListIsRead() {
         String helper = """
@@ -224,11 +214,11 @@ class AnAverageOfAmountsBoundedOnePlaceEachIsReadWhereItIsLookedUpTest {
             data Pay = { base: Yen, extra: Yen }
                 %1$s
             data Month = { pay: Pay, days: Int }
-            data Window = { first: Month, second: Month, third: Month }
+            data Window = { first: Month, second: Month }
             data Done = { n: Int }
             data NoMonth = { n: Int }
             let totalOf (p: Pay): Yen = p.base + p.extra
-            let monthsOf (w: Window): List<Month> = [ w.first, w.second, w.third ]
+            let monthsOf (w: Window): List<Month> = [ w.first, w.second ]
             let payableOf (w: Window): List<Month> =
                 List.filter(r -> r.days >= 17, monthsOf(w))
             let averageOf (records: List<Month>): Yen =
@@ -262,17 +252,9 @@ class AnAverageOfAmountsBoundedOnePlaceEachIsReadWhereItIsLookedUpTest {
     /**
      * The months reach the average through a helper that is handed what another helper answered,
      * which the inliner leaves as a {@code let} around the filter: each month is still one of the
-     * three written, and the total of them is within an {@code Int}.
+     * two written, and the total is over no more months than the two the filter keeps from, each
+     * bounded, so it lies within an {@code Int} and the comparison of the average is read.
      */
-    @Test
-    void anAverageOfTheMonthsAFilterKeptAfterAGuardLeavesNoStopUntold() {
-        assertFalse(someStopIsLeftUntold("""
-                invariant base.value <= 1000000000000
-                    invariant extra.value <= 1000000000000"""));
-    }
-
-    /** And the comparison of that average is read: the total is over no more months than the
-     *  three the filter keeps from, each bounded, so it lies within an {@code Int}. */
     @Test
     void anAverageOfTheMonthsAFilterKeptAfterAGuardIsRead() {
         Compilation compilation = Compilation.ofSource(

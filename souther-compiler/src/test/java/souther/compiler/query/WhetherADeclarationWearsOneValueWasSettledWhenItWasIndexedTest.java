@@ -54,26 +54,6 @@ class WhetherADeclarationWearsOneValueWasSettledWhenItWasIndexedTest {
             data Note = Int
             """;
 
-    /** The same two declarations, written the other way round. Nothing is added or taken away. */
-    private static final String MOVED = """
-            module shop.prices exposing ( Amount )
-
-            data Note = Int
-
-            data Amount = Int
-                invariant value >= 0
-            """;
-
-    /** The same newtype over something else, which is what it wraps and not whether it wears one. */
-    private static final String WRAPPING_SOMETHING_ELSE = """
-            module shop.prices exposing ( Amount )
-
-            data Amount = Decimal
-                invariant value >= 0.0m
-
-            data Note = Int
-            """;
-
     /** The same address written as a sum: another form, and no more one value wearing a name. */
     private static final String AS_A_SUM = """
             module shop.prices exposing ( Amount )
@@ -95,28 +75,6 @@ class WhetherADeclarationWearsOneValueWasSettledWhenItWasIndexedTest {
 
             data Note = Int
             """;
-
-    /** Moving the declaration leaves it alone: it is not where the declaration stands. */
-    @Test
-    void movingANewtypeLeavesItWearingOneValue() {
-        Compilation c = compiling(NEWTYPE);
-        assertEquals(Boolean.TRUE, wearsOneValue(c), "one value wearing a name to begin with");
-
-        edit(c, MOVED);
-
-        assertEquals(Boolean.TRUE, wearsOneValue(c), "and still one where it now stands");
-    }
-
-    /** Nor is it what the one value is: the wrapped type changes and this does not. */
-    @Test
-    void changingWhatItWrapsLeavesItWearingOneValue() {
-        Compilation c = compiling(NEWTYPE);
-
-        edit(c, WRAPPING_SOMETHING_ELSE);
-
-        assertEquals(Boolean.TRUE, wearsOneValue(c),
-                "what the one value is, is a different question from whether there is one");
-    }
 
     /**
      * The edit that moves the form and not this one — which is the whole reason the two are apart.

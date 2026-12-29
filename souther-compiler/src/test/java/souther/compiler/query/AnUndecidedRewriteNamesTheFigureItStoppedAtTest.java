@@ -159,6 +159,31 @@ class AnUndecidedRewriteNamesTheFigureItStoppedAtTest {
         assertEquals(RunSensitivity.MAY_CHANGE, reached.runSensitivity());
     }
 
+    /** And a body asking whether a string is longer than one composed names what a proposed string
+     *  holds. */
+    @Test
+    void aSearchForALongerStringThanIsComposedNamesTheCharactersOne() {
+        ReplacementEvidence.Undecided.Way reached = wayOf(undecided(compiled(List.of("""
+                module example.long
+
+                data Ok = { long: Bool }
+
+                behavior f : (s: String) -> Ok
+                    constructs Ok
+
+                let f (s) = Ok { long = String.length(s) >= 5000 }
+
+                example f
+                    | ("") -> Ok { long = false }
+                    | ("ab") -> Ok { long = false }
+                """), Budgets.measures().rewriteRuns())),
+                ReplacementEvidence.Undecided.Why.A_COMPOSING_FIGURE_REACHED);
+
+        assertTrue(reached.figures().contains(
+                        CompositionBudget.CHARACTERS_A_PROPOSAL_HOLDS.figure()),
+                () -> "what a proposed string holds is what stopped it: " + reached.figures());
+    }
+
     /**
      * A rewrite under which the row's run goes round until it has spent its steps: the run did not
      * come back, and the way it was left open names the steps a run may take, at the number this

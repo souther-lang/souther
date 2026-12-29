@@ -48,9 +48,6 @@ public sealed interface ArmObligation {
     /** Every copy of this arm, in the order the body holds them. Never empty. */
     List<CoverageSites.ArmSite> occurrences();
 
-    /** Whether a row standing at this arm is waiting for its answer. */
-    Awaited awaited();
-
     /** Where this stands in the account, which is the one question asked of it. */
     ArmDisposition disposition();
 
@@ -148,20 +145,6 @@ public sealed interface ArmObligation {
         @Override
         public ArmDisposition disposition() {
             return ArmDisposition.NOT_COUNTED;
-        }
-
-        /**
-         * Nothing is waiting here.
-         *
-         * <p>An arm out of the count is one whose occurrences nothing tells apart, so a row through
-         * either of them may or may not be a row through this one. That is as true of a row waiting
-         * for its answer as of one that states it, and telling an author a row stands at an arm on
-         * evidence that cannot say which arm it stands at would send them to answer a row that
-         * answers something else.
-         */
-        @Override
-        public Awaited awaited() {
-            return Awaited.NOTHING_IS;
         }
     }
 

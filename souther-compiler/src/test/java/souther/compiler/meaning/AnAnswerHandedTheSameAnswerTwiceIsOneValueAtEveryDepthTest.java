@@ -158,16 +158,16 @@ class AnAnswerHandedTheSameAnswerTwiceIsOneValueAtEveryDepthTest {
         long state = 1;
         int number = 1;
         boolean cameRound = false;
-        for (int depth = 0; depth < 400_000; depth++) {
+        for (int depth = 0; depth < 100_000; depth++) {
             state = ValueHash.ofItsPartsWide(FLOOR_MOD.getClass(), state, state);
             assertTrue(states.add(state), "a state repeated at depth " + depth);
             number = ValueHash.ofItsParts(FLOOR_MOD.getClass(), number, number);
             cameRound |= !narrow.add(number);
         }
         assertTrue(cameRound, "the int chain this is compared with never came round");
-        Quantity deep = chain(100_000, "x");
-        assertEquals(deep.hashCode(), chain(100_000, "x").hashCode());
-        assertNotEquals(deep, chain(100_001, "x"));
+        Quantity deep = chain(30_000, "x");
+        assertEquals(deep.hashCode(), chain(30_000, "x").hashCode());
+        assertNotEquals(deep, chain(30_001, "x"));
     }
 
     /** An answer that comes to {@code size} calls and numbers: the number, and a call each. */

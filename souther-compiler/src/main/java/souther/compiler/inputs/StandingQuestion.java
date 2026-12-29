@@ -519,12 +519,6 @@ public sealed interface StandingQuestion {
             return filed.why();
         }
 
-        /** Where inside the rule a reader goes about it: the call the arithmetic stopped at, or the
-         *  rule itself. */
-        public RuleSite sentTo() {
-            return filed.sentTo();
-        }
-
         @Override
         public WhatAQuestionStandsOn stopped() {
             return new WhatAQuestionStandsOn(RuleReasons.one(filed.sentTo(), filed.why()),

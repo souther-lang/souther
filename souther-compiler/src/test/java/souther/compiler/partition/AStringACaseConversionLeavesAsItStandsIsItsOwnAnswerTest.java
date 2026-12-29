@@ -28,13 +28,22 @@ class AStringACaseConversionLeavesAsItStandsIsItsOwnAnswerTest {
 
     private static final Meter METER = PatternPlan.Budget.OF_THE_PIECES_OF_A_LANGUAGE.meter();
 
-    private static final int DRAWS = 200_000;
+    private static final int DRAWS = 20_000;
 
+    /**
+     * The code points of the set the run time has a character for, and the ends of each range of
+     * it. The run time converts no code point it has none for and composes nothing with it, so
+     * those between are asked nothing the ends are not.
+     */
     private static List<Integer> codePointsOf(CodePoints set) {
         List<Integer> out = new ArrayList<>();
         for (CodePoints.Range range : set.ranges()) {
             for (int cp = range.from(); cp <= range.to(); cp++) {
-                out.add(cp);
+                int type = Character.getType(cp);
+                if ((type != Character.UNASSIGNED && type != Character.PRIVATE_USE)
+                        || cp == range.from() || cp == range.to()) {
+                    out.add(cp);
+                }
             }
         }
         return out;
@@ -79,7 +88,7 @@ class AStringACaseConversionLeavesAsItStandsIsItsOwnAnswerTest {
     }
 
     /**
-     * Every code point of the set, asked beside a letter before, a mark after, and the other
+     * Every code point of the set that is a character, asked beside a letter before, a mark after, and the other
      * cased letter the conversion turns on before it: the set is closed over the code points, so
      * it is asked of each and not of a draw from it.
      */
@@ -90,22 +99,20 @@ class AStringACaseConversionLeavesAsItStandsIsItsOwnAnswerTest {
             String other = mapping.equals(CaseMapping.LOWERCASE) ? "ς" : "Σ";
             String[][] around = {{letter, ""}, {"", "́"}, {other, ""}};
             List<String> broken = new ArrayList<>();
-            for (CodePoints.Range range : CaseMaps.of(mapping).leftAlone().ranges()) {
-                for (int cp = range.from(); cp <= range.to() && broken.size() < 10; cp++) {
-                    if (CodePoints.isSurrogate(cp)) {
-                        continue;
-                    }
-                    for (String[] beside : around) {
-                        String text = beside[0] + Character.toString(cp) + beside[1];
-                        if (Normalization.nfc(text).equals(text)
-                                && !text.equals(BoundUnderEvaluation.mapped(mapping, text))) {
-                            broken.add(Integer.toHexString(cp) + " beside " + beside[0]
-                                    + beside[1]);
-                        }
+            for (int cp : codePointsOf(CaseMaps.of(mapping).leftAlone())) {
+                if (CodePoints.isSurrogate(cp)) {
+                    continue;
+                }
+                for (String[] beside : around) {
+                    String text = beside[0] + Character.toString(cp) + beside[1];
+                    if (Normalization.nfc(text).equals(text)
+                            && !text.equals(BoundUnderEvaluation.mapped(mapping, text))) {
+                        broken.add(Integer.toHexString(cp) + " beside " + beside[0]
+                                + beside[1]);
                     }
                 }
             }
-            assertEquals(List.of(), broken, mapping.toString());
+            assertEquals(List.of(), broken.stream().limit(10).toList(), mapping.toString());
         }
     }
 

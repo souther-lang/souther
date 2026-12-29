@@ -94,29 +94,19 @@ final class ContainersAddingUp {
 
     /**
      * Containers whose occurrences of {@code target}'s path come to {@code answer}, or why there are
-     * none.
+     * none, with every element asked to hold {@code inside} beside the number.
+     *
+     * <p>{@code inside} is asked of the element's plan and of nothing after it. What an element
+     * holds at a position the caller fixed, and which case a position the caller narrowed is, are
+     * things the plan is made against — so an element that cannot hold them is a way down that does
+     * not plan, said the way every other one is, and never an element built first and turned away
+     * for what it holds.
      *
      * @param container what the target's root is declared to hold, which is what is written there
      * @param orders    the ends the term stands on. The elements are written on the order the answer
      *                  is measured on, which is the order the reading adds them up on — taken apart,
      *                  a container built here would be read as a different total than it was built
      *                  for
-     */
-    static TermRealizations.Realization to(Place answer, Type container,
-                                           TermOrders orders, SearchRegion within,
-                                           RuleReadingContext reading) {
-        return to(answer, container, List.of(), orders, within, reading, null,
-                DemandsInside.NOTHING);
-    }
-
-    /**
-     * The same, with every element asked to hold {@code inside} beside the number.
-     *
-     * <p>Asked of the element's plan and of nothing after it. What an element holds at a position
-     * the caller fixed, and which case a position the caller narrowed is, are things the plan is
-     * made against — so an element that cannot hold them is a way down that does not plan, said
-     * the way every other one is, and never an element built first and turned away for what it
-     * holds.
      */
     static TermRealizations.Realization to(Place answer, Type container,
                                            List<List<String>> keptApart,
@@ -862,16 +852,6 @@ final class ContainersAddingUp {
         /** The figures that refused a piece, which are the ones a composing was stopped by. */
         Set<CompositionBudget> refused() {
             return Set.copyOf(refused);
-        }
-
-        /** The populations an offer made under these walks holds some of and not all of. */
-        Set<CompositionRepertoire> notAllOf() {
-            return Set.copyOf(notAllOf);
-        }
-
-        /** The numbers a walk worked out and could not hold. */
-        Set<CompositionCapacity> unheld() {
-            return Set.copyOf(unheld);
         }
 
         /**

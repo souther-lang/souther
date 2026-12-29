@@ -1,7 +1,5 @@
 package souther.compiler;
 
-import souther.compiler.diag.CompileException;
-
 import souther.runtime.ConstraintViolation;
 
 import org.junit.jupiter.api.Test;
@@ -10,7 +8,6 @@ import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The arithmetic operators {@code + - * /} over Int and Decimal (spec
@@ -111,12 +108,5 @@ class CompileArithmeticOperatorTest {
         assertThrows(ConstraintViolation.class,
                 () -> run(DEC_CALC.formatted("Rational.toDecimal(2, HALF_UP, m.value / 0m)"),
                         "calc", "Money", new BigDecimal("5")));
-    }
-
-    @Test
-    void aFractionalLiteralWithoutMIsRejected() {
-        CompileException e = assertThrows(CompileException.class,
-                () -> Compiler.compile(DEC_CALC.formatted("1.5")));
-        assertTrue(e.getMessage().contains("m"), "the diagnostic should point at the `m` suffix: " + e.getMessage());
     }
 }

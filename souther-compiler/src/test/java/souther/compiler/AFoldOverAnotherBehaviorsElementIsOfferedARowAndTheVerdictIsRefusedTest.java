@@ -70,28 +70,8 @@ class AFoldOverAnotherBehaviorsElementIsOfferedARowAndTheVerdictIsRefusedTest {
         }
     }
 
-    @Test
-    void generateOffersTheRowThatTellsItApart() {
-        for (String body : List.of(WRONG, RIGHT)) {
-            Compilation compilation = compiled(MODEL.formatted(body));
-
-            String block = GeneratedRows.of(Adequacy.offeredFor(compilation.db(),
-                            OfferingRequest.overTheModule("repro.open")),
-                    Map.of(), SourceRendering.namedByIdentity(compilation.texts()),
-                    compilation.db()).textInEnglish();
-
-            List<RowsOfABlock.Row> offered = rowsForTheRewrite(block);
-            assertEquals(1, offered.size(),
-                    () -> body + " is offered one row for the rewrite: " + block);
-            assertTrue(offered.getFirst().written().contains("Throw("),
-                    () -> "and it holds a throw: " + block);
-            assertTrue(offered.getFirst().written().contains("<?>"),
-                    () -> "and leaves the answer to be written: " + block);
-        }
-    }
-
-    /** The row offered is one the body answers otherwise than the constant on: stated as that
-     *  constant, it fails. */
+    /** The one row offered leaves its answer to be written, and is one the body answers otherwise
+     *  than the constant on: stated as that constant, it fails. */
     @Test
     void theRowOfferedIsOneTheBodyDoesNotAnswerTheConstantOn() {
         for (String body : List.of(WRONG, RIGHT)) {
@@ -100,7 +80,12 @@ class AFoldOverAnotherBehaviorsElementIsOfferedARowAndTheVerdictIsRefusedTest {
                             OfferingRequest.overTheModule("repro.open")),
                     Map.of(), SourceRendering.namedByIdentity(compilation.texts()),
                     compilation.db()).textInEnglish();
-            String offered = rowsForTheRewrite(block).getFirst().written();
+            List<RowsOfABlock.Row> rows = rowsForTheRewrite(block);
+            assertEquals(1, rows.size(),
+                    () -> body + " is offered one row for the rewrite: " + block);
+            String offered = rows.getFirst().written();
+            assertTrue(offered.contains("<?>"),
+                    () -> "and it leaves the answer to be written: " + block);
             String stated = offered.replace("<?>", "0");
 
             Compilation statedAsTheConstant = Compilation.ofSource(

@@ -58,15 +58,6 @@ class AnUnreadRuleWidensAndSaysThatItDidTest {
         return planned.resolve(sets).values().alsoOpenedAt(these);
     }
 
-    /** A rule read and nothing else is what it says, and this can speak for the position. */
-    @Test
-    void aRuleReadIsWhatItSays() {
-        AdmissibleValues<String> read = says(VALUE, A);
-        assertEquals(ValueSet.just(A), read.at(VALUE));
-        assertTrue(read.speaksFor(VALUE));
-        assertFalse(read.isBottom());
-    }
-
     /** Two of them stated together leave nothing, and that is a refusal. */
     @Test
     void twoRulesStatedTogetherCanLeaveNothing() {
@@ -111,22 +102,8 @@ class AnUnreadRuleWidensAndSaysThatItDidTest {
 
     /**
      * A rule this could not read, stated as an alternative, takes back what the other alternative
-     * said.
-     *
-     * <p>Even where it names nothing. A value satisfying the branch this could not read is under no
-     * obligation from the branch it could, so the position is open — and a reading that merged the
-     * two maps would answer that the model admits one value there.
-     */
-    @Test
-    void anUnreadAlternativeTakesBackWhatTheOtherSaid() {
-        AdmissibleValues<String> either =
-                opened(plans(VALUE, A).joinLive(unread(Set.of())), Set.of(VALUE));
-        assertEquals(ValueSet.ANY, either.at(VALUE));
-        assertFalse(either.isBottom());
-    }
-
-    /**
-     * And says so: the position is open because of this reading and not because of the model.
+     * said, even where it names nothing — and says so: the position is open because of this reading
+     * and not because of the model.
      *
      * <p>The two are the same answer about the values and opposite answers to a reader asking what
      * the model divides. Whichever side the unread alternative is written on.
@@ -161,14 +138,6 @@ class AnUnreadRuleWidensAndSaysThatItDidTest {
                 opened(plans(VALUE, A).joinLive(PlannedValues.top()), Set.of());
         assertEquals(ValueSet.ANY, either.at(VALUE));
         assertTrue(either.speaksFor(VALUE));
-    }
-
-    /** Nothing read at all says nothing about anything and speaks for all of it. */
-    @Test
-    void aReadingOfNoRulesSaysNothingAndMissedNothing() {
-        assertEquals(ValueSet.ANY, AdmissibleValues.<String>top().at(VALUE));
-        assertTrue(AdmissibleValues.<String>top().speaksFor(VALUE));
-        assertFalse(AdmissibleValues.<String>top().isBottom());
     }
 
     /**

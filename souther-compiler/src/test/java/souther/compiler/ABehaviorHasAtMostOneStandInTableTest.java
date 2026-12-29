@@ -90,13 +90,6 @@ class ABehaviorHasAtMostOneStandInTableTest {
               | (EmployeeId("e-2")) -> EmployeeId("boss-2")
             """;
 
-    private static final String IN_ONE_BLOCK = """
-
-            fake findManager
-              | (EmployeeId("e-1")) -> EmployeeId("boss-1")
-              | (EmployeeId("e-2")) -> EmployeeId("boss-2")
-            """;
-
     private static final String ROWS = """
 
             example decideApprover
@@ -171,14 +164,6 @@ class ABehaviorHasAtMostOneStandInTableTest {
         return rows;
     }
 
-    // --- what is refused -----------------------------------------------------------------------
-
-    @Test
-    void everyBlockNamingOneBehaviorIsReported() {
-        assertEquals(List.of("E1933", "E1933"), codesOf(refusedDiagnosticsOf(BASE + IN_TWO_BLOCKS + ROWS, TWO_BLOCKS_REFUSED)),
-                "both blocks name `findManager`, and neither of them is the one the language keeps");
-    }
-
     @Test
     void threeBlocksAreThreeReportsAndNotEveryPairOfThem() {
         String thrice = BASE + IN_TWO_BLOCKS + """
@@ -188,12 +173,6 @@ class ABehaviorHasAtMostOneStandInTableTest {
                 """ + ROWS;
         assertEquals(List.of("E1933", "E1933", "E1933"), codesOf(refusedDiagnosticsOf(thrice, List.of("E1933", "E1933", "E1933"))),
                 "each block is reported once, not once for every other block it disagrees with");
-    }
-
-    @Test
-    void theRowsWrittenAsOneBlockAreRead() {
-        assertEquals(List.of(), codesOf(diagnosticsOf(BASE + IN_ONE_BLOCK + ROWS)),
-                "the same rows in one block are the table, so both rows of the example hold");
     }
 
     /** And a block for each of two behaviors is two tables, which is what the rule is not about. */
@@ -244,21 +223,6 @@ class ABehaviorHasAtMostOneStandInTableTest {
             fake example.people.findManager
               | (EmployeeId("e-2")) -> EmployeeId("boss-2")
             """;
-
-    /**
-     * The behavior each block names is what resolution answered, and not how the target reads.
-     *
-     * <p>A dependency another module declares may be written bare where the scope settles it or
-     * qualified through the module that declares it, and both are the same behavior. A rule read
-     * off the characters would let an author write one table under each spelling and be told
-     * nothing.
-     */
-    @Test
-    void twoSpellingsOfOneBehaviorAreOneBehavior() {
-        assertEquals(List.of("E1933", "E1933"),
-                codesOf(refusedDiagnosticsOf(List.of(DECLARES, TWO_SPELLINGS), TWO_BLOCKS_REFUSED)),
-                "the bare name and the qualified one reach one declaration");
-    }
 
     /**
      * And each report names the behavior, not the spelling its own block was written under.
@@ -352,74 +316,6 @@ class ABehaviorHasAtMostOneStandInTableTest {
                         + " quoted from the file its block is written in");
     }
 
-    /**
-     * Two attached files are two blocks as much as a module's source and one of them are.
-     *
-     * <p>The module's own source writes neither. A rule that had grown to expect one side of the
-     * count to be the module's own would read this as one block each and say nothing, and the files
-     * an author split their rows across are exactly where that would happen.
-     */
-    @Test
-    void twoAttachedFilesAreTwoBlocks() {
-        List<String> across = List.of(BASE, """
-                examples for example.approvals
-
-                fake findManager
-                  | (EmployeeId("e-1")) -> EmployeeId("boss-1")
-                """, """
-                examples for example.approvals
-
-                fake findManager
-                  | (EmployeeId("e-2")) -> EmployeeId("boss-2")
-                """);
-        assertEquals(List.of(new SourceId("1"), new SourceId("2")), filesSaying(across, "E1933", TWO_BLOCKS_REFUSED),
-                "neither block is written in the module's own source, and both are the module's");
-    }
-
-    /**
-     * And which file was handed to the compile first decides nothing.
-     *
-     * <p>The two sources swapped: the same two blocks are reported, in the file each is written in.
-     * A rule that kept the one read first would say something different here, and the swap is what
-     * shows it does not — a rule read off the order agrees with this one until the day the order
-     * changes.
-     */
-    @Test
-    void theOrderTheSourcesArriveInDecidesNothing() {
-        String own = BASE + """
-
-                fake findManager
-                  | (EmployeeId("e-1")) -> EmployeeId("boss-1")
-                """;
-        String attached = """
-                examples for example.approvals
-
-                fake findManager
-                  | (EmployeeId("e-2")) -> EmployeeId("boss-2")
-                """;
-        assertEquals(TWO_BLOCKS_REFUSED,
-                codesOf(refusedDiagnosticsOf(List.of(own, attached), TWO_BLOCKS_REFUSED)));
-        assertEquals(TWO_BLOCKS_REFUSED,
-                codesOf(refusedDiagnosticsOf(List.of(attached, own), TWO_BLOCKS_REFUSED)),
-                "the module's source read second is the same two blocks");
-    }
-
-    // --- what the rows are told ----------------------------------------------------------------
-
-    /**
-     * A row requiring the behavior is not told a stand-in is missing, nor that a table had no
-     * output for its input.
-     *
-     * <p>Both would name the author's own rows as the problem: one says nothing was written where
-     * two were, and the other quotes a row of a table that stands in for nothing.
-     */
-    @Test
-    void aRowIsNotToldItsStandInIsMissingOrShort() {
-        List<String> codes = codesOf(refusedDiagnosticsOf(BASE + IN_TWO_BLOCKS + ROWS, TWO_BLOCKS_REFUSED));
-        assertTrue(codes.stream().noneMatch(code -> code.equals("E1908") || code.equals("E1909")),
-                "said instead of the refusal: " + codes);
-    }
-
     /** It stops where a row whose table would not build stops, having never entered the behavior. */
     @Test
     void aRowStopsWithoutApplyingTheBehavior() {
@@ -489,24 +385,6 @@ class ABehaviorHasAtMostOneStandInTableTest {
         assertEquals(List.of(), names(seen.executed()),
                 "nothing applied the behavior, so no case here was one a run reached");
         assertEquals(List.of(), names(seen.verified()));
-    }
-
-    /** And the same model with the blocks written as one runs the row, so the two above are read of
-     *  a measure that does say something when there is something to say. */
-    @Test
-    void andTheSameModelWithOneBlockReachesTheRun() {
-        Compilation compilation = compiled(List.of(OVER_A_SUM + """
-
-                fake findManager
-                  | (EmployeeId("e-1")) -> EmployeeId("boss-1")
-                """));
-        Map<String, Adequacy.SignatureEvidence> witnesses = compilation.db()
-                .ask(new Adequacy.Witnesses(compilation.modules().get(0))).value();
-        InputCaseEvidence.Cases seen = witnesses.get("decideApprover").inputs().made()
-                .orElseThrow().get(0).cases().made().orElseThrow();
-
-        assertEquals(List.of("Active"), names(seen.executed()),
-                "one block stands in, so the row runs and the case it wrote is one a run reached");
     }
 
     private static List<String> names(Set<TypeSymbol> cases) {

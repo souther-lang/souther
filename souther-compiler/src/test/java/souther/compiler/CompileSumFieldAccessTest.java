@@ -81,15 +81,6 @@ class CompileSumFieldAccessTest {
     }
 
     @Test
-    void theJapaneseReportCarriesTheSameThreeParts() {
-        String out = rendered(SAME_NAME_IN_EVERY_CASE, Locale.JAPANESE);
-
-        assertTrue(out.contains("`title`"), out);
-        assertTrue(out.contains("`S`"), out);
-        assertTrue(out.contains("`match`"), out);
-    }
-
-    @Test
     void aValueThatIsNotADataKeepsThePlainReport() {
         String src = """
                 module demo

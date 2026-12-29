@@ -1,5 +1,6 @@
 package souther.compiler.query;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
@@ -144,10 +145,20 @@ class AReachSearchThatStoppedAtAFigureSaysSoAtEachPlaceTest {
         assertEquals(Map.of(PLACES.get(0), said, PLACES.get(1), said), figures);
     }
 
+    /** The one model, compiled once for the class: the tests only read it. */
+    private static final ACompiledModel.Shared SHARED = new ACompiledModel.Shared();
+
+    @AfterAll
+    static void release() {
+        SHARED.release();
+    }
+
     private static Compilation compiled() {
-        Compilation compilation = Compilation.ofSources(List.of(model()), ModulePath.EMPTY);
-        compilation.measure(Adequacy.Asked.fullReport());
-        return ACompiledModel.compiles(compilation);
+        return SHARED.compiles("probe", () -> {
+            Compilation compilation = Compilation.ofSources(List.of(model()), ModulePath.EMPTY);
+            compilation.measure(Adequacy.Asked.fullReport());
+            return compilation;
+        });
     }
 
     /** What the reading leaves each place the relation compares, by the place. */

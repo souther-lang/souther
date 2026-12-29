@@ -2,9 +2,7 @@ package souther.compiler.partition;
 
 import souther.compiler.check.Carrier;
 import souther.compiler.numeric.Endpoint;
-import souther.compiler.numeric.Place;
 import souther.compiler.numeric.Towards;
-import souther.compiler.numeric.UsualPlace;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -114,44 +112,6 @@ public sealed interface Criterion {
             return away == other.away && (except == null ? other.except == null
                     : other.except != null
                             && except.canonical().equals(other.except.canonical()));
-        }
-
-        /**
-         * A place of {@code carrier} in {@code region}, held to what the rules leave the position,
-         * or null where nothing composed one.
-         *
-         * <p>The search a run of this kind is looked in by, for whatever set of the position's
-         * values is the run: a class with values taken out of its run is looked in the same way,
-         * one of the runs those leave at a time, so a value it holds is never found by stepping
-         * onto one it does not.
-         */
-        static Place somewhereIn(LevelRegion region, Towards away, Carrier carrier,
-                                 Endpoint min, Endpoint max) {
-            LevelSpace space = LevelSpace.onACarrier(carrier);
-            for (LevelInterval look : runsInside(region, carrier, min, max)) {
-                Level found = space.witness(look, away).level();
-                if (found instanceof Level.OnACarrier on) {
-                    return on.at();
-                }
-            }
-            return null;
-        }
-
-        /**
-         * The same, of a value standing for {@code region} rather than one beside a line: wanted
-         * near no end of a run, and so near where the number is usually near where a run is left
-         * open ({@link LevelSpace#standingFor}).
-         */
-        static Place standingIn(LevelRegion region, Carrier carrier, Endpoint min, Endpoint max,
-                                UsualPlace usual) {
-            LevelSpace space = LevelSpace.onACarrier(carrier);
-            for (LevelInterval look : runsInside(region, carrier, min, max)) {
-                Level found = space.standingFor(look, usual).level();
-                if (found instanceof Level.OnACarrier on) {
-                    return on.at();
-                }
-            }
-            return null;
         }
 
         /**

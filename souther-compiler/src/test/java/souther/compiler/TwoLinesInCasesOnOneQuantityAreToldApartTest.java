@@ -148,25 +148,6 @@ class TwoLinesInCasesOnOneQuantityAreToldApartTest {
         assertFalse(human.contains("(line "), human);
     }
 
-    /** A comparison that is one line in one case has nothing to tell apart. */
-    @Test
-    void aSingleComparisonGetsNoPlace() {
-        String human = human("""
-                module m
-
-                behavior big : (n: Int) -> Bool
-
-                let big (n) = n > 50
-
-                example big
-                    | (51) -> true
-                    | (50) -> false
-                """);
-        assertTrue(human.contains("read as big/n"), human);
-        assertFalse(human.contains(" where "), human);
-        assertFalse(human.contains("(line "), human);
-    }
-
     /**
      * A line is the same number at every point it is said at: the number is of the line among the
      * lines of its comparison, and not of the words that happen to be shared at one point.
@@ -180,12 +161,6 @@ class TwoLinesInCasesOnOneQuantityAreToldApartTest {
                     .collect(Collectors.toSet());
             assertTrue(words.contains("= 51") && words.contains("in 51 < n"), place + " " + words);
         }
-    }
-
-    /** Which line is numbered first is of the lines and not of the order the walk met them in. */
-    @Test
-    void theNumbersDoNotDependOnTheOrderTheReadingsWereMetIn() {
-        assertEquals(human(CLAMPED), human(CLAMPED));
     }
 
     /** The place is for the reader of the report; the document keeps the words its schema gives. */

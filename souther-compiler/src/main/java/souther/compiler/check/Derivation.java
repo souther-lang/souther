@@ -48,16 +48,6 @@ sealed interface Derivation {
     List<LinearForm<FactSubject>> formsRead();
 
     /**
-     * Every value the operator's divisor can take, or null where the recipe divides by nothing.
-     *
-     * <p>The one part of a recipe that is not a form, and here for the reason {@link #formsRead} is:
-     * whether two readings computed a value the same way is a question about every recipe there is,
-     * and asked by switching on the kind it is a place a recipe added later is silently left out of.
-     * Answered by the recipe, so that the reader comparing two of them has every part of both.
-     */
-    DivisorExtent divisorExtent();
-
-    /**
      * Every value the operator's divisor can take, which is what its type holds: the range its
      * values run between, and how they are spaced along it.
      *
@@ -112,12 +102,6 @@ sealed interface Derivation {
         public boolean sameAs(Derivation other, Same same) {
             return other instanceof Product it
                     && same.forms(left, it.left()) && same.forms(right, it.right());
-        }
-
-
-        @Override
-        public DivisorExtent divisorExtent() {
-            return null;
         }
     }
 
@@ -230,11 +214,6 @@ sealed interface Derivation {
                 }
             }
             return true;
-        }
-
-        @Override
-        public DivisorExtent divisorExtent() {
-            return null;
         }
 
     }
@@ -462,11 +441,6 @@ sealed interface Derivation {
             return other instanceof HoldsSomethingWhere it && same(holds, it.holds(), same);
         }
 
-        @Override
-        public DivisorExtent divisorExtent() {
-            return null;
-        }
-
         private static void counts(Holding holding, List<LinearForm<FactSubject>> out) {
             switch (holding) {
                 case Holding.Something(LinearForm<FactSubject> count) -> out.add(count);
@@ -569,11 +543,6 @@ sealed interface Derivation {
             }
             return true;
         }
-
-        @Override
-        public DivisorExtent divisorExtent() {
-            return null;
-        }
     }
 
     /**
@@ -613,17 +582,6 @@ sealed interface Derivation {
                 }
             }
             return true;
-        }
-
-        /** What the first of them that divides divides by. */
-        @Override
-        public DivisorExtent divisorExtent() {
-            for (Derivation each : recipes) {
-                if (each.divisorExtent() != null) {
-                    return each.divisorExtent();
-                }
-            }
-            return null;
         }
     }
 }

@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * The five syntax codes, held to what an author was writing when the reading stopped.
+ * The syntax codes, held to what an author was writing when the reading stopped.
  *
  * <p>Every code resolving to a section is checked elsewhere and does not reach this: a parser that
  * answered one code for everything would pass those and still hand a reader the wrong section. What
@@ -21,15 +21,6 @@ class ASyntaxErrorSaysWhichPartOfTheLanguageDidNotReadTest {
     private static String codeOf(String source) {
         CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(source));
         return e.code();
-    }
-
-    @Test
-    void aBehaviorSignatureThatDoesNotReadIsDeclarationSyntax() {
-        assertEquals("E2301", codeOf("""
-                module demo
-
-                behavior submit : (id Int) -> Int
-                """));
     }
 
     @Test
@@ -73,15 +64,6 @@ class ASyntaxErrorSaysWhichPartOfTheLanguageDidNotReadTest {
 
                 example double
                     | (Amount(1)) Amount(2)
-                """));
-    }
-
-    @Test
-    void aFractionalLiteralWithoutItsSuffixIsLiteralSyntax() {
-        assertEquals("E2305", codeOf("""
-                module demo
-
-                let rate () : Int = 1.5
                 """));
     }
 

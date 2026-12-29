@@ -162,11 +162,6 @@ final class Witnesses {
      * no level's column and a reader taking its zero for one would have the level it stands under
      * written at two columns.
      */
-    static List<CanonicalLine> lines(String source, Formatter.CanonicalForm canonical) {
-        return lines(source, canonical, new Pairing(source, canonical));
-    }
-
-    /** The same, for a caller that has already read the two texts' tokens. */
     static List<CanonicalLine> lines(String source, Formatter.CanonicalForm canonical,
             Pairing pairing) {
         Layout layout = canonical.layout();
@@ -999,11 +994,6 @@ final class Witnesses {
      * <p>And not where an obligation breaks the same boundary. Two rules would count the same
      * newlines from their own units and one of them would be wrong about how many belong there.
      */
-    static List<Witness> settled(String source, Formatter.CanonicalForm canonical) {
-        return settled(source, canonical, new Pairing(source, canonical));
-    }
-
-    /** The same, for a caller that has already read the two texts' tokens. */
     static List<Witness> settled(String source, Formatter.CanonicalForm canonical,
             Pairing pairing) {
         Layout layout = canonical.layout();

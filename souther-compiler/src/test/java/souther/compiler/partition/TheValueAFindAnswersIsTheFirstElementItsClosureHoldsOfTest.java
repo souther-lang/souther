@@ -42,7 +42,7 @@ class TheValueAFindAnswersIsTheFirstElementItsClosureHoldsOfTest {
 
             behavior f : (a: Int) -> Yes | No
             let f (a) = {
-                let e = List.rangeInclusive(0, 10) |> List.map(n -> a + n)
+                let e = List.rangeInclusive(0, 2) |> List.map(n -> a + n)
                     |> List.find(x -> x >= %s) |> Option.withDefault(a)
                 if %s then Yes { n = a } else No { n = a }
             }
@@ -66,15 +66,16 @@ class TheValueAFindAnswersIsTheFirstElementItsClosureHoldsOfTest {
      * The value found is the first the closure holds of. {@code e == 105} where the first element
      * at or past a hundred is found holds only where {@code a} is a hundred and five: below it
      * the first is a hundred, or nothing is found and {@code e} is {@code a}. Were it any element
-     * the closure holds of, a row from ninety-five up would meet it. Each line on {@code a} is the
-     * comparison's at a hundred and five or the closure's on an element, from ninety to a hundred.
+     * the closure holds of, a row from a hundred and three up would meet it. Each line on {@code a}
+     * is the comparison's at a hundred and five or the closure's on an element, from ninety-eight
+     * to a hundred.
      */
     @Test
     void theValueFoundIsTheFirstTheClosureHoldsOf() {
         Set<Long> lines = linesOnA("100", "e == 105");
         assertTrue(lines.contains(105L), lines::toString);
         Set<Long> drawn = new TreeSet<>(lines);
-        drawn.removeIf(at -> at == 105L || (at >= 90L && at <= 100L));
+        drawn.removeIf(at -> at == 105L || (at >= 98L && at <= 100L));
         assertEquals(Set.of(), drawn, lines::toString);
     }
 

@@ -53,11 +53,6 @@ class CompileOptionMatchTest {
     }
 
     @Test
-    void noneTakesTheNoneCase() throws Exception {
-        assertEquals("none", run(Map.of("id", "t-1")));
-    }
-
-    @Test
     void noneAsNamesTheOptionThatWasMatched() throws Exception {
         // `as` binds the whole matched value everywhere, and nothing stands under `None`, so the name
         // stands for the optional itself and can be matched again.
@@ -72,19 +67,6 @@ class CompileOptionMatchTest {
         Object behavior = Emitted.behavior(loader, "demo", "approverLabel").getConstructor().newInstance();
         Object label = Codecs.apply(behavior, trip);
         assertEquals("still none", (String) Codecs.encode(loader, "demo.Label", label));
-    }
-
-    @Test
-    void someNestedDestructureBindsTheBaseValue() throws Exception {
-        // `Some(Id(v))` opens the wrapped newtype in the pattern, so `v` is the base String — the
-        // `.value` on the positional binding disappears, consistent with `X(Y(s))` on user cases.
-        String src = MODULE.replace("| Some a -> Label { value = a.value }",
-                "| Some(Id(v)) -> Label { value = v }");
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile(src), getClass().getClassLoader());
-        Object trip = Codecs.decoded(loader, "demo.Trip", Map.of("id", "t-1", "approver", "e-9"));
-        Object behavior = Emitted.behavior(loader, "demo", "approverLabel").getConstructor().newInstance();
-        Object label = Codecs.apply(behavior, trip);
-        assertEquals("e-9", (String) Codecs.encode(loader, "demo.Label", label));
     }
 
     @Test

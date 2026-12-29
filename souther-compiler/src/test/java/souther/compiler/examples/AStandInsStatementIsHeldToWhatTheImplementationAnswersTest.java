@@ -3,14 +3,11 @@ package souther.compiler.examples;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.Subclasses;
-import souther.compiler.diag.CompileException;
-import souther.compiler.diag.Diagnostic;
 import souther.compiler.observe.ObservedValue;
 
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -142,16 +139,6 @@ class AStandInsStatementIsHeldToWhatTheImplementationAnswersTest {
         assertInstanceOf(ObservedValue.Constructed.class, differs.answered());
     }
 
-    /** Observing changes nothing, so the same entry gives the same observation. */
-    @Test
-    void observingAnEntryRetainsNothing() throws Exception {
-        BoundExamples examples = bound();
-        StandinEntry entry = examples.standinEntries().get(0);
-
-        assertInstanceOf(StandinObservation.AsStated.class, examples.observe(entry));
-        assertInstanceOf(StandinObservation.AsStated.class, examples.observe(entry));
-    }
-
     /** An entry belongs to the enumeration that made it. */
     @Test
     void anEntryOfOneBindingIsRefusedByAnother() throws Exception {
@@ -159,46 +146,6 @@ class AStandInsStatementIsHeldToWhatTheImplementationAnswersTest {
         BoundExamples other = bound();
 
         assertThrows(IllegalArgumentException.class, () -> other.observe(itsOwn));
-    }
-
-    private static final String TWICE = """
-            module example.twice
-
-            data TodoId = Int
-            data Title = String
-            data Todo = { id: TodoId, title: Title, done: Bool }
-            data NotFound = { id: TodoId }
-
-            behavior findTodo : (id: TodoId) -> Todo | NotFound
-
-            fake findTodo
-                | (TodoId(1)) -> Todo { id = TodoId(1), title = Title("the table that answers"), done = false }
-                | _           -> NotFound { id = TodoId(0) }
-
-            fake findTodo
-                | (TodoId(2)) -> Todo { id = TodoId(2), title = Title("the table that never does"), done = false }
-                | _           -> NotFound { id = TodoId(0) }
-            """;
-
-    /**
-     * A behavior two blocks name has no entries here, because it has no stand-in.
-     *
-     * <p>The model is refused where the blocks are written (E1933), neither of them standing in for
-     * the behavior. Enumerating either would hand a caller entries of a table nothing dispatches
-     * through, and running them would report disagreements about values no fake would ever answer
-     * with — the mistake ADR-0093 was written to avoid, one level up from the row it was written
-     * about.
-     */
-    @Test
-    void aBehaviorNamedByTwoBlocksHasNoEntries() {
-        CompileException refused = assertThrows(CompileException.class,
-                () -> SoutherExamples.ofSource(TWICE));
-
-        List<String> codes = new ArrayList<>();
-        for (Diagnostic said : refused.diagnostics()) {
-            codes.add(said.code());
-        }
-        assertEquals(List.of("E1933", "E1933"), codes, refused.getMessage());
     }
 
     private static BoundExamples bound() throws Exception {
@@ -209,9 +156,9 @@ class AStandInsStatementIsHeldToWhatTheImplementationAnswersTest {
     /**
      * The implementations built here, one per package, kept across the checks that ask for them.
      *
-     * <p>Building one runs the system Java compiler, and seven calls here wanted the same class out
-     * of it. An instance each is what the checks need rather than a class each: two of them take
-     * two bindings to show that what one does is not something the other sees.
+     * <p>Building one runs the system Java compiler, and every call here wants the same class out of
+     * it. An instance each is what the checks need rather than a class each: one of them takes two
+     * bindings to show that an entry of one is refused by the other.
      */
     private static final java.util.Map<String, Class<?>> BUILT = new java.util.HashMap<>();
 

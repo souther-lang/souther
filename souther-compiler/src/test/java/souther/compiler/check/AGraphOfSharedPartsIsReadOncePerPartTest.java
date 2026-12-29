@@ -73,10 +73,8 @@ class AGraphOfSharedPartsIsReadOncePerPartTest {
 
     /** How often what {@code askedAt} asks of an origin of that many links goes into the origins,
      *  which doubles at most for twice the links. */
-    private static void assertAskedOncePerPart(IntFunction<Runnable> askedAt) {
-        try (Visits visits = Visits.into(List.of(ValueOrigin.class))) {
-            assertDoublesAtMost(links -> visits.during(askedAt.apply(links)));
-        }
+    private static void assertAskedOncePerPart(Visits visits, IntFunction<Runnable> askedAt) {
+        assertDoublesAtMost(links -> visits.during(askedAt.apply(links)));
     }
 
     /** {@code o(n) = o(n-1) + o(n-1)} over {@code leaf}. */
@@ -90,10 +88,12 @@ class AGraphOfSharedPartsIsReadOncePerPartTest {
 
     @Test
     void anOriginNamesItsPositionsOncePerPart() {
-        assertAskedOncePerPart(links -> {
-            ValueOrigin<String> named = doubled(new ValueOrigin.IsAPosition<>("x"), links);
-            return named::positions;
-        });
+        try (Visits visits = Visits.into(List.of(ValueOrigin.class))) {
+            assertAskedOncePerPart(visits, links -> {
+                ValueOrigin<String> named = doubled(new ValueOrigin.IsAPosition<>("x"), links);
+                return named::positions;
+            });
+        }
     }
 
     /** What an origin is made from, and why a comparison of it is not read, answered over a graph
@@ -113,19 +113,23 @@ class AGraphOfSharedPartsIsReadOncePerPartTest {
         assertEquals(new BlockReason.UnreadComparisonForm(),
                 UnreadComparison.notAboutOwnValues(applied));
 
-        assertAskedOncePerPart(links -> {
-            ValueOrigin<String> deepMade = doubled(new ValueOrigin.MadeFromAPosition<>("y"), links);
-            return deepMade::madeFrom;
-        });
-        assertAskedOncePerPart(links -> {
-            ValueOrigin<String> deepMade = doubled(new ValueOrigin.MadeFromAPosition<>("y"), links);
-            return () -> UnreadComparison.notAboutOwnValues(deepMade);
-        });
-        assertAskedOncePerPart(links -> {
-            ValueOrigin<String> deepApplied = doubled(new ValueOrigin.Applied<>(
-                    new ValueName.Helper("m", "f"),
-                    List.of(new ValueOrigin.IsAPosition<>("z"))), links);
-            return () -> UnreadComparison.notAboutOwnValues(deepApplied);
-        });
+        try (Visits visits = Visits.into(List.of(ValueOrigin.class))) {
+            assertAskedOncePerPart(visits, links -> {
+                ValueOrigin<String> deepMade =
+                        doubled(new ValueOrigin.MadeFromAPosition<>("y"), links);
+                return deepMade::madeFrom;
+            });
+            assertAskedOncePerPart(visits, links -> {
+                ValueOrigin<String> deepMade =
+                        doubled(new ValueOrigin.MadeFromAPosition<>("y"), links);
+                return () -> UnreadComparison.notAboutOwnValues(deepMade);
+            });
+            assertAskedOncePerPart(visits, links -> {
+                ValueOrigin<String> deepApplied = doubled(new ValueOrigin.Applied<>(
+                        new ValueName.Helper("m", "f"),
+                        List.of(new ValueOrigin.IsAPosition<>("z"))), links);
+                return () -> UnreadComparison.notAboutOwnValues(deepApplied);
+            });
+        }
     }
 }

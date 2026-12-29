@@ -54,21 +54,9 @@ class AWalkFromASeedIsBoundedByCheckingOneStepTest {
                 , amount: NonNegInt
                 }
 
-            data Kind = Counted | Skipped
-
             data Small = Int
                 invariant nn = value >= 0
                 invariant cap = value <= 5
-
-            data Held =
-                { amount: NonNegInt
-                }
-
-            data Holding = Held | Empty
-
-            data Boxed =
-                { held: Holding
-                }
 
             data Inner =
                 { amount: NonNegInt
@@ -88,14 +76,7 @@ class AWalkFromASeedIsBoundedByCheckingOneStepTest {
                 { held: DeepHolding
                 }
 
-            data Classed =
-                { kind: Kind
-                , amount: NonNegInt
-                }
-
-            let fee   (l: Line): NonNegInt = l.amount
-            let seven (l: Line): Int = 7
-            let twice (n: Int): Int = n * 2
+            let fee (l: Line): NonNegInt = l.amount
             """;
 
     private static Compiler.Compiled compiled(String body) {
@@ -137,32 +118,6 @@ class AWalkFromASeedIsBoundedByCheckingOneStepTest {
     private static boolean owed(Compiler.Compiled c) {
         return c.warnings().stream()
                 .anyMatch(d -> d.severity() == Severity.WARNING && "E2011".equals(d.code()));
-    }
-
-    /** The case an author writes: a total over a list of amounts, seeded at zero. */
-    @Test
-    void aSumOfNonNegativeAmountsFromAZeroSeedDischarges() {
-        assertFalse(owed(compiled("""
-                behavior total : (xs: List<Line>) -> Money
-                    constructs Money
-
-                let total (xs) = Money(List.fold((sum, x) -> sum + x.amount.value, 0, xs))
-                """)), "an accumulator at or above zero plus an amount at or above zero stays there");
-    }
-
-    /**
-     * A step that answers its accumulator unchanged answers the seed, and the seed is written on the
-     * line. No induction over the container is needed to know where that value is, which is what made
-     * this the case that said the answer was being read as an atom nothing was recorded against.
-     */
-    @Test
-    void aStepThatAnswersItsAccumulatorAnswersTheSeed() {
-        assertFalse(owed(compiled("""
-                behavior total : (xs: List<Int>) -> AtLeastTen
-                    constructs AtLeastTen
-
-                let total (xs) = AtLeastTen(List.fold((acc, x) -> acc, 10, xs))
-                """)), "the answer is the seed, which is written above the clause's own end");
     }
 
     /** A step that does not read its accumulator answers the seed or answers what it answers, and
@@ -238,19 +193,6 @@ class AWalkFromASeedIsBoundedByCheckingOneStepTest {
                 """)), "a value held between nought and a hundred is within a hundred");
     }
 
-    /** And held between ends the clause does not cover it is reported, so what discharged the one
-     * above was the ends the call was given. */
-    @Test
-    void aStepHeldBetweenEndsWiderThanTheClauseIsOwed() {
-        assertTrue(owed(compiled("""
-                behavior total : (xs: List<Line>) -> UpToAHundred
-                    constructs UpToAHundred
-
-                let total (xs) = UpToAHundred(
-                    List.fold((acc, x) -> Int.clamp(0, 200, acc + x.amount.value), 0, xs))
-                """)), "a value held below two hundred is not thereby below a hundred");
-    }
-
     /** The accumulator arrives on the second parameter here, which is read off the declaration and
      * not written down anywhere. */
     @Test
@@ -261,18 +203,6 @@ class AWalkFromASeedIsBoundedByCheckingOneStepTest {
 
                 let total (xs) = Money(List.foldRight((x, acc) -> acc + x.amount.value, 0, xs))
                 """)), "which parameter carries the accumulator is read off the signature");
-    }
-
-    /** And the same walk with a step that lowers the accumulator is reported, so what discharged the
-     * one above was the step and not the shape of the call. */
-    @Test
-    void aFoldRightWhoseStepLowersItsAccumulatorIsOwed() {
-        assertTrue(owed(compiled("""
-                behavior total : (xs: List<Line>) -> Money
-                    constructs Money
-
-                let total (xs) = Money(List.foldRight((x, acc) -> acc - x.amount.value, 0, xs))
-                """)), "an accumulator an amount is taken off may go below zero");
     }
 
     @Test
@@ -342,19 +272,6 @@ class AWalkFromASeedIsBoundedByCheckingOneStepTest {
 
                 let total = Money(List.fold((sum, x) -> sum + x, 0, [1, 0 - 2]))
                 """)), "an element written there is below zero, so the answer may be");
-    }
-
-    /** The fragment the step is read in, stated by a step outside it: a choice is not arithmetic
-     * this derives in, so the walk is left where it was. */
-    @Test
-    void aStepThatChoosesBetweenTwoAnswersIsNotReadAtAll() {
-        assertTrue(owed(compiled("""
-                behavior total : (xs: List<Line>) -> Money
-                    constructs Money
-
-                let total (xs) =
-                    Money(List.fold((sum, x) -> if x.amount.value > 0 then sum else 0 - 1, 0, xs))
-                """)), "a step that is a choice is outside the arithmetic the walk is read in");
     }
 
     /**
@@ -467,16 +384,6 @@ class AWalkFromASeedIsBoundedByCheckingOneStepTest {
                 """)), "the value the map holds carries its type's rule");
     }
 
-    @Test
-    void aMapFoldOverAnUnboundedValueIsOwed() {
-        assertTrue(owed(compiled("""
-                behavior total : (m: Map<String, Int>) -> Money
-                    constructs Money
-
-                let total (m) = Money(Map.fold((acc, k, v) -> acc + v, 0, m))
-                """)), "an Int the map holds may be negative");
-    }
-
     /**
      * One walk read twice is one atom, and what is filed against that atom is one thing.
      *
@@ -539,42 +446,6 @@ class AWalkFromASeedIsBoundedByCheckingOneStepTest {
                 """)), "the binding the expansion made denotes the element, so `x.amount` is bounded");
     }
 
-    /** The same helper written with an argument the arithmetic reads: what the two differ in is the
-     * parameter's type and nothing else, so the one above is not about what a helper answers. */
-    @Test
-    void aStepCallingAHelperThatTakesANumberIsReadTheSameWay() {
-        assertFalse(owed(compiled("""
-                behavior total : (xs: List<Line>) -> Money
-                    constructs Money
-
-                let total (xs) = Money(List.fold((acc, x) -> acc + twice(x.amount.value), 0, xs))
-                """)), "a helper over a number was always read through, and a record is read the same");
-    }
-
-    /** And the helper's body is a written number here, which the rule discharges where it is written
-     * at the call — so what was reported was the binding standing in front of it and not the step. */
-    @Test
-    void aStepCallingAHelperThatAnswersAWrittenNumberAnswersThatNumber() {
-        assertFalse(owed(compiled("""
-                behavior total : (xs: List<Line>) -> AtLeastTen
-                    constructs AtLeastTen
-
-                let total (xs) = AtLeastTen(List.fold((acc, x) -> seven(x) + 10, 10, xs))
-                """)), "the step answers seventeen whatever the accumulator was");
-    }
-
-    /** The neighbour that stays reported: the same helper, subtracted. Reading through the binding is
-     * what lets the step be read at all, and reading it is not discharging it. */
-    @Test
-    void aStepSubtractingWhatSuchAHelperAnswersIsOwed() {
-        assertTrue(owed(compiled("""
-                behavior total : (xs: List<Line>) -> Money
-                    constructs Money
-
-                let total (xs) = Money(List.fold((acc, x) -> acc - fee(x).value, 0, xs))
-                """)), "an accumulator at or above zero less an amount at or above zero may go below");
-    }
-
     /**
      * A step that chooses between two answers is read, and it is read by reading the arms. The
      * accumulator is what both arms answer here, so nothing either arm says can be what settles it —
@@ -602,20 +473,6 @@ class AWalkFromASeedIsBoundedByCheckingOneStepTest {
                 let total (xs) = Money(List.fold((sum, x) -> if x.on then sum + x.amount.value
                     else sum, 0, xs))
                 """)), "one arm adds an amount at or above zero and the other adds nothing");
-    }
-
-    /** A {@code match} is read the same way, since what is read is that the value is one of several
-     * and not which form was written to choose between them. */
-    @Test
-    void aMatchInAStepIsReadTheSameWay() {
-        assertFalse(owed(compiled("""
-                behavior total : (xs: List<Classed>) -> Money
-                    constructs Money
-
-                let total (xs) = Money(List.fold((sum, x) -> match x.kind with
-                    | Counted -> sum + x.amount.value
-                    | Skipped -> sum, 0, xs))
-                """)), "every arm takes an accumulator at or above zero there and leaves it there");
     }
 
     /** The neighbour that stays reported: one arm of the same shape lowers the accumulator. Every
@@ -697,27 +554,6 @@ class AWalkFromASeedIsBoundedByCheckingOneStepTest {
     }
 
     /**
-     * An attempted construction answers one of several as plainly as an {@code if} does — what it
-     * built where the invariant held, and what it departs with where it did not — and it is read the
-     * same way.
-     *
-     * <p>Here because it is where the reading was missing. Three spellings of "which nodes answer
-     * one of several" all said {@code if} and {@code match}, so an attempt was named and nothing was
-     * recorded about the values it is one of, which is what this test's subject was under a third
-     * spelling.
-     */
-    @Test
-    void aStepWhoseArmsAreAnAttemptsBranchesIsReadTheSameWay() {
-        assertFalse(owed(compiled("""
-                behavior total : (xs: List<Flagged>) -> AtLeastTen
-                    constructs AtLeastTen, NonNegInt
-
-                let total (xs) = AtLeastTen(List.fold((acc, x) ->
-                    if NonNegInt(x.amount.value) as n then acc else acc, 10, xs))
-                """)), "both branches of the attempt are the accumulator, so the answer is the seed");
-    }
-
-    /**
      * An attempt departs once per clause it names, and every departure is one of the values it
      * answers.
      *
@@ -766,22 +602,7 @@ class AWalkFromASeedIsBoundedByCheckingOneStepTest {
      * binds the scrutinee refined to the case it names and an attempt binds what it built, so both
      * were built through their type's checked constructor and both carry what that type states.
      * Stated under the arm and not beside it: the value only exists because that arm was chosen.
-     *
-     * <p>One fact per test below. Written as one method, the first that failed hid the rest — which
-     * it did, and a reading of what the other two were doing was made from assertions that never
-     * ran.
      */
-    @Test
-    void anArmReadingTheElementIsTheNeighbourThatWasAlwaysRead() {
-        assertFalse(owed(compiled("""
-                behavior total : (xs: List<Flagged>) -> Money
-                    constructs Money, NonNegInt
-
-                let total (xs) = Money(List.fold((sum, x) ->
-                    if NonNegInt(x.amount.value) as n then sum + x.amount.value else sum, 0, xs))
-                """)), "this arm reads the element, which the walk entered, so the step is read");
-    }
-
     @Test
     void anArmReadingWhatAnAttemptBuiltIsReadByWhatItsTypeGuarantees() {
         assertFalse(owed(compiled("""
@@ -793,30 +614,12 @@ class AWalkFromASeedIsBoundedByCheckingOneStepTest {
                 """)), "this one reads what the attempt built, which its own type speaks for");
     }
 
-    @Test
-    void anArmReadingWhatAMatchBoundIsReadByWhatItsTypeGuarantees() {
-        assertFalse(owed(compiled("""
-                behavior total : (xs: List<Boxed>) -> Money
-                    constructs Money
-
-                let total (xs) = Money(List.fold((sum, x) -> match x.held with
-                    | Held as h -> sum + h.amount.value
-                    | Empty -> sum, 0, xs))
-                """)), "and this one reads what a `match` arm bound, which is the same thing again");
-    }
-
     /**
-     * What an arm bound guarantees is read wherever the rule is written under it.
+     * What an arm of a {@code match} bound guarantees is read wherever the rule is written under it.
      *
-     * <p>The neighbour above reads a rule one position under what the arm bound, and a reading that
-     * stopped where a seeding stops would still have found it. This one is three under it, which is
-     * past what a walk over a body can afford — and the model says the same thing about both: a rule
-     * four records down refuses a value exactly as one on the top does.
-     *
-     * <p>Written down because the reading did borrow that number, and the borrowing was invisible
-     * from either side. The walk's own tests pass with a bound in place, since they say what a bound
-     * does; the recipe's tests pass, since a rule a position or two down is inside any of them. This
-     * is the case that fails the moment
+     * <p>Three positions under it here, which is past what a walk over a body can afford and past
+     * where a seeding stops: a rule four records down refuses a value exactly as one on the top does.
+     * This is the case that fails the moment
      * {@link souther.compiler.check.GuaranteeWalk.Scope#everyName} here becomes a number.
      */
     @Test

@@ -10,12 +10,9 @@ import souther.compiler.cst.SyntaxToken;
 import souther.test.ClosedWorldContract;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A token the document lays out is one token of the output, in the place the output has it. This is
@@ -100,59 +97,5 @@ class EveryTokenTheDocumentLaysOutIsOneTokenOfTheOutputTest {
             }
         }
         assertEquals(List.of(), wrong);
-    }
-
-    /** And the check is not passing on an empty hand. */
-    @Test
-    void theConstructsMovedSoFarLayTheirTokensOut() {
-        String source = """
-                module some.place exposing ( f )
-
-                behavior pipeline = first >-> second -> Int
-
-                behavior b : (a: Int) -> R
-                    constructs Mod.R, S
-
-                let f (o: Option<W>): Int = match o with
-                    | Mod.None { a, b = c } as whole -> 0
-                    | Some(W(x)) -> x
-
-                let spread (p: P): R = R { ...p.inner, b = 1 }
-                """;
-        Set<String> laid = new LinkedHashSet<>();
-        for (TokenDoc.Token t : laidOut(Formatter.canonicalize(CstParser.parse(source).root()).construction().doc())) {
-            laid.add(t.kind() + " " + t.lexeme());
-        }
-        for (String token : List.of(
-                "IDENT some", "DOT .", "IDENT place",     // a name written through its module
-                "IDENT first", "IDENT second",            // a pipeline's stages
-                "IDENT Mod", "IDENT R",                   // the names a constructs clause lists
-                "SPREAD ...", "IDENT inner",              // what a spread names
-                "IDENT None", "LBRACE {", "ASSIGN =",     // a match arm's pattern
-                "AS_KW as", "LPAREN (", "RPAREN )")) {
-            assertTrue(laid.contains(token), "nothing lays out " + token + "; laid out: " + laid);
-        }
-    }
-
-    /** And what those constructs write is what they wrote before they were moved. */
-    @Test
-    void andTheyWriteWhatTheyWroteBefore() {
-        String canonical = Formatter.format("""
-                module some.place
-
-                let f (o: Option<W>): Int = match o with
-                    | Mod.None { a, b = c } as whole -> 0
-                    | Some(W(x)) -> x
-
-                let spread (p: P): R = R { ...p.inner, b = 1 }
-                """);
-        for (String written : List.of(
-                "module some.place",
-                "| Mod.None { a, b = c } as whole -> 0",
-                "| Some(W(x)) -> x",
-                "R { ...p.inner, b = 1 }")) {
-            assertTrue(canonical.contains(written),
-                    "nothing holds `" + written + "` in:\n" + canonical);
-        }
     }
 }

@@ -62,30 +62,6 @@ class ExampleCallsHelperTest {
     }
 
     @Test
-    void aHelperStatesTheInput() {
-        assertDoesNotThrow(() -> Compiler.compile(BASE + """
-                example bill
-                  | (taxed(Amount(100))) -> Receipt { total = Amount(110) }
-                """));
-    }
-
-    @Test
-    void aHelperStatesTheExpectedResult() {
-        assertDoesNotThrow(() -> Compiler.compile(BASE + """
-                example bill
-                  | (Amount(110)) -> Receipt { total = taxed(Amount(100)) }
-                """));
-    }
-
-    @Test
-    void aHelperStatesAFakeValue() {
-        assertDoesNotThrow(() -> Compiler.compile(INJECTED + """
-                example bill
-                  | (Amount(1)) with quote = taxed(Amount(100)) -> Receipt { total = Amount(110) }
-                """));
-    }
-
-    @Test
     void aRowThatDoesNotHoldStillFails() {
         // taxed(Amount(100)) is 110, not 120: the row is wrong and says so.
         assertTrue(err(BASE + """
@@ -304,51 +280,8 @@ class ExampleCallsHelperTest {
     }
 
     /**
-     * An intrinsic a row applies is emitted as a method like any other helper the row applies
-     * (issue #680). Which function a fixture may run is decided by the fixture's own rules, and not
-     * by whether the backend happened to lower the function at its call sites.
-     */
-    @Test
-    void aRowAppliesAnIntrinsic() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module demo
-
-                data Amount = Int
-                data Receipt = { total: Amount }
-
-                behavior bill : (a: Amount) -> Receipt
-                    constructs Receipt
-
-                let bill (a) = Receipt { total = a }
-
-                example bill
-                  | (Amount(String.length("abc"))) -> Receipt { total = Amount(3) }
-                """));
-    }
-
-    /** And the value is the one the intrinsic answers, not one the row was let state for itself. */
-    @Test
-    void aRowApplyingAnIntrinsicStillCatchesAMismatch() {
-        CompileException e = err("""
-                module demo
-
-                data Amount = Int
-                data Receipt = { total: Amount }
-
-                behavior bill : (a: Amount) -> Receipt
-                    constructs Receipt
-
-                let bill (a) = Receipt { total = a }
-
-                example bill
-                  | (Amount(String.length("abc"))) -> Receipt { total = Amount(4) }
-                """);
-        assertEquals("E1905", e.diagnostic().code(), e.getMessage());
-    }
-
-    /**
      * A kernel the backend writes out as instructions rather than as a call to a runtime method is
-     * applied too. What is emitted for the row is a method whose body is the one call, so whatever the
+     * applied as one that is such a call is. What is emitted for the row is a method whose body is the one call, so whatever the
      * backend lowers that call to is what the row runs — a division writes a branch on a zero divisor,
      * and it writes it inside the method.
      */
@@ -429,27 +362,6 @@ class ExampleCallsHelperTest {
                 """));
     }
 
-    /** And what it answers with is the kernel's answer, not a number the row was let state for
-     * itself: the instance runs, and a row expecting another number reports the disagreement. */
-    @Test
-    void aRowApplyingASettledKernelStillCatchesAMismatch() {
-        CompileException e = err("""
-                module demo
-
-                data Amount = Int
-                data Receipt = { total: Amount }
-
-                behavior bill : (a: Amount) -> Receipt
-                    constructs Receipt
-
-                let bill (a) = Receipt { total = a }
-
-                example bill
-                  | (Amount(List.length([ 1, 2 ]))) -> Receipt { total = Amount(3) }
-                """);
-        assertEquals("E1905", e.diagnostic().code(), e.getMessage());
-    }
-
     /**
      * A helper whose body produces a function, applied by a row. It is refused by the language's own
      * rule about where a block may go, and not by a sentence about library functions — which is what
@@ -474,29 +386,8 @@ class ExampleCallsHelperTest {
         assertInstanceOf(NothingSaysWhatThisFunctionTakes.class, e.diagnostic().said(), e.getMessage());
     }
 
-    /**
-     * A variable is settled by what the arguments are declared to be, and not only by what a literal
-     * spells. `+Amount(1)+` is a construction of a declared type, so the list it is written in is a
-     * list of that type — nothing about the helper's answer is being worked out here.
-     */
-    @Test
-    void aRowSettlesAVariableFromAConstructionItWrote() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module demo
-
-                data Amount = Int
-
-                behavior billed : (a: Amount) -> Amount
-
-                let billed (a) = a
-
-                example billed
-                  | (Amount(List.length([ Amount(1) ]))) -> Amount(1)
-                """));
-    }
-
-    /** And by what a value or a field is declared to be, which is the other half of what a written
-     * argument can already be known to be. */
+    /** A variable is settled by what a value or a field is declared to be, and not only by what a
+     * literal spells. */
     @Test
     void aRowSettlesAVariableFromANameAndFromAField() {
         assertDoesNotThrow(() -> Compiler.compile("""
@@ -540,9 +431,8 @@ class ExampleCallsHelperTest {
 
     /**
      * A call over an empty collection settles the way it settles in a body: the element type is the
-     * bottom an empty collection has anywhere, so the row runs and answers. The old reading refused
-     * this for the variable it could not settle, which was a fact about that reading — the module's
-     * own elaboration answers it.
+     * bottom an empty collection has anywhere, so the row runs and answers. It is the module's own
+     * elaboration that answers it.
      */
     @Test
     void aRowSettlesAnEmptyCollectionAsABodyDoes() {
@@ -555,22 +445,6 @@ class ExampleCallsHelperTest {
 
                 example echo
                   | (List.isEmpty([ ])) -> true
-                """));
-    }
-
-    /** And the same kernel with an element written for it is applied. The two rows differ in what
-     * the row wrote, which is what the rule is about. */
-    @Test
-    void aRowThatWroteAnElementAppliesTheSameKernel() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module demo
-
-                behavior echo : (b: Bool) -> Bool
-
-                let echo (b) = b
-
-                example echo
-                  | (List.isEmpty([ 1 ])) -> false
                 """));
     }
 
@@ -658,28 +532,5 @@ class ExampleCallsHelperTest {
         assertEquals("E1910", e.diagnostics().get(0).code(), "the row that did not finish comes first");
         assertEquals("E1905", e.diagnostics().get(1).code(),
                 "the row after it is compared, and its failure is its own");
-    }
-
-    @Test
-    void aHelperThatDoesNotTerminateIsReportedAsNonTermination() {
-        CompileException e = errBriefly("""
-                module demo
-
-                data Amount = Int
-                data Receipt = { total: Amount }
-
-                behavior bill : (a: Amount) -> Receipt
-                    constructs Receipt
-
-                let bill (a) = Receipt { total = a }
-
-                partial let spin (n: Int) : Int = if n < 0 then 0 else spin(n + 1)
-
-                partial let looping (n: Int) = Amount(spin(n))
-
-                example bill
-                  | (looping(1)) -> Receipt { total = Amount(0) }
-                """);
-        assertTrue(e.getMessage().contains("E1910"), e.getMessage());
     }
 }

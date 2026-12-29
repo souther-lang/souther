@@ -12,6 +12,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -22,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -52,7 +54,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * cases about what a step asks for only once, where GitHub says the work is done the third time it
  * is asked ({@link Run#fromTheThirdAsk}). The cases run at the same time:
  * each is a process of the script with a clone and a GitHub of its own, and what they share, the
- * origins, is only read or copied.
+ * origins and a clone of each, is only read or copied. A run's clone is a copy of the files of one,
+ * and an origin a case makes is that copy with the case's commits, which the run's clone fetches as
+ * it fetches what is new on GitHub. git is run without its housekeeping after a command.
  */
 @Execution(ExecutionMode.CONCURRENT)
 class AReleaseStepGoesOnFromWhatHasHappenedTest {
@@ -129,7 +133,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
             """;
 
     private static final String GH = """
-            #!/usr/bin/env bash
+            #!/bin/bash
             # gh api, answered from the files under $FAKE_GH/<method>/, named for the path with / as ~.
             # Every call that changes something is written down in $FAKE_GH/calls, every other in
             # $FAKE_GH/asked.
@@ -163,6 +167,9 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
             else
                 printf '%s\\n' "$path" >> "$FAKE_GH/asked"
             fi
+            # In a variable, as a ~ written in the substitution is the home directory to some bashes.
+            tilde='~'
+            answer="$FAKE_GH/$method/${path//\\//$tilde}"
             # Whoever asks is the releaser.
             if [ "$path" = user ]; then
                 echo '{"login": "releaser"}'
@@ -179,7 +186,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
                     echo "gh: Bad Gateway (HTTP 502)" >&2
                     exit 1
                 fi
-                list="$FAKE_GH/GET/$(printf '%s?per_page=100' "$path" | tr / '~')"
+                list="$FAKE_GH/GET/${path//\\//$tilde}?per_page=100"
                 jq -cn --arg body "$body" '{body: $body, user: {login: "releaser"}}' >> "$list.pending"
                 echo "${FAKE_LAGS:-1}" > "$list.lag"
                 if [ -n "${FAKE_MAKES_AND_FAILS:-}" ] && [ "${body#*"$FAKE_MAKES_AND_FAILS"}" != "$body" ] && [ ! -f "$FAKE_GH/failed" ]; then
@@ -195,11 +202,10 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
                 exit 1
             fi
             if [ "$method" = GET ] && [ "${path%/comments?per_page=100}" != "$path" ]; then
-                list="$FAKE_GH/GET/$(printf '%s' "$path" | tr / '~')"
-                [ -f "$list" ] || echo '[]' > "$list"
+                [ -f "$answer" ] || echo '[]' > "$answer"
             fi
-            if [ "$method" = GET ] && [ -f "$FAKE_GH/GET/$(printf '%s' "$path" | tr / '~').pending" ]; then
-                list="$FAKE_GH/GET/$(printf '%s' "$path" | tr / '~')"
+            if [ "$method" = GET ] && [ -f "$answer.pending" ]; then
+                list="$answer"
                 lag=$(( $(cat "$list.lag") - 1 ))
                 echo "$lag" > "$list.lag"
                 if [ "$lag" -le 0 ]; then
@@ -209,9 +215,9 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
                     rm "$list.pending"
                 fi
             fi
-            answer="$FAKE_GH/$method/$(printf '%s' "$path" | tr / '~')"
             # The k-th ask of a path and every later one is answered from <file>#k when there is one.
-            if [ "$method" = GET ]; then
+            numbered=("$answer#"*)
+            if [ "$method" = GET ] && [ -f "${numbered[0]}" ]; then
                 k="$(grep -cxF "$path" "$FAKE_GH/asked")"
                 while [ "$k" -gt 0 ]; do
                     if [ -f "$answer#$k" ]; then
@@ -222,7 +228,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
                 done
             fi
             if [ -f "$answer" ]; then
-                cat "$answer"
+                exec cat "$answer"
             elif [ "$method" = GET ]; then
                 echo "gh: Not Found (HTTP 404)" >&2
                 exit 1
@@ -232,11 +238,12 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     /** The status code of the last argument, a URL: what its file holds, 200 if it holds nothing,
      *  404 if there is none. */
     private static final String CURL = """
-            #!/usr/bin/env bash
+            #!/bin/bash
             for url; do :; done
-            answer="$FAKE_CURL/$(printf '%s' "$url" | tr / '~')"
+            tilde='~'
+            answer="$FAKE_CURL/${url//\\//$tilde}"
             if [ -f "$answer" ]; then
-                code="$(cat "$answer")"
+                code="$(< "$answer")"
                 printf '%s' "${code:-200}"
             else
                 printf 404
@@ -244,7 +251,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
             """;
 
     private static final String NOTHING = """
-            #!/usr/bin/env bash
+            #!/bin/bash
             exit 0
             """;
 
@@ -252,6 +259,9 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     static Path shared;
 
     private static Path fakes;
+    /** The directory git keeps its programs in, itself among them, and puts first on the PATH of
+     *  what it runs. A git found there is not one a launcher finds each time, as on a Mac. */
+    private static Path gits;
     private static Origin seeded;
     private static Origin merged;
     private static Origin bumped;
@@ -266,6 +276,15 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         executable(fakes.resolve("gh"), GH);
         executable(fakes.resolve("curl"), CURL);
         executable(fakes.resolve("osascript"), NOTHING);
+
+        // A push to the branch an origin a case made has checked out is taken, as a bare one takes it.
+        write(shared.resolve("gitconfig"), """
+                [maintenance]
+                    auto = false
+                [receive]
+                    denyCurrentBranch = ignore
+                """);
+        gits = Path.of(git(shared, "--exec-path").strip());
 
         Path seed = shared.resolve("seed");
         git(shared, "init", "--quiet", "--initial-branch=main", seed.toString());
@@ -288,19 +307,19 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         write(seed.resolve("docs/releases/" + VERSION + ".md"), "What 0.5.1 is for.\n");
         write(seed.resolve("docs/releases/0.5.2.md"), "What 0.5.2 is for.\n");
         commit(seed, "notes");
-        seeded = Origin.of(seed, shared.resolve("seeded.git"));
+        seeded = Origin.shared(seed, "seeded");
 
         git(seed, "switch", "--quiet", "main");
         git(seed, "merge", "--quiet", "--no-ff", "-m", "Souther 0.5.1", "develop");
-        merged = Origin.of(seed, shared.resolve("merged.git"));
+        merged = Origin.shared(seed, "merged");
 
         setTheVersion(seed);
         commit(seed, "Bump the reactor to " + VERSION);
-        bumped = Origin.of(seed, shared.resolve("bumped.git"));
+        bumped = Origin.shared(seed, "bumped");
 
         git(Map.of("GIT_COMMITTER_DATE", "2026-12-19T00:00:00Z"), seed,
                 "tag", "-a", "v" + VERSION, "-m", "Souther " + VERSION);
-        tagged = Origin.of(seed, shared.resolve("tagged.git"));
+        tagged = Origin.shared(seed, "tagged");
     }
 
     // check
@@ -337,7 +356,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Path seed = from(seeded, "develop");
         write(seed.resolve("souther-compiler/pom.xml"), modulePom("0.5.0"));
         commit(seed, "a module left behind");
-        new Run(Origin.of(seed, here.resolve("behind.git"))).step("check", VERSION).refused(
+        new Run(Origin.of(seed)).step("check", VERSION).refused(
                 "is not at one version: the root is at " + VERSION + "-SNAPSHOT, and the parent of souther-compiler/pom.xml is not");
     }
 
@@ -348,7 +367,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         write(seed.resolve("souther-compiler/pom.xml"), modulePom(VERSION + "-SNAPSHOT")
                 .replace("</parent>\n", "</parent>\n    <version>0.4.0</version>\n"));
         commit(seed, "a module at a version of its own");
-        new Run(Origin.of(seed, here.resolve("own.git"))).step("check", VERSION)
+        new Run(Origin.of(seed)).step("check", VERSION)
                 .refused("and souther-compiler/pom.xml declares 0.4.0");
     }
 
@@ -360,7 +379,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
                 "\n        <module>\n            souther-compiler\n        </module>\n    "));
         write(seed.resolve("souther-compiler/pom.xml"), modulePom("0.5.0"));
         commit(seed, "a module named over three lines");
-        new Run(Origin.of(seed, here.resolve("lines.git"))).step("check", VERSION)
+        new Run(Origin.of(seed)).step("check", VERSION)
                 .refused("the parent of souther-compiler/pom.xml is not");
     }
 
@@ -370,7 +389,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         write(seed.resolve("pom.xml"), pom(VERSION + "-SNAPSHOT").replace("</project>",
                 "    <profiles><profile><modules><module>tools</module></modules></profile></profiles>\n</project>"));
         commit(seed, "a module in a profile");
-        new Run(Origin.of(seed, here.resolve("profile.git"))).step("check", VERSION)
+        new Run(Origin.of(seed)).step("check", VERSION)
                 .refused("names modules in a profile");
     }
 
@@ -381,7 +400,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         write(seed.resolve("pom.xml"), pom(VERSION + "-SNAPSHOT").replace(PROJECT,
                 PROJECT + "\n    <parent><version>1.0</version></parent>"));
         commit(seed, "a root with a parent");
-        new Run(Origin.of(seed, here.resolve("parented.git"))).step("check", VERSION)
+        new Run(Origin.of(seed)).step("check", VERSION)
                 .refused("has a parent, and the release's version is read as the root's own");
     }
 
@@ -390,7 +409,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Path seed = from(seeded, "develop");
         write(seed.resolve("pom.xml"), pom(VERSION + "-SNAPSHOT").replace("<version>" + VERSION + "-SNAPSHOT</version>", ""));
         commit(seed, "a root with no version");
-        new Run(Origin.of(seed, here.resolve("unversioned.git"))).step("check", VERSION)
+        new Run(Origin.of(seed)).step("check", VERSION)
                 .refused("declares no version");
     }
 
@@ -399,7 +418,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Path seed = from(seeded, "develop");
         write(seed.resolve("souther-compiler/pom.xml"), modulePom(VERSION + "-SNAPSHOT").replace("</project>", ""));
         commit(seed, "a module pom cut short");
-        new Run(Origin.of(seed, here.resolve("cut.git"))).step("check", VERSION)
+        new Run(Origin.of(seed)).step("check", VERSION)
                 .refused("souther-compiler/pom.xml at ")
                 .refused(" is not a pom this can read");
     }
@@ -411,7 +430,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         write(seed.resolve("pom.xml"), pom(VERSION + "-SNAPSHOT",
                 "\n        <module>souther-compiler</module>\n        <module>../elsewhere</module>\n    "));
         commit(seed, "a module outside");
-        new Run(Origin.of(seed, here.resolve("outside.git"))).step("check", VERSION)
+        new Run(Origin.of(seed)).step("check", VERSION)
                 .refused("names a module, '../elsewhere', by other than a relative path of plain names");
     }
 
@@ -421,7 +440,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Path seed = from(seeded, "develop");
         write(seed.resolve("souther-compiler/pom.xml"), modulePom(VERSION + "-SNAPSHOT|x"));
         commit(seed, "a version with a bar");
-        new Run(Origin.of(seed, here.resolve("bar.git"))).step("check", VERSION)
+        new Run(Origin.of(seed)).step("check", VERSION)
                 .refused("souther-compiler/pom.xml at ").refused("declares a version with a |");
     }
 
@@ -431,7 +450,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         write(seed.resolve("souther-compiler/pom.xml"), modulePom(VERSION + "-SNAPSHOT")
                 .replace("</project>", "    <modules><module>inner</module></modules>\n</project>"));
         commit(seed, "a module with modules");
-        new Run(Origin.of(seed, here.resolve("nested.git"))).step("check", VERSION)
+        new Run(Origin.of(seed)).step("check", VERSION)
                 .refused("has modules of its own");
     }
 
@@ -446,11 +465,11 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         commit(seed, "a version over three lines");
         git(seed, "switch", "--quiet", "main");
         git(seed, "merge", "--quiet", "--no-ff", "-m", "Souther " + VERSION, "develop");
-        Origin origin = Origin.of(seed, here.resolve("spread.git"));
+        Origin origin = Origin.of(seed);
         new Run(origin).pulls(pull("closed", origin.develop, origin.develop, origin.main))
                 .step("set-version", VERSION).refused("the parent of souther-compiler/pom.xml is not")
                 .refused("a pom there declares the version otherwise than on a line of its own");
-        assertEquals(origin.main, git(here, "--git-dir=" + origin.bare, "rev-parse", "main").strip());
+        assertEquals(origin.main, git(here, "--git-dir=" + origin.repository, "rev-parse", "main").strip());
     }
 
     @Test
@@ -459,7 +478,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         write(seed.resolve("souther-compiler/pom.xml"), modulePom("0.5.0").replace("</project>",
                 "    <dependency>\n        <version>" + VERSION + "-SNAPSHOT</version>\n    </dependency>\n</project>"));
         commit(seed, "a parent left behind");
-        new Run(Origin.of(seed, here.resolve("parent.git"))).step("check", VERSION)
+        new Run(Origin.of(seed)).step("check", VERSION)
                 .refused("the parent of souther-compiler/pom.xml is not");
     }
 
@@ -469,7 +488,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         write(seed.resolve("pom.xml"), pom(VERSION + "-SNAPSHOT").replace("</modules>",
                 "    <module>souther-gone</module>\n    </modules>"));
         commit(seed, "a module named and not there");
-        new Run(Origin.of(seed, here.resolve("gone.git"))).step("check", VERSION)
+        new Run(Origin.of(seed)).step("check", VERSION)
                 .refused("names a module whose pom, souther-gone/pom.xml, it does not hold");
     }
 
@@ -478,7 +497,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Path seed = from(seeded, "main");
         write(seed.resolve("hotfix"), "on main alone\n");
         commit(seed, "a fix on main");
-        new Run(Origin.of(seed, here.resolve("ahead.git"))).step("check", VERSION)
+        new Run(Origin.of(seed)).step("check", VERSION)
                 .refused("main has 1 commits develop does not");
     }
 
@@ -584,7 +603,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Path seed = from(seeded, "main");
         write(seed.resolve("hotfix"), "on main alone\n");
         commit(seed, "a fix on main");
-        Run run = new Run(Origin.of(seed, here.resolve("ahead.git")))
+        Run run = new Run(Origin.of(seed))
                 .pulls(pull("open", seeded.develop, seeded.develop, null));
         run.step("pr", VERSION).refused("main has commits #9 does not");
         assertEquals(List.of(), run.calls());
@@ -641,7 +660,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         git(seed, "merge", "--quiet", "--no-ff", "--no-commit", "develop");
         write(seed.resolve("hotfix"), "in with the merge\n");
         commit(seed, "Souther " + VERSION);
-        Origin extra = Origin.of(seed, here.resolve("extra.git"));
+        Origin extra = Origin.of(seed);
         new Run(extra).pulls(pull("closed", extra.develop, extra.develop, extra.main))
                 .step("pr", VERSION).refused("holds something the commit checked");
     }
@@ -679,7 +698,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         write(seed.resolve("hotfix"), "on main alone\n");
         commit(seed, "a fix on main");
         git(seed, "merge", "--quiet", "--no-ff", "-m", "Souther 0.5.1", "develop");
-        Origin origin = Origin.of(seed, here.resolve("unchecked.git"));
+        Origin origin = Origin.of(seed);
         new Run(origin).pulls(pull("closed", seeded.develop, seeded.develop, origin.main))
                 .step("set-version", VERSION).refused("holds something the commit checked, " + seeded.develop + ", does not");
     }
@@ -689,10 +708,10 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Path seed = from(merged, "main");
         write(seed.resolve("later"), "on main after the merge\n");
         commit(seed, "a later commit");
-        Origin origin = Origin.of(seed, here.resolve("later.git"));
+        Origin origin = Origin.of(seed);
         new Run(origin).pulls(pull("closed", merged.develop, merged.develop, merged.main))
                 .step("set-version", VERSION).refused("main has moved past the merge of the release pull request");
-        assertEquals(origin.main, git(here, "--git-dir=" + origin.bare, "rev-parse", "main").strip());
+        assertEquals(origin.main, git(here, "--git-dir=" + origin.repository, "rev-parse", "main").strip());
     }
 
     @Test
@@ -702,7 +721,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         write(seed.resolve("aside"), "made beside the release\n");
         commit(seed, "a commit beside the release");
         git(seed, "merge", "--quiet", "--no-ff", "-m", "the release, taken in", merged.main);
-        new Run(Origin.of(seed, here.resolve("aside.git")))
+        new Run(Origin.of(seed))
                 .pulls(pull("closed", merged.develop, merged.develop, merged.main))
                 .step("set-version", VERSION).refused("main's first parents do not pass through the merge");
     }
@@ -714,7 +733,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Path seed = from(merged, "main");
         write(seed.resolve("later"), "on main after the merge\n");
         commit(seed, "a later commit");
-        new Run(Origin.of(seed, here.resolve("later.git")))
+        new Run(Origin.of(seed))
                 .pulls(pull("closed", merged.develop, merged.develop, merged.main))
                 .step("pr", VERSION).refused("main has moved past the merge of the release pull request");
     }
@@ -724,7 +743,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Path seed = from(merged, "main");
         write(seed.resolve("pom.xml"), pom("0.7.0"));
         commit(seed, "another version");
-        new Run(Origin.of(seed, here.resolve("other.git")))
+        new Run(Origin.of(seed))
                 .pulls(pull("closed", merged.develop, merged.develop, merged.main))
                 .step("set-version", VERSION).refused("which does not set " + VERSION);
     }
@@ -734,8 +753,8 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Origin origin = merged.copy(here.resolve("origin.git"));
         Run run = new Run(origin).pulls(pull("closed", merged.develop, merged.develop, merged.main));
         run.step("set-version", VERSION).done("main is at " + VERSION);
-        String git = "--git-dir=" + origin.bare;
-        assertEquals(git(here, "--git-dir=" + bumped.bare, "rev-parse", "main^{tree}"),
+        String git = "--git-dir=" + origin.repository;
+        assertEquals(git(here, "--git-dir=" + bumped.repository, "rev-parse", "main^{tree}"),
                 git(here, git, "rev-parse", "main^{tree}"));
         assertEquals("Bump the reactor to " + VERSION, git(here, git, "log", "-1", "--format=%s", "main").strip());
         assertEquals(merged.main, git(here, git, "rev-parse", "main~1").strip());
@@ -762,7 +781,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
                 .env(fault, "true").step("set-version", VERSION)
                 .refused("the merge's bin/set-version.sh made otherwise than this script's expected_set says setting "
                         + VERSION + " makes, in " + differs + ", and nothing was pushed");
-        assertEquals(merged.main, git(here, "--git-dir=" + origin.bare, "rev-parse", "main").strip());
+        assertEquals(merged.main, git(here, "--git-dir=" + origin.repository, "rev-parse", "main").strip());
     }
 
     /** What the merge would become, as the module list and the bytes of each pom say it. */
@@ -774,11 +793,11 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         commit(seed, "a pom of no module, and one kept with CRLF");
         git(seed, "switch", "--quiet", "main");
         git(seed, "merge", "--quiet", "--no-ff", "-m", "Souther " + VERSION, "develop");
-        Origin other = Origin.of(seed, here.resolve("other.git"));
+        Origin other = Origin.of(seed);
         Run run = new Run(other).pulls(pull("closed", other.develop, other.develop, other.main));
         git(run.clone, "config", "core.autocrlf", "input");
         run.step("set-version", VERSION).done("main is at " + VERSION);
-        String git = "--git-dir=" + other.bare;
+        String git = "--git-dir=" + other.repository;
         assertEquals(modulePom(VERSION).replace("\n", "\r\n"), git(here, git, "show", "main:souther-compiler/pom.xml"));
         assertEquals(pom(VERSION + "-SNAPSHOT"), git(here, git, "show", "main:tools/pom.xml"));
     }
@@ -790,10 +809,10 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         commit(seed, "the schema kept early");
         git(seed, "switch", "--quiet", "main");
         git(seed, "merge", "--quiet", "--no-ff", "-m", "Souther " + VERSION, "develop");
-        Origin kept = Origin.of(seed, here.resolve("kept.git"));
+        Origin kept = Origin.of(seed);
         new Run(kept).pulls(pull("closed", kept.develop, kept.develop, kept.main))
                 .step("set-version", VERSION).done("main is at " + VERSION);
-        String git = "--git-dir=" + kept.bare;
+        String git = "--git-dir=" + kept.repository;
         assertEquals("pom.xml\nsouther-compiler/pom.xml\n",
                 git(here, git, "diff-tree", "-r", "--name-only", "main~1", "main"));
     }
@@ -803,7 +822,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Origin origin = merged.copy(here.resolve("origin.git"));
         new Run(origin).pulls(pull("closed", merged.develop, merged.develop, merged.main))
                 .env("FAKE_FAILS", "set-version").step("set-version", VERSION).failed();
-        assertEquals(merged.main, git(here, "--git-dir=" + origin.bare, "rev-parse", "main").strip());
+        assertEquals(merged.main, git(here, "--git-dir=" + origin.repository, "rev-parse", "main").strip());
     }
 
     @Test
@@ -819,7 +838,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Origin origin = bumped.copy(here.resolve("origin.git"));
         new Run(origin).pulls(pull("closed", bumped.develop, bumped.develop, merged.main))
                 .step("tag", VERSION).done("v" + VERSION + " is on " + bumped.main);
-        String git = "--git-dir=" + origin.bare;
+        String git = "--git-dir=" + origin.repository;
         assertEquals(bumped.main, git(here, git, "rev-parse", "v" + VERSION + "^{commit}").strip());
         assertEquals("tag", git(here, git, "cat-file", "-t", "v" + VERSION).strip());
     }
@@ -830,7 +849,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Run run = new Run(origin).pulls(pull("closed", bumped.develop, bumped.develop, merged.main));
         git(run.clone, "tag", "-a", "v" + VERSION, "-m", "left behind", merged.main);
         run.step("tag", VERSION).done("v" + VERSION + " is on " + bumped.main);
-        assertEquals(bumped.main, git(here, "--git-dir=" + origin.bare, "rev-parse", "v" + VERSION + "^{commit}").strip());
+        assertEquals(bumped.main, git(here, "--git-dir=" + origin.repository, "rev-parse", "v" + VERSION + "^{commit}").strip());
     }
 
     @Test
@@ -840,32 +859,32 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         commit(seed, "a later commit");
         setTheVersion(seed);
         commit(seed, "Bump the reactor to " + VERSION);
-        new Run(Origin.of(seed, here.resolve("after.git")))
+        new Run(Origin.of(seed))
                 .pulls(pull("closed", merged.develop, merged.develop, merged.main))
                 .step("tag", VERSION).refused("main has moved past the merge of the release pull request, " + merged.main);
     }
 
     @Test
     void aBumpThatChangesAFileSettingTheVersionDoesNotIsRefused() {
-        aBump("extra", seed -> write(seed.resolve("hotfix"), "in with the bump\n"))
+        aBump(seed -> write(seed.resolve("hotfix"), "in with the bump\n"))
                 .step("tag", VERSION).refused(OTHERWISE + "hotfix");
     }
 
     @Test
     void aBumpThatSetsTheRootPomAloneIsRefused() {
-        aBump("root-only", seed -> write(seed.resolve("souther-compiler/pom.xml"), modulePom(VERSION + "-SNAPSHOT")))
+        aBump(seed -> write(seed.resolve("souther-compiler/pom.xml"), modulePom(VERSION + "-SNAPSHOT")))
                 .step("tag", VERSION).refused(OTHERWISE + "souther-compiler/pom.xml");
     }
 
     @Test
     void aBumpThatSetsAModuleToAnotherVersionIsRefused() {
-        aBump("module", seed -> write(seed.resolve("souther-compiler/pom.xml"), modulePom("0.5.2")))
+        aBump(seed -> write(seed.resolve("souther-compiler/pom.xml"), modulePom("0.5.2")))
                 .step("tag", VERSION).refused(OTHERWISE + "souther-compiler/pom.xml");
     }
 
     @Test
     void aBumpThatKeepsNoSchemaIsRefused() {
-        aBump("no-schema", seed -> {
+        aBump(seed -> {
             git(seed, "add", "-A");
             git(seed, "rm", "--quiet", "--force", RELEASED + "adequacy-schema-1.json");
         }).step("tag", VERSION).refused(OTHERWISE + RELEASED + "adequacy-schema-1.json");
@@ -873,21 +892,21 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
 
     @Test
     void aBumpThatChangesALineOfAPomBesidesTheVersionIsRefused() {
-        aBump("pom-line", seed -> write(seed.resolve("pom.xml"),
+        aBump(seed -> write(seed.resolve("pom.xml"),
                 pom(VERSION).replace("</project>", "    <packaging>pom</packaging>\n</project>")))
                 .step("tag", VERSION).refused(OTHERWISE + "pom.xml");
     }
 
     @Test
     void aBumpThatAddsALineOfTheVersionIsRefused() {
-        aBump("added", seed -> write(seed.resolve("pom.xml"), pom(VERSION).replace("</project>",
+        aBump(seed -> write(seed.resolve("pom.xml"), pom(VERSION).replace("</project>",
                 "    <plugin>\n        <version>" + VERSION + "</version>\n    </plugin>\n</project>")))
                 .step("tag", VERSION).refused(OTHERWISE + "pom.xml");
     }
 
     @Test
     void aBumpThatKeepsASchemaOtherThanTheOneTheCompilerWritesIsRefused() {
-        aBump("older", seed -> write(seed.resolve(RELEASED + "adequacy-schema-0.json"), "{\"old\": true}\n"))
+        aBump(seed -> write(seed.resolve(RELEASED + "adequacy-schema-0.json"), "{\"old\": true}\n"))
                 .step("tag", VERSION).refused(OTHERWISE + RELEASED + "adequacy-schema-0.json");
     }
 
@@ -899,21 +918,21 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         commit(seed, "no schema version");
         git(seed, "switch", "--quiet", "main");
         git(seed, "merge", "--quiet", "--no-ff", "-m", "Souther " + VERSION, "develop");
-        Origin unsaid = Origin.of(seed, here.resolve("unsaid.git"));
+        Origin unsaid = Origin.of(seed);
         setTheVersion(seed);
         commit(seed, "Bump the reactor to " + VERSION);
-        new Run(Origin.of(seed, here.resolve("unsaid-bumped.git")))
+        new Run(Origin.of(seed))
                 .pulls(pull("closed", unsaid.develop, unsaid.develop, unsaid.main))
                 .step("tag", VERSION).refused("says no SCHEMA_VERSION");
     }
 
     /** A run over a main whose bump, made on the merge, is what setting the version makes and then <change>. */
-    private Run aBump(String name, Consumer<Path> change) {
+    private Run aBump(Consumer<Path> change) {
         Path seed = from(merged, "main");
         setTheVersion(seed);
         change.accept(seed);
         commit(seed, "Bump the reactor to " + VERSION);
-        return new Run(Origin.of(seed, here.resolve(name + ".git")))
+        return new Run(Origin.of(seed))
                 .pulls(pull("closed", merged.develop, merged.develop, merged.main));
     }
 
@@ -925,12 +944,12 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         commit(seed, "a dependency");
         git(seed, "switch", "--quiet", "main");
         git(seed, "merge", "--quiet", "--no-ff", "-m", "Souther " + VERSION, "develop");
-        Origin depending = Origin.of(seed, here.resolve("depending.git"));
+        Origin depending = Origin.of(seed);
         setTheVersion(seed);
         write(seed.resolve("souther-compiler/pom.xml"), modulePom(VERSION).replace("</project>",
                 "    <dependency>\n        <version>2.0</version>\n    </dependency>\n</project>"));
         commit(seed, "Bump the reactor to " + VERSION);
-        Run run = new Run(Origin.of(seed, here.resolve("raised.git")))
+        Run run = new Run(Origin.of(seed))
                 .pulls(pull("closed", depending.develop, depending.develop, depending.main));
         // What the clone makes of a diff is not what is compared.
         git(run.clone, "config", "color.ui", "always");
@@ -940,26 +959,26 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
 
     @Test
     void aBumpThatKeepsASchemaTheCompilerDoesNotShipIsRefused() {
-        aBump("schema", seed -> write(seed.resolve(RELEASED + "adequacy-schema-1.json"), "{\"type\": \"object\"}\n"))
+        aBump(seed -> write(seed.resolve(RELEASED + "adequacy-schema-1.json"), "{\"type\": \"object\"}\n"))
                 .step("tag", VERSION).refused(OTHERWISE + RELEASED + "adequacy-schema-1.json");
     }
 
     @Test
     void aBumpThatChangesAFileSettingTheVersionDoesNotIsNotSaidToHaveSetIt() {
-        aBump("extra", seed -> write(seed.resolve("hotfix"), "in with the bump\n"))
+        aBump(seed -> write(seed.resolve("hotfix"), "in with the bump\n"))
                 .step("set-version", VERSION).refused(OTHERWISE + "hotfix");
     }
 
     @Test
     void aBumpThatSetsTheRootPomAloneIsNotSaidToHaveSetIt() {
-        aBump("root-only", seed -> write(seed.resolve("souther-compiler/pom.xml"), modulePom(VERSION + "-SNAPSHOT")))
+        aBump(seed -> write(seed.resolve("souther-compiler/pom.xml"), modulePom(VERSION + "-SNAPSHOT")))
                 .step("set-version", VERSION).refused(OTHERWISE + "souther-compiler/pom.xml");
     }
 
     @Test
     void aTagOnAnotherCommitIsRefused() {
         Origin origin = bumped.copy(here.resolve("origin.git"));
-        git(here, "--git-dir=" + origin.bare, "tag", "-a", "v" + VERSION, "-m", "elsewhere", merged.main);
+        git(here, "--git-dir=" + origin.repository, "tag", "-a", "v" + VERSION, "-m", "elsewhere", merged.main);
         new Run(origin).pulls(pull("closed", bumped.develop, bumped.develop, merged.main))
                 .step("tag", VERSION).refused("v" + VERSION + " is on " + merged.main + " and not on " + bumped.main);
     }
@@ -967,7 +986,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     @Test
     void aTagThatIsNotAnnotatedIsRefused() {
         Origin origin = bumped.copy(here.resolve("origin.git"));
-        git(here, "--git-dir=" + origin.bare, "tag", "v" + VERSION, bumped.main);
+        git(here, "--git-dir=" + origin.repository, "tag", "v" + VERSION, bumped.main);
         new Run(origin).pulls(pull("closed", bumped.develop, bumped.develop, merged.main))
                 .step("tag", VERSION).refused("is not an annotated tag");
     }
@@ -985,7 +1004,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Path seed = from(tagged, "main");
         write(seed.resolve("pom.xml"), pom("0.5.2-SNAPSHOT"));
         commit(seed, "the next release");
-        new Run(Origin.of(seed, here.resolve("moved-on.git")))
+        new Run(Origin.of(seed))
                 .pulls(pull("closed", tagged.develop, tagged.develop, merged.main))
                 .step("tag", VERSION).done("v" + VERSION + " is on " + bumped.main);
     }
@@ -1077,7 +1096,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     @Test
     void aTagMadeJustNowHasItsPushGivenTimeToStartARun() {
         Origin origin = bumped.copy(here.resolve("origin.git"));
-        git(here, "--git-dir=" + origin.bare, "tag", "-a", "v" + VERSION, "-m", "Souther " + VERSION, bumped.main);
+        git(here, "--git-dir=" + origin.repository, "tag", "-a", "v" + VERSION, "-m", "Souther " + VERSION, bumped.main);
         Run run = new Run(origin).pulls(pull("closed", bumped.develop, bumped.develop, merged.main))
                 .releaseRuns();
         run.step("build", VERSION).stopped("release.yml has not finished");
@@ -1324,7 +1343,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Origin origin = tagged.copy(here.resolve("origin.git"));
         new Run(origin).pulls(pull("closed", tagged.develop, tagged.develop, merged.main)).onCentral("")
                 .step("develop", VERSION).done("develop holds v" + VERSION + " and is at 0.5.2-SNAPSHOT");
-        String git = "--git-dir=" + origin.bare;
+        String git = "--git-dir=" + origin.repository;
         assertEquals(pom("0.5.2-SNAPSHOT"), git(here, git, "show", "develop:pom.xml"));
         assertEquals(tagged.develop, git(here, git, "rev-parse", "develop^1").strip());
         assertEquals(tagged.main, git(here, git, "rev-parse", "develop^2").strip(),
@@ -1335,17 +1354,15 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
 
     @Test
     void aDevelopHoldingTheTagAtTheNextSnapshotIsLeftAsItIs() {
-        Origin origin = tagged.copy(here.resolve("origin.git"));
-        Run run = new Run(origin).pulls(pull("closed", tagged.develop, tagged.develop, merged.main)).onCentral("");
-        run.step("develop", VERSION).done("and is at 0.5.2-SNAPSHOT");
-        run.step("develop", VERSION).done("develop holds v" + VERSION + " and is at 0.5.2-SNAPSHOT");
+        aDevelopHoldingTheTagAt("0.5.2-SNAPSHOT", "0.5.2-SNAPSHOT")
+                .done("develop holds v" + VERSION + " and is at 0.5.2-SNAPSHOT");
     }
 
     @Test
     void aDevelopHoldingTheTagAtTheReleasedVersionIsRefused() {
         Path seed = from(tagged, "develop");
         git(seed, "merge", "--quiet", "--no-ff", "-m", "main by hand", "main");
-        Origin origin = Origin.of(seed, here.resolve("by-hand.git"));
+        Origin origin = Origin.of(seed);
         new Run(origin).pulls(pull("closed", tagged.develop, tagged.develop, merged.main)).onCentral("")
                 .step("develop", VERSION).refused("develop holds v" + VERSION + " and is at " + VERSION
                         + ", which is not the snapshot of a version after it");
@@ -1382,11 +1399,11 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     /** The develop step over a develop that took main in by hand and set its poms itself. */
     private Ran aDevelopHoldingTheTagAt(String root, String module) {
         Path seed = from(tagged, "develop");
-        git(seed, "merge", "--quiet", "--no-ff", "-m", "main by hand", "main");
+        git(seed, "merge", "--quiet", "--no-ff", "--no-commit", "main");
         write(seed.resolve("pom.xml"), pom(root));
         write(seed.resolve("souther-compiler/pom.xml"), modulePom(module));
         commit(seed, "a version by hand");
-        Origin origin = Origin.of(seed, here.resolve("by-hand.git"));
+        Origin origin = Origin.of(seed);
         return new Run(origin).pulls(pull("closed", tagged.develop, tagged.develop, merged.main)).onCentral("")
                 .step("develop", VERSION);
     }
@@ -1398,7 +1415,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
                 .env("FAKE_SETS_ROOT_ONLY", "true").step("develop", VERSION)
                 .refused("bin/set-version.sh made otherwise than setting 0.5.2-SNAPSHOT on develop with main taken in"
                         + " makes, in souther-compiler/pom.xml, and nothing was pushed");
-        assertEquals(tagged.develop, git(here, "--git-dir=" + origin.bare, "rev-parse", "develop").strip());
+        assertEquals(tagged.develop, git(here, "--git-dir=" + origin.repository, "rev-parse", "develop").strip());
     }
 
     @Test
@@ -1407,7 +1424,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         new Run(origin).pulls(pull("closed", tagged.develop, tagged.develop, merged.main)).onCentral("")
                 .env("FAKE_SETS_MORE", "true").step("develop", VERSION)
                 .refused("on develop with main taken in makes, in docs/releases/0.5.2.md, and nothing was pushed");
-        assertEquals(tagged.develop, git(here, "--git-dir=" + origin.bare, "rev-parse", "develop").strip());
+        assertEquals(tagged.develop, git(here, "--git-dir=" + origin.repository, "rev-parse", "develop").strip());
     }
 
     /** The snapshot develop is set to is the next patch's, and a later one is as far from it as an earlier. */
@@ -1417,7 +1434,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         new Run(origin).pulls(pull("closed", tagged.develop, tagged.develop, merged.main)).onCentral("")
                 .env("FAKE_SETS_VERSION", "0.6.0-SNAPSHOT").step("develop", VERSION)
                 .refused("bin/set-version.sh made otherwise than setting 0.5.2-SNAPSHOT");
-        assertEquals(tagged.develop, git(here, "--git-dir=" + origin.bare, "rev-parse", "develop").strip());
+        assertEquals(tagged.develop, git(here, "--git-dir=" + origin.repository, "rev-parse", "develop").strip());
     }
 
     @Test
@@ -1425,10 +1442,10 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Path seed = from(tagged, "develop");
         write(seed.resolve("pom.xml"), pom("0.6.0-SNAPSHOT"));
         commit(seed, "a version of its own");
-        Origin origin = Origin.of(seed, here.resolve("conflict.git"));
+        Origin origin = Origin.of(seed);
         new Run(origin).pulls(pull("closed", tagged.develop, tagged.develop, merged.main)).onCentral("")
                 .step("develop", VERSION).refused("main does not merge into develop without a conflict");
-        assertEquals(origin.develop, git(here, "--git-dir=" + origin.bare, "rev-parse", "develop").strip());
+        assertEquals(origin.develop, git(here, "--git-dir=" + origin.repository, "rev-parse", "develop").strip());
     }
 
     @Test
@@ -1436,7 +1453,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Origin origin = tagged.copy(here.resolve("origin.git"));
         new Run(origin).pulls(pull("closed", tagged.develop, tagged.develop, merged.main)).onCentral("")
                 .env("FAKE_FAILS", "set-version").step("develop", VERSION).failed();
-        assertEquals(tagged.develop, git(here, "--git-dir=" + origin.bare, "rev-parse", "develop").strip());
+        assertEquals(tagged.develop, git(here, "--git-dir=" + origin.repository, "rev-parse", "develop").strip());
     }
 
     // the clone
@@ -1487,15 +1504,13 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     /** A clone of {@code origin} on {@code branch}, with main and develop both its own, to change
      *  and make another origin of. */
     private Path from(Origin origin, String branch) {
-        Path seed;
-        try {
-            seed = Files.createTempDirectory(here, "seed");
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        Path seed = here.resolve("seed");
+        copyOf(origin.cloned, seed);
+        if (branch.equals("main")) {
+            git(seed, "branch", "develop", "origin/develop");
+        } else {
+            git(seed, "switch", "--quiet", branch);
         }
-        git(here, "clone", "--quiet", "--branch", branch, origin.bare.toString(), seed.toString());
-        String other = branch.equals("main") ? "develop" : "main";
-        git(seed, "branch", other, "origin/" + other);
         return seed;
     }
 
@@ -1587,7 +1602,10 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
             this.github = at.resolve("github");
             this.central = at.resolve("central");
             this.log = at.resolve("log");
-            git(here, "clone", "--quiet", origin.bare.toString(), clone.toString());
+            copyOf(origin.cloned, clone);
+            Path config = clone.resolve(".git/config");
+            write(config, read(config).replaceFirst("url = .*",
+                    Matcher.quoteReplacement("url = " + origin.repository)));
             mkdirs(github.resolve("GET"));
             mkdirs(github.resolve("POST"));
             mkdirs(central);
@@ -1708,7 +1726,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
             ProcessBuilder builder = new ProcessBuilder("/bin/bash", clone.resolve("bin/release-step").toString(), step, version)
                     .directory(here.toFile());
             Map<String, String> env = builder.environment();
-            env.put("PATH", fakes + ":" + env.get("PATH"));
+            env.put("PATH", fakes + ":" + gits + ":" + env.get("PATH"));
             env.put("FAKE_GH", github.toString());
             env.put("FAKE_CURL", central.toString());
             env.put("FAKE_LOG", log.toString());
@@ -1787,17 +1805,35 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         }
     }
 
-    /** A bare repository holding what a seed repository has, every branch and tag of it. */
-    private record Origin(Path bare, String main, String develop) {
+    /** A repository the steps fetch from and push to, the commits its main and develop are at, and the
+     *  clone a run's is a copy of, which holds nothing the repository does not. */
+    private record Origin(Path repository, String main, String develop, Path cloned) {
 
-        static Origin of(Path seed, Path bare) {
-            git(seed, "clone", "--quiet", "--bare", seed.toString(), bare.toString());
-            return new Origin(bare, git(seed, "rev-parse", "main").strip(), git(seed, "rev-parse", "develop").strip());
+        /** A bare repository holding what {@code seed} has now, every branch and tag of it, for
+         *  every case: nothing changes it but on a copy. */
+        static Origin shared(Path seed, String name) {
+            Path bare = shared.resolve(name + ".git");
+            Path clone = shared.resolve(name);
+            // In one pack and without git's sample hooks, so that a copy is of few files.
+            git(seed, "clone", "--quiet", "--bare", "--no-local", "--template=", seed.toString(), bare.toString());
+            git(seed, "clone", "--quiet", "--no-local", "--template=", "--branch", "main", bare.toString(), clone.toString());
+            return at(bare, clone);
+        }
+
+        /** The repository {@link #from} gave a case, as it is now. A run's clone is one made before
+         *  the release began, and fetches the rest. */
+        static Origin of(Path seed) {
+            return at(seed.resolve(".git"), seeded.cloned);
+        }
+
+        private static Origin at(Path repository, Path cloned) {
+            List<String> tips = git(repository, "rev-parse", "main", "develop").lines().toList();
+            return new Origin(repository, tips.getFirst(), tips.getLast(), cloned);
         }
 
         Origin copy(Path to) {
-            git(to.getParent(), "clone", "--quiet", "--bare", "--no-local", bare.toString(), to.toString());
-            return new Origin(to, main, develop);
+            copyOf(repository, to);
+            return new Origin(to, main, develop, cloned);
         }
     }
 
@@ -1813,7 +1849,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
 
     private static String git(Map<String, String> env, Path dir, String... args) {
         List<String> command = new ArrayList<>();
-        command.add("git");
+        command.add(gits == null ? "git" : gits.resolve("git").toString());
         command.addAll(List.of(args));
         ProcessBuilder builder = new ProcessBuilder(command).directory(dir.toFile());
         isolated(builder.environment());
@@ -1826,7 +1862,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     }
 
     private static void isolated(Map<String, String> env) {
-        env.put("GIT_CONFIG_GLOBAL", "/dev/null");
+        env.put("GIT_CONFIG_GLOBAL", shared.resolve("gitconfig").toString());
         env.put("GIT_CONFIG_NOSYSTEM", "1");
         env.put("GIT_AUTHOR_NAME", "release");
         env.put("GIT_AUTHOR_EMAIL", "release@example.test");
@@ -1884,6 +1920,22 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         write(file, text);
         try {
             Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwxr-xr-x"));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** The files under {@code from}, with their modes, at {@code to}, which is not there yet. */
+    private static void copyOf(Path from, Path to) {
+        try (Stream<Path> all = Files.walk(from)) {
+            for (Path each : all.toList()) {
+                Path copy = to.resolve(from.relativize(each).toString());
+                if (Files.isDirectory(each)) {
+                    Files.createDirectories(copy);
+                } else {
+                    Files.copy(each, copy, StandardCopyOption.COPY_ATTRIBUTES);
+                }
+            }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

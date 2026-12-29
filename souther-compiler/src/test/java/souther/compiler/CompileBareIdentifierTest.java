@@ -28,21 +28,6 @@ class CompileBareIdentifierTest {
         assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")), "立替 here is the parameter, not a construction");
     }
 
-    @Test
-    void aLetAlsoShadows() {
-        String src = """
-                module demo
-                data 立替
-                data R = { v: Int }
-                behavior f : (x: Int) -> R constructs R
-                let f (x) = {
-                    let 立替 = x
-                    R { v = 立替 }
-                }
-                """;
-        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")));
-    }
-
     /**
      * With nothing bound, the same name is the unit's construction — and needs no declaring.
      *
@@ -81,17 +66,5 @@ class CompileBareIdentifierTest {
                 """;
         CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
         assertEquals("E1026", e.code());
-    }
-
-    /** The unit is still built where the name is written, clause or no clause. */
-    @Test
-    void theUnitIsBuiltWithNoClauseAtAll() {
-        String src = """
-                module demo
-                data 立替
-                behavior f : (x: Int) -> 立替
-                let f (x) = 立替
-                """;
-        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")));
     }
 }

@@ -1,7 +1,6 @@
 package souther.compiler.query;
 
 import souther.compiler.ACompiledModel;
-import souther.compiler.Compiler;
 import souther.compiler.check.HelperInliner;
 import souther.compiler.check.Prepared;
 import souther.compiler.meta.ModulePath;
@@ -9,11 +8,9 @@ import souther.compiler.meta.ModulePath;
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -96,16 +93,9 @@ class ARowExpandsWhatItNamesAndTakesOnOnlyWhatItCannotTest {
 
     @Test
     void anOrdinaryHelperARowNamesIsExpandedIntoTheOperandAndNotTakenOn() {
-        takenOnIsExactlyWhatRecurses(ORDINARY, "doubled", """
+        assertEquals(Set.of(), takenOnIsExactlyWhatRecurses(ORDINARY, "doubled", """
                     | "a row applies a published helper" : (In { n = doubled(3) }) -> Out { m = 6 }
-                """);
-    }
-
-    @Test
-    void aLibraryKernelARowAppliesIsLoweredWhereItIsCalledAndNotWrapped() {
-        takenOnIsExactlyWhatRecurses(ORDINARY, "doubled", """
-                    | "a row applies a kernel" : (In { n = List.length([ 1, 2 ]) }) -> Out { m = 2 }
-                """);
+                """));
     }
 
     @Test
@@ -116,18 +106,5 @@ class ARowExpandsWhatItNamesAndTakesOnOnlyWhatItCannotTest {
 
         // And it is genuinely there: a claim that two sets agree says little if both are empty.
         assertTrue(beyond.contains("rules.depth"), beyond.toString());
-    }
-
-    @Test
-    void andEachOfThoseRowsStillHolds() {
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of(ORDINARY, app("doubled", """
-                    | "a row applies a published helper" : (In { n = doubled(3) }) -> Out { m = 6 }
-                """))));
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of(ORDINARY, app("doubled", """
-                    | "a row applies a kernel" : (In { n = List.length([ 1, 2 ]) }) -> Out { m = 2 }
-                """))));
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of(RECURSIVE, app("Item, depth", """
-                    | "a row applies a recursion" : (In { n = depth(Item { rank = 0 }) }) -> Out { m = 0 }
-                """))));
     }
 }

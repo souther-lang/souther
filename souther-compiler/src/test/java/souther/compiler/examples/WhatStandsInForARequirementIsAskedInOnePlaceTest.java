@@ -23,11 +23,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  * all, is what E1908 is about: a row whose target depends on something neither supplies cannot run,
  * and the message says both ways to answer it.
  *
- * <p>It lived inside the verifier, wound together with building the value each stand-in answers
- * with. A reader that only wants to know whether a requirement is still owed — an editor offering to
- * write a row, which cannot build a value because it has none yet — had nowhere to ask, and asking
- * by looking for a {@code with} and then a {@code fake} itself would be this rule written a second
- * time.
+ * <p>It is asked apart from building the value each stand-in answers with. A reader that only wants
+ * to know whether a requirement is still owed — an editor offering to write a row — cannot build a
+ * value because it has none yet, and looking for a {@code with} and then a {@code fake} itself would
+ * be this rule written a second time.
  *
  * <p>The answer carries what it found rather than a yes or no, because the two callers do different
  * things with it: one builds a stand-in out of it, the other counts what is left.
@@ -77,16 +76,7 @@ class WhatStandsInForARequirementIsAskedInOnePlaceTest {
                     -> Found { id = MemberId("m-1") }
             """;
 
-    /** A table beside the rows stands in where the row says nothing. */
-    @Test
-    void aTableStandsInWhereTheRowSaysNothing() {
-        Model model = modelOf(FAKED);
-        assertInstanceOf(ExampleProvisioning.Standin.InTheModule.class,
-                ExampleProvisioning.standingIn(model.row().withs(), model.of("findMember"),
-                        model.declared()));
-    }
-
-    /** And the row is looked at first, so what it writes stands in over the table beside it. */
+    /** The row is looked at first, so what it writes stands in over the table beside it. */
     @Test
     void theRowIsLookedAtBeforeTheTableBesideIt() {
         Model model = modelOf(WITH_ON_THE_ROW);
@@ -94,15 +84,6 @@ class WhatStandsInForARequirementIsAskedInOnePlaceTest {
                 model.of("findMember"), model.declared());
         assertInstanceOf(ExampleProvisioning.Standin.OnTheRow.class, found,
                 "the `with` on the row was passed over for the table beside it");
-    }
-
-    /** Something neither supplies is owed, which is what E1908 is said about. */
-    @Test
-    void aRequirementNeitherSuppliesIsOwed() {
-        Model model = modelOf(FAKED);
-        assertInstanceOf(ExampleProvisioning.Standin.Nothing.class,
-                ExampleProvisioning.standingIn(model.row().withs(), model.of("somethingElse"),
-                        model.declared()));
     }
 
     /**

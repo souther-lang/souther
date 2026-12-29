@@ -516,6 +516,7 @@ class AnInvariantIsSuggestedWhereARunStopsAtARepresentationsEndTest {
         String report = report(MOVED_BY_MONTHS.formatted(
                 "\n    invariant on <= Date(\"+999999999-11-30\")", "1"));
 
+        assertEquals(List.of(), suggested(report), report);
         assertFalse(report.contains("may stop a run"), report);
         assertFalse(report.contains("· not read:"), report);
     }

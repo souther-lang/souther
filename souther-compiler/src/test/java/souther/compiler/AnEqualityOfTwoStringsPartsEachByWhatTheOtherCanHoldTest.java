@@ -112,14 +112,8 @@ class AnEqualityOfTwoStringsPartsEachByWhatTheOtherCanHoldTest {
                 .map(PartitionEvidence.NotRead::at).sorted().distinct().toList();
     }
 
-    /** A tag of a row, read in a filter beside a string, is parted by what that string can be. */
-    @Test
-    void theStringsOfAListsElementsAreParted() {
-        assertEquals(List.of(), notShownToReachEveryValue(
-                "let f (a, rows) = List.filter(r -> tagIs(a.value, r), rows)"));
-    }
-
-    /** The same, where the string reaches the filter as the one element of a list it is applied to. */
+    /** A tag of a row, read in a filter beside a string, is parted by what that string can be, the
+     *  string reaching the filter as the one element of a list it is applied to. */
     @Test
     void theSameFilterAppliedFromAListOfTheStringIsParted() {
         assertEquals(List.of(), notShownToReachEveryValue(
@@ -335,46 +329,12 @@ class AnEqualityOfTwoStringsPartsEachByWhatTheOtherCanHoldTest {
                 leftOpenAt(evidence, "book[*].domain@Some"));
     }
 
-    private static final Map<String, List<String>> THE_EMAILS_WHOSE_SECOND_PIECE_CAN_BE_A_DOMAIN =
-            Map.of("email", List.of("email: x can be book[*].domain@Some",
-                    "email: x is never book[*].domain@Some"));
-
-    /**
-     * The piece a lookup at an index written down picks of the pieces of a string is one value,
-     * and the string it is of is parted by whether that piece can be what the other side holds.
-     */
-    @Test
-    void theStringsWhoseSecondPieceCanBeTheOtherSideAreAClassOfTheString() {
-        assertEquals(THE_EMAILS_WHOSE_SECOND_PIECE_CAN_BE_A_DOMAIN,
-                classesOfAnEmailAgainstTheDomainsOfARow("""
-                        let f (email, book) =
-                            match List.get(1, String.split("@", email.value)) with
-                                | Some d -> List.filter(r -> hasDomain(d, r), book.value)
-                                | None -> []
-                        """));
-    }
-
     private static final String THE_SECOND_PIECE_OF_AN_EMAIL_AGAINST_A_BOOK = """
             let f (email, book) =
                 match List.get(1, String.split("@", email.value)) with
                     | Some d -> List.filter(r -> hasDomain(d, r), book.value)
                     | None -> []
             """;
-
-    /**
-     * The other side is parted too where it is short: a domain of a row is a class of its own by
-     * whether it is the second piece of some email, which only two domains are. A domain the
-     * model bounds is a piece of a value whatever it is.
-     */
-    @Test
-    void theDomainsThatAreTheSecondPieceOfSomeEmailAreAClassOfTheOtherSide() {
-        assertEquals(Map.of("book[*].domain@Some", List.of(
-                        "book[*].domain@Some: x can be piece 1 of email",
-                        "book[*].domain@Some: x is never piece 1 of email")),
-                classesAtOf("book[*].domain@Some", "[a-z]+@(a|b)\\\\.example",
-                        "[a-z0-9]{1,63}(\\\\.[a-z0-9]{1,63}){1,3}",
-                        THE_SECOND_PIECE_OF_AN_EMAIL_AGAINST_A_BOOK));
-    }
 
     /**
      * Every domain is shown to be the second piece of an email but those holding a code point that
@@ -427,42 +387,15 @@ class AnEqualityOfTwoStringsPartsEachByWhatTheOtherCanHoldTest {
     }
 
     /**
-     * Where the domains have no length the model bounds, the domains the emails hold are still
-     * parted from the rest: those are two short domains, and every other domain is the piece of
-     * no email whatever its length. Nothing is left open.
+     * The piece a lookup at an index written down picks of the pieces of a string is one value,
+     * and the string it is of is parted by whether that piece can be what the other side holds —
+     * attempted as a name, which is the string it is made of, and reaching the comparison through
+     * a list a function answers.
      */
     @Test
-    void aDomainWithNoBoundOnItsLengthIsPartedByTheShortDomainsTheEmailsHold() {
-        assertEquals(Map.of("book[*].domain@Some", List.of(
-                        "book[*].domain@Some: x can be piece 1 of email",
-                        "book[*].domain@Some: x is never piece 1 of email")),
-                classesAtOf("book[*].domain@Some", "[a-z]+@(a|b)\\\\.example",
-                        "[a-z0-9]+(\\\\.[a-z0-9]+)+", THE_SECOND_PIECE_OF_AN_EMAIL_AGAINST_A_BOOK));
-        assertEquals(List.of(), leftOpenAt(evidenceOf("[a-z]+@(a|b)\\\\.example",
-                        "[a-z0-9]+(\\\\.[a-z0-9]+)+", THE_SECOND_PIECE_OF_AN_EMAIL_AGAINST_A_BOOK),
-                "book[*].domain@Some"));
-    }
-
-    /** And where the piece reaches the comparison through a list a function answers. */
-    @Test
-    void thePieceMayReachTheComparisonThroughAnAnsweredList() {
-        assertEquals(THE_EMAILS_WHOSE_SECOND_PIECE_CAN_BE_A_DOMAIN,
-                classesOfAnEmailAgainstTheDomainsOfARow("""
-                        let domainsOf (email: Email): List<String> =
-                            match List.get(1, String.split("@", email.value)) with
-                                | Some d -> [ d ]
-                                | None -> []
-
-                        let f (email, book) =
-                            List.flatMap(d -> List.filter(r -> hasDomain(d, r), book.value),
-                                    domainsOf(email))
-                        """));
-    }
-
-    /** And where the piece is attempted as a name, which is the string it is made of. */
-    @Test
     void aPieceAttemptedAsANameIsTheSamePiece() {
-        assertEquals(THE_EMAILS_WHOSE_SECOND_PIECE_CAN_BE_A_DOMAIN,
+        assertEquals(Map.of("email", List.of("email: x can be book[*].domain@Some",
+                        "email: x is never book[*].domain@Some")),
                 classesOfAnEmailAgainstTheDomainsOfARow("""
                         let hasName (name: Domain, r: Row): Bool =
                             match r.domain with
@@ -493,7 +426,8 @@ class AnEqualityOfTwoStringsPartsEachByWhatTheOtherCanHoldTest {
                 """));
     }
 
-    /** A guard on a number beside the two says nothing of their strings. */
+    /** The strings of {@code b} that {@code a} cannot hold are a class of {@code b}'s own, and a
+     *  guard on a number beside the two says nothing of their strings. */
     @Test
     void aGuardOnAnotherPositionLeavesTheStringsPartedAsTheyWere() {
         assertEquals(Map.of("b", List.of("b: x can be a", "b: x is never a")),
@@ -510,20 +444,6 @@ class AnEqualityOfTwoStringsPartsEachByWhatTheOtherCanHoldTest {
         assertEquals(Map.of("a", List.of("a: x can be b", "a: x is never b"),
                         "b", List.of("b: x can be a", "b: x is never a")),
                 classesOfTheStringsBehind("guard String.length(b.value) >= 2 else false"));
-    }
-
-    /** The strings of {@code b} that {@code a} cannot hold are a class of {@code b}'s own. */
-    @Test
-    void theStringsThePartnerCannotHoldAreAClassOfTheOther() {
-        assertEquals(Map.of("b", List.of("b: x can be a", "b: x is never a")),
-                classesOf(LETTERS, LETTERS_AND_DIGITS, "a.value == b.value"));
-    }
-
-    /** It is the wider side that is parted: the narrower one's strings are all the other's. */
-    @Test
-    void itIsTheWiderSideThatIsParted() {
-        assertEquals(Map.of("a", List.of("a: x can be b", "a: x is never b")),
-                classesOf(LETTERS_AND_DIGITS, LETTERS, "a.value == b.value"));
     }
 
     @Test

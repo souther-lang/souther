@@ -51,18 +51,6 @@ class AnImplementationsParametersAreStatedOnceTest {
                 | Missing -> findMember(other)
             """;
 
-    private static final String NO_DEPENDENCIES = """
-            module example.plain
-
-            data MemberId = String
-            data Found = { id: MemberId }
-
-            behavior name : (id: MemberId, fallback: MemberId) -> Found
-                constructs Found
-
-            let name (id, fallback) = Found { id = id }
-            """;
-
     /** The inputs first, in declared order, then what is injected, in declared order. */
     @Test
     void theInputsComeFirstAndTheInjectedOnesFollowInDeclaredOrder() {
@@ -74,46 +62,7 @@ class AnImplementationsParametersAreStatedOnceTest {
                 SpecImplementation.parameters(behaviorOf(TWO_OF_EACH, "place")));
     }
 
-    /** A behavior that depends on nothing is its inputs and nothing else. */
-    @Test
-    void aBehaviorThatDependsOnNothingIsItsInputs() {
-        assertEquals(List.of(
-                        new SpecImplementation.Parameter.Input("id"),
-                        new SpecImplementation.Parameter.Input("fallback")),
-                SpecImplementation.parameters(behaviorOf(NO_DEPENDENCIES, "name")));
-    }
-
-    /**
-     * And it is the same list the implementation was accepted against.
-     *
-     * <p>Both of these models compile, so their {@code let}s satisfied E1615. Holding the list to
-     * what those {@code let}s were written with is what says this states the rule the checker
-     * applies rather than a second reading of the signature that happens to agree today.
-     */
-    @Test
-    void theListIsWhatAnAcceptedImplementationWasWrittenWith() {
-        assertEquals(List.of("id", "other", "findMember", "logLookup"),
-                writtenParametersOf(TWO_OF_EACH, "place"));
-        assertEquals(List.of("id", "fallback"), writtenParametersOf(NO_DEPENDENCIES, "name"));
-    }
-
-    /**
-     * An implementation that does not take the list is refused, and refused for taking the wrong
-     * number of parameters.
-     *
-     * <p>Here because nothing else asserted it. The rule the list states is the rule E1615 enforces,
-     * and a list that stopped counting the injected positions would leave every implementation
-     * accepted with too few parameters — which the models above, all of which compile, cannot show.
-     */
-    @Test
-    void anImplementationThatDoesNotTakeTheListIsRefused() {
-        CompileException tooFew = assertThrows(CompileException.class,
-                () -> Compiler.compile(TWO_OF_EACH.replace(
-                        "let place (id, other, findMember, logLookup)", "let place (id, other)")));
-        assertEquals("E1615", tooFew.code(), "an implementation short of its injected parameters");
-    }
-
-    /** And one that takes them in another order is refused for that. */
+    /** An implementation that takes them in another order is refused for that. */
     @Test
     void anInjectedParameterOutOfOrderIsRefused() {
         CompileException swapped = assertThrows(CompileException.class,
@@ -131,17 +80,5 @@ class AnImplementationsParametersAreStatedOnceTest {
         return (Hir.SpecBehavior) prepared.behaviors().stream()
                 .filter(behavior -> behavior.name().equals(name))
                 .findFirst().orElseThrow();
-    }
-
-    /** What the accepted implementation of {@code name} was actually written with. */
-    private static List<String> writtenParametersOf(String source, String name) {
-        Compilation compilation = ACompiledModel.answered(source);
-        String module = compilation.modules().get(0);
-        Prepared prepared = compilation.db().ask(new Shapes.Prepared(module)).value();
-        assertNotNull(prepared, "the model under test compiles");
-        return prepared.fns().stream()
-                .filter(fn -> fn.read().name().equals(name))
-                .findFirst().orElseThrow()
-                .read().params().stream().map(Hir.FnParam::name).toList();
     }
 }

@@ -350,19 +350,11 @@ public interface Ast {
      */
     sealed interface Expected permits Expected.Asserted, Expected.Unanswered, Expected.Unwritten {
 
-        /** Where the answer stands, which is where a reader is pointed whatever is there. */
-        SourcePos pos();
-
         /** The row states its answer, and this is what it states. */
         record Asserted(Expr expression) implements Expected {
 
             public Asserted {
                 Objects.requireNonNull(expression, "an asserted answer is an expression");
-            }
-
-            @Override
-            public SourcePos pos() {
-                return expression.pos();
             }
         }
 
@@ -596,37 +588,9 @@ public interface Ast {
                     DefinitionRole.AttachedDefinition.INSTANCE, pos);
         }
 
-        /**
-         * The same declaration under the name a module reaches it by.
-         *
-         * <p>The one way a declaration is renamed. A module emits a recursive helper it reaches as
-         * one of its own methods, under the name it reaches it by ({@code List.foldFrom},
-         * {@code maths.spin}), and that name is not where the declaration came from:
-         * {@code List.foldFrom} is reached under the library's alias and declared in
-         * {@code souther.list}, so the module it came from cannot be read back out of it. Renaming
-         * here carries {@link #declaredIn} across rather than restating it, so no caller is in a
-         * position to pair a name with an origin that is not its own.
-         */
-        public FnDef reachedAs(String name) {
-            return new FnDef(WrittenName.synthetic(name, pos), declaredIn, params, declaredReturn,
-                    body, modifiers, role, pos);
-        }
-
         /** What the fn is called. */
         public String name() {
             return written.canonical();
-        }
-
-        /** Whether {@code module} is the module that declared this. Asked of the declaration, so a
-         * helper another module published answers for the module that wrote it however the module
-         * reading it happens to reach it. A lambda is declared by no module and answers no. */
-        public boolean declaredBy(String module) {
-            return declaredIn != null && declaredIn.equals(module);
-        }
-
-        /** Whether the definition opts out of the totality check. */
-        public boolean partial() {
-            return modifiers.partial();
         }
 
         /** Whether the definition is kept out of the module's published surface. */
@@ -668,11 +632,6 @@ public interface Ast {
     record FnParam(Binder binder, RetType type, boolean typeFromPattern) implements Ast {
         public String name() {
             return binder.name();
-        }
-
-        /** The name and the occurrence of it that binds this parameter. */
-        public WrittenName written() {
-            return binder.written();
         }
 
         @Override
@@ -751,17 +710,6 @@ public interface Ast {
             return new TypeKey(declaredIn(), name());
         }
 
-        /** Whether {@code module} is the module that wrote this. Asked of the declaration, so it
-         * answers for the module that wrote it however the module reading it reaches it. */
-        default boolean declaredBy(String module) {
-            return declaredIn() != null && declaredIn().equals(module);
-        }
-
-        /** Where the name is written, or null where nobody wrote it. */
-        default SourcePos namePos() {
-            return written().authored() ? written().pos() : null;
-        }
-
         @Override
         SourcePos pos();
     }
@@ -794,14 +742,7 @@ public interface Ast {
      * outside it without saying which rule it was.
      */
     record InvariantClause(Optional<String> name, Expr expr, SourcePos pos, Region region)
-            implements Written {
-
-        /** A clause no name was written for. */
-        public static InvariantClause unnamed(Expr expr) {
-            return new InvariantClause(Optional.empty(), expr, expr.pos(), expr.region());
-        }
-
-    }
+            implements Written {}
 
     /** A sum data definition {@code data X = A | B | ...}. Carries no boundary representation — see
      *  {@link Hir.SumData}. */
@@ -888,12 +829,6 @@ public interface Ast {
             return written == null ? anchor : written.pos();
         }
 
-        /** A tuple type is the nameless form; a named ref that also carries {@code tupleElems}
-         *  (a {@code Map} carrying its key) is not a tuple. */
-        public boolean isTuple() {
-            return written == null && tupleElems != null;
-        }
-
         @Override
         public String toString() {
             return name() == null ? "(tuple)" : name();
@@ -902,11 +837,6 @@ public interface Ast {
 
     /** {@code field: expr}, or the shorthand {@code field}, in a construction. */
     record FieldInit(WrittenName written, Expr value) implements Ast {
-
-        /** The field this fills. */
-        public String name() {
-            return written.canonical();
-        }
 
         /** Where the field name is written. */
         @Override
@@ -961,15 +891,6 @@ public interface Ast {
                 binders.add(Binder.desugared(p, pos));
             }
             return new Block(binders, body, rule, pos, region);
-        }
-
-        /** How the parameters were written, in order. */
-        public List<String> paramNames() {
-            List<String> names = new ArrayList<>();
-            for (Binder p : params) {
-                names.add(p.name());
-            }
-            return names;
         }
     }
 
@@ -1082,13 +1003,7 @@ public interface Ast {
      * are resolved.
      */
     record IfConstructed(Expr construct, Binder binder, Expr then, List<ElseArm> els,
-                         SourceConstructOrigin origin, SourcePos pos, Region region) implements Expr {
-
-        /** Whether the failure is departed from per clause, rather than by one value for any of them. */
-        public boolean mapsClauses() {
-            return els.size() > 1 || els.get(0).clause().isPresent();
-        }
-    }
+                         SourceConstructOrigin origin, SourcePos pos, Region region) implements Expr {}
 
     /**
      * One departure of an attempted construction: the value taken when {@code clause} is the invariant
@@ -1126,13 +1041,7 @@ public interface Ast {
      * verifies every opened layer is a newtype and that each name matches the layer it opens.
      */
     record Case(List<Name> caseTypes, Binder binding, Expr body, List<Name> unwrapAsserts,
-                SourcePos pos) implements Ast {
-
-        /** How the binding was written, or null where the arm binds nothing. */
-        public String bindingName() {
-            return binding == null ? null : binding.name();
-        }
-    }
+                SourcePos pos) implements Ast {}
 
     /**
      * {@code TypeName { ..src, field: expr, ... }} used as an expression (construction in a behavior).

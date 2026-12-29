@@ -333,19 +333,6 @@ public final class Prepared {
             return module.implementationOf(behavior);
         }
 
-        /**
-         * The definitions its artifact carries beside them — what a row applies.
-         *
-         * <p>Nodes, and the boundary is why. What is taken on is another module's definition,
-         * reached through what that module published; it comes here from a question that is not a
-         * rung of this ladder and holds no proposition to pass on ({@code Bodies.Settled}, measured
-         * in #710). A state claimed of one would be claimed of a value nothing here established it
-         * of.
-         */
-        public List<Hir.FnDef> takenOn() {
-            return module.takenOn;
-        }
-
         /** The example blocks this run is over. */
         public List<Example> examples() {
             return examples;
@@ -415,11 +402,6 @@ public final class Prepared {
          *  declaration, whole-module like {@link #operandMethods}. */
         public Map<ValueName.Helper, String> fixtureValueMethods() {
             return module.fixtureValueMethods();
-        }
-
-        /** The artifact the rows run in. */
-        Hir.Module module() {
-            return module.module();
         }
     }
 

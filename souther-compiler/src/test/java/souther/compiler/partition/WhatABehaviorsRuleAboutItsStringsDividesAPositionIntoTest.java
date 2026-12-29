@@ -133,28 +133,12 @@ class WhatABehaviorsRuleAboutItsStringsDividesAPositionIntoTest {
     }
 
     /**
-     * A body and a clause writing about one position divide one position.
+     * A body and a clause writing about one position are one group, which is what an allowance
+     * affording one of them shows.
      *
      * <p>Two readers and one position. What the position is divided into is what the two rules come
      * to between them, so they meet before anything is built — read apart, the term would be
      * measured twice and each measure would hold a partition the model does not draw.
-     */
-    @Test
-    void aBodyAndAClauseAboutOnePositionDivideOnePosition() {
-        BehaviorSetStatements.Read read = readingsOf("""
-                behavior f : (code: String) -> Answer
-                    ensures Yes -> String.startsWith("JP", code)
-                let f (code) = if String.endsWith("X", code) then Yes else No
-                """);
-
-        assertEquals(List.of(), read.blocked(), "both rules divide the position");
-        assertEquals(2, read.statements().size(), "and each of them is a division of it");
-        assertEquals(1, read.statements().stream().map(RuleEvidence::at).distinct().count(),
-                "of the one position both are written about");
-    }
-
-    /**
-     * And the two are one group, which is what an allowance affording one of them shows.
      *
      * <p>Enough to build the two sides of a single rule and no more. Read as two groups, the first
      * one asked would take the whole of it and divide the position while the second was refused —
@@ -197,7 +181,6 @@ class WhatABehaviorsRuleAboutItsStringsDividesAPositionIntoTest {
                 "and both are answered for as the position's distinctions not being built, at"
                         + " the figure this run held them to");
     }
-
 
     /**
      * A rule every value satisfies divides nothing, and is said to.

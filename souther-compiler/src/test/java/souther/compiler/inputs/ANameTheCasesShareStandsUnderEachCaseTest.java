@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -65,23 +64,6 @@ class ANameTheCasesShareStandsUnderEachCaseTest {
 
             behavior read : (q: OS) -> Ok
             """;
-
-    /**
-     * The name stands at one position under each case.
-     *
-     * <p>And at no position of its own. A row states a value where a value is written, and what the
-     * shared field may hold is settled by which case the row picked — so the sum is not a second
-     * place the same field is asked for.
-     */
-    @Test
-    void aSharedNameStandsUnderEachCase() {
-        InputDomain read = reading(SHARED, "read");
-
-        assertEquals(List.of("q@A.limit", "q@B.limit"),
-                spelled(read.positionsNamed(TermPath.of("q"), RuleKey.of("limit"))));
-        assertFalse(read.positions().stream().anyMatch(each -> "q.limit".equals(each.path().toString())),
-                "the shared field is named at the sum and is a position under each of its cases");
-    }
 
     /**
      * A field one case declares of its own does not cross.
@@ -187,15 +169,6 @@ class ANameTheCasesShareStandsUnderEachCaseTest {
                         .flatMap(each -> each.assuming().refinements().keySet().stream())
                         .map(TermPath::toString).toList(),
                 "each of them stands only where the value at the sum turned out to be that case");
-    }
-
-    /** An ordinary name is sorted as standing where it is written, which is every name but those. */
-    @Test
-    void anOrdinaryNameIsSortedAsStandingWhereItIs() {
-        InputDomain read = reading(SHARED, "readOne");
-
-        assertInstanceOf(NameReach.Standing.AtThePathItself.class,
-                read.reach().standingOf(TermPath.of("q").then("limit")));
     }
 
     /**

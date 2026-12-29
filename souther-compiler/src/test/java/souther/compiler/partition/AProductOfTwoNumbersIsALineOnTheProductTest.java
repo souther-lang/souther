@@ -159,7 +159,8 @@ class AProductOfTwoNumbersIsALineOnTheProductTest {
             List<String> seen = new ArrayList<>();
             for (String spelling : pair) {
                 Compilation compilation = compiled("", "a: Int, b: Int, c: Int",
-                        List.of("guard " + spelling + " else No", "Ok"), "");
+                        List.of("guard " + spelling + " else No", "Ok"), "",
+                        Adequacy.Asked.NOTHING);
                 List<String> lines = linesOf(compilation).stream()
                         .map(each -> each.axis() + "@" + each.value()).sorted().toList();
                 seen.add(lines + " " + classesOf(measured(compilation)));
@@ -757,12 +758,14 @@ class AProductOfTwoNumbersIsALineOnTheProductTest {
      * the rows written under it, if any.
      */
     private static Compilation aRefundPlanWith(String restockingFee, String examples) {
-        return aRefundPlanOf("agreedValue(reconciliation, unitPrices)", restockingFee, examples);
+        return aRefundPlanOf("agreedValue(reconciliation, unitPrices)", restockingFee, examples,
+                Adequacy.Asked.fullReport());
     }
 
-    /** The same, with {@code total} the whole number the gross is made of. */
-    private static Compilation aRefundPlanOf(String total, String restockingFee,
-                                             String examples) {
+    /** The same, with {@code total} the whole number the gross is made of and {@code asked} what
+     *  is measured of it. */
+    private static Compilation aRefundPlanOf(String total, String restockingFee, String examples,
+                                             Adequacy.Asked asked) {
         Compilation compilation = Compilation.ofSource("""
                 module demo
 
@@ -825,15 +828,17 @@ class AProductOfTwoNumbersIsALineOnTheProductTest {
                 }
                 """.replace("TOTAL", total).replace("RESTOCKING_FEE", restockingFee) + examples,
                 "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
+        compilation.measure(asked);
         ACompiledModel.compiles(compilation);
         return compilation;
     }
 
-    /** Whether a run may stop on the way to the plan's comparison, for values this compiler does
-     *  not say. */
-    private static boolean aPlanStopsABorderRunsThrough(Compilation compilation) {
-        return unreadReasonsOf(measured(compilation))
+    /** Whether a run may stop on the way to the comparison of the plan made of {@code total} and
+     *  {@code restockingFee}, for values this compiler does not say. That is read of the rules, and
+     *  no row has a part in it. */
+    private static boolean aPlanStopsABorderRunsThrough(String total, String restockingFee) {
+        return unreadReasonsOf(measured(
+                aRefundPlanOf(total, restockingFee, "", Adequacy.Asked.NOTHING)))
                 .contains(UndividedPosition.Reason.RELATION_NOT_SHOWN_REACHED_AT_EVERY_VALUE);
     }
 
@@ -841,8 +846,7 @@ class AProductOfTwoNumbersIsALineOnTheProductTest {
      *  none either nothing in the plan keeps the comparison from being shown reached. */
     @Test
     void aRefundPlanWhoseOnlyRefundIsHeldAtNoughtKeepsNoRunFromTheComparison() {
-        assertTrue(!aPlanStopsABorderRunsThrough(
-                aRefundPlanOf("Map.size(unitPrices)", "0.0m", "")));
+        assertFalse(aPlanStopsABorderRunsThrough("Map.size(unitPrices)", "0.0m"));
     }
 
     /**
@@ -854,7 +858,8 @@ class AProductOfTwoNumbersIsALineOnTheProductTest {
      */
     @Test
     void aTotalWhoseStopsReadNothingTheMembershipAfterItReadsKeepsItNoRunFromBeingShownReached() {
-        assertFalse(aPlanStopsABorderRunsThrough(aRefundPlanWith("0.0m", "")));
+        assertFalse(aPlanStopsABorderRunsThrough(
+                "agreedValue(reconciliation, unitPrices)", "0.0m"));
     }
 
     /**
@@ -865,8 +870,8 @@ class AProductOfTwoNumbersIsALineOnTheProductTest {
      */
     @Test
     void aRefundPlanIsStoppedByTheLesserOfTheFeeAndTheGrossForANegativeRate() {
-        assertTrue(aPlanStopsABorderRunsThrough(
-                aRefundPlanOf("Map.size(unitPrices)", "Decimal.min(fee, gross)", "")));
+        assertTrue(aPlanStopsABorderRunsThrough("Map.size(unitPrices)",
+                "Decimal.min(fee, gross)"));
     }
 
     /**
@@ -1170,6 +1175,11 @@ class AProductOfTwoNumbersIsALineOnTheProductTest {
      *  {@code prelude} writes and with the examples after it. */
     private static Compilation compiled(String prelude, String parameters, List<String> body,
                                         String examples) {
+        return compiled(prelude, parameters, body, examples, Adequacy.Asked.fullReport());
+    }
+
+    private static Compilation compiled(String prelude, String parameters, List<String> body,
+                                        String examples, Adequacy.Asked asked) {
         String model = """
                 module demo
 
@@ -1187,7 +1197,7 @@ class AProductOfTwoNumbersIsALineOnTheProductTest {
                 parameters.replaceAll(":\\s*[A-Za-z<>]+", ""), String.join("\n    ", body),
                 examples);
         Compilation compilation = Compilation.ofSource(model, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
+        compilation.measure(asked);
         ACompiledModel.compiles(compilation);
         return compilation;
     }

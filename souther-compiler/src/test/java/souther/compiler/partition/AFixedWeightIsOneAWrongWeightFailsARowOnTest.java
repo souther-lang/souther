@@ -155,21 +155,6 @@ class AFixedWeightIsOneAWrongWeightFailsARowOnTest {
         }
     }
 
-    /** What the claim is for: weighing a position otherwise fails a row the report called enough. */
-    @Test
-    void aPositionWeighedOtherwiseFailsARowTheReportCalledEnough() {
-        for (Written written : Written.values()) {
-            for (Weighing wrong : List.of(
-                    new Weighing("b.v", (a, b) -> b),
-                    new Weighing("a.v", (a, b) -> a),
-                    new Weighing("2 * a.v + b.v", (a, b) -> 2 * a + b),
-                    new Weighing("a.v + 2 * b.v", (a, b) -> a + 2 * b))) {
-                refused(written, wrong, AFixedWeightIsOneAWrongWeightFailsARowOnTest::sum, false,
-                        200, ROWS);
-            }
-        }
-    }
-
     /** The claim held to a model whose rows are on both sides and do not catch a weight: it is not
      *  called fixed, and the wrong weight is the one that passes. */
     @Test
@@ -207,7 +192,8 @@ class AFixedWeightIsOneAWrongWeightFailsARowOnTest {
         }
     }
 
-    /** A control: rows away from the threshold fix nothing, and the report says so. */
+    /** A position weighed less than the model weighs it is caught by a row where the rule holds and
+     *  one weighed more by a row where it does not, so rows on either side alone show neither. */
     @Test
     void rowsNextToTheThresholdOnOneSideAreNotEnough() {
         for (Written written : Written.values()) {
@@ -216,5 +202,9 @@ class AFixedWeightIsOneAWrongWeightFailsARowOnTest {
             String report = reportOf(model);
             assertTrue(report.contains(SAID + " `a.v` weighs"), () -> written + ": " + report);
         }
+        String whereItHolds = reportOf(compile(source(Written.AT_OR_ABOVE, "a.v + b.v", false, 200,
+                List.of(new int[] {1, 1}, new int[] {100, 0}, new int[] {0, 100}))));
+        assertTrue(whereItHolds.contains(SAID + " `a.v` weighs"), whereItHolds);
+        assertTrue(whereItHolds.contains(SAID + " `b.v` weighs"), whereItHolds);
     }
 }

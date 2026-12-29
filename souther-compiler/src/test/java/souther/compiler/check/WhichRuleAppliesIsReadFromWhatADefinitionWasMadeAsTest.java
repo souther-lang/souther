@@ -115,16 +115,6 @@ class WhichRuleAppliesIsReadFromWhatADefinitionWasMadeAsTest {
         assertTrue(minted.getFirst().standsAt() == null);
     }
 
-    @Test
-    void aDefinitionMintedForARowPositionSaysThatIsWhatItIs() {
-        Prepared state = prepared();
-
-        for (String method : state.operandMethods().values()) {
-            assertInstanceOf(DefinitionRole.RowValue.class,
-                    definition(state, method).role(), method);
-        }
-    }
-
     /**
      * Asked of the compilation rather than of the prepared tree. A definition another module wrote
      * becomes one of this module's methods because an expansion here left a call to it standing,

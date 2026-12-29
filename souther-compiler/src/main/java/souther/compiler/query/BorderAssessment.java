@@ -539,16 +539,4 @@ public record BorderAssessment(Border border, Map<DomainPoint, ItemAssessment> i
         }
         return found;
     }
-
-    /** The points a row is owed at, which is what a coverage count is over. */
-    public java.util.List<DomainPoint> owed() {
-        return items.keySet().stream().filter(point -> at(point).owed()).toList();
-    }
-
-    /** The points the model's own rules discharged, which a report counts as excluded rather than as
-     *  items nobody has got to. */
-    public java.util.List<DomainPoint> excluded() {
-        return items.keySet().stream()
-                .filter(point -> border.demand(point).excluded()).toList();
-    }
 }

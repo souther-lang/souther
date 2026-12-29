@@ -280,10 +280,6 @@ final class Tallied {
             return held == null ? null : held.get(key);
         }
 
-        V getOrDefault(Object key, V otherwise) {
-            return held == null ? otherwise : held.getOrDefault(key, otherwise);
-        }
-
         void put(K key, V value) {
             puttable(key, value);
             if (held().put(key, value) != value) {

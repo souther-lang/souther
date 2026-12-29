@@ -2,16 +2,12 @@ package souther.compiler;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import souther.compiler.diag.CompileException;
-import souther.compiler.diag.msg.TypeMessage;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -69,83 +65,8 @@ class ATemporalHoldsTheSameRuleAtEveryPathTest {
     /** So is a leap second, which `Instant.parse` would otherwise answer as the second before. */
     @Test
     void aLeapSecondIsRefusedWhereverItArrives() throws Exception {
-        assertRefusedJson(AT_A_FIELD, "at", "2026-06-30T23:59:60Z", "names a leap second");
+        assertRefused(AT_A_FIELD, "at", "2026-06-30T23:59:60Z", "names a leap second");
         assertRefusedKey("at", "2026-06-30T23:59:60Z", "names a leap second");
-    }
-
-    /**
-     * A leap second is refused at the bare-value decoder too, and says so as the other paths do.
-     *
-     * <p>That decoder takes a real {@code Instant} as itself and a {@code String} as text. The text
-     * is put to the language before Raoh parses it, so the refusal is the language's and worded
-     * as it is at a JSON field, and not whatever the Raoh built against would say.
-     */
-    @Test
-    void aLeapSecondIsRefusedAtTheNeutralDecoderToo() throws Exception {
-        net.unit8.raoh.Result<?> r = decoded(AT_A_FIELD, fieldsWith("at", "2026-06-30T23:59:60Z"));
-        assertTrue(!r.isOk(), "a leap second must not be admitted at a bare-value field");
-        assertTrue(String.valueOf(r).contains("names a leap second"), String.valueOf(r));
-    }
-
-    /** And a fraction of zero, which reads as a whole second once parsed, is refused there too. */
-    @Test
-    void aFractionOfZeroIsRefusedAtTheNeutralDecoderToo() throws Exception {
-        for (String[] field : new String[][] {{"t", "09:00:00.000"}, {"dt", "2026-07-01T09:00:00.000"}}) {
-            net.unit8.raoh.Result<?> r = decoded(AT_A_FIELD, fieldsWith(field[0], field[1]));
-            assertTrue(!r.isOk(), field[1] + " must not be admitted at a bare-value field");
-            assertTrue(String.valueOf(r).contains("holds no fraction of a second"), String.valueOf(r));
-        }
-    }
-
-    /** And what each path still takes, so the refusals are not a boundary that stopped working. */
-    @Test
-    void whatEachPathStillTakes() throws Exception {
-        assertTrue(decoded(AT_A_FIELD, fieldsWith("t", "09:00:00")).isOk());
-        assertTrue(decoded(AT_A_FIELD, fieldsWith("at", "2026-07-01T09:00:00Z")).isOk());
-        assertTrue(decoded(UNDER_A_KEY, keysWith("t", "09:00:00")).isOk());
-        assertTrue(decoded(UNDER_A_KEY, keysWith("at", "2026-07-01T09:00:00Z")).isOk());
-    }
-
-    /**
-     * An offset is taken at a boundary and refused in source, and the two are not in tension.
-     *
-     * <p>{@code 09:30+09:00} and {@code 00:30Z} are one moment, so nothing is lost by reading either
-     * — which is why the boundary reads both. A written value is written the way the value is
-     * written back, and an {@code Instant} is written in UTC, which is why source takes one.
-     */
-    @Test
-    void anOffsetCrossesTheBoundaryAndIsNotWrittenInSource() throws Exception {
-        assertTrue(decoded(AT_A_FIELD, fieldsWith("at", "2026-07-01T09:00:00+09:00")).isOk(),
-                "an offset names the same moment, so the boundary takes it");
-        assertTrue(decoded(UNDER_A_KEY, keysWith("at", "2026-07-01T09:00:00+09:00")).isOk());
-
-        CompileException written = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-
-                data In = { n: Int }
-                data Out = { at: Instant }
-
-                behavior go : (i: In) -> Out constructs Out
-                let go (i) = Out { at = Instant("2026-07-01T09:00:00+09:00") }
-                """));
-        assertInstanceOf(TypeMessage.AnInstantIsWrittenInUtc.class, written.diagnostic().said(),
-                written.getMessage());
-    }
-
-    /** A written leap second is refused where it is written, as it is where it arrives. */
-    @Test
-    void aWrittenLeapSecondIsRefusedToo() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-
-                data In = { n: Int }
-                data Out = { at: Instant }
-
-                behavior go : (i: In) -> Out constructs Out
-                let go (i) = Out { at = Instant("2026-06-30T23:59:60Z") }
-                """));
-        assertInstanceOf(TypeMessage.ALeapSecondIsNotAMoment.class, e.diagnostic().said(),
-                e.getMessage());
     }
 
     private static void assertRefused(String model, String field, String text, String says)

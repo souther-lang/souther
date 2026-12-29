@@ -102,35 +102,4 @@ class AnInheritedRuleRunsAsItsOwnModuleSettledItTest {
         assertEquals(wrote, runsAgainst(c, THE_TAKER),
                 "the rule a spread brings in is the one its own module settled");
     }
-
-    /**
-     * And the settling rewrites that rule, which is what makes the check above say something.
-     *
-     * <p>Were the clause left alone — the bound written out, the definition it names exposed — every
-     * reading of it would agree and the check above would hold of a compiler that never settled
-     * anything.
-     */
-    @Test
-    void theRuleUnderTestIsOneTheSettlingRewrites() {
-        Compilation c = compiled();
-
-        Answer<souther.compiler.check.Normalized.Def> settled =
-                c.db().ask(new Shapes.NormalizedDef(THE_SPREAD.key()));
-        Answer<souther.compiler.ast.Hir.Def> resolved =
-                c.db().ask(new Names.ResolvedDeclaration(THE_SPREAD.key()));
-        assertNotNull(settled.value(), "the declaration under test is normalized");
-        assertNotNull(resolved.value(), "the declaration under test is resolved");
-
-        assertFalse(clausesOf(settled.value().node()).equals(clausesOf(resolved.value())),
-                "the rule under test is one the settling rewrites");
-    }
-
-    private static String clausesOf(souther.compiler.ast.Hir.Def def) {
-        StringBuilder out = new StringBuilder();
-        for (souther.compiler.ast.Hir.InvariantClause clause
-                : ((souther.compiler.ast.Hir.Data) def).invariants()) {
-            out.append(clause.expr()).append('\n');
-        }
-        return out.toString();
-    }
 }

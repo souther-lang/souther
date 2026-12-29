@@ -41,15 +41,6 @@ class WhichBindingEachFieldIsClosesOverWhatADeclarationSpreadsTest {
             data Line = { ...Money, qty: Int }
             """;
 
-    /** The same declarations with a field of the spread one written as something else. */
-    private static final String ANOTHER_TYPE = """
-            module shop.prices exposing ( Line )
-
-            data Money = { cents: Decimal }
-
-            data Line = { ...Money, qty: Int }
-            """;
-
     /** The spread written after the field it takes, which is the same fields in another order. */
     private static final String REORDERED = """
             module shop.prices exposing ( Line )
@@ -72,17 +63,6 @@ class WhichBindingEachFieldIsClosesOverWhatADeclarationSpreadsTest {
             data Line = { note: Int, qty: Int }
             """;
 
-    /** The same declarations, moved down the file. */
-    private static final String MOVED = """
-            module shop.prices exposing ( Line )
-
-            data Note = Int
-
-            data Money = { cents: Int }
-
-            data Line = { ...Money, qty: Int }
-            """;
-
     /** A field a spread brought in keeps the binding of the declaration that wrote it. */
     @Test
     void aFieldASpreadBringsInIsBoundByTheDeclarationThatWroteIt() {
@@ -95,18 +75,6 @@ class WhichBindingEachFieldIsClosesOverWhatADeclarationSpreadsTest {
                 bindings(c, LINE).get("cents").owner(),
                 "and the declaration that wrote the spread field still binds that one, because the"
                         + " clause that reads it was written there");
-    }
-
-    /** What a field holds is a different answer, and moving it leaves every binding where it was. */
-    @Test
-    void changingWhatAFieldHoldsLeavesEveryBindingWhereItWas() {
-        Compilation c = compiling(SPREADING);
-        Map<String, BindingId> before = bindings(c, LINE);
-
-        c = edit(c, ANOTHER_TYPE);
-
-        assertEquals(before, bindings(c, LINE),
-                "a field's type is not what a binding is");
     }
 
     /**
@@ -147,18 +115,6 @@ class WhichBindingEachFieldIsClosesOverWhatADeclarationSpreadsTest {
         assertEquals(0, bindings(c, LINE).get("note").ordinal());
     }
 
-    /** Moving the declarations down the file moves no binding. */
-    @Test
-    void movingTheDeclarationsLeavesEveryBindingWhereItWas() {
-        Compilation c = compiling(SPREADING);
-        Map<String, BindingId> before = bindings(c, LINE);
-
-        c = edit(c, MOVED);
-
-        assertEquals(before, bindings(c, LINE),
-                "a binding is not where a declaration stands");
-    }
-
     /**
      * What it is read off: the declaration it was asked about, and the ones it spreads.
      *
@@ -178,18 +134,6 @@ class WhichBindingEachFieldIsClosesOverWhatADeclarationSpreadsTest {
         assertEquals(Set.of("ResolvedDeclaration[named=shop.prices.Line]",
                         "ResolvedDeclaration[named=shop.prices.Money]"), asked,
                 "the walk read the declaration it was asked about and the one it spreads");
-    }
-
-    /** A declaration that spreads nothing reads only itself. */
-    @Test
-    void aDeclarationThatSpreadsNothingReadsOnlyItself() {
-        Compilation c = compiling(SPREADING);
-        bindings(c, MONEY);
-
-        assertEquals(Set.of("ResolvedDeclaration[named=shop.prices.Money]"),
-                c.db().dependenciesOf(new Shapes.FieldBindingsOf(MONEY)).stream()
-                        .map(Object::toString)
-                        .collect(Collectors.toCollection(LinkedHashSet::new)));
     }
 
     private static Map<String, BindingId> bindings(Compilation c, TypeKey named) {

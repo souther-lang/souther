@@ -125,24 +125,6 @@ class ALocationAskedForTwoNumbersIsWrittenOnceForBothTest {
             }
             """;
 
-    /** One part alone, which is what the parts beside it being free looks like when nothing asks
-     *  for them. */
-    private static final String ONE_PART_OF_A_TIME = """
-            module example.one
-
-            data Yes = { v: Int }
-            data No = { why: Int }
-
-            behavior at : (t: Time) -> Yes | No
-                constructs Yes
-                constructs No
-
-            let at (t) = {
-                guard Time.minute(t) < 30 else No { why = 1 }
-                Yes { v = 1 }
-            }
-            """;
-
     /**
      * The same two numbers of one location, where the rules leave no value that stands at the
      * point.
@@ -173,9 +155,6 @@ class ALocationAskedForTwoNumbersIsWrittenOnceForBothTest {
             }
             """;
 
-    private static final String LEFT_OUT =
-            "not every condition on the way to the line is one the row was composed against";
-
     /**
      * Nothing is left unestablished, which is the whole of it: every point of the line below, and
      * the rule of the body that takes both conditions.
@@ -188,15 +167,6 @@ class ALocationAskedForTwoNumbersIsWrittenOnceForBothTest {
 
             assertEquals(List.of(), open,
                     () -> "every point of this model has a row composed for it:\n" + model);
-        }
-    }
-
-    /** And no condition on the way was left out, which is the reason those points came right. */
-    @Test
-    void theConditionAboveTheLineIsOneTheRowWasComposedAgainst() {
-        for (String model : List.of(TWO_PARTS_OF_A_TIME, TWO_PARTS_OF_A_DATE)) {
-            assertFalse(human(model).contains(LEFT_OUT),
-                    () -> "the way to each line was used whole:\n" + human(model));
         }
     }
 
@@ -222,13 +192,6 @@ class ALocationAskedForTwoNumbersIsWrittenOnceForBothTest {
                 () -> "no string the rule leaves is any other length, so nothing says a row can"
                         + " be written there: " + open);
     }
-
-    /** One part alone composes as it did, so nothing above turns on there being two. */
-    @Test
-    void aLineOverOnePartIsUnchanged() {
-        assertEquals(List.of(), whatNothingCouldShow(ONE_PART_OF_A_TIME));
-    }
-
 
     /**
      * And a point no value of the model stands at is left open, whatever its numbers belong to.

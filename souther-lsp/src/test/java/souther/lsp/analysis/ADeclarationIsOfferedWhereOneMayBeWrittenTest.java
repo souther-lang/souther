@@ -137,32 +137,15 @@ class ADeclarationIsOfferedWhereOneMayBeWrittenTest {
     }
 
     /**
-     * An import may follow the header, and may not follow a definition.
-     *
-     * <p>Both are the same fact about where the form stands, read from the catalog rather than from
-     * a list kept here.
-     *
-     * <p>The word is still offered in both places. Which words may be written where is not something
-     * this list answers — every keyword is offered at every position, as {@code then} and {@code
-     * else} are at the top level — and nothing here made it answer it. What is offered where is the
-     * declaration.
-     */
-    @Test
-    void anImportIsOfferedWhereOneMayStand() {
-        CompletionItem afterTheHeader = at(lineOf("module m") + 1, 0).get("import");
-        assertNotNull(afterTheHeader.writes(),
-                "an import declaration was not offered where one may be written");
-        assertEquals(CompletionItem.SNIPPET, afterTheHeader.kind());
-        assertNull(atEndOfFile().get("import").writes(),
-                "an import was offered after a definition, where it will not parse");
-    }
-
-    /**
-     * And a definition may not be written above an import, which is the same fact read forwards.
+     * An import may follow the header and may not follow a definition, and a definition may not be
+     * written above an import.
      *
      * <p>Where a form may stand is not settled by what is behind the cursor alone. A definition
      * written above an import leaves a file whose imports come after a definition, which is the
      * order the parse refuses — the same refusal, met from the other side.
+     *
+     * <p>The word is still offered in both places: every keyword is offered at every position. What
+     * is offered where is the declaration.
      */
     @Test
     void aDefinitionIsNotOfferedAboveAnImport() {

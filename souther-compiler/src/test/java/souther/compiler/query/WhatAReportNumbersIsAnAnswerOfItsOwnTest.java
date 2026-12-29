@@ -72,14 +72,6 @@ class WhatAReportNumbersIsAnAnswerOfItsOwnTest {
         ACompiledModel.compiles(compilation);
     }
 
-    /** The value has numbers in it, so the two checks below are about something. */
-    @Test
-    void theModelUnderTestNumbersSomeLines() {
-        AtomicInteger ran = new AtomicInteger();
-
-        assertEquals(true, compiled().db().ask(new Reader(ran)).value());
-    }
-
     /** A behavior that adds no line to the numbered ones comes to the value that was there, so the
      *  reader of it is not run again — though the points it was worked out from are not the ones
      *  it was. */

@@ -9,6 +9,7 @@ import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.Rel;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -34,18 +35,23 @@ class NormalisingAPropositionKeepsWhatItStatesTest {
     void joiningDisjoiningAndDenyingStateWhatTheConnectiveSays() {
         List<Proposition> pool = pool();
         int checked = 0;
-        for (Map<TermPath, Boolean> values : assignments()) {
-            for (Proposition one : pool) {
-                assertEquals(!value(one, values), value(one.denied(), values),
+        for (Proposition one : pool) {
+            Proposition denied = one.denied();
+            for (Map<TermPath, Boolean> values : assignments()) {
+                assertEquals(!value(one, values), value(denied, values),
                         () -> "the denial of " + one.spelledOut() + " under " + values);
-                for (Proposition other : pool) {
-                    List<Proposition> parts = List.of(one, other);
+            }
+            for (Proposition other : pool) {
+                List<Proposition> parts = List.of(one, other);
+                Proposition both = Proposition.all(parts);
+                Proposition either = Proposition.any(parts);
+                for (Map<TermPath, Boolean> values : assignments()) {
                     assertEquals(value(one, values) && value(other, values),
-                            value(Proposition.all(parts), values),
+                            value(both, values),
                             () -> "both of " + parts.stream().map(Proposition::spelledOut).toList()
                                     + " under " + values);
                     assertEquals(value(one, values) || value(other, values),
-                            value(Proposition.any(parts), values),
+                            value(either, values),
                             () -> "either of " + parts.stream().map(Proposition::spelledOut).toList()
                                     + " under " + values);
                     checked++;
@@ -329,14 +335,20 @@ class NormalisingAPropositionKeepsWhatItStatesTest {
         return out;
     }
 
+    private static final List<Map<TermPath, Boolean>> ASSIGNMENTS = everyAssignment();
+
     private static List<Map<TermPath, Boolean>> assignments() {
+        return ASSIGNMENTS;
+    }
+
+    private static List<Map<TermPath, Boolean>> everyAssignment() {
         List<Map<TermPath, Boolean>> out = new ArrayList<>();
         for (int bits = 0; bits < 1 << ATOMS.size(); bits++) {
             int at = bits;
             out.add(Map.of(ATOMS.get(0), (at & 1) != 0, ATOMS.get(1), (at & 2) != 0,
                     ATOMS.get(2), (at & 4) != 0));
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     private static boolean value(Proposition stated, Map<TermPath, Boolean> values) {

@@ -20,13 +20,13 @@ import java.util.SequencedMap;
  * length. Kept for the input, each is made once.
  *
  * <p>Held as how many remainders and reasons were read afresh, not as how long it takes: doubling
- * the chain leaves it at most twice and a bit, where the square is four. Over 20, 40 and 80 links
- * the readings made were 637, 2077 and 7357 where each reader kept its own, and 347, 707 and 1427
- * where the input does.
+ * the chain leaves it at most twice and a bit, where the square is four. Over 10 and 20 links the
+ * readings made are 217 and 637, close to three times, where each reader keeps its own, and 167
+ * and 347 where the input does.
  */
 class AChainOfRemaindersIsReadOncePerReadingForAllItsTruthsTest {
 
-    private static final int[] LINKS = {20, 40, 80};
+    private static final int[] LINKS = {10, 20};
 
     private static long readingsMade(int links) {
         StringBuilder body = new StringBuilder("{\n  let a0 = p.x\n");

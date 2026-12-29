@@ -35,7 +35,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class AMembershipOfANumberIsTheRelationAComparisonOfItStatesTest {
 
+    /** Each model with the rows its lines are composed, for what a row at a line holds. */
     private static final Map<String, Compilation> MEASURED = new ConcurrentHashMap<>();
+
+    /** Each model with its rules read and no row composed, for which lines it draws. */
+    private static final Map<String, Compilation> READ = new ConcurrentHashMap<>();
 
     private static final String CALENDAR = """
             data Cal = { aSunday: Date, holidays: Set<Date> }
@@ -60,12 +64,13 @@ class AMembershipOfANumberIsTheRelationAComparisonOfItStatesTest {
             }
             """;
 
+    /** The first open day from {@code d} to the last of the days after it that are looked at. */
     private static final String FINDS = """
             module demo
-            %s
+            %1$s
             behavior f : (cal: Cal, d: Date) -> Date
             let f (cal, d) =
-                List.rangeInclusive(0, 3)
+                List.rangeInclusive(0, %2$d)
                     |> List.map(n -> Date.addDays(n, d))
                     |> List.find(e -> open(cal, e))
                     |> Option.withDefault(d)
@@ -126,10 +131,14 @@ class AMembershipOfANumberIsTheRelationAComparisonOfItStatesTest {
      * three candidates, and those are the only ones drawn on; with holidays beside it any candidate
      * may be reached, and each is drawn on — by the weekday, and by the holidays the calendar holds,
      * a container holding the day that candidate is, which a row at the line has among them.
+     *
+     * <p>The lines are those of four candidates, the fewest with one no run reaches by the weekday.
+     * The rows are asked of a search over three, the fewest with a candidate that two before it are
+     * to be closed for.
      */
     @Test
     void theLinesOfWhatASearchFindsFirstAreDrawnBesideAHoliday() {
-        String withHolidays = FINDS.formatted(CALENDAR.formatted(NOT_A_HOLIDAY));
+        String withHolidays = FINDS.formatted(CALENDAR.formatted(NOT_A_HOLIDAY), 3);
         Set<String> everyCandidate = new TreeSet<>();
         for (int j = 0; j < 4; j++) {
             String day = j == 0 ? "d" : "d + " + j;
@@ -142,7 +151,7 @@ class AMembershipOfANumberIsTheRelationAComparisonOfItStatesTest {
                 theFirstThree.add(each);
             }
         }
-        assertEquals(theFirstThree, linesOf(FINDS.formatted(CALENDAR.formatted(""))));
+        assertEquals(theFirstThree, linesOf(FINDS.formatted(CALENDAR.formatted(""), 3)));
         Set<String> holidaysOfEveryCandidate = new TreeSet<>();
         for (int j = 0; j < 4; j++) {
             holidaysOfEveryCandidate.add("d cal.holidays[*]" + (j == 0 ? "" : " - " + j));
@@ -159,7 +168,7 @@ class AMembershipOfANumberIsTheRelationAComparisonOfItStatesTest {
                 "Int\\.floorMod\\(-cal\\.aSunday \\+ d(?: \\+ (\\d))?, 7\\) (\\d)");
         List<String> reachedPastAClosedDay = new ArrayList<>();
         Pattern holidayOf = Pattern.compile("d cal\\.holidays\\[\\*](?: - (\\d))?");
-        everyRowAt(withHolidays, (line, row) -> {
+        everyRowAt(FINDS.formatted(CALENDAR.formatted(NOT_A_HOLIDAY), 2), (line, row) -> {
             Matcher holiday = holidayOf.matcher(line);
             if (holiday.matches()) {
                 int k = holiday.group(1) == null ? 0 : Integer.parseInt(holiday.group(1));
@@ -192,7 +201,7 @@ class AMembershipOfANumberIsTheRelationAComparisonOfItStatesTest {
      */
     @Test
     void aDateAtTheEndOfTheCalendarIsAStopAndNoLine() {
-        String withHolidays = FINDS.formatted(CALENDAR.formatted(NOT_A_HOLIDAY));
+        String withHolidays = FINDS.formatted(CALENDAR.formatted(NOT_A_HOLIDAY), 3);
         assertTrue(linesOf(withHolidays).stream().noneMatch(line ->
                 line.contains(String.valueOf(LocalDate.MAX.getYear()))), withHolidays);
         assertTrue(notRead(withHolidays).stream().anyMatch(line ->
@@ -218,7 +227,7 @@ class AMembershipOfANumberIsTheRelationAComparisonOfItStatesTest {
 
     /** The lines of the report saying what was not read, for {@code model}. */
     private static List<String> notRead(String model) {
-        Compilation compilation = measured(model);
+        Compilation compilation = read(model);
         return AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts())).lines()
                 .filter(line -> line.contains("not read:"))
@@ -227,7 +236,7 @@ class AMembershipOfANumberIsTheRelationAComparisonOfItStatesTest {
 
     /** Each line of {@code model}'s {@code f}, as what it is drawn on and where. */
     private static Set<String> linesOf(String model) {
-        List<BorderAssessment> lines = Adequacy.readingsOf(measured(model).db(), "demo").get("f");
+        List<BorderAssessment> lines = Adequacy.readingsOf(read(model).db(), "demo").get("f");
         Set<String> out = new TreeSet<>();
         if (lines != null) {
             lines.forEach(each -> out.add(each.left() + " " + each.value()));
@@ -319,6 +328,13 @@ class AMembershipOfANumberIsTheRelationAComparisonOfItStatesTest {
     @AfterAll
     static void released() {
         MEASURED.clear();
+        READ.clear();
+    }
+
+    private static Compilation read(String model) {
+        Compilation shared = READ.computeIfAbsent(model, source -> ACompiledModel.measured(source,
+                Adequacy.Asked.reportOnly(Adequacy.Level.OFF)));
+        return ACompiledModel.compiles(shared);
     }
 
     private static Compilation measured(String model) {

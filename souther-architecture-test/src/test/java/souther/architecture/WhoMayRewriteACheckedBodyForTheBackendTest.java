@@ -41,8 +41,8 @@ class WhoMayRewriteACheckedBodyForTheBackendTest {
             "souther/compiler/query/Bodies$CheckedBehavior",
             "souther/compiler/query/Bodies$ModuleCheck");
 
-    /** What the pass is asked by: the whole of it, its builds, and its joins. */
-    private static final Set<String> ASKED = Set.of("rewrite", "builds", "joins");
+    /** What the pass is asked by: its builds and its joins. */
+    private static final Set<String> ASKED = Set.of("builds", "joins");
 
     @Test
     void everyMethodThatRewritesACheckedBodyIsOneTheContractReads() {

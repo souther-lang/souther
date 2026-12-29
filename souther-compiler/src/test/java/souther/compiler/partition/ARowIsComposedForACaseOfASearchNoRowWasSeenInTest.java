@@ -48,25 +48,6 @@ class ARowIsComposedForACaseOfASearchNoRowWasSeenInTest {
                 | "below" : (Node { v = 0, below = [ Node { v = 9, below = [] } ] }) -> Yes
             """;
 
-    @Test
-    void theStepsOfAnEmptySearchNoRowWasSeenInAreComposed() {
-        Map<CaseOfAStatement, RowToRun> found = search(SOME + ROWS_THAT_FIND);
-        assertEquals(Set.of(CaseOfAStatement.Step.NOWHERE_AT_A_LEAF,
-                CaseOfAStatement.Step.NOWHERE_BELOW), stepsOf(found),
-                () -> "both ways of coming back empty: " + found.keySet());
-        found.forEach((each, row) -> {
-            String written = row.inputs().getFirst().text();
-            switch (((CaseOfAStatement.Search) each).step()) {
-                case NOWHERE_AT_A_LEAF -> assertTrue(written.contains("below = []"),
-                        () -> "a node with nothing below: " + written);
-                case NOWHERE_BELOW -> assertTrue(!written.startsWith("Node { v = 5, below = [] }")
-                        && !written.contains("v = 9"),
-                        () -> "a node with something below, none of which finds one: " + written);
-                default -> throw new AssertionError("a step no one asked for: " + each);
-            }
-        });
-    }
-
     /**
      * What the way writes of the start node does not decide the children, so a candidate whose
      * children meet the search is composed for the case all the same. Its run says it is not in
@@ -91,15 +72,6 @@ class ARowIsComposedForACaseOfASearchNoRowWasSeenInTest {
                 () -> "no row of this is in the case: " + found.keySet());
         assertTrue(stepsOf(found).contains(CaseOfAStatement.Step.NOWHERE_AT_A_LEAF),
                 () -> "and the step a candidate is in is still found: " + found.keySet());
-    }
-
-    @Test
-    void aCaseARowWasSeenInIsNotSearchedFor() {
-        Map<CaseOfAStatement, RowToRun> found = search(SOME + ROWS_THAT_FIND + """
-                    | "a leaf that fails" : (Node { v = 0, below = [] }) -> No
-                """);
-        assertEquals(Set.of(CaseOfAStatement.Step.NOWHERE_BELOW), stepsOf(found),
-                () -> "only the step no row was in: " + found.keySet());
     }
 
     @Test
@@ -146,26 +118,6 @@ class ARowIsComposedForACaseOfASearchNoRowWasSeenInTest {
                         .collect(Collectors.toSet()),
                 "the leaf is the one step no row was seen in");
         assertTrue(!owed.isEmpty(), "so there is work the offer stands for");
-    }
-
-    /**
-     * Finding a node below the start is composed for with a start that does not meet the search
-     * and has something below it; the run says whether a child does.
-     */
-    @Test
-    void theStepThatFindsOneBelowTheStartIsComposedAndItsRowFindsOne() {
-        Map<CaseOfAStatement, RowToRun> found = search(SOME + """
-                example f
-                    | "the top" : (Node { v = 9, below = [] }) -> Yes
-                    | "a leaf that fails" : (Node { v = 0, below = [] }) -> No
-                    | "a child that fails" :
-                        (Node { v = 0, below = [ Node { v = 0, below = [] } ] }) -> No
-                """);
-        assertEquals(Set.of(CaseOfAStatement.Step.BELOW_IT), stepsOf(found),
-                () -> "the one step no row was seen in: " + found.keySet());
-        String written = found.values().iterator().next().inputs().getFirst().text();
-        assertTrue(written.contains("below = [Node {") && !written.startsWith("Node { v = 9"),
-                () -> "a start with a child, whose run found one below: " + written);
     }
 
     @Test

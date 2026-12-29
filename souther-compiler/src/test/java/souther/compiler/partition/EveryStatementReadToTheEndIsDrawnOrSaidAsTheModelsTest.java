@@ -1,5 +1,6 @@
 package souther.compiler.partition;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
@@ -19,6 +20,7 @@ import souther.compiler.query.Compilation;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -208,7 +210,21 @@ class EveryStatementReadToTheEndIsDrawnOrSaidAsTheModelsTest {
     private record Walked(Proposition stated, List<BlockReason.RuleWithoutLineReason> said,
                           List<ComparisonReadings.Atom> leftToTheFork) {}
 
+    /** What each condition came to, walked once for the class: the tests here ask the same
+     *  conditions different things. */
+    private static final Map<String, Walked> WALKED = new HashMap<>();
+
+    @AfterAll
+    static void letGo() {
+        WALKED.clear();
+    }
+
     private static Walked walked(String condition) {
+        return WALKED.computeIfAbsent(condition,
+                EveryStatementReadToTheEndIsDrawnOrSaidAsTheModelsTest::walk);
+    }
+
+    private static Walked walk(String condition) {
         Compilation compilation = Compilation.ofSource(DECLARATIONS + """
 
                 behavior f : (i: In) -> Int

@@ -1,6 +1,5 @@
 package souther.compiler.check;
 
-import souther.compiler.stdlib.Stdlib;
 import souther.compiler.types.BinOp;
 import souther.compiler.ast.Ast;
 import souther.compiler.ast.Hir;
@@ -523,19 +522,7 @@ public final class Resolve {
     public record OfDeclaration(boolean answered, Set<TypeSymbol> reaches) {}
 
     /** What a binding is called, and the occurrence of that name the author wrote. */
-    public record BoundName(WrittenName written) {
-
-        /** Where the name is written. */
-        public SourcePos pos() {
-            return written.pos();
-        }
-    }
-
-    /** {@code m} with every name it writes resolved against its own definitions — a module compiled
-     * with nothing else in sight. */
-    public static Hir.Module module(Ast.Module m, Stdlib stdlib) {
-        return module(m, SyntaxSymbols.of(m, stdlib));
-    }
+    public record BoundName(WrittenName written) {}
 
     /** {@code m} with every name it writes resolved against {@code symbols}. */
     public static Hir.Module module(Ast.Module m, SyntaxSymbols symbols) {

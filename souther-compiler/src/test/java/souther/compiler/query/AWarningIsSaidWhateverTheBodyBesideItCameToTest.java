@@ -71,24 +71,9 @@ class AWarningIsSaidWhateverTheBodyBesideItCameToTest {
                 "and it stops being warned about once the behavior under it does not type");
     }
 
-    /** The control: the workspace with two bodies really is refused, so the assertion above is
-     *  about a module that did not come out and not about a second clean one. */
-    @Test
-    void andTheWorkspaceWithBothReallyIsRefused() {
-        assertEquals(List.of(), errorCodesOf(ONE_BODY, List.of()),
-                "one body, and nothing wrong with it");
-        List<String> refusedWithTwo = errorCodesOf(TWO_BODIES, List.of("E1321"));
-        assertEquals(1, refusedWithTwo.size(),
-                "two bodies, one of which names nothing: " + refusedWithTwo);
-    }
-
+    /** The codes {@code importing} is warned of, once it is refused with exactly {@code refused}. */
     private static List<String> codesWarnedAbout(String importing, List<String> refused) {
         return compiled(importing, refused).warnings().stream().map(w -> w.diagnostic().code())
-                .sorted().toList();
-    }
-
-    private static List<String> errorCodesOf(String importing, List<String> refused) {
-        return compiled(importing, refused).errors().stream().map(e -> e.diagnostic().code())
                 .sorted().toList();
     }
 

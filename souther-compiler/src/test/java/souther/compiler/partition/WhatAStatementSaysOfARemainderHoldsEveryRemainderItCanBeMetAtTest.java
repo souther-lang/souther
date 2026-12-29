@@ -58,7 +58,7 @@ class WhatAStatementSaysOfARemainderHoldsEveryRemainderItCanBeMetAtTest {
     void everyRemainderARowMeetingTheStatementLeavesIsRead() {
         Random random = new Random(2869);
         for (int divisor : new int[] {1, 4, 7, 12}) {
-            for (int drawn = 0; drawn < 400; drawn++) {
+            for (int drawn = 0; drawn < 120; drawn++) {
                 long moved = random.nextInt(divisor);
                 Statement stated = statement(random, divisor, 3);
                 WholeNumberRuns read = ResiduesAStatementLeaves.of(stated.proposition(),

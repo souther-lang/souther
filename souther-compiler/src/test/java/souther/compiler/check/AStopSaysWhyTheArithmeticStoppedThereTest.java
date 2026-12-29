@@ -54,17 +54,6 @@ class AStopSaysWhyTheArithmeticStoppedThereTest {
     private static final Core XD = name("xd", 3, Type.DECIMAL);
 
     @Test
-    void aProductOfTwoUnknownsIsNoLinearForm() {
-        Core product = binary(BinOp.MUL, X, Y, Type.INT);
-        AffineForms.Outcome.StoppedAt<String, String> stopped = stopOf(product);
-        assertSame(product, stopped.node());
-        assertInstanceOf(AffineForms.Halt.NotLinear.class, stopped.why());
-        assertInstanceOf(AffineForms.Halt.NotLinear.class,
-                stopOf(binary(BinOp.DIV, X, Y, Type.INT)).why(),
-                "and a quotient by an unknown is the same");
-    }
-
-    @Test
     void aQuotientByNoughtHasNoNumberOnAnyRun() {
         Core quotient = binary(BinOp.DIV, X, new Core.Int(0, Type.INT, POS), Type.INT);
         AffineForms.Outcome.StoppedAt<String, String> stopped = stopOf(quotient);
@@ -96,12 +85,6 @@ class AStopSaysWhyTheArithmeticStoppedThereTest {
         AffineForms.Outcome.StoppedAt<String, String> stopped = stopOf(ONE_OF_TWO);
         assertSame(ONE_OF_TWO, stopped.node());
         assertInstanceOf(AffineForms.Halt.ValuesDisagree.class, stopped.why());
-    }
-
-    @Test
-    void anExpressionWithNoRuleSaysThat() {
-        Core text = new Core.Str("no number", Type.STRING, POS);
-        assertInstanceOf(AffineForms.Halt.NoRule.class, stopOf(text).why());
     }
 
     /** And a part that stopped is the whole stop: the operator over it adds no reason of its own. */

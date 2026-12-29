@@ -31,24 +31,9 @@ class ARowAppliesTheHelperItsCallReachesTest {
             let go (i) = Out { m = Int.abs(i.n) }
             """;
 
-    @Test
-    void aRowMayApplyALibraryHelperWrittenBare() {
-        assertDoesNotThrow(() -> Compiler.compile(MODULE + """
-                example go
-                    | "bare" : (In { n = -3 }) -> Out { m = abs(-3) }
-                """));
-    }
-
-    @Test
-    void theSameHelperWrittenQualifiedIsTheSameHelper() {
-        assertDoesNotThrow(() -> Compiler.compile(MODULE + """
-                example go
-                    | "qualified" : (In { n = -3 }) -> Out { m = Int.abs(-3) }
-                """));
-    }
-
-    /** The row is run rather than passed over: a fixture that applies the helper and states the wrong
-     * answer fails as the mismatch it is. */
+    /** A row applying a library helper written bare is run rather than passed over: one that states
+     * the wrong answer fails as the mismatch it is, and not as naming a construction it cannot
+     * make. */
     @Test
     void aBareApplicationIsEvaluatedAndNotAssumed() {
         CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(MODULE + """

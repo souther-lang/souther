@@ -40,7 +40,7 @@ class AnElementASearchFindsInAListWrittenOutIsWorkedOutAsTheListIsTest {
     /** Each place the report says something was not read of, and the reasons it gives. */
     private static Map<String, Set<String>> unread(String source) {
         Compilation compilation = Compilation.ofSource(source, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
+        compilation.measure(Adequacy.Asked.reportOnly(Adequacy.Level.OFF));
         ACompiledModel.compiles(compilation);
         Map<String, Set<String>> out = new TreeMap<>();
         collect(JSON.readTree(AdequacyReport.of(compilation)

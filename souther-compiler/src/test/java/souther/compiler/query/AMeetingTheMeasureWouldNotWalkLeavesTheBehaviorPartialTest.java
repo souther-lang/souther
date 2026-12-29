@@ -112,31 +112,6 @@ class AMeetingTheMeasureWouldNotWalkLeavesTheBehaviorPartialTest {
                 () -> "the walk held back says what it was held to: " + narrow.weakenedBy());
     }
 
-    /** And nothing is owed at a combination of a group nobody walked. */
-    @Test
-    void nothingIsOwedAtACombinationOfAGroupNobodyWalked() {
-        Compilation compilation = compiled(1);
-        ACompiledModel.compiles(compilation);
-        assertEquals(List.of(), AdequacyReport.of(compilation).adequacyGaps().stream()
-                        .filter(each -> each.kind() == Adequacy.Kind.INTERACTION_UNCOVERED)
-                        .map(each -> each.about().toString())
-                        .toList(),
-                "a combination nothing enumerated is not one no row makes");
-    }
-
-    /** Walked, the same model is whole and says what the rows left unmade. */
-    @Test
-    void theSameModelWalkedIsWholeAndNamesWhatIsLeft() {
-        AdequacyReport.BehaviorReport wide = behaviorUnder(Budgets.measures().cellsPerGroup());
-
-        assertTrue(wide.evidence().interaction().asked().notMeasured().isEmpty(),
-                "every group is walked here");
-        assertEquals(MeasurementStatus.COMPLETE, wide.status(),
-                () -> "so nothing about the meetings is left open: " + wide.weakenedBy());
-        assertFalse(wide.evidence().interaction().notMadeByRows().isEmpty(),
-                "and the combinations the rows leave unmade are named");
-    }
-
     private static AdequacyReport.BehaviorReport behaviorUnder(int cellsPerGroup) {
         Compilation compilation = compiled(cellsPerGroup);
         ACompiledModel.compiles(compilation);

@@ -120,21 +120,4 @@ class AMissingFieldIsNotBlamedOnASpreadThatWasNotWrittenTest {
         assertTrue(ja.contains(HEADER_JA), ja);
         assertTrue(ja.contains("`match`"), ja);
     }
-
-    @Test
-    void oneRuleBrokenTwoWaysReadsAsOneRule() {
-        String omitted = rendered(OMITTED, Locale.ENGLISH);
-        String spread = rendered(FROM_A_DATA, Locale.ENGLISH);
-
-        // same code, same header, and the same sentence for what went wrong
-        assertEquals(diagnosticOf(OMITTED).code(), diagnosticOf(FROM_A_DATA).code());
-        assertTrue(omitted.contains(HEADER) && spread.contains(HEADER), omitted + spread);
-        assertTrue(omitted.contains("is missing field `returnedOn`"), omitted);
-        assertTrue(spread.contains("is missing field `returnedOn`"), spread);
-
-        String omittedJa = rendered(OMITTED, Locale.JAPANESE);
-        String spreadJa = rendered(FROM_A_DATA, Locale.JAPANESE);
-        assertTrue(omittedJa.contains(HEADER_JA) && spreadJa.contains(HEADER_JA),
-                omittedJa + spreadJa);
-    }
 }

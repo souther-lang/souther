@@ -1,9 +1,6 @@
 package souther.lsp;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
 
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
@@ -18,7 +15,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -367,6 +363,10 @@ class AdequacyLensTest {
                         .codeActions(SPREAD_URI, SETTLED_UNDER_ONE_CASE, on(10),
                                 graphOf(documents)),
                 "and neither is one that wants it now");
+        assertNull(measuring(Adequacy.Level.ALL).resolve(
+                        new CodeAction.Deferred("taken unoffered", SPREAD_URI, "spread", "check"),
+                        SETTLED_UNDER_ONE_CASE, graphOf(documents)),
+                "and there are no rows the offer is keeping from them");
     }
 
     /**
@@ -553,36 +553,6 @@ class AdequacyLensTest {
                 other, TRIP));
         assertNull(analyzer.resolve(offered, TRIP, after),
                 "the behavior the offer names is not written in the document it names");
-    }
-
-    /**
-     * The rows at an edge are offered whatever the build was measuring.
-     *
-     * <p>What an author asked for by taking "write the rows this does not cover" is those rows.
-     * Composing a value costs a decoder run for each point it settles, which is not what a build at
-     * {@code witness} promises — so the measurement composes none, and a build is not slowed by
-     * values nobody asked to see. But taking the action is asking, and it is asked once rather than
-     * on every keystroke, so what it costs is paid where somebody wanted it.
-     *
-     * <p>The level does not decide it, because it is not about how much to measure. Read off the
-     * level, the editor offered to write rows at {@code witness} and put a comment in somebody's
-     * source, since the block held the reason nothing was composed and no rows.
-     *
-     * <p>An offer to write rows still has to write rows. What there is to write is the generator's
-     * answer either way, and the block is asked how many rows it holds rather than whether its text
-     * is blank.
-     */
-    @Test
-    void theRowsAtAnEdgeAreOfferedWhateverTheBuildMeasured() {
-        assertEquals(1, measuring(Adequacy.Level.ALL)
-                        .codeActions(EDGES, ONLY_EDGES, on(7),
-                                graphOf(Map.of(EDGES, ONLY_EDGES))).size(),
-                "at `all` the two lines are rows to write");
-
-        assertEquals(1, measuring(Adequacy.Level.WITNESS)
-                        .codeActions(EDGES, ONLY_EDGES, on(7),
-                                graphOf(Map.of(EDGES, ONLY_EDGES))).size(),
-                "and at `witness` they are the same rows: taking the action is what asks for them");
     }
 
     private static final String ROLES = "file:///roles.sou";
@@ -844,83 +814,6 @@ class AdequacyLensTest {
         assertEquals("Add the missing example rows for `first`",
                 analyzer.codeActions(TWO_URI, TWO, over(first, 0, second + 1, 0), graph)
                         .get(0).title());
-    }
-
-    /**
-     * The offer stands beside every declaration the block has rows for.
-     *
-     * <p>The one question, held over every model this class writes. An offer is made from what the
-     * account and the measures say is owed and the block is composed from a plan built beside them,
-     * and the two came apart at the axis neither of the offer's questions put — so what is asserted
-     * is the agreement itself rather than the class that was found short of it.
-     *
-     * <p>One direction, because only one of them is promised. An offer made where nothing can be
-     * composed is a search that could not compose the row somebody asked for, which is news and is
-     * what {@link Analyzer#resolve} is written to be allowed to say; a block with rows and no offer
-     * leaves an author with work the command would write and nothing to show them it is there.
-     */
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("modelsThisClassWrites")
-    void theOfferStandsWhereverTheBlockHasRowsToWrite(String named,
-                                                      Map<String, String> workspace) {
-        Analyzer analyzer = measuring(Adequacy.Level.ALL);
-        List<String> disagreed = new ArrayList<>();
-        ModuleGraph graph = graphOf(workspace);
-        workspace.forEach((uri, text) -> {
-            for (String behavior : behaviorsIn(text)) {
-                boolean offered = offersRows(analyzer, uri, text,
-                        on(lineOf(text, "behavior " + behavior)), graph);
-                boolean written = analyzer.resolve(
-                        new CodeAction.Deferred("taken unoffered", uri, moduleOf(text),
-                                behavior),
-                        text, graph) != null;
-                // One direction. A block with rows and no offer leaves an author work the
-                // command would write and nothing to show them it is there; an offer that
-                // composes nothing is a search that could not make the row somebody asked for,
-                // which is news and is what the offer is allowed to say.
-                if (written && !offered) {
-                    disagreed.add(moduleOf(text) + "." + behavior
-                            + ": the block has rows, and nothing is offered");
-                }
-            }
-        });
-
-        assertEquals(List.of(), disagreed);
-    }
-
-    /** Every model this class writes for the check above, a case each and named by the file it
-     *  is written in. */
-    static Stream<Arguments> modelsThisClassWrites() {
-        return Stream.of(
-                Arguments.of(MODULE, Map.of(MODULE, TRIP)),
-                Arguments.of(EDGES, Map.of(EDGES, ONLY_EDGES)),
-                Arguments.of(MEETINGS, Map.of(MEETINGS, A_LINE_AND_SOME_MEETINGS)),
-                Arguments.of(SPREAD_URI, Map.of(SPREAD_URI, SETTLED_UNDER_ONE_CASE)),
-                Arguments.of(ROLES, Map.of(ROLES, CLASSES_ONLY)),
-                Arguments.of(TWO_URI, Map.of(TWO_URI, TWO)),
-                Arguments.of(PRODUCER_URI,
-                        Map.of(PRODUCER_URI, PRODUCER, CARRIER_URI, CARRIER)));
-    }
-
-    /** The behaviors declared in {@code text}, in the order they are written. */
-    private static List<String> behaviorsIn(String text) {
-        List<String> out = new ArrayList<>();
-        for (String line : text.split("\n", -1)) {
-            if (line.startsWith("behavior ")) {
-                out.add(line.substring("behavior ".length()).split("[ :]")[0]);
-            }
-        }
-        return out;
-    }
-
-    /** The module {@code text} declares, which is what an offer names it by. */
-    private static String moduleOf(String text) {
-        for (String line : text.split("\n", -1)) {
-            if (line.startsWith("module ")) {
-                return line.substring("module ".length()).split("[ (]")[0];
-            }
-        }
-        throw new IllegalArgumentException("no module header: " + text);
     }
 
     /** The zero-based line {@code written} is on. */

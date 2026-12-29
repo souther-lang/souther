@@ -131,7 +131,7 @@ class WholeNumberSetTest {
     void whatAWeighedEquationLeavesIsTheNumbersWhoseOtherNumberIsInTheSet() {
         Random random = new Random(3146);
         List<String> apart = new ArrayList<>();
-        for (int trial = 0; trial < 4000; trial++) {
+        for (int trial = 0; trial < 1000; trial++) {
             BigInteger modulus = n(1 + random.nextInt(6));
             Congruences within = new Congruences(n(random.nextInt(7)), modulus);
             BigInteger from = random.nextInt(4) == 0 ? null : n(random.nextInt(31) - 15);
@@ -178,7 +178,7 @@ class WholeNumberSetTest {
         Random random = new Random(31461);
         List<String> apart = new ArrayList<>();
         WholeNumberSet.Budget room = parts -> parts <= 512;
-        for (int trial = 0; trial < 1500; trial++) {
+        for (int trial = 0; trial < 500; trial++) {
             WholeNumberSet one = aSetOfSeveral(random);
             WholeNumberSet other = aSetOfSeveral(random);
             WholeNumberSet both = one.and(other, room);

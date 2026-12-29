@@ -16,7 +16,6 @@ import tools.jackson.databind.json.JsonMapper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -145,17 +144,6 @@ class HowManyElementsMeetAStatementIsALineOnTheCountTest {
         }
     }
 
-    /** And a row whose elements put it beside the line is not at it, whatever the elements are. */
-    @Test
-    void aRowWithAnotherCountIsNotAtTheLine() {
-        JsonNode report = reportOf(EXACTLY_ONE + """
-                example exactlyOne
-                    | "two" : ([5, 6], 0) -> 0
-                """);
-        assertTrue(!pointAt(countBorders(report).getFirst(), "on").path("hit").asBoolean(),
-                "two elements above the limit are not one");
-    }
-
     /**
      * An element the statement could not be read at is neither counted nor left out: the count is
      * somewhere from those that meet it to those together with every element nothing could say of,
@@ -193,24 +181,6 @@ class HowManyElementsMeetAStatementIsALineOnTheCountTest {
         assertEquals(1, counts.size(), () -> "one line on the count and the number: " + report);
         assertEquals("#xs [xs[*] > 0] - n",
                 counts.getFirst().at("/lineId/target/quantity/counted").asString());
-    }
-
-    /** Two counts held together in one statement are two lines of the one rule, each its own. */
-    @Test
-    void twoCountsInOneStatementAreTwoLines() {
-        JsonNode report = reportOf("""
-                module probe
-
-                behavior oneEach : (xs: List<Int>) -> Int
-                let oneEach (xs) =
-                    if List.length(List.filter(x -> x > 0, xs)) == 1
-                            && List.length(List.filter(x -> x < 0, xs)) == 1
-                        then 1 else 0
-                """);
-        Set<String> counted = new TreeSet<>();
-        countBorders(report).forEach(each ->
-                counted.add(each.at("/lineId/target/quantity/counted").asString()));
-        assertEquals(Set.of("#xs [xs[*] < 0]", "#xs [xs[*] > 0]"), counted);
     }
 
     /** A statement about each element that is itself about the elements of another container is

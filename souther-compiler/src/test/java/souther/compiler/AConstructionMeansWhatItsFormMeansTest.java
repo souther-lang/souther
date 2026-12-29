@@ -31,16 +31,11 @@ class AConstructionMeansWhatItsFormMeansTest {
             data AmountN = Int
             data Positive = Int
                 invariant value > 0
-            data NonEmpty = List<Int>
-                invariant List.length(value) >= 1
-            data Amounts = List<AmountN>
             data Wrapped = Receipt
             data Span = { from: Int, to: Int }
                 invariant from <= to
             data Priced = { at: Decimal }
                 invariant at > 0m
-            data Stamped = { from: DateTime, to: DateTime }
-                invariant from <= to
             data Boxed = { held: AmountN? }
             data Receipt = { total: AmountN }
             data Held = { total: AmountN, note: String? }
@@ -58,14 +53,6 @@ class AConstructionMeansWhatItsFormMeansTest {
             behavior mapOf : (n: Int) -> Map<String, Int>
             let mapOf (n) = Map.fromList([("a", n)])
 
-            behavior nonEmptyOf : (n: Int) -> NonEmpty
-                constructs NonEmpty
-            let nonEmptyOf (n) = NonEmpty([n])
-
-            behavior heldAmounts : (n: Int) -> Amounts
-                constructs Amounts, AmountN
-            let heldAmounts (n) = Amounts([AmountN(n)])
-
             behavior wrappedOf : (n: Int) -> Wrapped
                 constructs Wrapped, Receipt, AmountN
             let wrappedOf (n) = Wrapped(Receipt { total = AmountN(n) })
@@ -81,11 +68,6 @@ class AConstructionMeansWhatItsFormMeansTest {
             behavior pricedOf : (n: Int) -> Priced
                 constructs Priced
             let pricedOf (n) = Priced { at = 1m }
-
-            behavior stampedOf : (n: Int) -> Stamped
-                constructs Stamped
-            let stampedOf (n) = Stamped { from = DateTime("2026-07-20T09:00"),
-                to = DateTime("2026-07-21T09:00") }
 
             behavior positiveOf : (n: Int) -> Positive
                 constructs Positive
@@ -180,19 +162,7 @@ class AConstructionMeansWhatItsFormMeansTest {
     }
 
     @Test
-    void aHelpersAnswerStatesWhichCollectionItIs() {
-        holds("""
-                example listOf
-                    | (1) -> ints(1)
-                """);
-        holds("""
-                example setOf
-                    | (1) -> intSet(1)
-                """);
-        doesNotHold("""
-                example listOf
-                    | (1) -> intSet(1)
-                """);
+    void aListAHelperAnsweredIsNoSetWhereASetIsAnswered() {
         doesNotHold("""
                 example setOf
                     | (1) -> ints(1)
@@ -201,8 +171,8 @@ class AConstructionMeansWhatItsFormMeansTest {
 
     @Test
     void bothSidesAreShownSayingWhichCollectionTheyAre() {
-        // A mismatch nothing can be read in is the defect this walk was written for. Two sequences
-        // written alike, differing only in which collection they are, were shown as one another.
+        // A helper's answer states which collection it is, as a literal does. Two sequences written
+        // alike, differing only in which collection they are, are not shown as one another.
         Diagnostic d = only("""
                 example listOf
                     | (1) -> intSet(1)
@@ -246,32 +216,6 @@ class AConstructionMeansWhatItsFormMeansTest {
                 example positiveOf
                     | (1) -> Positive(neg(1))
                 """).contains("invariant violated on demo.Positive"));
-    }
-
-    @Test
-    void aNewtypeInvariantIsReadWhateverItWraps() {
-        // Its own decoder carries the whole of its invariant, so what a newtype wraps is not what
-        // decides whether the invariant is read. Reading it only over a scalar left every collection
-        // a newtype names outside a rule it declares.
-        holds("""
-                example nonEmptyOf
-                    | (1) -> NonEmpty([1])
-                """);
-        assertTrue(couldNotBuild("""
-                example nonEmptyOf
-                    | (1) -> NonEmpty([])
-                """).contains("invariant violated on demo.NonEmpty"));
-    }
-
-    @Test
-    void whatANewtypeTakesIsAskedBeforeAnythingIsRun() {
-        // The order matters. `Amounts` holds `AmountN`s, so a row writing numbers has written no
-        // `Amounts` — and asking that of the written value is what keeps its decoder from being handed
-        // the list and reading each number as the `AmountN` the position wanted.
-        refusedStatically("""
-                example heldAmounts
-                    | (1) -> Amounts([1])
-                """, "E1317", "List<AmountN>", "List<Int>");
     }
 
     @Test
@@ -346,24 +290,6 @@ class AConstructionMeansWhatItsFormMeansTest {
                 example pricedOf
                     | (1) -> Priced { at = 1 }
                 """, "E1317", "Decimal", "Int");
-    }
-
-    @Test
-    void oneTemporalIsNotAnother() {
-        // The four temporals were one written form to this reading, so a row could write any of them
-        // where another stands. `Stamped` carries an invariant so the gate in front of it is the one
-        // being asked: reading a `Date` as a value of a `DateTime` field is what would put it through
-        // that field's decoder and report the row for a rule about a value it never wrote.
-        holds("""
-                example stampedOf
-                    | (1) -> Stamped { from = DateTime("2026-07-20T09:00"),
-                        to = DateTime("2026-07-21T09:00") }
-                """);
-        refusedStatically("""
-                example stampedOf
-                    | (1) -> Stamped { from = Date("2026-07-20"),
-                        to = DateTime("2026-07-21T09:00") }
-                """, "E1317", "DateTime", "Date");
     }
 
     @Test

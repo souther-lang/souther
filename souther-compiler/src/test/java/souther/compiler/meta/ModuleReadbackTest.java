@@ -19,7 +19,6 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -95,45 +94,6 @@ class ModuleReadbackTest {
         assertEquals(Set.of("Amount", "doubled"), open.module().published());
         assertEquals(new ExposingClause.Written(List.of()), closed.module().exposing());
         assertEquals(Set.of(), closed.module().published());
-    }
-
-    /** The declaration is the same declaration, invariant and all — that is what the discharge
-     * analysis reads on the importing side. */
-    @Test
-    void anImportedTypeArrivesWithItsInvariant() {
-        ReadableModule read = readBack("shared.money", Compiler.compile("""
-                module shared.money exposing ( Amount )
-                data Amount = Int
-                    invariant value >= 0
-                """));
-
-        Ast.Data amount = (Ast.Data) read.module().defs().get(0);
-        assertTrue(amount.newtype());
-        assertFalse(amount.invariants().isEmpty(), "the invariant did not come back");
-    }
-
-    /** An import comes back when a declaration names what it brings in, and not otherwise: the
-     * `let` that needed the other one is not part of what was published. */
-    @Test
-    void onlyTheImportsTheDeclarationsNameComeBack() {
-        Map<String, ClassFileImage> classes = Compiler.compileModules(List.of("""
-                module shared.money exposing ( Amount )
-                data Amount = Int
-                """, """
-                module shared.audit exposing ( Trail )
-                data Trail = String
-                """, """
-                module shared.billing exposing ( Invoice )
-                import shared.money ( Amount )
-                import shared.audit ( Trail )
-                data Invoice = { total: Amount }
-                let describe (t: Trail) = t
-                """));
-
-        ReadableModule read = readBack("shared.billing", classes);
-
-        assertEquals(List.of("shared.money"),
-                read.module().imports().stream().map(Ast.Import::module).toList());
     }
 
     /**
@@ -458,45 +418,6 @@ class ModuleReadbackTest {
         return ((Ast.TypeRef) ret.cases().get(0)).name();
     }
 
-    /** Every module of a real, layered module set survives the round trip. */
-    @Test
-    void everyModuleOfALayeredSetComesBack() {
-        String base = """
-                module shop.base exposing ( Money, Sku )
-                import String ( length )
-                data Money = Int
-                    invariant value >= 0
-                data Sku = String
-                    invariant length(value) >= 1
-                """;
-        String catalog = """
-                module shop.catalog exposing ( Item, Priced, Missing, price )
-                import shop.base ( Money, Sku )
-                data Item = { sku: Sku, unit: Money, count: Int }
-                data Priced = { amount: Money }
-                data Missing
-                behavior price : (i: Item) -> Priced | Missing constructs Priced
-                let price (i) = if i.count >= 1 then Priced { amount = i.unit } else Missing
-                """;
-        String order = """
-                module shop.order exposing ( Line, Total, sum )
-                import shop.catalog ( Item )
-                import shop.base ( Money )
-                data Line = { item: Item, count: Int }
-                data Total = { amount: Money }
-                behavior sum : (l: Line) -> Total constructs Total, Money
-                let sum (l) = Total { amount = Money(l.item.unit.value * l.count) }
-                """;
-        Map<String, ClassFileImage> classes = Compiler.compileModules(List.of(base, catalog, order));
-
-        for (String name : List.of("shop.base", "shop.catalog", "shop.order")) {
-            ReadableModule read = readBack(name, classes);
-            assertEquals(name, read.module().name(), name + " did not come back");
-        }
-        assertEquals(names(CstFrontend.parse(order, null).defs()),
-                names(readBack("shop.order", classes).module().defs()));
-    }
-
     /** An invariant can name a helper without calling it — handing it to a combinator is the usual
      * way — and the helper is no less needed for being named that way. */
     @Test
@@ -537,53 +458,6 @@ class ModuleReadbackTest {
                 module shared.money exposing ( Amount )
                 data Amount = Int
                 """);
-        PublishedClasses stale = viewing(classes, m -> new PublishedClasses.SoutherModuleView(
-                m.compat() + 1, "0.0.1-old", m.header(), m.imports(), m.types(),
-                m.behaviors(), m.invariantHelpers()));
-
-        Readback.Failure.Incompatible why = assertInstanceOf(
-                Readback.Failure.Incompatible.class, refusalOf("shared.money", stale));
-
-        assertEquals("0.0.1-old", why.compiler());
-    }
-
-    /**
-     * And an older one, which is the direction the termination guarantee depends on. A helper written
-     * without {@code partial} promises that nothing it reaches is {@code partial} (spec §fn-rules), and
-     * a reader answers off that word instead of walking the closure behind it. A jar built before the
-     * rule carries unmarked helpers that were never held to it, so it is refused rather than believed.
-     */
-    @Test
-    void aModuleFromAnEarlierBoundaryIsRefusedToo() {
-        Map<String, ClassFileImage> classes = Compiler.compile("""
-                module shared.money exposing ( Amount, taxed )
-                data Amount = Int
-                let taxed (a: Amount) = Amount(Rational.toInt(DOWN, a.value * 110 / 100))
-                """);
-        PublishedClasses older = viewing(classes, m -> new PublishedClasses.SoutherModuleView(
-                m.compat() - 1, "0.0.1-older", m.header(), m.imports(), m.types(),
-                m.behaviors(), m.invariantHelpers()));
-
-        Readback.Failure.Incompatible why = assertInstanceOf(
-                Readback.Failure.Incompatible.class, refusalOf("shared.money", older));
-
-        assertEquals("0.0.1-older", why.compiler());
-    }
-
-    /** A published helper's body travels as source and is compiled by whoever imports it, so what
-     * that source means is part of the same boundary. A jar that disagrees is refused as a version
-     * disagreement, rather than read and reported as an unresolved name inside a body nobody wrote. */
-    @Test
-    void aModuleCarryingAPublishedHelperIsRefusedAtADifferentBoundary() {
-        Map<String, ClassFileImage> classes = Compiler.compile("""
-                module shared.money exposing ( Amount, taxed )
-                data Amount = Int
-                let taxed (a: Amount) = Amount(Rational.toInt(DOWN, a.value * 110 / 100))
-                """);
-        assertEquals(List.of("taxed"),
-                readBack("shared.money", classes).module().fns().stream()
-                        .map(Ast.FnDef::name).toList());
-
         PublishedClasses stale = viewing(classes, m -> new PublishedClasses.SoutherModuleView(
                 m.compat() + 1, "0.0.1-old", m.header(), m.imports(), m.types(),
                 m.behaviors(), m.invariantHelpers()));

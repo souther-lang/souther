@@ -123,11 +123,14 @@ class AListOfOneElementIsShownToBeAValueByTheLawOfItsRuleTest {
      */
     @Test
     void theTwoRulesWrittenAsOneClauseAreTheSameRules() {
-        assertTrue(readingOf("JoinedQuote").projectionAt(RuleKey.of("total")).isCertified(),
-                () -> readingOf("JoinedQuote").projectionAt(RuleKey.of("total")).toString());
-        assertFalse(readingOf("JoinedPairsQuote").projectionAt(RuleKey.of("total")).isCertified(),
-                "two lines may still share a key");
-        assertFalse(readingOf("RepeatedQuote").projectionAt(RuleKey.of("total")).isCertified(),
+        Compilation compilation = ACompiledModel.answered(DECLARED);
+        FieldDomains joined = readingOf("JoinedQuote", compilation);
+        assertTrue(joined.projectionAt(RuleKey.of("total")).isCertified(),
+                () -> joined.projectionAt(RuleKey.of("total")).toString());
+        assertFalse(readingOf("JoinedPairsQuote", compilation).projectionAt(RuleKey.of("total"))
+                .isCertified(), "two lines may still share a key");
+        assertFalse(readingOf("RepeatedQuote", compilation).projectionAt(RuleKey.of("total"))
+                .isCertified(),
                 "a list of one line holds no line twice, which the denied call asks for");
     }
 
@@ -157,7 +160,10 @@ class AListOfOneElementIsShownToBeAValueByTheLawOfItsRuleTest {
     }
 
     private static FieldDomains readingOf(String type) {
-        Compilation compilation = ACompiledModel.answered(DECLARED);
+        return readingOf(type, ACompiledModel.answered(DECLARED));
+    }
+
+    private static FieldDomains readingOf(String type, Compilation compilation) {
         String module = compilation.modules().get(0);
         Symbols symbols = Scopes.derived(compilation.db(), module).value();
         assertNotNull(symbols, "the model under test compiles");

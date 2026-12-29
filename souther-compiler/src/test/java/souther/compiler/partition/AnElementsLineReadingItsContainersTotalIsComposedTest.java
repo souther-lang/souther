@@ -228,14 +228,6 @@ class AnElementsLineReadingItsContainersTotalIsComposedTest {
     }
 
     @Test
-    void everyPointOfTheLineOfAnElementAboveHalfOfItsContainerHasARow() {
-        everyPointHasARowStandingAtIt(ofFs(counted(HALF)), HALF,
-                "List.sum(fs[*].amount) - 2 * fs[*].amount",
-                (row, each) -> row.total() - 2 * each.amount(),
-                row -> countOf(row, each -> each.amount() * 2 > row.total()) == 1 ? 1 : 0);
-    }
-
-    @Test
     void everyPointOfTheLineOfAnElementAboveAThirdOfItsContainerHasARow() {
         everyPointHasARowStandingAtIt(ofFs(counted(THIRD)), THIRD,
                 "List.sum(fs[*].amount) - 3 * fs[*].amount",

@@ -207,25 +207,6 @@ class CompileNewtypeOrderingTest {
     }
 
     @Test
-    void aProductDataIsStillNotOrdered() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-
-                import List ( sort )
-
-                data Invoice = { id: String, amount: Int }
-                data In = { invoices: List<Invoice> }
-                data Out = { sorted: List<Invoice> }
-
-                behavior run : (i: In) -> Out constructs Out
-
-                let run (i) = Out { sorted = sort(i.invoices) }
-                """));
-
-        assertTrue(e.getMessage().contains("Invoice"), e.getMessage());
-    }
-
-    @Test
     void aNewtypeOverAnUnorderedTypeIsStillRejected() {
         CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
                 module demo

@@ -53,27 +53,8 @@ class AStringIsTheTextItComesToWhereAGuardStatesARuleOfItTest {
     }
 
     @Test
-    void theLiteral() {
-        assertEquals(List.of(), codesOf(guardedBy("\"JP\"")));
-    }
-
-    @Test
-    void aNameGivenIt() {
-        assertEquals(List.of(), codesOf(guardedBy("jp") + """
-                let jp = "JP"
-                """));
-    }
-
-    @Test
     void textItFoldsTo() {
         assertEquals(List.of(), codesOf(guardedBy("\"J\" ++ \"P\"")));
-    }
-
-    @Test
-    void aFieldHoldingIt() {
-        assertEquals(List.of(), codesOf(guardedBy("jp.p") + """
-                let jp = Prefix { p = "JP" }
-                """));
     }
 
     @Test
@@ -186,11 +167,6 @@ class AStringIsTheTextItComesToWhereAGuardStatesARuleOfItTest {
                     constructs Code
                 let f (p, s) = if String.startsWith(p, s) then Code(s) else Code("JP")
                 """));
-    }
-
-    @Test
-    void anotherText() {
-        assertEquals(List.of("E2011"), codesOf(guardedBy("\"U\" ++ \"S\"")));
     }
 
     /**

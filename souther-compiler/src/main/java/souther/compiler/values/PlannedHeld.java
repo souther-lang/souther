@@ -106,11 +106,6 @@ sealed interface PlannedHeld<A> {
             return new Alternative<>(product, stated, stated.contradicts(product.sameness()));
         }
 
-        /** What each block is described as holding. */
-        Box<A> product() {
-            return product;
-        }
-
         /** Which positions are stated to hold different values, as they were stated. */
         StatedApartness<A> stated() {
             return stated;

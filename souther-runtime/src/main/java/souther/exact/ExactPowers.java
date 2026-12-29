@@ -46,15 +46,8 @@ final class ExactPowers {
         }
     }
 
-    /** An exponent as a power something is about to be built to. */
-    static int buildable(long exponent) {
-        if (exponent < 0 || exponent > Integer.MAX_VALUE) {
-            throw new ExactRangeExceeded("nothing is built at a power of " + exponent);
-        }
-        return (int) exponent;
-    }
-
-    /** The same of an exponent held wider than a long, which the sum of an exponent and a scale is. */
+    /** An exponent as a power something is about to be built to. Held wider than a long, which the
+     *  sum of an exponent and a scale is. */
     static int buildable(BigInteger exponent) {
         if (exponent.signum() < 0 || exponent.bitLength() > Integer.SIZE - 1) {
             throw new ExactRangeExceeded("nothing is built at a power of " + exponent);

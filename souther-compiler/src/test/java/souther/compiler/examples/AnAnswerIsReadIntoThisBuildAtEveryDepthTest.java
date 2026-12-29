@@ -37,11 +37,8 @@ class AnAnswerIsReadIntoThisBuildAtEveryDepthTest {
             module example.depth
 
             data TodoId = Int
-            data Todo = { id: TodoId, done: Bool }
 
             behavior siblingsOf : (id: TodoId) -> List<TodoId>
-            behavior oneOf : (id: TodoId) -> Todo
-            behavior countOf : (id: TodoId) -> Int
             """;
 
     /** A collection's elements are read, not just the collection. */
@@ -55,25 +52,6 @@ class AnAnswerIsReadIntoThisBuildAtEveryDepthTest {
         assertEquals(1, elements.size());
         assertSame(read.loaded("example.depth.TodoId"), elements.get(0).getClass(),
                 "the element is this build's class, which is what an emitted guard tests for");
-    }
-
-    /** A declared type standing on its own is read the same way. */
-    @Test
-    void aNominalAnswerIsRead() {
-        Read read = read();
-
-        Object crossed = read.crossing.crossed(read.sig("oneOf").out(),
-                Map.of("id", 1L, "done", false));
-
-        assertSame(read.loaded("example.depth.Todo"), crossed.getClass());
-    }
-
-    /** A scalar crosses as itself: what a neutral form holds for one is what a guard tests. */
-    @Test
-    void aScalarAnswerCrossesAsItself() {
-        Read read = read();
-
-        assertEquals(3L, read.crossing.crossed(read.sig("countOf").out(), 3L));
     }
 
     private record Read(Crossing crossing, MemoryClassLoader loader, Map<String, Sig> sigs) {

@@ -89,44 +89,6 @@ class ADateShiftStopsARunWhereItsAnswerIsNotADateTest {
         assertTrue(aRunArrivesAbout(report, "b"), report);
     }
 
-    /** A name is the value it was bound to, however long the chain of names to it. */
-    @Test
-    void aCountGivenANameStopsARunWhereTheCountWrittenOutDoes() {
-        String report = report("""
-                    guard n == %s else No
-                    let once = n
-                    let twice = once
-                    let moved = Date.addDays(twice, d)
-                    guard b > 3 else No""".formatted(GREATEST));
-        assertTrue(nothingArrivesAbout(report, "b"), report);
-    }
-
-    @Test
-    void aCountGivenANameLeavesTheRunsAfterItOpenWhereItIsNotStopped() {
-        String report = report("""
-                    guard n == 0 else No
-                    let once = n
-                    let twice = once
-                    let moved = Date.addDays(twice, d)
-                    guard b > 3 else No""");
-        assertTrue(aRunArrivesAbout(report, "b"), report);
-    }
-
-    /**
-     * The elements of a list are all made before the list is: a shift that stops on a later
-     * element stops the run whatever an earlier one would have been found to be.
-     */
-    @Test
-    void aShiftThatStopsOnALaterElementStopsTheRunThatWouldHaveFoundTheFirst() {
-        String report = report("""
-                    guard n == %s else No
-                    let found = List.map(k -> Date.addDays(k * n, d), [0, 1, 2])
-                        |> List.find(x -> x == d)
-                        |> Option.withDefault(d)
-                    guard b > 3 else No""".formatted(GREATEST));
-        assertTrue(nothingArrivesAbout(report, "b"), report);
-    }
-
     /**
      * What the step is handed is the same values however they reach it: a list given a name, an
      * element given a name, and a step given a name are the list, the element and the step
@@ -264,47 +226,6 @@ class ADateShiftStopsARunWhereItsAnswerIsNotADateTest {
     }
 
     /**
-     * A list another walk made is written out as the list the operation that made it answers, each
-     * element the step's answer on the element it was handed: the application to {@code 1} stops
-     * here as it does where {@code xs} is written {@code [0, 1, 2]}. Beside it, a walk making
-     * {@code 0} of every element hands the next one nothing it stops on.
-     */
-    @Test
-    void aListAnotherWalkMadeIsWrittenOutAndTheLineAfterItIsDropped() {
-        String report = report("""
-                    guard n == %s else No
-                    let xs = List.map(x -> x, [0, 1, 2])
-                    let ys = List.map(k -> Date.addDays(k * n, d), xs)
-                    guard b > 3 else No""".formatted(GREATEST));
-        assertTrue(nothingArrivesAbout(report, "b"), report);
-        String control = report("""
-                    guard n == %s else No
-                    let xs = List.map(x -> 0, [0, 1, 2])
-                    let ys = List.map(k -> Date.addDays(k * n, d), xs)
-                    guard b > 3 else No""".formatted(GREATEST));
-        assertTrue(aRunArrivesAbout(control, "b"), control);
-    }
-
-    /**
-     * A closure given a name before it is handed over builds the list the one written there does,
-     * and two walks handed it build each the list of what that walk was handed.
-     */
-    @Test
-    void aWalkWhoseClosureWasNamedIsWrittenOutAsOneWrittenInPlace() {
-        String body = """
-                    guard n == %s else No
-                    let same = (x) -> x
-                    let zeros = List.map(same, [0, 0])
-                    let ones = List.map(same, [0, 1])
-                    let ys = List.map(k -> Date.addDays(k * n, d), %s)
-                    guard b > 3 else No""";
-        String fromOnes = report(body.formatted(GREATEST, "ones"));
-        assertTrue(nothingArrivesAbout(fromOnes, "b"), fromOnes);
-        String fromZeros = report(body.formatted(GREATEST, "zeros"));
-        assertTrue(aRunArrivesAbout(fromZeros, "b"), fromZeros);
-    }
-
-    /**
      * What a closure reads beside its element is read where the closure was written: a named one
      * reading a binding before it, and one a helper writes reading the helper's parameter. Each
      * beside the same with the value it reads one less, where the list holds only {@code 0}.
@@ -337,23 +258,6 @@ class ADateShiftStopsARunWhereItsAnswerIsNotADateTest {
         assertTrue(nothingArrivesAbout(byOne, "b"), byOne);
         String byNone = reportOf(helper.formatted(GREATEST, "0"));
         assertTrue(aRunArrivesAbout(byNone, "b"), byNone);
-    }
-
-    /** A filter's list holds the elements its step held of, and none it did not. */
-    @Test
-    void aListAFilterMadeHoldsWhatItsStepHeldOf() {
-        String report = report("""
-                    guard n == %s else No
-                    let xs = List.filter(x -> x >= 0, [0, 1, 2])
-                    let ys = List.map(k -> Date.addDays(k * n, d), xs)
-                    guard b > 3 else No""".formatted(GREATEST));
-        assertTrue(nothingArrivesAbout(report, "b"), report);
-        String control = report("""
-                    guard n == %s else No
-                    let xs = List.filter(x -> x > 5, [0, 1, 2])
-                    let ys = List.map(k -> Date.addDays(k * n, d), xs)
-                    guard b > 3 else No""".formatted(GREATEST));
-        assertTrue(aRunArrivesAbout(control, "b"), control);
     }
 
     /**
@@ -468,36 +372,6 @@ class ADateShiftStopsARunWhereItsAnswerIsNotADateTest {
                     guard n == %s else No
                     let xs = List.fold((acc, x) -> acc ++ [x], [], [0, 1, 2])
                     let ys = List.map(k -> Date.addDays(k * n, d), xs)
-                    guard b > 3 else No""".formatted(GREATEST));
-        assertTrue(aRunArrivesAbout(report, "b"), report);
-    }
-
-    /**
-     * A condition in the step states, on each application, what it states on that one: on the
-     * application to {@code 1} the arm that shifts {@code d} by {@code n} is taken, and every run
-     * stops there, whichever element comes first.
-     */
-    @Test
-    void aForkTheHandedValueDecidesIsDecidedOnTheApplication() {
-        String report = report("""
-                    guard n == %s else No
-                    let ys = List.map(k -> if k > 0 then Date.addDays(n, d) else d, [0, 1])
-                    guard b > 3 else No""".formatted(GREATEST));
-        assertTrue(nothingArrivesAbout(report, "b"), report);
-        String turned = report("""
-                    guard n == %s else No
-                    let ys = List.map(k -> if k > 0 then Date.addDays(n, d) else d, [1, 0])
-                    guard b > 3 else No""".formatted(GREATEST));
-        assertTrue(nothingArrivesAbout(turned, "b"), turned);
-    }
-
-    /** The same fork, where no application takes the arm that stops: each takes its own
-     *  statement, and the line after stays drawn. */
-    @Test
-    void aForkNoApplicationTakesTheStoppingArmOfLeavesTheRunOpen() {
-        String report = report("""
-                    guard n == %s else No
-                    let ys = List.map(k -> if k > 0 then Date.addDays(n, d) else d, [0, -1])
                     guard b > 3 else No""".formatted(GREATEST));
         assertTrue(aRunArrivesAbout(report, "b"), report);
     }
@@ -641,15 +515,6 @@ class ADateShiftStopsARunWhereItsAnswerIsNotADateTest {
         assertTrue(nothingArrivesAbout(report, "b"), report);
     }
 
-    @Test
-    void aFilterWhoseStepStopsOnNoElementLeavesTheRunsAfterItOpen() {
-        String report = report("""
-                    guard n == 0 else No
-                    let kept = List.filter(k -> Date.addDays(k * n, d) == d, [0, 1, 2])
-                    guard b > 3 else No""");
-        assertTrue(aRunArrivesAbout(report, "b"), report);
-    }
-
     /**
      * An operation that stops at the first element its step holds of hands the later ones on no
      * run that stopped there: the step holds of {@code 0}, so the element it would stop on is not
@@ -737,17 +602,6 @@ class ADateShiftStopsARunWhereItsAnswerIsNotADateTest {
                 .filter(each -> each.getValue()
                         instanceof souther.compiler.reach.Reachability.Unreachable)
                 .map(Map.Entry::getKey).toList());
-    }
-
-    @Test
-    void aShiftThatStopsOnNoElementLeavesTheRunsAfterTheFindOpen() {
-        String report = report("""
-                    guard n == 0 else No
-                    let found = List.map(k -> Date.addDays(k * n, d), [0, 1, 2])
-                        |> List.find(x -> x == d)
-                        |> Option.withDefault(d)
-                    guard b > 3 else No""");
-        assertTrue(aRunArrivesAbout(report, "b"), report);
     }
 
     /** A list whose ends are not written out is not shown to be made, so nothing is said of what

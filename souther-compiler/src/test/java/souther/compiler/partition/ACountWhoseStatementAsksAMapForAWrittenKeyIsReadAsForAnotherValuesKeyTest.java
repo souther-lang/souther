@@ -57,13 +57,11 @@ class ACountWhoseStatementAsksAMapForAWrittenKeyIsReadAsForAnotherValuesKeyTest 
             // The key is written.
             new Case("List.length(List.filter(l -> Map.containsKey(\"USD\", l.rates), lines))"
                     + " == k", true),
-            // More values written than the search tries subsets of: the ones a statement is
-            // likeliest to need are those at the ends, all of them and all but one.
+            // The fewest values written whose subsets are more than the search tries: the ones a
+            // statement is likeliest to need are those at the ends, all of them and all but one.
             new Case("List.length(List.filter(l -> " + allOf(9) + ", lines)) == k", true),
             new Case("List.length(List.filter(l -> Bool.not(" + allOf(9) + "), lines)) == k",
                     true),
-            // So many that the subsets of them are more than could be walked one by one.
-            new Case("List.length(List.filter(l -> " + allOf(20) + ", lines)) == k", true),
             // A value written under a name is the value it is.
             new Case("List.length(List.filter(l -> Map.containsKey(usd, l.rates), lines)) == k",
                     true),
@@ -129,9 +127,11 @@ class ACountWhoseStatementAsksAMapForAWrittenKeyIsReadAsForAnotherValuesKeyTest 
         return compilation.db().ask(new Adequacy.Coverage("probe")).value();
     }
 
-    /** A statement naming twenty values is reached rather than given up at a figure. How much work
-     *  that takes is not counted here: the answer is held, and a reading that walked to the
-     *  subsets one by one would give the statement up and show it unreached. */
+    /** A statement naming nine values is reached rather than given up at a figure. How much work
+     *  that takes is not counted here
+     *  ({@link TheSubsetsOfTheValuesAStatementNamesAreMadeNotWalkedToTest}): the answer is held,
+     *  and a reading that took the subsets from none of them up would pass the figure before all
+     *  of them and show the statement unreached. */
     @Test
     void aCountIsHeldAgainstANumberThatReachesEveryValueWhereARowShowsEveryCount() {
         Map<String, PartitionEvidence> measured = measured();

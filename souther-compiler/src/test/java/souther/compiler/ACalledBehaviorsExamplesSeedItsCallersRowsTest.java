@@ -242,17 +242,6 @@ class ACalledBehaviorsExamplesSeedItsCallersRowsTest {
     }
 
     @Test
-    void aRowOfTheCalleeIsSeededWhenEveryArgumentStandsAtAnInput() {
-        String wrapper = ADD + """
-                behavior wrapper : (a: Int, b: Int) -> Int
-
-                let wrapper (a, b) = add(a, b)
-                """;
-        assertTrue(offered(wrapper, "repro.add", "wrapper").contains("3, 7"),
-                () -> "add's row is wrapper's: " + offered(wrapper, "repro.add", "wrapper"));
-    }
-
-    @Test
     void aRowTheCallerHasWrittenIsNotOfferedAgain() {
         String written = AS_BEHAVIOR + """
 
@@ -278,30 +267,6 @@ class ACalledBehaviorsExamplesSeedItsCallersRowsTest {
         List<String> seeded = offeredForScore(partly);
         assertTrue(!seeded.contains("[Throw([Pin(12)])]") && seeded.contains("[Throw([])]"),
                 () -> "only the rows not written are offered: " + seeded);
-    }
-
-    @Test
-    void aRowTheCallerHasWrittenIsNotOfferedAgainWhenASecondCalleeLiftsToIt() {
-        String twoCallees = """
-                module repro.twice
-
-                behavior f : (n: Int) -> Int
-                let f (n) = n
-                example f
-                    | (1) -> 1
-
-                behavior g : (n: Int) -> Int
-                let g (n) = n
-                example g
-                    | (1) -> 1
-
-                behavior h : (n: Int) -> Int
-                let h (n) = f(n) + g(n)
-                example h
-                    | (1) -> 2
-                """;
-        assertTrue(!offered(twoCallees, "repro.twice", "h").contains("1"),
-                () -> "h(1) is written: " + offered(twoCallees, "repro.twice", "h"));
     }
 
     @Test

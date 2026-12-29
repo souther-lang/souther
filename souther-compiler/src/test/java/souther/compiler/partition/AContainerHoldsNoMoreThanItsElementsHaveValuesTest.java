@@ -92,9 +92,12 @@ class AContainerHoldsNoMoreThanItsElementsHaveValuesTest {
      */
     @Test
     void aSetOfListsKeptApartIsBuiltFromEveryOrderOfThem() {
-        for (String type : List.of("Basket", "Order")) {
-            BorderAssessment line = lineOf(MODEL.formatted(TYPES, "Set<" + type + ">",
-                    "Set.size(s)", 6), "p", "6");
+        List<Drawn> cases = List.of(new Drawn("Set<Basket>", "Set.size(s)", 6),
+                new Drawn("Set<Order>", "Set.size(s)", 6));
+        Map<String, List<BorderAssessment>> read = readingsOf(inOneModule(cases), "p");
+        for (int i = 0; i < cases.size(); i++) {
+            String type = cases.get(i).type();
+            BorderAssessment line = lineOf(read, "f" + i, "6");
 
             assertTrue(line.items().get(new DomainPoint.AtTheLine())
                     instanceof ItemAssessment.Owed owed
@@ -117,58 +120,64 @@ class AContainerHoldsNoMoreThanItsElementsHaveValuesTest {
             let %s (s) = if %s == %d then 1 else 2
             """;
 
+    /** A behavior whose line is where {@code size} of a value of {@code type} is {@code at}. */
+    private record Drawn(String type, String size, int at) {}
+
+    /** The behaviors {@code f0}, {@code f1} and on, one for each of {@code drawn}, in one module:
+     *  what a behavior is measured to owe is read of that behavior alone. */
+    private static String inOneModule(List<Drawn> drawn) {
+        StringBuilder model = new StringBuilder("module p\n").append(TYPES);
+        for (int i = 0; i < drawn.size(); i++) {
+            Drawn each = drawn.get(i);
+            model.append(ONE_OF_SEVERAL.formatted("f" + i, each.type(), "f" + i, each.size(),
+                    each.at()));
+        }
+        return model.toString();
+    }
+
     /**
-     * Each with the number of values of what it holds apart, worked out by hand. Each type is a
-     * behavior of its own in one module, since what a behavior is measured to owe is read of that
-     * behavior alone.
+     * Each with the number of values of what it holds apart, worked out by hand.
      */
     @Test
     void thePointsPastHowManyThereAreAreRefused() {
-        record Case(String type, String size, int most) {}
-        List<Case> cases = List.of(
-                new Case("Set<Service>", "Set.size(s)", 3),
-                new Case("Set<Bool>", "Set.size(s)", 2),
+        List<Drawn> cases = List.of(
+                new Drawn("Set<Service>", "Set.size(s)", 3),
+                new Drawn("Set<Bool>", "Set.size(s)", 2),
                 // A record's optional field: none, or one of two.
-                new Case("Set<Opt>", "Set.size(s)", 3),
+                new Drawn("Set<Opt>", "Set.size(s)", 3),
                 // The product of its fields.
-                new Case("Set<Pair>", "Set.size(s)", 6),
+                new Drawn("Set<Pair>", "Set.size(s)", 6),
                 // The sets of a two-valued element.
-                new Case("Set<Set<Bool>>", "Set.size(s)", 4),
+                new Drawn("Set<Set<Bool>>", "Set.size(s)", 4),
                 // And of a three-valued one, among which are sets no run of the values makes.
-                new Case("Set<Set<Service>>", "Set.size(s)", 8),
+                new Drawn("Set<Set<Service>>", "Set.size(s)", 8),
                 // The lists of a two-valued element no longer than two.
-                new Case("Set<Short>", "Set.size(s)", 7),
+                new Drawn("Set<Short>", "Set.size(s)", 7),
                 // The rules of the element's own declaration.
-                new Case("Set<Slot>", "Set.size(s)", 5),
-                new Case("Picked", "Set.size(s.value)", 3),
-                new Case("Map<Service, Int>", "Map.size(s)", 3),
+                new Drawn("Set<Slot>", "Set.size(s)", 5),
+                new Drawn("Picked", "Set.size(s.value)", 3),
+                new Drawn("Map<Service, Int>", "Map.size(s)", 3),
                 // The values its rules name, which is a count of them and not of how they are
                 // written, under every name the element wears, and of a number as of a string.
-                new Case("Set<Code>", "Set.size(s)", 2),
-                new Case("Map<Code, Int>", "Map.size(s)", 2),
-                new Case("Set<Twice>", "Set.size(s)", 1),
-                new Case("Set<Narrow>", "Set.size(s)", 1),
+                new Drawn("Set<Code>", "Set.size(s)", 2),
+                new Drawn("Map<Code, Int>", "Map.size(s)", 2),
+                new Drawn("Set<Twice>", "Set.size(s)", 1),
+                new Drawn("Set<Narrow>", "Set.size(s)", 1),
                 // A name over it reads the rules of the name beneath, whether or not it writes
                 // any of its own, so both values are offered under it.
-                new Case("Set<Wrapped>", "Set.size(s)", 2),
-                new Case("Set<Kept>", "Set.size(s)", 2),
-                new Case("Set<Odd>", "Set.size(s)", 3),
+                new Drawn("Set<Wrapped>", "Set.size(s)", 2),
+                new Drawn("Set<Kept>", "Set.size(s)", 2),
+                new Drawn("Set<Odd>", "Set.size(s)", 3),
                 // Whatever the shape: cases of an enumeration its rules hold to a few, and a
                 // record whose rules hold one field to a few of them, built from those alone.
-                new Case("Set<Few>", "Set.size(s)", 2),
-                new Case("Set<Pick>", "Set.size(s)", 4),
+                new Drawn("Set<Few>", "Set.size(s)", 2),
+                new Drawn("Set<Pick>", "Set.size(s)", 4),
                 // Beside a rule nothing reads, which may refuse one of them and add none.
-                new Case("Set<Loose>", "Set.size(s)", 2));
-        StringBuilder model = new StringBuilder("module p\n").append(TYPES);
+                new Drawn("Set<Loose>", "Set.size(s)", 2));
+        Map<String, List<BorderAssessment>> read = readingsOf(inOneModule(cases), "p");
         for (int i = 0; i < cases.size(); i++) {
-            Case each = cases.get(i);
-            model.append(ONE_OF_SEVERAL.formatted("f" + i, each.type(), "f" + i, each.size(),
-                    each.most()));
-        }
-        Map<String, List<BorderAssessment>> read = readingsOf(model.toString(), "p");
-        for (int i = 0; i < cases.size(); i++) {
-            Case each = cases.get(i);
-            BorderAssessment line = lineOf(read, "f" + i, Integer.toString(each.most()));
+            Drawn each = cases.get(i);
+            BorderAssessment line = lineOf(read, "f" + i, Integer.toString(each.at()));
 
             assertEquals(new ItemAssessment.NotOwed(NotOwedReason.NO_VALUE_CAN_STAND_THERE),
                     line.items().get(new DomainPoint.BesideTheLine(Towards.ABOVE)), each.type());
@@ -187,11 +196,9 @@ class AContainerHoldsNoMoreThanItsElementsHaveValuesTest {
     }
 
     private static final String GUARDED = """
-            module p
-            %s
-            behavior f : (s: %s) -> Int
-            let f (s) = {
-                guard %s else 0
+            behavior %1$s : (s: %2$s) -> Int
+            let %1$s (s) = {
+                guard %3$s else 0
 
                 1
             }
@@ -211,7 +218,7 @@ class AContainerHoldsNoMoreThanItsElementsHaveValuesTest {
         RepairShortfall.WayPast leftNoValue = new RepairShortfall.WayPast.NotSearchable(
                 Set.of(RepairShortfall.Barrier.NO_VALUE_CAN_GO_THAT_WAY), Set.of());
         record Case(String type, String guard, boolean past) {}
-        for (Case each : List.of(
+        List<Case> cases = List.of(
                 new Case("Set<Code>", "Set.size(s) >= 3", false),
                 new Case("Set<Code>", "Set.size(s) > 2", false),
                 new Case("Set<Bool>", "Set.size(s) >= 3", false),
@@ -221,9 +228,15 @@ class AContainerHoldsNoMoreThanItsElementsHaveValuesTest {
                 new Case("Set<Code>", "Set.size(s) >= 2", true),
                 new Case("Set<Code>", "Set.size(s) <= 2", true),
                 new Case("Set<Code>", "Set.size(s) < 2", true),
-                new Case("Set<String>", "Set.size(s) >= 3", true))) {
-            List<FillResult.Offer> offers =
-                    offersOf(GUARDED.formatted(TYPES, each.type(), each.guard()));
+                new Case("Set<String>", "Set.size(s) >= 3", true));
+        StringBuilder model = new StringBuilder("module p\n").append(TYPES);
+        for (int i = 0; i < cases.size(); i++) {
+            model.append(GUARDED.formatted("f" + i, cases.get(i).type(), cases.get(i).guard()));
+        }
+        Map<String, Adequacy.Filling> offered = offersOf(model.toString());
+        for (int i = 0; i < cases.size(); i++) {
+            Case each = cases.get(i);
+            List<FillResult.Offer> offers = offered.get("f" + i).composed().offers();
             String said = each.type() + " " + each.guard();
             List<RepairShortfall> stops = offers.stream().map(FillResult.Offer::stop)
                     .filter(Objects::nonNull).toList();
@@ -252,15 +265,16 @@ class AContainerHoldsNoMoreThanItsElementsHaveValuesTest {
      */
     @Test
     void recordsMeetingAStatementDifferAtAValueTheStatementDoesNotRead() {
-        record Case(String type, String count) {}
-        for (Case each : List.of(
-                new Case("Set<Item>", "Set.size(Set.filter(x -> x.active, s))"),
+        List<Drawn> cases = List.of(
+                new Drawn("Set<Item>", "Set.size(Set.filter(x -> x.active, s))", 2),
                 // The values the record's rules leave its field, which are not the first of its
                 // type's: a value of each kind of the type was one the record refuses.
-                new Case("Set<Pick>", "Set.size(Set.filter(x -> x.n, s))"),
-                new Case("List<Pick>", "List.length(List.filter(x -> x.n, s))"))) {
-            BorderAssessment line =
-                    lineOf(MODEL.formatted(TYPES, each.type(), each.count(), 2), "p", "2");
+                new Drawn("Set<Pick>", "Set.size(Set.filter(x -> x.n, s))", 2),
+                new Drawn("List<Pick>", "List.length(List.filter(x -> x.n, s))", 2));
+        Map<String, List<BorderAssessment>> read = readingsOf(inOneModule(cases), "p");
+        for (int i = 0; i < cases.size(); i++) {
+            Drawn each = cases.get(i);
+            BorderAssessment line = lineOf(read, "f" + i, "2");
 
             assertTrue(line.items().get(new DomainPoint.AtTheLine())
                     instanceof ItemAssessment.Owed owed
@@ -271,10 +285,8 @@ class AContainerHoldsNoMoreThanItsElementsHaveValuesTest {
     }
 
     private static final String BESIDE = """
-            module p
-            %s
-            behavior f : (s: Set<Flags>, b: %s) -> Int
-            let f (s, b) = if %s == %d then 1 else 2
+            behavior %1$s : (s: Set<Flags>, b: %2$s) -> Int
+            let %1$s (s, b) = if %3$s == %4$d then 1 else 2
             """;
 
     /**
@@ -289,49 +301,57 @@ class AContainerHoldsNoMoreThanItsElementsHaveValuesTest {
     void aCountOfTheElementsMeetingAStatementEndsWhereTheElementsValuesMeetingItDo() {
         // Beside a parameter the statement reads, whose value nothing about the element says: an
         // element meets it where it could, and fails it where it fails whatever that value is.
-        record Beside(String type, String count, int most) {}
-        for (Beside each : List.of(
-                new Beside("Bool", "Set.size(Set.filter(x -> x.n || b, s))", 4),
-                new Beside("Int", "Set.size(Set.filter(x -> x.n || b > 3, s))", 4),
-                new Beside("Bool", "Set.size(Set.filter(x -> x.n && b, s))", 2),
-                new Beside("Int", "Set.size(Set.filter(x -> x.n && b > 3, s))", 2))) {
-            assertEndsAt(BESIDE.formatted(TYPES, each.type(), each.count(), each.most()),
-                    each.most(), each.type() + " " + each.count());
-        }
-        record Held(String type, String count, int most) {}
-        for (Held each : List.of(
-                new Held("Set<Flags>", "Set.size(Set.filter(x -> x.n, s))", 2),
-                new Held("Set<Flags>", "Set.size(Set.filter(x -> Bool.not(x.n), s))", 2),
-                new Held("Set<Flags>", "Set.size(Set.filter(x -> x.c && x.n, s))", 1),
-                new Held("Set<Flags>", "Set.size(Set.filter(x -> x.c || x.n, s))", 3),
-                new Held("Set<Bool>", "Set.size(Set.filter(x -> x, s))", 1),
-                new Held("Set<Item>", "Set.size(Set.filter(x -> x.active, s))", 2),
+        List<Drawn> beside = List.of(
+                new Drawn("Bool", "Set.size(Set.filter(x -> x.n || b, s))", 4),
+                new Drawn("Int", "Set.size(Set.filter(x -> x.n || b > 3, s))", 4),
+                new Drawn("Bool", "Set.size(Set.filter(x -> x.n && b, s))", 2),
+                new Drawn("Int", "Set.size(Set.filter(x -> x.n && b > 3, s))", 2));
+        List<Drawn> alone = List.of(
+                new Drawn("Set<Flags>", "Set.size(Set.filter(x -> x.n, s))", 2),
+                new Drawn("Set<Flags>", "Set.size(Set.filter(x -> Bool.not(x.n), s))", 2),
+                new Drawn("Set<Flags>", "Set.size(Set.filter(x -> x.c && x.n, s))", 1),
+                new Drawn("Set<Flags>", "Set.size(Set.filter(x -> x.c || x.n, s))", 3),
+                new Drawn("Set<Bool>", "Set.size(Set.filter(x -> x, s))", 1),
+                new Drawn("Set<Item>", "Set.size(Set.filter(x -> x.active, s))", 2),
                 // The values the record's rules leave its field, of which there are two.
-                new Held("Set<Pick>", "Set.size(Set.filter(x -> x.n, s))", 2),
+                new Drawn("Set<Pick>", "Set.size(Set.filter(x -> x.n, s))", 2),
                 // A number among the element's values, each of which is a value the rules name. Its
                 // line is drawn at another value than the count's.
-                new Held("Set<Odd>", "Set.size(Set.filter(x -> x.value >= 3, s))", 2),
+                new Drawn("Set<Odd>", "Set.size(Set.filter(x -> x.value >= 3, s))", 2),
                 // A number its rules leave a run of so many whole numbers, every one of them read,
                 // alone and as a part of a record.
-                new Held("Set<Slot>", "Set.size(Set.filter(x -> x.value > 3, s))", 2),
-                new Held("Set<Timed>", "Set.size(Set.filter(x -> x.n, s))", 5),
+                new Drawn("Set<Slot>", "Set.size(Set.filter(x -> x.value > 3, s))", 2),
+                new Drawn("Set<Timed>", "Set.size(Set.filter(x -> x.n, s))", 5),
                 // A set inside a record, read the same way as one at a parameter.
-                new Held("Bag", "Set.size(Set.filter(x -> x.n, s.items))", 2),
+                new Drawn("Bag", "Set.size(Set.filter(x -> x.n, s.items))", 2),
                 // A list holds a value over again, and what its rules leave its size is its end.
-                new Held("Short", "List.length(List.filter(x -> x, s.value))", 2))) {
-            assertEndsAt(MODEL.formatted(TYPES, each.type(), each.count(), each.most()),
-                    each.most(), each.type() + " " + each.count());
+                new Drawn("Short", "List.length(List.filter(x -> x, s.value))", 2));
+        StringBuilder model = new StringBuilder(inOneModule(alone));
+        for (int i = 0; i < beside.size(); i++) {
+            Drawn each = beside.get(i);
+            model.append(BESIDE.formatted("beside" + i, each.type(), each.size(), each.at()));
+        }
+        // Which points the rules refuse is read with no row looked for.
+        Map<String, List<BorderAssessment>> read = readingsOf(model.toString(),
+                Adequacy.Asked.reportOnly(Adequacy.Level.OFF), "p");
+        for (int i = 0; i < alone.size(); i++) {
+            assertEndsAt(read, "f" + i, alone.get(i));
+        }
+        for (int i = 0; i < beside.size(); i++) {
+            assertEndsAt(read, "beside" + i, beside.get(i));
         }
     }
 
     /**
-     * The line on the count at {@code most} refuses what is past it and owes what is not.
+     * The line on the count {@code drawn} is drawn at refuses what is past it and owes what is not.
      *
      * <p>The line on the count and not any line at that value: a rule capping the container's size
      * draws one there too, and the element's own numbers may.
      */
-    private static void assertEndsAt(String model, int most, String said) {
-        BorderAssessment line = countLineOf(model, most, said);
+    private static void assertEndsAt(Map<String, List<BorderAssessment>> read, String behavior,
+                                     Drawn drawn) {
+        String said = drawn.type() + " " + drawn.size();
+        BorderAssessment line = countLineOf(read, behavior, drawn.at(), said);
         assertEquals(new ItemAssessment.NotOwed(NotOwedReason.NO_VALUE_CAN_STAND_THERE),
                 line.items().get(new DomainPoint.BesideTheLine(Towards.ABOVE)), said);
         assertEquals(new ItemAssessment.NotOwed(NotOwedReason.NO_VALUE_CAN_STAND_THERE),
@@ -342,17 +362,15 @@ class AContainerHoldsNoMoreThanItsElementsHaveValuesTest {
                 instanceof ItemAssessment.Owed, () -> said + " " + line.items());
     }
 
-    /** The line on the count of {@code f} at {@code value}, and not a line drawn there on
+    /** The line on the count of {@code behavior} at {@code value}, and not a line drawn there on
      *  anything else. */
-    private static BorderAssessment countLineOf(String model, int value, String said) {
-        Compilation compilation = ACompiledModel.measured(model, Adequacy.Asked.fullReport());
-        Map<String, List<BorderAssessment>> read = Adequacy.readingsOf(compilation.db(), "p");
-        assertNotNull(read, () -> said + ": the model under test compiles");
-        return read.get("f").stream()
+    private static BorderAssessment countLineOf(Map<String, List<BorderAssessment>> read,
+                                                String behavior, int value, String said) {
+        return read.get(behavior).stream()
                 .filter(each -> each.shape() == BoundaryTarget.Shape.COUNT_OF_ELEMENTS
                         && each.value().equals(Integer.toString(value)))
                 .findFirst().orElseThrow(() -> new AssertionError(said + ": no line on the count at "
-                        + value + " among " + read.get("f")));
+                        + value + " among " + read.get(behavior)));
     }
 
     /**
@@ -365,7 +383,8 @@ class AContainerHoldsNoMoreThanItsElementsHaveValuesTest {
     void anElementListedOnlyInPartLeavesThePointsBeyondItsValuesSearchedUnderTheFigure() {
         String model = MODEL.formatted(TYPES, "Set<Wide>",
                 "Set.size(Set.filter(x -> x.a, s))", WIDE_PAST_ITS_VALUES_MEETING);
-        BorderAssessment line = countLineOf(model, WIDE_PAST_ITS_VALUES_MEETING, "Set<Wide>");
+        BorderAssessment line = countLineOf(readingsOf(model, "p"), "f",
+                WIDE_PAST_ITS_VALUES_MEETING, "Set<Wide>");
 
         assertTrue(line.items().get(new DomainPoint.AtTheLine())
                 instanceof ItemAssessment.Owed owed
@@ -387,20 +406,21 @@ class AContainerHoldsNoMoreThanItsElementsHaveValuesTest {
      */
     @Test
     void aSetOfEveryValueMeetingTheStatementIsBuilt() {
-        record Case(String type, String count, int most) {}
-        for (Case each : List.of(
-                new Case("Set<Flags>", "Set.size(Set.filter(x -> x.n, s))", 2),
-                new Case("Set<Flags>", "Set.size(Set.filter(x -> x.c || x.n, s))", 3),
-                new Case("Set<Bool>", "Set.size(Set.filter(x -> x, s))", 1),
-                new Case("Set<Pick>", "Set.size(Set.filter(x -> x.n, s))", 2))) {
-            BorderAssessment line = lineOf(MODEL.formatted(TYPES, each.type(), each.count(),
-                    each.most()), "p", Integer.toString(each.most()));
+        List<Drawn> cases = List.of(
+                new Drawn("Set<Flags>", "Set.size(Set.filter(x -> x.n, s))", 2),
+                new Drawn("Set<Flags>", "Set.size(Set.filter(x -> x.c || x.n, s))", 3),
+                new Drawn("Set<Bool>", "Set.size(Set.filter(x -> x, s))", 1),
+                new Drawn("Set<Pick>", "Set.size(Set.filter(x -> x.n, s))", 2));
+        Map<String, List<BorderAssessment>> read = readingsOf(inOneModule(cases), "p");
+        for (int i = 0; i < cases.size(); i++) {
+            Drawn each = cases.get(i);
+            BorderAssessment line = lineOf(read, "f" + i, Integer.toString(each.at()));
 
             assertTrue(line.items().get(new DomainPoint.AtTheLine())
                     instanceof ItemAssessment.Owed owed
                     && owed.searches().each().stream()
                             .anyMatch(ItemAssessment.Attempt.Certified.class::isInstance),
-                    () -> each.count() + " " + line.items().get(new DomainPoint.AtTheLine()));
+                    () -> each.size() + " " + line.items().get(new DomainPoint.AtTheLine()));
         }
     }
 
@@ -417,12 +437,12 @@ class AContainerHoldsNoMoreThanItsElementsHaveValuesTest {
                 instanceof ItemAssessment.Owed, () -> String.valueOf(line.items()));
     }
 
-    /** Every row offered for {@code f}, with what stopped it where something did. */
-    private static List<FillResult.Offer> offersOf(String model) {
+    /** The rows offered for each behavior, with what stopped one where something did. */
+    private static Map<String, Adequacy.Filling> offersOf(String model) {
         Compilation compilation = ACompiledModel.measured(model, Adequacy.Asked.fullReport());
         Map<String, Adequacy.Filling> all = Adequacy.generatedOf(compilation.db(), "p");
         assertNotNull(all, "the model under test compiles");
-        return all.get("f").composed().offers();
+        return all;
     }
 
     /**
@@ -431,16 +451,17 @@ class AContainerHoldsNoMoreThanItsElementsHaveValuesTest {
      */
     @Test
     void whatMayRepeatOrHasNoEndOfValuesRefusesNothing() {
-        record Case(String type, String size) {}
-        for (Case each : List.of(
-                new Case("List<Service>", "List.length(s)"),
-                new Case("List<Code>", "List.length(s)"),
-                new Case("Set<String>", "Set.size(s)"),
-                new Case("Set<Payload>", "Set.size(s)"),
-                new Case("Set<Int>", "Set.size(s)"),
-                new Case("Map<String, Service>", "Map.size(s)"))) {
-            BorderAssessment line =
-                    lineOf(MODEL.formatted(TYPES, each.type(), each.size(), 3), "p", "3");
+        List<Drawn> cases = List.of(
+                new Drawn("List<Service>", "List.length(s)", 3),
+                new Drawn("List<Code>", "List.length(s)", 3),
+                new Drawn("Set<String>", "Set.size(s)", 3),
+                new Drawn("Set<Payload>", "Set.size(s)", 3),
+                new Drawn("Set<Int>", "Set.size(s)", 3),
+                new Drawn("Map<String, Service>", "Map.size(s)", 3));
+        Map<String, List<BorderAssessment>> read = readingsOf(inOneModule(cases), "p");
+        for (int i = 0; i < cases.size(); i++) {
+            Drawn each = cases.get(i);
+            BorderAssessment line = lineOf(read, "f" + i, "3");
 
             assertTrue(line.items().get(new DomainPoint.BesideTheLine(Towards.ABOVE))
                     instanceof ItemAssessment.Owed, each.type());
@@ -594,7 +615,13 @@ class AContainerHoldsNoMoreThanItsElementsHaveValuesTest {
     }
 
     private static Map<String, List<BorderAssessment>> readingsOf(String model, String module) {
-        Compilation compilation = ACompiledModel.measured(model, Adequacy.Asked.fullReport());
+        return readingsOf(model, Adequacy.Asked.fullReport(), module);
+    }
+
+    private static Map<String, List<BorderAssessment>> readingsOf(String model,
+                                                                  Adequacy.Asked asked,
+                                                                  String module) {
+        Compilation compilation = ACompiledModel.measured(model, asked);
         Map<String, List<BorderAssessment>> read = Adequacy.readingsOf(compilation.db(), module);
         assertNotNull(read, "the model under test compiles");
         return read;

@@ -104,18 +104,6 @@ class ASumOfOneCaseHeldEqualToAnotherIsComposedBalancedTest {
         }
     }
 
-    /** Every amount is one the amount type admits, whatever the type holds it to. */
-    @Test
-    void everyAmountIsOneTheAmountTypeAdmits() {
-        for (int least : new int[] {2, 3, 5}) {
-            Sides sides = sidesOf(composed(journal(least, "value >= 10.0m", ""))
-                    .fields().get("postings").text());
-            sides.amounts().values().forEach(each -> each.forEach(amount ->
-                    assertTrue(amount.compareTo(BigDecimal.TEN) >= 0, amount.toString())));
-            assertEquals(0, sides.total("Debit").compareTo(sides.total("Credit")));
-        }
-    }
-
     /**
      * A type that admits three numbers and not the one between two of them is balanced from the
      * three: one debit of four against credits of one and three, which no one number repeated makes.

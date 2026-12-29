@@ -29,19 +29,7 @@ class AFailedSolveCommitsNothingTest {
                 DeclarationKinds.NONE, SumCases.NONE);
     }
 
-    /** {@code ('a, Int)} read against {@code (String, Bool)}: the first position settles
-     * {@code 'a}, the second disagrees. The disagreement is the whole answer, so {@code 'a} was
-     * never settled. */
-    @Test
-    void aVariableSettledBeforeTheDisagreementIsNotKept() {
-        Substitution decided = new Substitution();
-
-        expect(decided, Type.STRING, Type.BOOL);
-
-        assertEquals(A, decided.zonk(A));
-    }
-
-    /** The same reading when it does fit keeps what it settled — the contract is about failure, and
+    /** A reading that does fit keeps what it settled — the contract is about failure, and
      * a success that settled nothing would be no contract at all. */
     @Test
     void aReadingThatFitsKeepsWhatItSettled() {
@@ -53,12 +41,13 @@ class AFailedSolveCommitsNothingTest {
     }
 
     /**
-     * What the contract says is that what was decided is as it was, which is not the same as
-     * nothing. A reading that emptied it on the way out would answer this test's first case and
-     * still take away what another had settled before this one was tried.
+     * {@code ('a, Int)} read against {@code (Bool, String)}: the first position settles
+     * {@code 'a}, the second disagrees. The disagreement is the whole answer, so {@code 'a} was
+     * never settled. What was decided is as it was, which is not the same as nothing: a reading that
+     * emptied it on the way out would take away what another had settled before this one was tried.
      */
     @Test
-    void whatWasSettledBeforeIsStillThereAfterwards() {
+    void whatWasDecidedIsAsItWas() {
         Substitution decided = new Substitution();
         decided.decide(SETTLED, Type.STRING, DeclarationKinds.NONE, SumCases.NONE);
 

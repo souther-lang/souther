@@ -117,11 +117,6 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
         this(of, at, claim, within, Optional.empty(), Optional.empty());
     }
 
-    Cutting(BorderQuantity of, Level at, ComparisonClaim claim, NumericDomain.Bounds within,
-            Optional<ExactRatio> written) {
-        this(of, at, claim, within, written, Optional.empty());
-    }
-
     /** This line as a comparison written against {@code level}. */
     Cutting writtenAgainst(Optional<ExactRatio> level) {
         return new Cutting(of, at, claim, within, level, heldIn);
@@ -274,11 +269,6 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
              *  places it: the line is drawn on the runs and not on the input. */
             boolean placedByTheRuns() {
                 return where == WhereAReadingStopped.IN_WHAT_A_RUN_WORKS_OUT;
-            }
-
-            /** What stopped the reading at each place, without the expressions. */
-            public SequencedMap<FilingCoordinate, BlockReason.RuleReadingStopped> why() {
-                return places.reasons();
             }
         }
 

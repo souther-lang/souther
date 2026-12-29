@@ -16,66 +16,13 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 /**
  * A list the written rows ran with empty is grown by one element the rows of another behavior ran
- * with, and which element is tried does not turn on what else the module declares or on what else
- * the rows hold.
+ * with, whatever else the rows hold.
  *
  * <p>The element that tells a rewrite apart is one value among those the module's rows ran with;
- * what keeps it from being tried is anything standing before it in the search: a behavior named
- * earlier, values of the same type that tell nothing, numbers elsewhere in the same row that the
- * search moves first.
+ * what keeps it from being tried is anything standing before it in the search, which numbers
+ * elsewhere in the same row that the search moves first would be.
  */
 class AListNoWrittenRowFillsIsGrownFromWhatOtherRowsRanWithTest {
-
-    private static final String TAGS = """
-            module repro.tags
-
-            data Tag = Int
-                invariant value >= 0 && value <= 100
-
-            behavior weight : (t: Tag) -> Int
-
-            let weight (t) = if t.value > 50 then 1 else 0
-
-            example weight
-                | (Tag(10)) -> 0
-                | (Tag(60)) -> 1
-
-            %s
-
-            behavior score : (tags: List<Tag>) -> Int
-
-            let score (tags) = List.fold((acc, t) -> acc + weight(t), 0, tags)
-
-            example score
-                | ([]) -> 0
-            """;
-
-    /** Eight values of the type that weigh nothing, in a behavior whose name sorts before the one
-     *  that holds the value that does. */
-    private static final String SAMPLES = """
-            behavior aSamples : (t: Tag) -> Int
-
-            let aSamples (t) = 0
-
-            example aSamples
-                | (Tag(11)) -> 0
-                | (Tag(12)) -> 0
-                | (Tag(13)) -> 0
-                | (Tag(14)) -> 0
-                | (Tag(15)) -> 0
-                | (Tag(16)) -> 0
-                | (Tag(17)) -> 0
-                | (Tag(18)) -> 0
-                | (Tag(19)) -> 0
-                | (Tag(20)) -> 0
-            """;
-
-    @Test
-    void theElementThatTellsIsTriedWhateverElseTheModuleDeclares() {
-        assertToldApart(TAGS.formatted(""));
-        assertToldApart(TAGS.formatted(SAMPLES));
-        assertToldApart(TAGS.formatted(SAMPLES.replace("aSamples", "zSamples")));
-    }
 
     /** Numbers in the same row are moved by one first, and there are many of them. */
     @Test

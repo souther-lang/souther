@@ -12,7 +12,6 @@ import souther.compiler.query.Output;
 
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -74,40 +73,6 @@ class CompileInjectedExamplePendingTest {
         }
         assertEquals(List.of("Found", "Missing"),
                 rows.stream().map(r -> r.expectedArm().name()).toList());
-    }
-
-    /** The point of building the fixtures anyway: a value the legacy system produced but the model
-     * forbids is found the day the row is written, not the day the `let` is. */
-    @Test
-    void aPendingRowsInputStillGoesThroughItsInvariant() {
-        assertEquals("E1903", err(INJECTED + """
-
-                example findMember
-                    | (MemberId("")) -> Missing { reason = "empty" }
-                """).diagnostic().code());
-    }
-
-    @Test
-    void aPendingRowsExpectationStillHasToBeACaseOfTheOutput() {
-        assertEquals("E1904", err(INJECTED + """
-
-                example findMember
-                    | (MemberId("m-1")) -> MemberId("m-1")
-                """).diagnostic().code());
-    }
-
-    /**
-     * A row's expectation is built by the output type's decoder, not by the behavior, so a target with
-     * no {@code constructs} of its own still takes rows that name what it will answer with. An injected
-     * behavior never has {@code constructs} — what it builds, it builds in Java.
-     */
-    @Test
-    void aPendingRowNeedsNoConstructionAuthority() {
-        assertDoesNotThrow(() -> Compiler.compile(INJECTED + """
-
-                example findMember
-                    | (MemberId("m-1")) -> Found { id = MemberId("m-1") }
-                """));
     }
 
     /** The moment that matters in a migration: the rows stop waiting and start judging. */

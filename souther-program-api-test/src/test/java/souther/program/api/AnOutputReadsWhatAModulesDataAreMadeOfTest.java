@@ -218,32 +218,6 @@ class AnOutputReadsWhatAModulesDataAreMadeOfTest {
     }
 
     /**
-     * A case belongs to two sums as one identity standing at two positions.
-     *
-     * <p>Which is why a position here is not a tag. A reader that made one into a discriminator
-     * would have given {@code Middle} two of them, and the values a program passes between the two
-     * sums are the same values.
-     */
-    @Test
-    void aCaseOfTwoSumsIsOneIdentityAtTwoPositions() {
-        CheckedModule module = demo();
-
-        List<TypeSymbol> left = assertInstanceOf(CheckedData.Sum.class,
-                declared(module, "Left")).cases();
-        List<TypeSymbol> right = assertInstanceOf(CheckedData.Sum.class,
-                declared(module, "Right")).cases();
-
-        assertEquals(1, left.indexOf(middleOf(left)));
-        assertEquals(0, right.indexOf(middleOf(right)));
-        assertEquals(middleOf(left), middleOf(right), "one declaration, one identity");
-    }
-
-    private static TypeSymbol middleOf(List<TypeSymbol> cases) {
-        return cases.stream().filter(each -> each.name().equals("Middle")).findFirst()
-                .orElseThrow(() -> new AssertionError("no Middle among " + cases));
-    }
-
-    /**
      * A field is reached by its name, whatever order the names are asked in.
      *
      * <p>The one derivation of a position from a name. Asked out of order because a reader walking

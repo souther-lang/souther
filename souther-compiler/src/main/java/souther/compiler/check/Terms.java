@@ -106,12 +106,6 @@ final class Terms {
     /** The declarations' clauses as this reading reads them, expanded from the world's source. */
     private final Clauses clauses;
 
-    /** The symbols this reading was made against — what a reader holding this reading folds an
-     *  expression of it against, rather than reaching for a library of its own. */
-    Symbols symbols() {
-        return symbols;
-    }
-
     /** What a value of each sum this reading was made against can be, for the readings below that
      *  ask which declarations are sums and what their cases are. */
     SumCases sums() {

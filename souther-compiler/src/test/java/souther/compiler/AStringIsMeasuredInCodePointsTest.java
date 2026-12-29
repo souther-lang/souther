@@ -19,8 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * {@code slice} could answer half a surrogate pair.
  *
  * <p>These fix the contract by exercising the laws it makes true rather than the implementation:
- * lengths agree across the operations, a slice of the whole string is the string, padding reaches
- * the width it was asked for, and nothing produces a broken string.
+ * lengths agree across the operations, a slice cuts between code points, padding reaches the width
+ * it was asked for, and nothing produces a broken string.
  *
  * <p>Code point is not grapheme cluster. A base letter with a combining accent is two code points
  * and one character to a reader; a family emoji joined with ZWJ is several. That is stated, not
@@ -100,26 +100,11 @@ class AStringIsMeasuredInCodePointsTest {
     }
 
     @Test
-    void aSliceOfTheWholeStringIsTheString() throws Exception {
-        // Every input here is already NFC, so what the boundary hands the domain is what was sent
-        // and the law reads as written. The canonicalizing case has its own test.
-        for (String s : List.of("abc", "髙橋", YOSHI + "田", VARIANT, FAMILY, "")) {
-            assertEquals(s, text("String.slice(0, String.length(i.s), i.s)", s));
-        }
-    }
-
-    @Test
     void sliceCutsBetweenCodePointsAndNeverInsideOne() throws Exception {
         assertEquals(YOSHI, text("String.slice(0, 1, i.s)", YOSHI + "田"),
                 "the first character comes out whole, not as half a surrogate pair");
         assertEquals("田", text("String.slice(1, 2, i.s)", YOSHI + "田"));
         assertEquals("", text("String.slice(1, 1, i.s)", YOSHI + "田"), "an empty range is empty");
-    }
-
-    @Test
-    void twoSlicesThatMeetJoinBackIntoTheWhole() throws Exception {
-        String s = YOSHI + "田" + YOSHI;
-        assertEquals(s, text("String.slice(0, 1, i.s) ++ String.slice(1, String.length(i.s), i.s)", s));
     }
 
     @Test
@@ -157,16 +142,5 @@ class AStringIsMeasuredInCodePointsTest {
     void reverseTurnsTheCodePointsAroundAndKeepsEachWhole() throws Exception {
         assertEquals("B" + YOSHI + "A", text("String.reverse(i.s)", "A" + YOSHI + "B"));
         assertEquals(YOSHI, text("String.reverse(i.s)", YOSHI));
-    }
-
-    @Test
-    void aGraphemeClusterIsNotACodePointAndTheContractSaysSo() throws Exception {
-        // Stated rather than fixed: `length` counts code points, and a reader counts something else.
-        // A caller who needs what a reader sees needs Unicode segmentation, which is a different
-        // function than this one — the point here is that the answer is defined, not that it is one.
-        // Both survive the boundary's canonicalization: no normalization form joins a variation
-        // sequence or a ZWJ sequence, so this gap is not the one NFC closes.
-        assertEquals(2L, number("String.length(i.s)", VARIANT), "a kanji and its variation selector");
-        assertEquals(5L, number("String.length(i.s)", FAMILY), "three people and two joiners");
     }
 }

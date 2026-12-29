@@ -34,8 +34,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * out the same here either way. It is held where it can be seen, by
  * {@code TheWalkOverWhatDeclarationsPublishReadsNoWorldTest}.
  *
- * <p>The control is the same declaration in a module that does read, which is what keeps the two
- * cases below from being met by rules that are short whatever happens.
+ * <p>Each case is the other's control: a walk short of its rules whatever happens fails the second,
+ * and one that is never short fails the first. Which of the two a declaration is in, for each way a
+ * module can fail to be read, is {@code TheTwoBoundariesTellUnavailableFromNotDeclaredAlikeTest}'s.
  */
 class WhatIsPublishedTellsADeclarationNothingDeclaresFromOneItCouldNotReadTest {
 
@@ -46,15 +47,8 @@ class WhatIsPublishedTellsADeclarationNothingDeclaresFromOneItCouldNotReadTest {
     private static final TypeSymbol.AtModule NOBODY =
             TypeSymbols.declared(new TypeKey("shop.prices", "Nobody"));
 
-    private static final String PRICES = """
-            module shop.prices exposing ( Amount )
-
-            data Amount = Int
-                invariant value >= 0
-            """;
-
     /**
-     * The same module with a value defined in terms of itself.
+     * A module with a value defined in terms of itself.
      *
      * <p>Which is a module this compiler stops at before working out what its declarations say,
      * while leaving the declarations themselves where a reader can see there are some. Every other
@@ -62,21 +56,13 @@ class WhatIsPublishedTellsADeclarationNothingDeclaresFromOneItCouldNotReadTest {
      * clause that does not type, a field naming no type, a body that does not check — because each
      * of those is answered for one declaration and this is answered for the module.
      */
-    private static final String PRICES_THAT_CANNOT_BE_READ = PRICES + """
-
-            let loop = loop
-            """;
-
-    /** The same module written into a ring with the one that imports it. */
-    private static final String PRICES_IN_A_RING = """
+    private static final String PRICES_THAT_CANNOT_BE_READ = """
             module shop.prices exposing ( Amount )
-
-            import shop.cart ( Basket )
 
             data Amount = Int
                 invariant value >= 0
 
-            data Held = { b: Basket }
+            let loop = loop
             """;
 
     /** Imports it, so its scope has the name. */
@@ -88,92 +74,35 @@ class WhatIsPublishedTellsADeclarationNothingDeclaresFromOneItCouldNotReadTest {
             data Basket = { paid: Amount }
             """;
 
-    /** The same, and the other half of the ring. */
-    private static final String CART_IN_A_RING = CART;
-
-    /**
-     * Outside the ring and importing what is in it.
-     *
-     * <p>Where the answer is read. Both modules of a ring are cut and neither has a reading, so a
-     * check that asked one of them would find nothing to measure and conclude the case is not
-     * reached — which is the reading that let it go unnoticed.
-     */
-    private static final String TILL = """
-            module shop.till exposing ( Till )
-
-            import shop.prices ( Amount )
-
-            data Till = { taken: Amount }
-            """;
-
     @Test
     void aDeclarationWhoseModuleCouldNotBeReadLeavesTheRulesOfAValueShort() {
-        Compilation c = compiled(List.of("E1022"), PRICES_THAT_CANNOT_BE_READ);
+        Compilation c = compiled();
 
         assertAll(
-                () -> assertFalse(rulesFor(c, "shop.cart", AMOUNT).everyRuleReached(),
+                () -> assertFalse(rulesFor(c, AMOUNT).everyRuleReached(),
                         "its module could not be read, so what its author wrote did not come back"),
-                () -> assertEquals(List.of(), rulesFor(c, "shop.cart", AMOUNT).reached(),
+                () -> assertEquals(List.of(), rulesFor(c, AMOUNT).reached(),
                         "and none of its rules is being held against a value"));
     }
 
     @Test
     void andOneNothingDeclaresLeavesNothingToBeShortOf() {
-        Compilation c = compiled(List.of("E1022"), PRICES_THAT_CANNOT_BE_READ);
+        Compilation c = compiled();
 
-        assertTrue(rulesFor(c, "shop.cart", NOBODY).everyRuleReached(),
+        assertTrue(rulesFor(c, NOBODY).everyRuleReached(),
                 "nothing declares it, so there is no rule of it that failed to arrive");
     }
 
-    /**
-     * And so does one whose module's imports form a ring, read from outside the ring.
-     *
-     * <p>The case every answer from resolution down is cut for, and the one where reading the
-     * question off any of them goes wrong where somebody can see it. A module in a ring has no
-     * reading of its own and neither has the module it rings with — but a third that imports it is
-     * outside the cut and reads, and what it is told about the declaration decides whether the rows
-     * it holds are held to the rule its author wrote.
-     */
-    @Test
-    void andSoDoesOneWhoseModulesImportsFormARing() {
-        Compilation c = compiled(List.of("E1501"), PRICES_IN_A_RING, CART_IN_A_RING);
-
-        assertFalse(rulesFor(c, "shop.till", AMOUNT).everyRuleReached(),
-                "the module writes the rule and the ring is why it did not arrive, so a value of it"
-                        + " is not held to every rule there is");
+    /** What the declarations publish about {@code named}, walked from the importer's reading. */
+    private static PublishedRules rulesFor(Compilation c, TypeSymbol.AtModule named) {
+        return new Clauses(RuleReadings.of(c, "shop.cart")).of(named);
     }
 
-    /** And the same declaration in a module that reads is neither, which is the control. */
-    @Test
-    void andTheSameDeclarationInAModuleThatReadsIsNeither() {
-        Compilation c = compiled(List.of(), PRICES);
-        PublishedRules read = rulesFor(c, "shop.cart", AMOUNT);
-
-        assertAll(
-                () -> assertEquals(1, read.reached().size(),
-                        () -> "the declaration writes one rule and the walk has it: " + read),
-                () -> assertTrue(read.everyRuleReached(),
-                        "and nothing was left out on the way to it"));
-    }
-
-    /** What the declarations publish about {@code named}, walked from {@code module}'s reading. */
-    private static PublishedRules rulesFor(Compilation c, String module, TypeSymbol.AtModule named) {
-        return new Clauses(RuleReadings.of(c, module)).of(named);
-    }
-
-    /** The workspace, with {@code prices} written as the module that declares {@code Amount}. */
-    private static Compilation compiled(List<String> refused, String prices) {
-        return compiled(refused, prices, CART);
-    }
-
-    /** The same, with the module that imports it written too, and a third outside whatever those
-     *  two do to each other. The workspace is refused with exactly {@code refused}. */
-    private static Compilation compiled(List<String> refused, String prices, String cart) {
+    private static Compilation compiled() {
         Map<String, String> byId = new LinkedHashMap<>();
-        byId.put("prices.sou", prices);
-        byId.put("cart.sou", cart);
-        byId.put("till.sou", TILL);
-        return ACompiledModel.refusedWith(refused,
+        byId.put("prices.sou", PRICES_THAT_CANNOT_BE_READ);
+        byId.put("cart.sou", CART);
+        return ACompiledModel.refusedWith(List.of("E1022"),
                 Compilation.ofDocuments(byId, Set.of(), ModulePath.EMPTY));
     }
 }

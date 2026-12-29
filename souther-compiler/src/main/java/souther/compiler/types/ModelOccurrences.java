@@ -100,13 +100,6 @@ public final class ModelOccurrences implements Iterable<ModelOccurrence>,
         return new ModelOccurrences(List.copyOf(both));
     }
 
-    /** Every one of {@code each}, in the order given, each copy once. */
-    public static ModelOccurrences allOf(Collection<ModelOccurrences> each) {
-        Gathering gathering = new Gathering();
-        each.forEach(gathering::add);
-        return gathering.gathered();
-    }
-
     public boolean isEmpty() {
         return inOrder().isEmpty();
     }

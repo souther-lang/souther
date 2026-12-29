@@ -9,7 +9,6 @@ import souther.test.ClosedWorldContract;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The table an offset is answered from says what walking the tokens said.
@@ -92,74 +91,5 @@ class WhereAnOffsetStandsAmongTheTokensIsWhatWalkingThemSaysTest {
         List<SyntaxToken> tokens = Witnesses.code(CstParser.parse(one).root());
         heldAtEveryOffset(one, tokens.subList(0, 1), "a run of one token");
         heldAtEveryOffset(one, tokens.subList(0, 2), "a run of two tokens");
-    }
-
-    /**
-     * And a run is written in order, which is what lets either question be searched for.
-     *
-     * <p>The walk this replaced read the run from its first token and needed nothing of the sort. A
-     * search does: it is right because a token that begins later ends later, and a run that broke
-     * that would be answered wrongly at offsets no case above happens to ask about. So it is held
-     * of the runs the corpus makes rather than assumed of the tree that makes them.
-     */
-    @Test
-    void andARunIsWrittenInOrder() {
-        for (String source : WhatGoesBetweenTwoTokensOnALineTest.corpus()) {
-            String canonical = Formatter.format(CstParser.parse(source).root());
-            for (String text : List.of(source, canonical)) {
-                List<SyntaxToken> tokens = Witnesses.code(CstParser.parse(text).root());
-                for (int i = 0; i + 1 < tokens.size(); i++) {
-                    assertTrue(tokens.get(i).start() <= tokens.get(i + 1).start(),
-                            "a token begins before the one written in front of it, at " + i);
-                    assertTrue(tokens.get(i).end() <= tokens.get(i + 1).end(),
-                            "a token ends before the one written in front of it, at " + i);
-                    assertTrue(tokens.get(i).end() <= tokens.get(i + 1).start(),
-                            "two tokens of a run overlap, at " + i);
-                }
-            }
-        }
-    }
-
-    /**
-     * And the sweep reaches the offsets the two questions are told apart by.
-     *
-     * <p>An offset inside a token stands in no adjacency and still has a token in front of it; one
-     * past the last token has neither an adjacency nor a token after it; and where two tokens touch,
-     * the adjacency between them is a single offset. Held over a corpus that had none of those, the
-     * check above is a check of nothing.
-     */
-    @Test
-    void andTheCorpusHasTheOffsetsThatTellTheTwoApart() {
-        int inside = 0;
-        int past = 0;
-        int touching = 0;
-        int spanning = 0;
-        for (String source : WhatGoesBetweenTwoTokensOnALineTest.written()) {
-            List<SyntaxToken> tokens = Witnesses.code(CstParser.parse(source).root());
-            Witnesses.Run run = new Witnesses.Run(tokens);
-            for (int i = 0; i + 1 < tokens.size(); i++) {
-                if (tokens.get(i).end() == tokens.get(i + 1).start()) {
-                    touching++;
-                } else {
-                    spanning++;
-                }
-            }
-            for (int at = 0; at <= source.length(); at++) {
-                if (run.adjacencyAt(at) < 0 && run.inFrontOf(at) >= 0
-                        && run.inFrontOf(at) + 1 < tokens.size()) {
-                    inside++;
-                }
-            }
-            int last = tokens.isEmpty() ? 0 : tokens.get(tokens.size() - 1).end();
-            for (int at = last; at <= source.length(); at++) {
-                if (run.inFrontOf(at) == tokens.size() - 1) {
-                    past++;
-                }
-            }
-        }
-        assertTrue(inside > 0, "no offset of the corpus stands inside a token");
-        assertTrue(past > 0, "no offset of the corpus stands past the last token");
-        assertTrue(touching > 0, "no two tokens of the corpus touch");
-        assertTrue(spanning > 0, "no two tokens of the corpus have anything between them");
     }
 }

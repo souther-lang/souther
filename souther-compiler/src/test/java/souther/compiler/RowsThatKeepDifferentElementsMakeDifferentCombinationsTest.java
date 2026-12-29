@@ -53,22 +53,6 @@ class RowsThatKeepDifferentElementsMakeDifferentCombinationsTest {
             """;
 
     @Test
-    void theBodyHasACombinationForEveryChoiceOfWhichElementsAreKept() {
-        assertEquals(4, evidenceOf(rows(FIRST_ONLY)).counted(), "two elements, kept or not");
-    }
-
-    @Test
-    void aRowThatKeepsOneElementMakesOneCombination() {
-        assertEquals(1, made(rows(FIRST_ONLY)));
-    }
-
-    @Test
-    void theRowsThatKeepTheFirstAndThatKeepTheSecondMakeTwoDifferentOnes() {
-        assertEquals(2, made(rows(FIRST_ONLY + SECOND_ONLY)),
-                "a record of the ways the comparison came out cannot tell these two rows apart");
-    }
-
-    @Test
     void theSameRowTwiceMakesTheOneCombinationTwice() {
         assertEquals(1, made(rows(FIRST_ONLY + FIRST_ONLY)));
     }

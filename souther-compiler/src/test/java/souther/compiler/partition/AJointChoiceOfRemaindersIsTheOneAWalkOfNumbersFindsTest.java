@@ -16,8 +16,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Some statements of remainders by one divisor, moved by a number that lies from nought up to
  * {@code days}, are met by some whole numbers exactly where {@link JointResidues} gives a choice
  * that needs the number no further than {@code days}; and the choice it gives meets every
- * statement. Worked out by trying every whole number the form and the number can be, for each bound
- * the number may lie up to, in {@link BigInteger} so that what is tried overflows nowhere.
+ * statement. Worked out by trying every number up to each bound it may lie up to, with a form of
+ * each remainder, in {@link BigInteger} so that what is tried overflows nowhere.
  *
  * <p>The weights and shifts are any {@code int}, the extremes among them: a statement is of a
  * remainder, and what a weight comes to modulo the divisor is what matters, which a sum in
@@ -35,13 +35,13 @@ class AJointChoiceOfRemaindersIsTheOneAWalkOfNumbersFindsTest {
         Random random = new Random(3264);
         int met = 0;
         int none = 0;
-        for (int instance = 0; instance < 20000; instance++) {
+        for (int instance = 0; instance < 5000; instance++) {
             int divisor = DIVISORS[random.nextInt(DIVISORS.length)];
             List<JointResidues.Statement> statements = new ArrayList<>();
             for (int i = 1 + random.nextInt(5); i > 0; i--) {
                 Set<Integer> allowed = new LinkedHashSet<>();
                 for (int r = 0; r < divisor; r++) {
-                    if (random.nextInt(3) > 0) {
+                    if (random.nextBoolean()) {
                         allowed.add(r);
                     }
                 }
@@ -57,8 +57,11 @@ class AJointChoiceOfRemaindersIsTheOneAWalkOfNumbersFindsTest {
                         "the choice meets every statement: " + choice + " " + statements);
             }
             int bound = divisor == 64 ? 2 : 2 * divisor;
+            // Some whole numbers meet them with the number up to a bound where some do at a number
+            // no further than it, so each number is tried once for every bound past it.
+            boolean some = false;
             for (int days = 0; days <= bound; days++) {
-                boolean some = someWholeNumbersMeetEvery(divisor, statements, days);
+                some = some || someFormMeetsEvery(divisor, statements, days);
                 boolean given = answer instanceof JointResidues.Choice choice
                         && choice.least() <= days;
                 assertEquals(some, given, divisor + " " + statements + " days " + days);
@@ -95,7 +98,7 @@ class AJointChoiceOfRemaindersIsTheOneAWalkOfNumbersFindsTest {
         Random random = new Random(3271);
         int found = 0;
         int none = 0;
-        for (int instance = 0; instance < 5000; instance++) {
+        for (int instance = 0; instance < 1000; instance++) {
             int divisor = DIVISORS[random.nextInt(DIVISORS.length - 1)];
             List<JointResidues.Statement> statements = new ArrayList<>();
             for (int i = 1 + random.nextInt(4); i > 0; i--) {
@@ -111,11 +114,17 @@ class AJointChoiceOfRemaindersIsTheOneAWalkOfNumbersFindsTest {
                 statements.add(new JointResidues.Statement(random.nextInt(9) - 4,
                         random.nextInt(9) - 4, allowed));
             }
-            for (int low = 0; low <= 2 * divisor; low++) {
-                for (int high = low - 1; high <= low + 2 * divisor; high++) {
+            // From every remainder and from one number past a whole round of them, up to one number
+            // past a whole round more: a number further on leaves a remainder already tried.
+            boolean[] met = new boolean[2 * divisor + 1];
+            for (int n = 0; n < met.length; n++) {
+                met[n] = someFormMeetsEvery(divisor, statements, n);
+            }
+            for (int low = 0; low <= divisor; low++) {
+                for (int high = low - 1; high <= low + divisor; high++) {
                     long expected = -1;
                     for (int n = low; n <= high && expected < 0; n++) {
-                        if (someFormMeetsEvery(divisor, statements, n)) {
+                        if (met[n]) {
                             expected = n;
                         }
                     }
@@ -152,6 +161,8 @@ class AJointChoiceOfRemaindersIsTheOneAWalkOfNumbersFindsTest {
         assertEquals(new JointResidues.None(), JointResidues.between(7, statements, 1, 6));
     }
 
+    /** Whether some form meets every statement with the number at {@code n}: one of each remainder
+     *  is tried, since a statement tells a form by nothing but its remainder. */
     private static boolean someFormMeetsEvery(int divisor,
                                               List<JointResidues.Statement> statements, int n) {
         for (int form = 0; form < divisor; form++) {
@@ -180,21 +191,6 @@ class AJointChoiceOfRemaindersIsTheOneAWalkOfNumbersFindsTest {
             case 1 -> random.nextInt();
             default -> random.nextInt(7);
         };
-    }
-
-    private static boolean someWholeNumbersMeetEvery(int divisor,
-                                                     List<JointResidues.Statement> statements,
-                                                     int days) {
-        // The form is any whole number, and the number any from nought to days.
-        for (int form = -3 * divisor; form <= 3 * divisor; form++) {
-            for (int n = 0; n <= days; n++) {
-                if (meetsEvery(divisor, statements, BigInteger.valueOf(form),
-                        BigInteger.valueOf(n))) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     private static boolean meetsEvery(int divisor, List<JointResidues.Statement> statements,

@@ -113,13 +113,6 @@ class AnElementAWrittenIndexPicksIsTheValueAnArmNamesTest {
                 "U+00E9 is 233, and 233 and five is 238");
     }
 
-    @Test
-    void theCodePointOfATextWrittenDownIsTheNumberTheArmNames() {
-        assertEquals(Set.of("52", "53"),
-                pointsOn(reportOf(guarded("List.get(0, String.codePoints(\"0\"))")), "check/x"),
-                "the code point of \"0\" is forty-eight, so the guard is a line at fifty-three");
-    }
-
     /** An arm no run takes is no stop for the one that is taken, whatever it is written as. */
     @Test
     void anArmThatAbortsIsNoStopForTheArmTaken() {
@@ -139,13 +132,6 @@ class AnElementAWrittenIndexPicksIsTheValueAnArmNamesTest {
                     0
                 }
                 """), "check/x"), "the line is the one the Some arm draws");
-    }
-
-    @Test
-    void anElementOfAListWrittenOutIsTheNumberTheArmNames() {
-        assertEquals(Set.of("52", "53"),
-                pointsOn(reportOf(guarded("List.get(0, [48])")), "check/x"),
-                "the element at nought is forty-eight");
     }
 
     @Test

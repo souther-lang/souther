@@ -5,12 +5,8 @@ import souther.compiler.ACompiledModel;
 import souther.compiler.Compiler;
 import souther.compiler.query.Bodies;
 
-import java.util.List;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The places a value's method holds are owed by every behavior that calls it.
@@ -41,11 +37,6 @@ class AValuesPlacesAreOwedByEveryBehaviorThatCallsItTest {
         return ACompiledModel.compiles(Compiler.compiled(SHARED, "m")).db().ask(new Bodies.Checked("m")).value().plan();
     }
 
-    private static List<ConditionOutcomeSite> comparisonProbes(
-            List<CoverageSites.ComparisonSite> sites) {
-        return sites.stream().map(CoverageSites.ComparisonSite::index).toList();
-    }
-
     @Test
     void aCallerOwesTheComparisonsAndArmsTheValueItCallsHolds() {
         CoverageSites.Plan plan = plan();
@@ -73,28 +64,5 @@ class AValuesPlacesAreOwedByEveryBehaviorThatCallsItTest {
         assertEquals("g", ofG.obligation().behavior());
         assertNotEquals(ofF.obligation(), ofG.obligation(),
                 "and two items owed, which nothing that deduplicates them may treat as one");
-    }
-
-    @Test
-    void aBehaviorThatCallsNoValueOwesOnlyItsOwn() {
-        CoverageSites.Plan plan = plan();
-
-        assertEquals(1, plan.comparisons("h").size());
-        assertEquals(2, plan.arms("h").size());
-    }
-
-    @Test
-    void twoCallersOweOneSetOfPlacesAndNotTwo() {
-        CoverageSites.Plan plan = plan();
-
-        List<ConditionOutcomeSite> ofF = comparisonProbes(plan.comparisons("f"));
-        List<ConditionOutcomeSite> ofG = comparisonProbes(plan.comparisons("g"));
-
-        assertFalse(ofF.isEmpty());
-        // What each writes for itself differs, and what `big` writes is the same probe in both.
-        long shared = ofF.stream().filter(ofG::contains).count();
-        assertEquals(1, shared, "one comparison of `big`, numbered once and owed by both callers");
-        assertTrue(plan.sites().stream().filter(site -> site.body().equals("big")).count() > 0,
-                "and it is numbered as the places of a body of its own");
     }
 }

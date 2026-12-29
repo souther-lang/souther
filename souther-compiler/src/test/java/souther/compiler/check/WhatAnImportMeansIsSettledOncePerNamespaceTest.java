@@ -111,41 +111,6 @@ class WhatAnImportMeansIsSettledOncePerNamespaceTest {
                 "the type is the one imported, the call is the one written here");
     }
 
-    /**
-     * A behavior reached through its module beside one an import line brought in.
-     *
-     * <p>The qualified reference names its module, so nothing about what it denotes is in doubt and
-     * no contest sees it. What the two cannot both have is the member name in the generated class,
-     * and that is said where the reference is written rather than at the module header, which is
-     * where the import recording the dependency was synthesized.
-     */
-    @Test
-    void aQualifiedReferenceIsNotAClaimOnTheBareName() {
-        assertEquals(List.of(), saidAbout(List.of(), docs(
-                "other.sou", """
-                        module app.other exposing ( In, Mid, quote )
-                        data In = { n: Int }
-                        data Mid = { n: Int }
-                        behavior quote : (i: In) -> Mid constructs Mid
-                        let quote (i) = Mid { n = i.n }
-                        """,
-                "third.sou", """
-                        module app.third exposing ( Mid, other )
-                        data Mid = { n: Int }
-                        behavior other : (i: app.other.Mid) -> Mid constructs Mid
-                        let other (i) = Mid { n = i.n }
-                        """,
-                "own.sou", """
-                        module app.own exposing ( Out, flow : Out )
-                        import app.other ( quote )
-                        data Out = { n: Int }
-                        behavior plus : (m: app.third.Mid) -> Out constructs Out
-                        let plus (m) = Out { n = m.n + 1 }
-                        behavior flow = quote >-> app.third.other >-> plus
-                        """)),
-                "a bare name and a qualified reference of different names are no contest at all");
-    }
-
     /** A data and a behavior of one spelling, from two modules: two meanings, so neither. */
     @Test
     void aDataAndABehaviorOfOneSpellingLeaveTheSpellingMeaningNeither() {

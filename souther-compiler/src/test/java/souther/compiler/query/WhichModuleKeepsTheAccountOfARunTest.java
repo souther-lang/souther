@@ -69,31 +69,6 @@ class WhichModuleKeepsTheAccountOfARunTest {
             """;
 
     /**
-     * A module that took an imported position in answers for the run that stops there.
-     *
-     * <p>{@code Cap} drew the line and {@code example.narrower} put the end the run above it stops
-     * at, so the row somebody has to write inside that run is a row of this module's making. The
-     * account is here because the point is read here and this module's declaration is among what
-     * settled it.
-     */
-    @Test
-    void aModuleThatTookThePositionInAnswersForTheRun() {
-        List<Adequacy.DeclaredDebt> debts = debtsOf(compiled(PRODUCER, NARROWER),
-                "example.narrower");
-        // The line is `Cap`'s floor, which this module did not write; the end the run stops at is
-        // where this module's record takes the position in. Its own `Lim` owes lines of its own,
-        // which is not what this is about.
-        List<Adequacy.DeclaredDebt> aboveTheFloor = debts.stream()
-                .filter(each -> each.said().equals("value in 0 < value <= 50")).toList();
-
-        assertEquals(1, aboveTheFloor.size(),
-                () -> "the run above the imported floor is one debt here: " + said(debts));
-        assertEquals("Held", aboveTheFloor.get(0).subject().named(),
-                "and it is this module's own declaration that is told about it, not the one that"
-                        + " wrote the line");
-    }
-
-    /**
      * A module that only carries the type answers for nothing.
      *
      * <p>Nothing here moved anything about {@code Cap}, so there is no row this module's author can

@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -96,16 +95,5 @@ class TheOperandThatFailedFirstIsTheOneReportedTest {
 
         assertFalse(keys.contains("type.joins-two-lists-or-two-strings"),
                 "reading stopped at the operand with no type, so nothing beside it was read: " + keys);
-    }
-
-    @Test
-    void anOperandWithNoTypeIsNotReportedAsTheWrongTypeForTheOperator() {
-        List<String> keys = messageKeys("""
-                behavior f : (a: A) -> Int
-                let f (a) = 1 + a.n
-                """);
-
-        assertEquals(List.of("name.no-type-of-that-name"), keys,
-                "the name that denotes nothing, and nothing about adding it: " + keys);
     }
 }

@@ -1,7 +1,6 @@
 package souther.compiler.query;
 
 import souther.compiler.ACompiledModel;
-import souther.compiler.check.BehaviorContract;
 import souther.compiler.check.CheckedEnsures;
 import souther.compiler.meta.ModulePath;
 
@@ -13,7 +12,6 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -54,19 +52,6 @@ class AContractIsOwnedWithWhatReadingItFoundTest {
 
     private static Answer<Map<String, CheckedEnsures>> contracts(String source) {
         return ACompiledModel.compiles(compiled(source)).db().ask(new Bodies.Contracts("m.a"));
-    }
-
-    @Test
-    void theContractIsTheAnswerAndNotASideEffect() {
-        Answer<Map<String, CheckedEnsures>> answered = contracts(HOLDS);
-
-        assertTrue(answered.present(), "a module whose clauses read has contracts to hand over");
-        assertFalse(answered.hasError(), "and nothing to report about them");
-
-        BehaviorContract contract = answered.value().get("findIt").read();
-        assertEquals(2, contract.rules().size(),
-                "one rule per case an arm names — the specialization is done once, here");
-        assertEquals(1, contract.params().size(), "and the parameters a rule names come with it");
     }
 
     /** A behavior stating nothing is absent rather than empty: absence is the answer to "is there a

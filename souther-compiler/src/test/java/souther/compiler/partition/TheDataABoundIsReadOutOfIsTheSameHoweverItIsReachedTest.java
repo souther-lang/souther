@@ -106,14 +106,8 @@ class TheDataABoundIsReadOutOfIsTheSameHoweverItIsReachedTest {
                 + " else gradeIn(config.second, a.v)");
     }
 
-    /** A table handed through a name a block binds is the table, as it is handed directly. */
-    @Test
-    void aTableHandedThroughALocalNameIsThatTable() {
-        assertOwedAtTheBound(0, Shape.FLAT, "if useFirst then gradeIn(first, a.v)"
-                + " else gradeIn({ let t = first\n        t }, a.v)");
-    }
-
-    /** And the same through the arm of a `match` or a condition inside the argument. */
+    /** A table handed through a name a block binds is the table, as it is handed directly, though a
+     *  condition inside the argument chooses the name. */
     @Test
     void aTableHandedThroughAChoiceOfLocalNamesIsThatTable() {
         assertOwedAtTheBound(0, Shape.FLAT, "if useFirst then gradeIn(first, a.v)"
@@ -162,22 +156,8 @@ class TheDataABoundIsReadOutOfIsTheSameHoweverItIsReachedTest {
     private static final String TWO_LIMITS =
             "if useFirst then atLeast(first, a.v) else atLeast(second, a.v)";
 
-    private static final String WRITTEN = "if l.lowerBound <= m then 2 else 1";
-
-    /** A bound given a name of its own is read out of what it was a field of: the same as the
-     *  bound written where it is compared. */
-    @Test
-    void aBoundNamedByALetIsReadOutOfTheDataItIsAFieldOf() {
-        String named = "{ let bound = l.lowerBound\n        if bound <= m then 2 else 1 }";
-        Set<String> placesOfNamed = placesInTheDocument(helperOver(named, TWO_LIMITS));
-        assertEquals(placesInTheDocument(helperOver(WRITTEN, TWO_LIMITS)), placesOfNamed);
-        assertEquals(2, placesOfNamed.size());
-        // The same points are owed, wherever in the source each form puts the comparison.
-        assertEquals(owedAtTheBound(reportOf(helperOver(WRITTEN, TWO_LIMITS))).size(),
-                owedAtTheBound(reportOf(helperOver(named, TWO_LIMITS))).size());
-    }
-
-    /** A bound arithmetic over a named field is read out of the same data. */
+    /** A bound given a name of its own is read out of what it was a field of, and so is a bound
+     *  that is arithmetic over the named field. */
     @Test
     void aBoundMadeOfANamedFieldIsReadOutOfTheDataItIsAFieldOf() {
         String named = "{ let bound = l.lowerBound\n        if bound + 1 <= m then 2 else 1 }";
@@ -208,16 +188,8 @@ class TheDataABoundIsReadOutOfIsTheSameHoweverItIsReachedTest {
                 .replace("-> 1", "-> 2");
     }
 
-    /** A bound the compiler folds to a number, from a string a record holds. */
-    @Test
-    void aBoundFoldedFromAStringIsReadOutOfTheDataItIsAFieldOf() {
-        String source = labelledLimits("if String.length(l.label) <= m then 2 else 1");
-        Set<String> places = placesInTheDocument(source);
-        assertEquals(2, places.size(), places.toString());
-    }
-
-    /** A bound folded to a number and then given a name is read out of what it was folded from, as
-     *  it is written where it is compared. */
+    /** A bound the compiler folds to a number, from a string a record holds, and then gives a name
+     *  is read out of what it was folded from. */
     @Test
     void aFoldedBoundGivenANameIsReadOutOfTheDataItIsAFieldOf() {
         String labelled = labelledLimits("if String.length(l.label) <= m then 2 else 1");
@@ -349,14 +321,6 @@ class TheDataABoundIsReadOutOfIsTheSameHoweverItIsReachedTest {
         assertTrue(owedAtTheBound(report).stream()
                 .anyMatch(each -> each.contains("ON point")), report);
         assertTrue(report.contains("where useFirst is false"), report);
-    }
-
-    /** And a bound written wrong in the one rows never choose is shown by no row. */
-    @Test
-    void aBoundWrittenWrongInTheLimitNoRowChoosesIsOwed() {
-        String report = reportOf(limits("1000", "if useFirst then first else second"));
-        assertTrue(isOwedAt(report, "ON point", "= 1000"), report);
-        assertTrue(isOwedAt(report, "OFF point", "= 999"), report);
     }
 
     /** Whether a point of the given kind is owed a row, and says it is read as {@code reading}:

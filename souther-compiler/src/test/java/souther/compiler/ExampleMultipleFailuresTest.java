@@ -1,7 +1,6 @@
 package souther.compiler;
 
 import souther.compiler.cst.SourceLayout;
-import souther.compiler.diag.Primary;
 
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
@@ -49,22 +48,6 @@ class ExampleMultipleFailuresTest {
               | "1件目" : (従業員ID("")) -> 名札 { id = 従業員ID("x") }
               | "2件目" : (従業員ID("")) -> 名札 { id = 従業員ID("y") }
             """;
-
-    @Test
-    void eachFailingRowIsItsOwnDiagnostic() {
-        CompileException e = assertThrows(CompileException.class,
-                () -> Compiler.compile(TWO_BAD_FIXTURES));
-
-        List<Diagnostic> ds = e.diagnostics();
-        assertEquals(2, ds.size(), "one diagnostic per failing row");
-        assertNotEquals(
-                WhereItSits.in(TWO_BAD_FIXTURES,
-                        ((Primary.InSource) ds.get(0).primary()).place().region()).start().line(),
-                WhereItSits.in(TWO_BAD_FIXTURES,
-                        ((Primary.InSource) ds.get(1).primary()).place().region()).start().line(),
-                "each points at its own row");
-        assertEquals(ds.get(0), e.diagnostic(), "the first is still the one a single-diagnostic caller reads");
-    }
 
     @Test
     void everyRowKeepsItsOwnReason() {

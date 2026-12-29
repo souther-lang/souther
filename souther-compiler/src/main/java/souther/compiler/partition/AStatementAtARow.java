@@ -2849,28 +2849,4 @@ final class AStatementAtARow {
         }
         return known;
     }
-
-    /** Every relation over the input's own numbers this reads, for the quantities a reader of it
-     *  has to read a row at; a relation no quantity reads a row at has none to read. */
-    List<LinearQuantity> over() {
-        List<LinearQuantity> out = new ArrayList<>();
-        for (OneRelation each : relations.values()) {
-            if (each instanceof OneRelation.OnAQuantity read) {
-                out.add(read.over());
-            }
-            if (each instanceof OneRelation.OnAProduct product) {
-                out.add(product.factors());
-            }
-            if (each instanceof OneRelation.OnARemainderByAnInput remainder) {
-                out.add(remainder.numbers());
-            }
-            if (each instanceof OneRelation.OnARemainderOfAForm remainder) {
-                out.add(remainder.numbers());
-                if (remainder.addedNumbers() != null) {
-                    out.add(remainder.addedNumbers());
-                }
-            }
-        }
-        return List.copyOf(out);
-    }
 }

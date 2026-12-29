@@ -1,7 +1,6 @@
 package souther.compiler.query;
 
 import souther.compiler.ACompiledModel;
-import souther.compiler.diag.msg.NameMessage;
 import souther.compiler.meta.ModulePath;
 
 import org.junit.jupiter.api.Test;
@@ -101,21 +100,5 @@ class NothingExpandsAModuleThatWasNotHandedOverTest {
             assertTrue(db.ask(asked.getValue().apply("m.a")).present(),
                     asked.getKey() + " went absent on a module with nothing wrong with it");
         }
-    }
-
-    /**
-     * And the refusal is still one report, said by the one question that owns it. The others are
-     * absent for its reason rather than for one of their own.
-     */
-    @Test
-    void theRefusalIsTheOneTheOwnerSaid() {
-        Db db = dbOfTheCycle();
-        EXPANDING.values().forEach(key -> db.ask(key.apply("m.a")));
-
-        List<Report> reports = db.ask(new Shapes.Expandable("m.a")).reports();
-        assertFalse(reports.isEmpty(), "the question that owns the rule says what is wrong");
-        assertTrue(reports.stream().anyMatch(r -> r.diagnostic() != null
-                        && r.diagnostic().said() instanceof NameMessage.AValueReachesItself),
-                "and says it as a value cycle: " + reports);
     }
 }

@@ -884,11 +884,6 @@ public sealed interface BorderQuantity
             return against;
         }
 
-        /** The orders each number added to the count is read and written on. */
-        Map<NumericTerm, TermOrders> on() {
-            return on;
-        }
-
         /** Every number of a row the quantity is read from: what the statement reads, and what is
          *  added to the count. */
         List<NumericTerm> allNumbers() {
@@ -905,21 +900,6 @@ public sealed interface BorderQuantity
          *  none. */
         private OverAForm addedForm() {
             return against.coefs().isEmpty() ? null : new OverAForm(behavior, against, on);
-        }
-
-        /** What is counted, for a reader asking that and not which quantity a border is on. */
-        CountedElements counted() {
-            return counted;
-        }
-
-        /** The container the elements are counted in. */
-        public TermPath container() {
-            return container;
-        }
-
-        /** What an element is counted for meeting. */
-        public Proposition meeting() {
-            return meeting;
         }
 
         @Override

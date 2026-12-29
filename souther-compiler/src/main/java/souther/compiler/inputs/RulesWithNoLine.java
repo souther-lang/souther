@@ -60,21 +60,6 @@ public record RulesWithNoLine(List<RuleWithoutALine> reported,
         costly = List.copyOf(costly);
     }
 
-    /** The same, with no rule's cases told of beside a line that was read at a cost. */
-    public RulesWithNoLine(List<RuleWithoutALine> reported,
-                           List<StandingQuestion.Unclassified> unclassified,
-                           List<WhatIsShownOfAStop> stopping,
-                           List<CasesAtARule<CaseExpansion.CameTo>> expanded) {
-        this(reported, unclassified, stopping, expanded, List.of());
-    }
-
-    /** The same, with no rule's cases told of. */
-    public RulesWithNoLine(List<RuleWithoutALine> reported,
-                           List<StandingQuestion.Unclassified> unclassified,
-                           List<WhatIsShownOfAStop> stopping) {
-        this(reported, unclassified, stopping, List.of(), List.of());
-    }
-
     /**
      * The rules among them that this compiler read from end to end, which is the model stating
      * something at the place they were filed.

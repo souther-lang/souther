@@ -1614,11 +1614,6 @@ public sealed interface Core {
         public Type.FnOf type() {
             return new Type.FnOf(paramTypes, body.type());
         }
-
-        /** How the parameters were written, in order. */
-        public List<String> paramNames() {
-            return params.stream().map(Binder::name).toList();
-        }
     }
 
     record ListLit(List<Core> elements, Type type, SourcePos pos) implements Core {}
@@ -1900,11 +1895,6 @@ public sealed interface Core {
         /** The name the arm introduces, or null where it introduces none. */
         public Binder binder() {
             return binding.binder();
-        }
-
-        /** How the binding was written, or null where the arm binds nothing. */
-        public String bindingName() {
-            return binder() == null ? null : binder().name();
         }
 
         /** The cases this arm answers for. */

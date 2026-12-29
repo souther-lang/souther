@@ -295,12 +295,6 @@ public record OrderedAffineBoundary(LinearQuantity of, Seam seam, Towards satisf
         return ExactRatio.sum(terms);
     }
 
-    /** The left of the {@code left = right} a report names this line by, which is the quantity's
-     *  own word for itself. */
-    public String left() {
-        return of.left();
-    }
-
     /**
      * How an input of a quantity's positions is written, each value on the order its position is
      * read on.

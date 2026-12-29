@@ -345,16 +345,6 @@ public record Border(BoundaryTarget cut, LineOrigin origin, Map<DomainPoint, Poi
         return owes(theOne(role));
     }
 
-    /** How that point relates a row's value to what it is against, or null where none is owed. */
-    public String operator(PointRole role) {
-        return operator(theOne(role));
-    }
-
-    /** What it is against, or null where none is owed. */
-    public String against(PointRole role) {
-        return against(theOne(role));
-    }
-
     /** How a row there describes itself, or null where none is owed. */
     public String label(PointRole role) {
         return label(theOne(role));
@@ -738,10 +728,6 @@ public record Border(BoundaryTarget cut, LineOrigin origin, Map<DomainPoint, Poi
     }
 
     /** The same, of what this reading holds at {@code point} of its own. */
-    public List<OwedPoint> holdsOpen(DomainPoint point) {
-        return holdsOpen(point, placement());
-    }
-
     private List<OwedPoint> holdsOpen(DomainPoint point, AuthoredPlacement placement) {
         if (!(placement instanceof AuthoredPlacement.NotShown)) {
             return List.of();

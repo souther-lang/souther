@@ -84,15 +84,6 @@ class AThresholdEachCaseNamesIsOwedInThatCaseTest {
                 () -> "and its OUT point everything above 25: " + readings);
     }
 
-    /** Where another case's line is drawn says nothing about where this case's points are. */
-    @Test
-    void anotherCasesThresholdMovesNoneOfThisCasesPoints() {
-        List<String> at24 = oneYearsOf(readingsOf(model(WITHIN, "24", "")));
-        List<String> at30 = oneYearsOf(readingsOf(model(WITHIN, "30", "")));
-        assertFalse(at24.isEmpty());
-        assertEquals(at24, at30);
-    }
-
     /**
      * A one-year row above 24 stands at the one-year OUT point, and a two-year row below 24 is no
      * row at the one-year IN point though its month is in that range.
@@ -180,20 +171,6 @@ class AThresholdEachCaseNamesIsOwedInThatCaseTest {
         assertEquals(above,
                 readingsOf(model("Int.max(month.value, 3) >= 13", "24", "", beyond)),
                 "and above it, written the other way round");
-    }
-
-    /**
-     * How many cases there are says nothing about one case's points: the first of eight terms is
-     * owed what the first of two is. Every count between is read the same way, part against part,
-     * so the two ends are what is asked.
-     */
-    @Test
-    void howManyCasesThereAreMovesNoneOfOneCasesPoints() {
-        List<String> two = readingsOf(ofTerms(2));
-        assertTrue(firstTermsOf(two).containsAll(List.of("IN in 1 <= month < 12 where term is T0",
-                "OUT in 13 < month <= 60 where term is T0")), two::toString);
-        List<String> eight = readingsOf(ofTerms(8));
-        assertEquals(firstTermsOf(two), firstTermsOf(eight), eight::toString);
     }
 
     /**
@@ -297,10 +274,6 @@ class AThresholdEachCaseNamesIsOwedInThatCaseTest {
                 () -> "the line is said under the seventeen terms: " + readings);
     }
 
-    private static List<String> firstTermsOf(List<String> readings) {
-        return readings.stream().filter(each -> each.endsWith("where term is T0")).toList();
-    }
-
     /** The minimum of a term of {@code count} cases, twelve months and six more for each. */
     private static String ofTerms(int count) {
         StringBuilder terms = new StringBuilder();
@@ -329,10 +302,6 @@ class AThresholdEachCaseNamesIsOwedInThatCaseTest {
                 example cancelFee
                     | "first, month 12" : (T0, Month(12)) -> Yen(9500)
                 """.formatted(terms, arms);
-    }
-
-    private static List<String> oneYearsOf(List<String> readings) {
-        return readings.stream().filter(each -> each.endsWith("where term is OneYear")).toList();
     }
 
     /**

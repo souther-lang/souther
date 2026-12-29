@@ -71,20 +71,11 @@ class WhatABodyIsCheckedAgainstIsWhatItReachesTest {
             let caller (n) = called(n)
             """;
 
-    @Test
-    void aBodyReachesTheBehaviorsItNamesAndNoOthers() {
-        Compilation c = compiled(CALLING);
-
-        assertEquals(Set.of(of("called")), reachedBy(c, "caller"),
-                "`caller` calls `called`; the module declaring three more is not `caller`'s business");
-        assertEquals(Set.of(), reachedBy(c, "called"),
-                "and `called` calls nothing");
-    }
-
     /**
-     * A behavior that states nothing is reached and contributes no contract. Absence is the answer
-     * to "is there anything to assume", so the frontier and the table it is read into are not the
-     * same size and neither stands in for the other.
+     * A body reaches the behaviors it names and no others, and one that states nothing is reached
+     * and contributes no contract. Absence is the answer to "is there anything to assume", so the
+     * frontier and the table it is read into are not the same size and neither stands in for the
+     * other.
      */
     @Test
     void aBehaviorThatStatesNothingIsReachedAndStatesNothing() {
@@ -130,6 +121,9 @@ class WhatABodyIsCheckedAgainstIsWhatItReachesTest {
      * E1818 refuses, but by being handed to one as a value. The name is the caller's own parameter
      * wherever it is written, so this is reached whether the helper is spliced or not; it is here
      * because a frontier that only looked at applications would miss it.
+     *
+     * <p>That parameter is the one {@code depends on} gave the body, so what the name stands for is
+     * on the declaration, and a frontier read off the body alone has no way to know.
      */
     @Test
     void anInjectedBehaviorHandedToAHelperIsReachedByTheBodyTheHelperIsExpandedInto() {
@@ -146,27 +140,5 @@ class WhatABodyIsCheckedAgainstIsWhatItReachesTest {
 
         assertEquals(Set.of(of("findIt")), reachedBy(c, "use"),
                 "`findIt` is applied inside what `applied` becomes here");
-    }
-
-    /**
-     * An injected behavior is reached through the parameter {@code depends on} gave the body, so the
-     * name at the call denotes that parameter. What it stands for is on the declaration, and a
-     * frontier read off the body alone has no way to know.
-     */
-    @Test
-    void aBehaviorReachedByBeingInjectedIsReached() {
-        Compilation c = compiled(PREAMBLE + """
-                behavior findIt : (n: Amount) -> Amount
-                    ensures value.value >= n.value
-
-                behavior use : (n: Amount) -> Amount
-                    depends on findIt
-                let use (n, findIt) = findIt(n)
-                """);
-
-        assertEquals(Set.of(of("findIt")), reachedBy(c, "use"),
-                "`findIt` arrives injected and is called all the same");
-        assertEquals(Set.of(of("findIt")), statedTo(c, "use"),
-                "and what it states is what `use` was checked against");
     }
 }

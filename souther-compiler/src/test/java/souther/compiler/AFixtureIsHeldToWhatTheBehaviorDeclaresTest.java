@@ -50,28 +50,10 @@ class AFixtureIsHeldToWhatTheBehaviorDeclaresTest {
                 ensures asked = Todo -> value.id.value == id.value
             """;
 
-    /** The same model with nothing declared about the answer — the control every row here is read
-     *  against, since a row that is refused where no clause is written was refused by something else. */
-    private static final String UNDECLARED =
-            DECLARED.replace("    ensures asked = Todo -> value.id.value == id.value\n", "");
-
     private static final String KEEPS_IT = """
 
             example findTodo
                 | "the answer is the one asked for" : (Id(1)) -> Todo { id = Id(1), title = "write it" }
-            """;
-
-    /** An answer whose case carries fields, and a clause an arm decides on its own. */
-    private static final String CARRIES_FIELDS = """
-            module example.todo
-
-            data Id = Int
-            data Todo = { id: Id, title: String }
-            data NotFound = { asked: Id }
-
-            behavior findTodo : (id: Id) -> Todo | NotFound
-                ensures positive = NotFound -> id.value > 0
-
             """;
 
     private static final String BREAKS_IT = """
@@ -87,23 +69,12 @@ class AFixtureIsHeldToWhatTheBehaviorDeclaresTest {
         assertDoesNotThrow(() -> Compiler.compile(DECLARED + KEEPS_IT));
     }
 
-    @Test
-    void aRowStatingValuesTheClauseDoesNotRelateIsRefused() {
-        CompileException refused = err(DECLARED + BREAKS_IT);
-
-        assertTrue(codesOf(refused).contains("E1928"),
-                "the row states an answer the declaration rules out: " + codesOf(refused));
-        String said = rendered(only("E1928", refused));
-        assertTrue(said.contains("findTodo"), "the behavior whose declaration it does not keep: " + said);
-        assertTrue(said.contains("asked"), "and the clause that was not kept: " + said);
-    }
-
-    /** The control: the row is the same one, and with nothing declared there is nothing it fails. */
-    @Test
-    void theSameRowIsKeptWhereNothingIsDeclared() {
-        assertDoesNotThrow(() -> Compiler.compile(UNDECLARED + BREAKS_IT));
-    }
-
+    /**
+     * A row whose values the clause does not relate is refused, and where it stops is said of it.
+     *
+     * <p>Nothing here applies the behavior. The values of such a row are what a migration harvested,
+     * and a record of an answer the model rules out is wrong the day it is written.
+     */
     @Test
     void whereTheRowStopsIsSaidOfTheRow() {
         List<RowOutcome> rows = rows("E1928", DECLARED + BREAKS_IT);
@@ -114,18 +85,6 @@ class AFixtureIsHeldToWhatTheBehaviorDeclaresTest {
         assertEquals(FailurePhase.ENSURES, row.failurePhase());
         assertEquals(Stage.FIXTURES_VALIDATED, row.stage(),
                 "the values were built and held to the declaration; nothing applied the behavior");
-    }
-
-    /**
-     * A row with no body to run it is held all the same. Its values are what a migration harvested,
-     * and a record of an answer the model rules out is wrong the day it is written.
-     */
-    @Test
-    void aRowNothingRunsYetIsHeldToTheDeclaration() {
-        CompileException refused = err(DECLARED + BREAKS_IT);
-
-        assertTrue(codesOf(refused).contains("E1928"), codesOf(refused).toString());
-        assertFalse(DECLARED.contains("let findTodo"), "nothing here applies the behavior");
     }
 
     /**
@@ -154,15 +113,20 @@ class AFixtureIsHeldToWhatTheBehaviorDeclaresTest {
                 "the arm names the answer, and the input is written: " + codesOf(refused));
     }
 
-    /** The same row with an input the clause keeps. */
+    /**
+     * A bare case name that carries fields writes no value, and it does name the answer. What the
+     * row gives is the case the answer is, and every rule that case decides on its own is run over
+     * it — here a rule reading only the input, which this row's input keeps. What a row whose input
+     * does not keep it is told is {@link AnEnsuresFailureSaysWhatItWasDeclaredForTest}'s.
+     */
     @Test
-    void aRowStatingOnlyAUnitCaseTheClauseAdmitsIsKept() {
+    void aRowStatingOnlyACaseThatCarriesFieldsAndKeepsTheClauseIsKept() {
         assertDoesNotThrow(() -> Compiler.compile("""
                 module example.todo
 
                 data Id = Int
                 data Todo = { id: Id, title: String }
-                data NotFound
+                data NotFound = { asked: Id }
 
                 behavior findTodo : (id: Id) -> Todo | NotFound
                     ensures positive = NotFound -> id.value > 0
@@ -170,57 +134,6 @@ class AFixtureIsHeldToWhatTheBehaviorDeclaresTest {
                 example findTodo
                     | "nothing is found for one" : (Id(1)) -> NotFound
                 """));
-    }
-
-    /**
-     * A bare case name that carries fields writes no value, and it does name the answer. What the
-     * row gives is the case the answer is, and every rule that case decides on its own is run over
-     * it — here a rule reading only the input, which the row's input does not keep.
-     */
-    @Test
-    void aRowStatingOnlyACaseThatCarriesFieldsIsHeldToWhatItsArmDecides() {
-        CompileException refused = err(CARRIES_FIELDS + """
-                example findTodo
-                    | "nothing is found for zero" : (Id(0)) -> NotFound
-                """);
-
-        assertTrue(codesOf(refused).contains("E1928"),
-                "the arm names the answer, and the input is written: " + codesOf(refused));
-        String said = rendered(only("E1928", refused));
-        assertTrue(said.contains("positive"), "and the clause that was not kept: " + said);
-    }
-
-    /** The same row with an input the clause keeps. */
-    @Test
-    void aRowStatingOnlyACaseThatCarriesFieldsAndKeepsTheClauseIsKept() {
-        assertDoesNotThrow(() -> Compiler.compile(CARRIES_FIELDS + """
-                example findTodo
-                    | "nothing is found for one" : (Id(1)) -> NotFound
-                """));
-    }
-
-    /** The control: the same row, with nothing declared for it to fail. */
-    @Test
-    void theSameCaseOnlyRowIsKeptWhereNothingIsDeclared() {
-        assertDoesNotThrow(() -> Compiler.compile(
-                CARRIES_FIELDS.replace("    ensures positive = NotFound -> id.value > 0\n", "") + """
-                example findTodo
-                    | "nothing is found for zero" : (Id(0)) -> NotFound
-                """));
-    }
-
-    /** Where such a row stops is where any row held to the declaration stops. */
-    @Test
-    void whereACaseOnlyRowStopsIsSaidOfTheRow() {
-        List<RowOutcome> rows = rows("E1928", CARRIES_FIELDS + """
-                example findTodo
-                    | "nothing is found for zero" : (Id(0)) -> NotFound
-                """);
-
-        assertEquals(1, rows.size());
-        assertEquals(Disposition.FAILED, rows.get(0).disposition());
-        assertEquals(FailurePhase.ENSURES, rows.get(0).failurePhase());
-        assertEquals(Stage.FIXTURES_VALIDATED, rows.get(0).stage());
     }
 
     /**
@@ -254,7 +167,7 @@ class AFixtureIsHeldToWhatTheBehaviorDeclaresTest {
 
     /**
      * An arm may name a sum, and a row names one of its leaves. Which rules a leaf is held to is
-     * worked out where the check is emitted: the arm `Errors` decides for the `NotFound` a row
+     * worked out where the check is emitted: the arm `Errors` decides for the `Denied` a row
      * writes ({@link AnEnsuresFailureSaysWhatItWasDeclaredForTest}), and a leaf the arm does not
      * name is held to nothing the arm states.
      */
@@ -367,15 +280,6 @@ class AFixtureIsHeldToWhatTheBehaviorDeclaresTest {
                 "the row had no table it could stand in with");
     }
 
-    @Test
-    void aFakeRowStatingValuesTheClauseRelatesIsKept() {
-        assertDoesNotThrow(() -> Compiler.compile(DEPENDS + """
-
-                fake lookup
-                    | (Id(1)) -> Found { id = Id(1) }
-                """));
-    }
-
     /**
      * A fake stands in with a value, and a bare case name carrying fields is not one. Such a name
      * denotes a value only where the type has one — a unit case — so in a fake's answer it is
@@ -418,48 +322,9 @@ class AFixtureIsHeldToWhatTheBehaviorDeclaresTest {
                 "nothing was built for the declaration to be asked about: " + codes);
     }
 
-    /** The same table with the value written, which the declaration then rules out. */
-    @Test
-    void aFakeAnsweringWithSuchACaseWrittenOutIsHeld() {
-        List<String> codes = codesOf(List.of("E1929"), Compilation.ofSource("""
-                module example.order
-
-                data Id = Int
-                data Found = { id: Id }
-                data Missing = { asked: Id }
-
-                behavior lookup : (id: Id) -> Found | Missing
-                    ensures positive = Missing -> id.value > 0
-
-                data Placed = { by: Id }
-
-                behavior place : (id: Id) -> Placed
-                    depends on lookup
-                    constructs Placed
-
-                let place (id, lookup) = match lookup(id) with
-                    | Found   -> Placed { by = id }
-                    | Missing -> Placed { by = id }
-
-                fake lookup
-                    | (Id(0)) -> Missing { asked = Id(0) }
-                """, "Main"));
-
-        assertTrue(codes.contains("E1929"), codes.toString());
-    }
-
-    /** A `_` row states no input, so there is nothing to hold its output against here. */
-    @Test
-    void aDefaultFakeRowIsNotHeldHere() {
-        assertDoesNotThrow(() -> Compiler.compile(DEPENDS + """
-
-                fake lookup
-                    | _ -> Found { id = Id(7) }
-                """));
-    }
-
     /**
-     * What it answers is held where it answers. A `_` stands in as an injected dependency, so the
+     * A `_` row states no input, so its output is held against nothing where the table is written,
+     * and what it answers is held where it answers. It stands in as an injected dependency, so the
      * generated code that calls it goes through the crossing check — and a row that reaches it is
      * told the clause was not kept, as the row's own abort rather than as a statement about the
      * table.

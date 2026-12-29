@@ -326,11 +326,6 @@ sealed interface BoundOperationFact permits BoundOperationFact.OneAboutAnOperati
                                    Accumulation how)
             implements OneAboutAnOperation {
 
-        /** The type the walk carries, which is what the container holds. */
-        public Type element() {
-            return Type.elementOfAContainer(container.stands());
-        }
-
         /**
          * This walk put as a way of taking a number of the one value it is given, or null where it
          * is a walk this has no such reading of.

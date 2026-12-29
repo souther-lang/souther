@@ -184,9 +184,9 @@ class EveryLengthTheReportDoesNotLeaveOpenIsOneSomeRowGetsPastTest {
     }
 
     static void holds(Shape shape) {
-        Compilation compilation = Compilation.ofSource(shape.source(), "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
-        ACompiledModel.compiles(compilation);
+        // The classes and what is left open are said of the rules, so no row is looked for.
+        Compilation compilation = ACompiledModel.measured(shape.source(),
+                Adequacy.Asked.reportOnly(Adequacy.Level.OFF));
         PartitionEvidence evidence = compilation.db()
                 .ask(new Adequacy.Coverage(compilation.modules().get(0))).value().get("f");
         Set<String> classed = new TreeSet<>();
@@ -235,11 +235,12 @@ class EveryLengthTheReportDoesNotLeaveOpenIsOneSomeRowGetsPastTest {
         }
     }
 
-    /** Every tenth shape, which is quick enough to ask on every change. */
+    /** Every eleventh shape, which is quick enough to ask on every change. Eleven shares no factor
+     *  with how many values any one thing varies over, so each value of each is among them. */
     @Test
     void aSampleOfTheShapesClassesOnlyLengthsSomeRowGetsPast() {
         List<Shape> all = shapes();
-        for (int at = 0; at < all.size(); at += 10) {
+        for (int at = 0; at < all.size(); at += 11) {
             holds(all.get(at));
         }
     }

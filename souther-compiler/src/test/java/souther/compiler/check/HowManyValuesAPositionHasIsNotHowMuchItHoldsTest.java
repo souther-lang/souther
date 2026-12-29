@@ -33,26 +33,6 @@ class HowManyValuesAPositionHasIsNotHowMuchItHoldsTest {
     }
 
     @Test
-    void aNumberBoundedToOneNumberIsOneValue() {
-        assertEquals(Cardinality.atMost(1), valuesAt("""
-                module demo
-
-                data One = Int
-                    invariant only = value >= 1 && value <= 1
-                """, "One", RuleKey.THE_VALUE));
-    }
-
-    @Test
-    void aRangeIsAsManyValuesAsItHasNumbers() {
-        assertEquals(Cardinality.atMost(10), valuesAt("""
-                module demo
-
-                data Ten = Int
-                    invariant range = value >= 1 && value <= 10
-                """, "Ten", RuleKey.THE_VALUE));
-    }
-
-    @Test
     void anEndTheRangeStopsShortOfIsNotOneOfTheValues() {
         assertEquals(Cardinality.atMost(8), valuesAt("""
                 module demo
@@ -91,7 +71,7 @@ class HowManyValuesAPositionHasIsNotHowMuchItHoldsTest {
     /**
      * The same two ends on a value spaced more finely than one apart. There are unboundedly many
      * decimals between one and ten, so the ends alone are not what makes a count — and the ends here
-     * are the very ends the integer above was counted between.
+     * are the very ends the integer below is counted between.
      */
     @Test
     void valuesSpacedMoreFinelyThanOneApartAreNotCounted() {

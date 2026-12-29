@@ -135,17 +135,18 @@ class AnAcceptedSourceBuildsOnlyBoundedDepthTest {
         return sb.append("    x").append(" + 1".repeat(50)).append("\n}\n").toString();
     }
 
-    /** A block of statements over a chain of values: two producers in one definition. */
+    /** A block of statements over a chain of values: two producers in one definition,
+     *  which come to the bound together. Most of it is steps, a value being the dearer to compile. */
     private static String blockOverAChain() {
         StringBuilder sb = new StringBuilder("module m exposing (f)\n\nlet v0 = 1\n");
-        for (int i = 1; i <= 188; i++) {
+        for (int i = 1; i <= 60; i++) {
             sb.append("let v").append(i).append(" = v").append(i - 1).append(" + 1\n");
         }
         sb.append("\nbehavior f : (x: Int) -> Int\nlet f (x) = {\n    let a0 = x\n");
-        for (int i = 1; i < 128; i++) {
+        for (int i = 1; i < 256; i++) {
             sb.append("    let a").append(i).append(" = a").append(i - 1).append("\n");
         }
-        return sb.append("    a127 + v188\n}\n").toString();
+        return sb.append("    a255 + v60\n}\n").toString();
     }
 
     /**
@@ -336,7 +337,7 @@ class AnAcceptedSourceBuildsOnlyBoundedDepthTest {
         // Compiled as far as the trees asked about and no further: that each source is accepted
         // whole is what the tests above hold, and what is counted here is built before the backend.
         for (Case one : cases) {
-            Compilation compilation = ACompiledModel.compiles(Compilation.ofSource(one.source(), "m"));
+            Compilation compilation = ACompiledModel.checks(Compilation.ofSource(one.source(), "m"));
             for (String module : compilation.modules()) {
                 for (String behavior : compilation.declaredBehaviors(module)) {
                     say(tooDeep, one.what(), behavior, "the Hir it expanded",

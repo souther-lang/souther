@@ -106,11 +106,6 @@ public final class RuleAccounting {
         return cited;
     }
 
-    /** What it raises. */
-    public Required required() {
-        return required;
-    }
-
     /** What answered each question, keyed by the question. */
     public Map<Owed, Outcome> answers() {
         return answers;

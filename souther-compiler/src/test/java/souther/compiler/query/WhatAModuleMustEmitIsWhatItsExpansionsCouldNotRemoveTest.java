@@ -46,28 +46,7 @@ class WhatAModuleMustEmitIsWhatItsExpansionsCouldNotRemoveTest {
     }
 
     /**
-     * A fold behind a helper that does not recurse. The helper is expanded into the behavior that
-     * reaches it, so the fold is left standing in the behavior's own tree and the requirement comes
-     * from there — the helper is not a root and does not need to be one.
-     */
-    @Test
-    void aFoldBehindAHelperAnEmittedRootReachesIsRequired() {
-        Db db = dbOf("inlet", """
-                module inlet
-
-                data Flag = { on: Bool }
-
-                let total (xs: List<Int>) : Bool = List.all(x -> x >= 0, xs)
-
-                behavior mark : (xs: List<Int>) -> Flag constructs Flag
-                let mark (xs) = Flag { on = total(xs) }
-                """);
-
-        assertEquals(Set.of("List.foldFrom"), required(db, "inlet"));
-    }
-
-    /**
-     * And the same fold behind a helper nothing reaches asks for nothing. Nothing expands it into a
+     * A fold behind a helper nothing reaches asks for nothing. Nothing expands it into a
      * tree that runs, so no expansion leaves the fold standing anywhere, and a method for it would
      * be one nothing invokes.
      *
@@ -187,25 +166,14 @@ class WhatAModuleMustEmitIsWhatItsExpansionsCouldNotRemoveTest {
         assertEquals(Set.of("depth"), required(db, "owned"));
     }
 
-    /** A module that folds nowhere needs nothing. */
-    @Test
-    void aModuleThatFoldsNowhereRequiresNothing() {
-        Db db = dbOf("plain", """
-                module plain
-
-                data Count = Int
-
-                behavior countIt : (n: Int) -> Count
-                let countIt (n) = Count { value = n }
-                """);
-
-        assertEquals(Set.of(), required(db, "plain"));
-    }
-
     /**
      * Nothing is emitted before the module is lowered. What it emits follows from expanding its
      * trees, so a stage that has not expanded them has nothing to say about it — and the prediction
      * that used to be written here answered before any of them had run.
+     *
+     * <p>The fold is behind a helper that does not recurse. The helper is expanded into the behavior
+     * that reaches it, so the fold is left standing in the behavior's own tree and the requirement
+     * comes from there.
      */
     @Test
     void aModuleCarriesNoEmissionListUntilItIsLowered() {

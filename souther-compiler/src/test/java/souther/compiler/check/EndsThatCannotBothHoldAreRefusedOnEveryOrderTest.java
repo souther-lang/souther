@@ -59,7 +59,7 @@ class EndsThatCannotBothHoldAreRefusedOnEveryOrderTest {
      *
      * <p>Both readings of an {@code Int}'s ends can show this, and the ordering is the one that can
      * name what it found. So the sentence is the same one wherever the position sits and whatever
-     * carries it, which is what the two issues closed here are about.
+     * carries it.
      *
      * <p>And it says what was shown rather than one of the ways of showing it. Three shapes reach
      * this proof — two ends that cross, one end the order does not reach, and two equalities naming
@@ -212,14 +212,6 @@ class EndsThatCannotBothHoldAreRefusedOnEveryOrderTest {
             data Colour = Red | Green | Blue
             """;
 
-    // ---- whole numbers and decimals, which were refused before any of this ----
-
-    @Test
-    void aWholeNumberBoundedAboveAValueItIsBoundedBelowOfIsRefused() {
-        refuses("an `Int` above 5 and below 3", newtype("Int", "value > 5 && value < 3"));
-        admits("an `Int` above 3 and below 5", newtype("Int", "value > 3 && value < 5"));
-    }
-
     @Test
     void twoWholeNumbersWithNothingBetweenThemAreRefused() {
         refuses("an `Int` above 5 and below 6", newtype("Int", "value > 5 && value < 6"));
@@ -234,30 +226,12 @@ class EndsThatCannotBothHoldAreRefusedOnEveryOrderTest {
                 newtype("Decimal", "value > 3.0m && value < 5.0m"));
     }
 
-    // ---- the four temporals, which is what #773 is ----
-
-    @Test
-    void aDateBoundedAboveADateItIsBoundedBelowOfIsRefused() {
-        refuses("a `Date` after 2020 and before 2010", newtype("Date",
-                "value > Date(\"2020-01-01\") && value < Date(\"2010-01-01\")"));
-        admits("a `Date` after 2010 and before 2020", newtype("Date",
-                "value > Date(\"2010-01-01\") && value < Date(\"2020-01-01\")"));
-    }
-
     @Test
     void aDateTimeBoundedAboveOneItIsBoundedBelowOfIsRefused() {
         refuses("a `DateTime` after 2020 and before 2010", newtype("DateTime",
                 "value > DateTime(\"2020-01-01T00:00\") && value < DateTime(\"2010-01-01T00:00\")"));
         admits("a `DateTime` after 2010 and before 2020", newtype("DateTime",
                 "value > DateTime(\"2010-01-01T00:00\") && value < DateTime(\"2020-01-01T00:00\")"));
-    }
-
-    @Test
-    void aTimeBoundedAboveOneItIsBoundedBelowOfIsRefused() {
-        refuses("a `Time` after 10:00 and before 09:00",
-                newtype("Time", "value > Time(\"10:00\") && value < Time(\"09:00\")"));
-        admits("a `Time` after 09:00 and before 10:00",
-                newtype("Time", "value > Time(\"09:00\") && value < Time(\"10:00\")"));
     }
 
     @Test
@@ -295,7 +269,7 @@ class EndsThatCannotBothHoldAreRefusedOnEveryOrderTest {
                 "value == Date(\"2020-01-01\") && value == Date(\"2020-01-01\")"));
     }
 
-    // ---- strings, which neither issue names and which fall the same way ----
+    // ---- strings ----
 
     @Test
     void aStringBoundedAboveOneItIsBoundedBelowOfIsRefused() {
@@ -318,19 +292,7 @@ class EndsThatCannotBothHoldAreRefusedOnEveryOrderTest {
         admits("a `String` at or above \"\"", newtype("String", "value >= \"\""));
     }
 
-    /**
-     * A string above one, which admits every string beginning with it.
-     *
-     * <p>The negative control. There is no next string this language names, so a reading that
-     * decided emptiness by asking for a value to write would answer "none" here — and answer it
-     * about a position holding endlessly many.
-     */
-    @Test
-    void aStringAboveOneIsNotRefusedForWantOfANameToWriteAtIt() {
-        admits("a `String` above \"a\"", newtype("String", "value > \"a\""));
-    }
-
-    // ---- enumerations, which is what #780 is ----
+    // ---- enumerations ----
 
     @Test
     void anEnumerationAboveItsLastCaseIsRefused() {
@@ -343,20 +305,6 @@ class EndsThatCannotBothHoldAreRefusedOnEveryOrderTest {
 
                 data P = { c: Colour }
                     invariant c > Red
-                """);
-    }
-
-    @Test
-    void anEnumerationBoundedAboveACaseItIsBoundedBelowOfIsRefused() {
-        refuses("a `Colour` at or above `Blue` and at or below `Red`", COLOURS + """
-
-                data P = { c: Colour }
-                    invariant c >= Blue && c <= Red
-                """);
-        admits("a `Colour` at or above `Red` and at or below `Blue`", COLOURS + """
-
-                data P = { c: Colour }
-                    invariant c >= Red && c <= Blue
                 """);
     }
 

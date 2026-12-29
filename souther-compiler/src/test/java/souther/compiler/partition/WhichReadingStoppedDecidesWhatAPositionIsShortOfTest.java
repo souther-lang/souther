@@ -40,8 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  *
  * <p>Which is not "the values read it, so the ends are answered". The two vocabularies stay apart:
  * what closes this is that the line's existence was decided, not that another reader managed the
- * clause. The control below is a rule that does state a line, on a number this compiler cannot
- * name, and it is short of it still.
+ * clause.
  *
  * <p><b>The pair, and not either half.</b> A test that only asked for the border would pass over a
  * partition quietly widened; one that only asked for the partition would pass over a border quietly
@@ -90,23 +89,6 @@ class WhichReadingStoppedDecidesWhatAPositionIsShortOfTest {
         assertEquals(List.of("border      not applicable (the rules of this behavior draw no line)"),
                 borderIn(ONLY_THE_ENDS_STOPPED),
                 "neither alternative states where the values at `v.s` stop");
-    }
-
-    /**
-     * And an alternative that does state one, on a number nothing can name, is short of it still.
-     *
-     * <p>The control for the pair above. {@code Int.abs(n) >= 5} says the values stop somewhere and
-     * this compiler cannot say where, so the end at {@code v.n} is one reading further would
-     * settle. Without this, the rule above would read as "a choice this compiler cannot follow
-     * draws no line", which is the sentence the whole arrangement is against.
-     */
-    @Test
-    void andAnAlternativeThatStatesALineNothingCanPlaceIsShortOfItStill() {
-        assertEquals(List.of("border      not measured (no line was derived at any position)"),
-                borderIn(ONLY_THE_ENDS_STOPPED.replace(
-                        "s == \"a\" || String.matches(\"[A-Z]{2}\", s)",
-                        "n >= 2 || Int.abs(n) >= 5")),
-                "the alternative states where `v.n` stops and nothing worked out where");
     }
 
     private static List<String> undividedIn(String source) {

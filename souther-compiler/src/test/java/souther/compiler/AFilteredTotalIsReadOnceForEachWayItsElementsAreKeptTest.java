@@ -3,14 +3,15 @@ package souther.compiler;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.diag.SourceRendering;
+import souther.compiler.partition.Allowances;
 import souther.compiler.partition.CompositionBudget;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
 import souther.compiler.report.AdequacyReport;
 
+import java.util.Collections;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -33,8 +34,18 @@ class AFilteredTotalIsReadOnceForEachWayItsElementsAreKeptTest {
             """;
 
     private static String report(String body) {
-        Compilation compilation = Compilation.ofSource(PREAMBLE + body, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
+        return report(body, CompositionBudget.READINGS_OF_ONE_CONDITION.maximum());
+    }
+
+    /** What the reading says, rows not looked for, with one condition read in {@code readings}. */
+    private static String report(String body, int readings) {
+        return report(body, readings, Adequacy.Asked.reportOnly(Adequacy.Level.OFF));
+    }
+
+    private static String report(String body, int readings, Adequacy.Asked asked) {
+        Compilation compilation = Compilation.ofSource(PREAMBLE + body, "Main").allowing(
+                Allowances.DECLARED.with(CompositionBudget.READINGS_OF_ONE_CONDITION, readings));
+        compilation.measure(asked);
         ACompiledModel.compiles(compilation);
         return AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()))
@@ -83,11 +94,11 @@ class AFilteredTotalIsReadOnceForEachWayItsElementsAreKeptTest {
         assertEquals(linesOnPay(written), linesOnPay(filtered));
     }
 
-    /**
-     * The fewest truths whose every combination is more readings than one condition is read in.
-     */
-    private static final int PAST_THE_READINGS = Integer.numberOfTrailingZeros(
-            Integer.highestOneBit(CompositionBudget.READINGS_OF_ONE_CONDITION.maximum())) + 1;
+    /** More readings than a chain of four filters has ways, and fewer than four truths combine to. */
+    private static final int READINGS = 8;
+
+    /** The fewest truths whose every combination is more readings than {@link #READINGS}. */
+    private static final int PAST_THE_READINGS = Integer.numberOfTrailingZeros(READINGS) + 1;
 
     /**
      * A filter is handed only what the one inside it kept, so a chain of them is as many ways as
@@ -101,7 +112,8 @@ class AFilteredTotalIsReadOnceForEachWayItsElementsAreKeptTest {
         for (int days = 1; days <= PAST_THE_READINGS; days++) {
             list = new StringBuilder("List.filter(r -> r.days >= " + days + ", " + list + ")");
         }
-        String report = report(guarded("List.sum(List.map(r -> r.pay, " + list + ")) >= 900"));
+        String report = report(guarded("List.sum(List.map(r -> r.pay, " + list + ")) >= 900"),
+                READINGS);
         assertFalse(report.contains("READINGS_OF_ONE_CONDITION"), report);
         assertTrue(report.contains("read as f/p.x.pay"), report);
     }
@@ -109,8 +121,8 @@ class AFilteredTotalIsReadOnceForEachWayItsElementsAreKeptTest {
     /**
      * Independent truths are as many ways as there are combinations of them, and the budget says
      * so before they are counted out. As few of them as make more combinations than the figure:
-     * counted out, those are read and the total of the first is drawn, which is what says the
-     * budget stopped them.
+     * under a figure they are within, those are read and the total of the first is drawn, which is
+     * what says the budget stopped them.
      */
     @Test
     void manyIndependentTruthsAreStoppedByTheBudgetBeforeTheyAreCountedOut() {
@@ -127,37 +139,45 @@ class AFilteredTotalIsReadOnceForEachWayItsElementsAreKeptTest {
                 + "    guard List.sum(List.map(r -> r.pay, List.filter(r -> r.days >= 17, [ "
                 + list + " ]))) >= 900 else No\n"
                 + "    Ok\n}\n";
-        String report = report(body);
+        String report = report(body, READINGS);
         assertFalse(report.contains("read as g/w.m1.pay"), report);
+        String within = report(body);
+        assertTrue(within.contains("read as g/w.m1.pay"), within);
     }
 
     /**
      * The elements a way reads are charged as the elements of a total that nothing keeps are: a
      * list too long to read element by element is too long whether or not a filter is over it.
-     * One element past how many times one condition is read is that, each element being a reading.
+     * One element past how many times one condition is read is that, each element being a reading;
+     * one fewer is read.
      */
     @Test
     void aListTooLongToBeReadElementByElementIsTooLongKeptOrNot() {
-        String list = IntStream.range(0,
-                        CompositionBudget.READINGS_OF_ONE_CONDITION.maximum() + 1)
-                .mapToObj(i -> "p.x")
-                .collect(Collectors.joining(", ", "[ ", " ]"));
-        String plain = report(guarded("List.sum(List.map(r -> r.pay, " + list + ")) >= 900"));
+        String past = "[ " + String.join(", ", Collections.nCopies(READINGS + 1, "p.x")) + " ]";
+        String plain = report(guarded("List.sum(List.map(r -> r.pay, " + past + ")) >= 900"),
+                READINGS);
         String filtered = report(guarded("List.sum(List.map(r -> r.pay, List.filter("
-                + "r -> r.days >= 17, " + list + "))) >= 900"));
+                + "r -> r.days >= 17, " + past + "))) >= 900"), READINGS);
         assertFalse(plain.contains("read as f/p.x.pay"), plain);
         assertFalse(filtered.contains("read as f/p.x.pay"), filtered);
+
+        String at = "[ " + String.join(", ", Collections.nCopies(READINGS, "p.x")) + " ]";
+        String read = report(guarded("List.sum(List.map(r -> r.pay, " + at + ")) >= 900"),
+                READINGS);
+        assertTrue(read.contains("read as f/p.x.pay"), read);
     }
 
     /**
      * The way that keeps the element no form can be made of stops, and says what the element is;
-     * what keeps it is still read, as a condition of its own.
+     * what keeps it is still read, as a condition of its own. Asked of the full report, where a
+     * search for a row would tell of an answer the library states no law of.
      */
     @Test
     void aWayThatKeepsAnElementWithNoFormSaysWhatTheElementIs() {
         String report = report(guarded("""
                 List.sum(List.map(r -> r.pay * r.days * r.pay, List.filter(r -> r.days >= 17, [ p.x ])))
-                    >= p.y.pay"""));
+                    >= p.y.pay"""), CompositionBudget.READINGS_OF_ONE_CONDITION.maximum(),
+                Adequacy.Asked.fullReport());
         assertTrue(report.contains("compares a product of two values that are not constants"),
                 report);
         assertFalse(report.contains("states no law"), report);

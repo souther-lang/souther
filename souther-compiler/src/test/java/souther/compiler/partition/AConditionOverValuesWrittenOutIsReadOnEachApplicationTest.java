@@ -50,6 +50,20 @@ class AConditionOverValuesWrittenOutIsReadOnEachApplicationTest {
             data Hi
             """;
 
+    /** The readings of one condition the models here are held to, and in all twice that, which is
+     *  what the figures declared come to. A closure of this many applications nested in as many
+     *  again stays a source of a few lines. */
+    private static final int MOST = 16;
+
+    private static final Allowances HELD = Allowances.DECLARED
+            .with(CompositionBudget.READINGS_OF_ONE_CONDITION, MOST)
+            .with(CompositionBudget.TOTAL_READINGS_OF_ONE_CONDITION, 2 * MOST);
+
+    private static final WhyUnread PAST_THE_READINGS = HELD.over(WhyUnread::pastTheReadings);
+
+    private static final WhyUnread PAST_THE_TOTAL_READINGS =
+            HELD.over(WhyUnread::pastTheTotalReadings);
+
     @Test
     void someElementMeetingIsSomeValueWrittenOutMeetingIt() {
         assertEquals(stated("w.first.days > 3 || w.second.days > 3"),
@@ -113,16 +127,15 @@ class AConditionOverValuesWrittenOutIsReadOnEachApplicationTest {
      */
     @Test
     void moreApplicationsThanAreReadAreDeclinedAndSaySo() {
-        int most = CompositionBudget.READINGS_OF_ONE_CONDITION.maximum();
         assertInstanceOf(Proposition.Any.class,
-                stated("List.any(x -> w.n == x, " + values(most) + ")"),
+                stated("List.any(x -> w.n == x, " + values(MOST) + ")"),
                 "as many applications as are read are read one by one");
         Proposition.Unread past = assertInstanceOf(Proposition.Unread.class,
-                stated("List.any(x -> w.n == x, " + values(most + 1) + ")"));
-        assertEquals(WhyUnread.PAST_THE_READINGS, past.why());
+                stated("List.any(x -> w.n == x, " + values(MOST + 1) + ")"));
+        assertEquals(PAST_THE_READINGS, past.why());
         Proposition.Unread inside = assertInstanceOf(Proposition.Unread.class,
-                theOneConditionIn("List.any(x -> w.n == x, " + values(most + 1) + ")"));
-        assertEquals(WhyUnread.PAST_THE_READINGS, inside.why(),
+                theOneConditionIn("List.any(x -> w.n == x, " + values(MOST + 1) + ")"));
+        assertEquals(PAST_THE_READINGS, inside.why(),
                 "and a condition in the body is filed as declined, not read on fewer of them");
     }
 
@@ -130,7 +143,7 @@ class AConditionOverValuesWrittenOutIsReadOnEachApplicationTest {
      *  all. */
     @Test
     void nestedApplicationsAreCountedTogether() {
-        int side = (int) Math.sqrt(CompositionBudget.READINGS_OF_ONE_CONDITION.maximum());
+        int side = (int) Math.sqrt(MOST);
         String within = "List.any(x -> List.any(y -> w.n == x + y, " + values(side) + "), "
                 + values(side) + ")";
         assertFalse(unreadIn(stated(within)), () -> "within the figure: " + stated(within));
@@ -147,13 +160,12 @@ class AConditionOverValuesWrittenOutIsReadOnEachApplicationTest {
      */
     @Test
     void casesComparedWithCasesAreCountedTogether() {
-        int side = (int) Math.sqrt(
-                CompositionBudget.TOTAL_READINGS_OF_ONE_CONDITION.maximum() / 2 + 1);
+        int side = (int) Math.sqrt(MOST + 1);
         Proposition within = stated(choices("w.n", side) + " > " + choices("w.first.days", side));
         assertFalse(unreadIn(within), () -> "within the figure: " + within);
         Proposition past = stated(choices("w.n", side + 1) + " > "
                 + choices("w.first.days", side + 1));
-        assertEquals(List.of(WhyUnread.PAST_THE_TOTAL_READINGS), whysIn(past));
+        assertEquals(List.of(PAST_THE_TOTAL_READINGS), whysIn(past));
     }
 
     /**
@@ -162,10 +174,9 @@ class AConditionOverValuesWrittenOutIsReadOnEachApplicationTest {
      */
     @Test
     void theCasesOfAValueAnArmSelectsByAreCountedBeforeAnyIsRead() {
-        int most = CompositionBudget.READINGS_OF_ONE_CONDITION.maximum();
-        Proposition past = stated("(match " + cases(0, most + 1) + " with\n    | Lo -> true\n"
+        Proposition past = stated("(match " + cases(0, MOST + 1) + " with\n    | Lo -> true\n"
                 + "    | Hi -> false)");
-        assertEquals(List.of(WhyUnread.PAST_THE_READINGS), whysIn(past),
+        assertEquals(List.of(PAST_THE_READINGS), whysIn(past),
                 () -> "one case more than the figure: " + past);
     }
 
@@ -260,9 +271,7 @@ class AConditionOverValuesWrittenOutIsReadOnEachApplicationTest {
      *  the elements its applications are handed are written. */
     private static Set<List<Integer>> placesToldApart(String condition) {
         Model model = model(condition);
-        MeaningsOfABody meanings = MeaningsOfABodyReading.of(model.analysis,
-                () -> model.inputs.reading(model.rules), model.reads, model.rules.symbols(),
-                model.rules.newtypes());
+        MeaningsOfABody meanings = meaningsOf(model);
         return meanings.applications().keySet().stream()
                 .collect(Collectors.groupingBy(AnApplicationOfACall::call,
                         Collectors.mapping(AnApplicationOfACall::written, Collectors.toList())))
@@ -275,17 +284,21 @@ class AConditionOverValuesWrittenOutIsReadOnEachApplicationTest {
         Model model = model(condition);
         Core.If fork = assertInstanceOf(Core.If.class, Core.withoutStanding(model.analysis.core()),
                 "the body is the fork");
-        return Pullback.ofATruth(fork.cond(), model.reads, model.inputs.reading(model.rules),
-                Optional.empty()).proposition();
+        return HELD.over(() -> Pullback.ofATruth(fork.cond(), model.reads,
+                model.inputs.reading(model.rules), Optional.empty()).proposition());
+    }
+
+    private static MeaningsOfABody meaningsOf(Model model) {
+        return HELD.over(() -> MeaningsOfABodyReading.of(model.analysis,
+                () -> model.inputs.reading(model.rules), model.reads, model.rules.symbols(),
+                model.rules.newtypes()));
     }
 
     /** What the one comparison inside the fork's condition states, as the body's meanings file
      *  it. */
     private static Proposition theOneConditionIn(String condition) {
         Model model = model(condition);
-        MeaningsOfABody meanings = MeaningsOfABodyReading.of(model.analysis,
-                () -> model.inputs.reading(model.rules), model.reads, model.rules.symbols(),
-                model.rules.newtypes());
+        MeaningsOfABody meanings = meaningsOf(model);
         List<Proposition> inside = meanings.stated().entrySet().stream()
                 .filter(each -> each.getKey().part() == MeaningsOfABody.Part.Asked.ITSELF)
                 .map(each -> each.getValue().states())
@@ -303,7 +316,7 @@ class AConditionOverValuesWrittenOutIsReadOnEachApplicationTest {
                 behavior f : (w: Window) -> Int
                 let f (w) = if %s then 1 else 0
                 """.formatted(condition);
-        Compilation compilation = Compilation.ofSource(source, "Main");
+        Compilation compilation = Compilation.ofSource(source, "Main").allowing(HELD);
         Bodies.Elaborated checked = compilation.db().ask(new Bodies.Checked("demo")).value();
         assertNotNull(checked, "the model under test compiles");
         AnalysisBody analysis = checked.analysisBodies().get("f");

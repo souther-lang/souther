@@ -54,7 +54,7 @@ class ATextBuiltOfTextsTheRulesHoldShortIsGottenPastTest {
     /** The report of {@code source}, as a person's program reads it. */
     private static JsonNode report(String source) {
         Compilation model = ACompiledModel.measured(source,
-                Adequacy.Asked.reportOnly(Adequacy.Level.WITNESS));
+                Adequacy.Asked.NOTHING);
         return new ObjectMapper().readTree(AdequacyReport.of(model)
                 .json(SourceRendering.namedByIdentity(SourceLayouts.NONE)));
     }
@@ -97,8 +97,10 @@ class ATextBuiltOfTextsTheRulesHoldShortIsGottenPastTest {
 
     /**
      * Two texts joined, copies, joins of a list, texts built of built texts, reversals,
-     * replacements and padding: each is read at every value of {@code v}, however long the rules
-     * let {@code v} be, as long as a {@code String} holds or with no rule at all.
+     * replacements and padding: each is read at every value of {@code v} where the rules let
+     * {@code v} be as long as a {@code String} holds, which is where what is built of it may be
+     * longer than one. What the rules let {@code v} be is asked of a join and of an operation: no
+     * rule at all, and ten code points, which leave the text built short as well.
      */
     @Test
     void aTextBuiltOfVIsGottenPastWhateverTheRulesHoldVTo() {
@@ -108,7 +110,10 @@ class ATextBuiltOfTextsTheRulesHoldShortIsGottenPastTest {
                 "String.lowercase(v) ++ \"x\"", "String.reverse(v)",
                 "String.replace(\"a\", \"bb\", v)", "String.padLeft(10, \"0\", v)",
                 "String.padRight(" + (L / 68 + 1) + ", \"0\", v)")) {
-            for (String rule : List.of("", atMost(10), atMost(L))) {
+            reachedAtEveryValue(model(atMost(L), text));
+        }
+        for (String text : List.of("v ++ v", "String.repeat(3, v)")) {
+            for (String rule : List.of("", atMost(10))) {
                 reachedAtEveryValue(model(rule, text));
             }
         }

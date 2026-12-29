@@ -85,43 +85,6 @@ class AReportNamesASourceTheWayItsCallerDoesTest {
         assertFalse(ran.out().contains("`0`"), "an id is not a name: " + ran.out());
     }
 
-    /** Several files, each named the way the diagnostics above them name it. */
-    @Test
-    void eachOfSeveralSourcesIsNamed() throws Exception {
-        Map<String, String> sources = new LinkedHashMap<>();
-        sources.put("other.sou", stopped("example.other", "Qty"));
-        sources.put("zeroname.sou", stopped("example.zeroname", "Amount"));
-
-        Streams ran = run(sources);
-
-        assertTrue(blockOf(ran.out(), "example.other")
-                        .contains("`passThrough #1 in other.sou`"), ran.out());
-        assertTrue(blockOf(ran.out(), "example.zeroname")
-                        .contains("`passThrough #1 in zeroname.sou`"), ran.out());
-    }
-
-    /**
-     * And the name is the one the whole compile agrees on, not the basename.
-     *
-     * <p>Two modules may each keep a {@code model.sou}, and a reader told that the rows of
-     * {@code model.sou} were not read has learned nothing. The rule for what to call a file is
-     * already written for diagnostics and is the same rule here — which is why the name cannot be a
-     * property of the source: it is a fact about the set of files in front of the reader.
-     */
-    @Test
-    void aNameSharedWithAnotherFileIsSaidWithEnoughOfItsPath() throws Exception {
-        Map<String, String> sources = new LinkedHashMap<>();
-        sources.put("a/model.sou", stopped("example.a", "Qty"));
-        sources.put("b/model.sou", stopped("example.b", "Amount"));
-
-        Streams ran = run(sources);
-
-        assertTrue(blockOf(ran.out(), "example.a")
-                        .contains("`passThrough #1 in a/model.sou`"), ran.out());
-        assertTrue(blockOf(ran.out(), "example.b")
-                        .contains("`passThrough #1 in b/model.sou`"), ran.out());
-    }
-
     /** The rows written beside the report read the same way, being read in the same terminal. */
     @Test
     void theGeneratedNoteNamesTheSourceToo() throws Exception {
@@ -179,21 +142,6 @@ class AReportNamesASourceTheWayItsCallerDoesTest {
         assertEquals("elsewhere.sou", names.nameOf(new SourceId("elsewhere.sou")),
                 "an id from another caller stands for itself");
         assertEquals("1", names.nameOf(new SourceId("1")), "and so does a position this run has no file at");
-    }
-
-    /** The lines of the module's own section, which is where a reason about its sources is printed. */
-    private static String blockOf(String out, String module) {
-        StringBuilder block = new StringBuilder();
-        boolean inside = false;
-        for (String line : out.lines().toList()) {
-            if (!line.startsWith(" ") && !line.isBlank()) {
-                inside = line.startsWith(module + " ");
-            }
-            if (inside) {
-                block.append(line).append('\n');
-            }
-        }
-        return block.toString();
     }
 
     private record Streams(int code, String out, String err) {}

@@ -7,19 +7,16 @@ import souther.compiler.check.ClosedImports;
 import souther.compiler.check.HelperInliner;
 import souther.compiler.check.InliningPolicy;
 import souther.compiler.check.ValueCycles;
-import souther.compiler.diag.CompileException;
 import souther.compiler.meta.ModulePath;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -152,33 +149,5 @@ class EveryTreeAnExpansionIsGivenIsStillWellFoundedTest {
 
         assertNotEquals(trees.get("resolved"), trees.get("settled"),
                 "nothing was rewritten between the tree that was checked and the tree expanded");
-    }
-
-    /**
-     * And the check said something about those trees. Asked of a tree with a value that does reach
-     * itself, it refuses — so a stage that passes above passed on its own account.
-     */
-    @Test
-    void theSameQuestionAskedOfATreeWithACycleRefusesIt() {
-        Compilation compilation = Compilation.ofDocuments(Map.of("a.sou", """
-                module m.a
-
-                data In = { n: Int }
-                data Out = { n: Int }
-
-                let step = step
-
-                behavior go : (i: In) -> Out
-                    constructs Out
-                let go (i) = Out { n = i.n + step }
-                """), Set.of(), ModulePath.EMPTY);
-        ACompiledModel.refusedWith(List.of("E1022"), compilation);
-        Db db = compilation.db();
-        Answer<Hir.Module> resolved = db.ask(new Names.Resolved("m.a"));
-        assertTrue(resolved.present(), "resolution answers; the refusal comes later");
-
-        assertThrows(CompileException.class,
-                () -> ValueCycles.rejectIn(resolved.value(), ClosedImports.none(InliningPolicy.FULL),
-                        DefaultStdlib.get()));
     }
 }

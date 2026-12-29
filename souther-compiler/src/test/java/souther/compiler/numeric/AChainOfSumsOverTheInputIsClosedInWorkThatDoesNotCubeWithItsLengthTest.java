@@ -69,11 +69,11 @@ class AChainOfSumsOverTheInputIsClosedInWorkThatDoesNotCubeWithItsLengthTest {
         }
     }
 
-    /** The premises read and the boxes of the tree looked at, while the chain is measured. */
+    /** The premises read and the boxes of the tree looked at, while the chain is read. */
     private static long workClosing(Shape shape, int links) {
         long premises = ClosedState.premisesWorked();
         long steps = PremiseTree.steps();
-        ACompiledModel.measured(shape.chain(links), Adequacy.Asked.warningsAt(Adequacy.Level.ALL));
+        ACompiledModel.measured(shape.chain(links), Adequacy.Asked.NOTHING);
         return (ClosedState.premisesWorked() - premises) + (PremiseTree.steps() - steps);
     }
 

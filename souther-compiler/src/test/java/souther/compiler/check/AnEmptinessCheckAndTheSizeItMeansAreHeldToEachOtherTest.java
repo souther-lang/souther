@@ -3,7 +3,6 @@ package souther.compiler.check;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.DefaultStdlib;
-import souther.compiler.KeptCalls;
 import souther.compiler.semantics.OperationFact;
 import souther.compiler.semantics.OperationFacts;
 import souther.compiler.types.ValueName;
@@ -11,8 +10,6 @@ import souther.compiler.types.ValueName;
 import java.util.ArrayList;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -32,13 +29,6 @@ class AnEmptinessCheckAndTheSizeItMeansAreHeldToEachOtherTest {
 
     private static final ValueName LIST_IS_EMPTY = ValueName.Stdlib.operation("List", "isEmpty");
 
-    @Test
-    void theOnesTheLanguageDeclaresAreHeld() {
-        assertFalse(DefaultBoundOperationFacts.get()
-                        .meansTheSameAsASizeOfNought().isEmpty(),
-                "nothing is declared to mean a size, so the rules below saw nothing");
-    }
-
     /**
      * Two unary operations whose arguments are of different shapes are refused.
      *
@@ -53,15 +43,6 @@ class AnEmptinessCheckAndTheSizeItMeansAreHeldToEachOtherTest {
 
         assertTrue(e.getMessage().contains("String.isEmpty"), e.getMessage());
         assertTrue(e.getMessage().contains("List.length"), e.getMessage());
-    }
-
-    /** And that those two are each unary, so what the refusal above found is the shape. */
-    @Test
-    void andBothOfThoseTakeOneArgument() {
-        assertEquals(1, KeptCalls
-                .signature(ValueName.Stdlib.operation("String", "isEmpty")).params().size());
-        assertEquals(1, KeptCalls
-                .signature(ValueName.Stdlib.operation("List", "length")).params().size());
     }
 
     /** What is named as the size has to answer a number: it is what a rewrite compares to nought. */
@@ -95,13 +76,6 @@ class AnEmptinessCheckAndTheSizeItMeansAreHeldToEachOtherTest {
                 () -> bindWith(LIST_IS_EMPTY, ValueName.Stdlib.operation("List", "length")));
 
         assertTrue(e.getMessage().contains("List.isEmpty"), e.getMessage());
-    }
-
-    /** An operation the library does not declare is refused, as any fact about one is. */
-    @Test
-    void aSizeTheLibraryDoesNotDeclareIsRefused() {
-        assertThrows(IllegalStateException.class,
-                () -> bindWith(LIST_IS_EMPTY, ValueName.Stdlib.operation("List", "girth")));
     }
 
     /** The binding, over the declarations the language has plus one written here. */

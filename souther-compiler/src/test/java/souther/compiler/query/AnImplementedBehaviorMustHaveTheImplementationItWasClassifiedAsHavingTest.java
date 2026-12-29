@@ -14,7 +14,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -40,17 +39,6 @@ class AnImplementedBehaviorMustHaveTheImplementationItWasClassifiedAsHavingTest 
                 constructs Out
             let written (n) = Out { n = n }
             """;
-
-    @Test
-    void theModuleAsClassifiedIsEmitted() {
-        Map<String, LinkageProjection.Realization> claimed = Map.of(
-                "supplied", LinkageProjection.Realization.SUPPLIED_BY_JAVA,
-                "written", LinkageProjection.Realization.IMPLEMENTED);
-
-        Emissions emitted = assertDoesNotThrow(() -> emittedWith(claimed));
-
-        assertNotNull(emitted);
-    }
 
     @Test
     void aBehaviorClassifiedAsImplementedWithNoDefinitionIsNotSilentlyLeftOut() {

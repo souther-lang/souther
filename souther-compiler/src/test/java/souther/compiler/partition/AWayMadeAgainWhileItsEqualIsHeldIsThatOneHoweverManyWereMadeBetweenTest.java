@@ -44,14 +44,21 @@ class AWayMadeAgainWhileItsEqualIsHeldIsThatOneHoweverManyWereMadeBetweenTest {
                 Optional.empty());
     }
 
+    /**
+     * More ways are held than a table of 2^14 slots keeps, and the first thousand of them are made
+     * again. A table keeping the newest of each slot has let go of about two in three of those by
+     * then, so which slot a way falls in decides nothing here, and one keeping the newest 2^14 of
+     * them all has let go of every one.
+     */
     @Test
     void aWayMadeAgainIsTheOneHeldHoweverManyOthersWereMadeSince() {
-        OnTheWay.OneOf held = wayAt(1);
-        List<OnTheWay.OneOf> others = new ArrayList<>();
-        for (int ordinal = 2; ordinal < 100_000; ordinal++) {
-            others.add(wayAt(ordinal));
+        List<OnTheWay.OneOf> held = new ArrayList<>();
+        for (int ordinal = 0; ordinal < 20_000; ordinal++) {
+            held.add(wayAt(ordinal));
         }
-        assertSame(held, wayAt(1));
-        assertSame(others.getLast(), wayAt(99_999));
+        for (int ordinal = 0; ordinal < 1_000; ordinal++) {
+            assertSame(held.get(ordinal), wayAt(ordinal));
+        }
+        assertSame(held.getLast(), wayAt(19_999));
     }
 }

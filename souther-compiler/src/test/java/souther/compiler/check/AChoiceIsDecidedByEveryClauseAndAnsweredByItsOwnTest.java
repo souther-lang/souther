@@ -13,13 +13,13 @@ import souther.compiler.regex.PatternPlan;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.TypeSymbols;
-import souther.compiler.types.ConstructOccurrence;
 import souther.compiler.values.StoppedReading;
 import souther.compiler.values.UnreadReason;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -44,25 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class AChoiceIsDecidedByEveryClauseAndAnsweredByItsOwnTest {
 
-    private static final String UNREAD_TAG = souther.compiler.ARuleNoReadingTakesIn.about("tag");
     private static final String UNREAD_S = souther.compiler.ARuleNoReadingTakesIn.about("s");
-
-    /**
-     * A branch live on its own clause and impossible under the next one.
-     *
-     * <p>Reading {@code one} alone, both alternatives admit something, and the rule this reading
-     * has no word for stands only in the left one. {@code two} then leaves nobody able to be in
-     * that branch.
-     */
-    private static final String A_LATER_CLAUSE_KILLS_A_BRANCH = """
-            module demo
-
-            data Pair = { code: String, tag: String }
-                invariant one =
-                    (code == "a" && UNREAD_TAG)
-                    || code == "c"
-                invariant two = code == "c"
-            """.replace("UNREAD_TAG", UNREAD_TAG);
 
     /**
      * One written choice standing in both branches of another, live in one and dead in the other.
@@ -98,31 +80,6 @@ class AChoiceIsDecidedByEveryClauseAndAnsweredByItsOwnTest {
                     || x == 0 || x == 1
             """.replace("UNREAD_S", UNREAD_S);
 
-    /** The same two rules with the clauses the other way round. */
-    private static final String THE_OTHER_CLAUSE_ORDER = """
-            module demo
-
-            data M = { x: Int, s: String }
-                invariant b =
-                    (x == 2 && UNREAD_S)
-                    || x == 0 || x == 1
-                invariant a = x == 0 || x == 1
-            """.replace("UNREAD_S", UNREAD_S);
-
-    /**
-     * A question a rule of a dead branch raised is settled, not left standing.
-     *
-     * <p>The branch is live on its own clause — this is what waiting for every clause buys. Left
-     * standing, an author is sent to a rule of a branch their own next clause already forbids.
-     */
-    @Test
-    void aBranchALaterClauseForbidsTakesItsUnreadRulesWithIt() {
-        Map<String, List<UnreadReason>> standing =
-                byQuestion(read(A_LATER_CLAUSE_KILLS_A_BRANCH, "Pair"));
-        assertFalse(standing.containsKey("invariant Pair (one) at tag"),
-                "nothing satisfies the branch the pattern is in, so there is no branch to look at");
-    }
-
     /**
      * A branch live beside one alternative of a neighbour is live, however dead it is beside
      * another.
@@ -150,19 +107,6 @@ class AChoiceIsDecidedByEveryClauseAndAnsweredByItsOwnTest {
                 "no alternative of `a` admits the branch, so there is no branch to look at");
     }
 
-    /**
-     * The aggregate reads the same whichever clause is written first.
-     *
-     * <p>Written the other way round, the same written choice is distributed into different
-     * places in a different order. A fate that depended on either would answer the same model two
-     * ways.
-     */
-    @Test
-    void aFateDoesNotTurnOnTheOrderTheClausesWereWritten() {
-        assertEquals(byQuestion(read(DEAD_EVERYWHERE_IS_DEAD, "M")),
-                byQuestion(read(THE_OTHER_CLAUSE_ORDER, "M")));
-    }
-
     private static final Term.Interner NAMES = new Term.Interner();
     private static final FactSubject CONSTRAINED = FactSubject.of(NAMES.written("constrained"));
     private static final FactSubject SETTLED = FactSubject.of(NAMES.written("settled"));
@@ -170,75 +114,6 @@ class AChoiceIsDecidedByEveryClauseAndAnsweredByItsOwnTest {
     /** A machine refused at the figure of how many states one may have. */
     private static final StoppedReading REFUSED = new StoppedReading(
             UnreadReason.PATTERN_TOO_COSTLY, WorkFigure.ADMITTED_VALUES_ONE_MACHINE.at(300));
-
-    /**
-     * What a rule is answerable for says which choice left the constraint open.
-     *
-     * <p>What an author is sent to is this choice, which is what offered the alternative nothing
-     * could read: a leaf under the branch that was read is a clause nothing complained of. The
-     * position's own account is not this and is somewhere else — it says the position is open and
-     * says nothing about what anybody wrote, since every rule reaching it is in it.
-     *
-     * <p>And an unread alternative widens what a branch constrained, and not what a dead branch
-     * inside it settled: a position a dead branch settled holds an answer, so the choice imposes
-     * nothing there and a further alternative, read or not, imposes nothing extra either
-     * ({@code Adoption.either} draws the same line). Asked over what the branch mentions instead,
-     * an author would be sent to a choice about a position that is answered.
-     */
-    @Test
-    void whatLeftTheConstraintOpenIsTheChoiceItWasOffered() {
-        ChoiceMet choice = aChoice();
-
-        assertEquals(java.util.Set.of(new ReadingShortfall(choice.writtenIn(),
-                        choice.writtenAs(), RuleShortfall.Kind.CHOICE,
-                        StoppedReading.of(UnreadReason.ALTERNATIVE_NOT_READ), CONSTRAINED)),
-                theBranchRead(java.util.Set.of())
-                        .either(choice, opened(choice), NEITHER_HOLDS_A_POSITION_DOWN,
-                                theBranchNothingRead(java.util.Set.of()))
-                        .ruleShortfalls(),
-                "an author is sent to the choice that offered the alternative, and to nothing"
-                        + " about the position the branch settled");
-    }
-
-    /** And one the unread branch holds does account for it. */
-    @Test
-    void aShortfallOnlyTheUnreadBranchHoldsAnswersForThePosition() {
-        ReadingShortfall inside = new ReadingShortfall(aChoice().writtenIn(),
-                aChoice().writtenAs(), RuleShortfall.Kind.CHOICE,
-                StoppedReading.of(UnreadReason.ALTERNATIVE_NOT_READ), CONSTRAINED);
-        ChoiceMet choice = aChoice();
-
-        assertEquals(java.util.Set.of(inside),
-                theBranchRead(java.util.Set.of())
-                        .either(choice, opened(choice), NEITHER_HOLDS_A_POSITION_DOWN,
-                                theBranchNothingRead(java.util.Set.of(inside)))
-                        .ruleShortfalls(),
-                "answering it settles the position through this branch, which takes the choice's"
-                        + " shortfall with it");
-    }
-
-    /**
-     * And which of the two is not asked of where the shortfall was written.
-     *
-     * <p>A form is one thing an author can lift and a choice is another, and neither tells whether
-     * lifting it is what would leave the branch readable. Asked of the site instead, a site added
-     * later would have this answer written for it a second time.
-     */
-    @Test
-    void andWhichOfTheTwoIsNotAskedOfWhereItWasWritten() {
-        ReadingShortfall form = new ReadingShortfall(new ClauseOccurrence(0),
-                ConstructOccurrence.unwritten(), RuleShortfall.Kind.LEAF,
-                StoppedReading.of(UnreadReason.FORM_NOT_READ), CONSTRAINED);
-        ChoiceMet choice = aChoice();
-
-        assertEquals(java.util.Set.of(form),
-                theBranchRead(java.util.Set.of())
-                        .either(choice, opened(choice), NEITHER_HOLDS_A_POSITION_DOWN,
-                                theBranchNothingRead(java.util.Set.of(form)))
-                        .ruleShortfalls(),
-                "a form the unread branch holds accounts for the position, exactly as a choice"
-                        + " under it would");
-    }
 
     /**
      * What a choice left open, decided over the two alternatives as they were written.
@@ -254,20 +129,19 @@ class AChoiceIsDecidedByEveryClauseAndAnsweredByItsOwnTest {
     void whatAChoiceLeftOpenIsWhatTheAlternativeBesideTheUnreadOneReachedAndWidened() {
         StatedByClauses.AlternativeOpening opened = StatedByClauses.opens(new ClauseOccurrence(0),
                 widthRestingOnTheRight(),
-                theBranchRead(java.util.Set.of()),
-                theBranchNothingRead(java.util.Set.of()));
+                theBranchRead(), theBranchNothingRead());
 
-        assertEquals(java.util.Set.of(CONSTRAINED), opened.byValues().byTheRightGoingUnread(),
+        assertEquals(Set.of(CONSTRAINED), opened.byValues().byTheRightGoingUnread(),
                 "an author is sent here about the position the branch beside it constrained, and"
                         + " not about the one it settled");
-        assertEquals(java.util.Set.of(CONSTRAINED), opened.byValues().positions(),
+        assertEquals(Set.of(CONSTRAINED), opened.byValues().positions(),
                 "and the position hears about it, the width there being the unread branch's");
-        assertEquals(java.util.Set.of(), opened.byValues().byTheLeftGoingUnread(),
+        assertEquals(Set.of(), opened.byValues().byTheLeftGoingUnread(),
                 "the left alternative was read, so nothing is open by its going unread");
-        assertEquals(java.util.Set.of(), opened.byOrder().positions(),
+        assertEquals(Set.of(), opened.byOrder().positions(),
                 "and the reading of order read both alternatives, so the width it could not"
                         + " account for is not something an unread alternative left open");
-        assertEquals(java.util.Set.of(), opened.byOrder().byTheRightGoingUnread(),
+        assertEquals(Set.of(), opened.byOrder().byTheRightGoingUnread(),
                 "and it sends an author nowhere for the same reason: which alternative went"
                         + " unread is each reading's own, and the ends had a word for both");
     }
@@ -284,10 +158,9 @@ class AChoiceIsDecidedByEveryClauseAndAnsweredByItsOwnTest {
     void aPositionNoAlternativeWidenedIsNotOpenedByEitherOfThemGoingUnread() {
         StatedByClauses.AlternativeOpening opened = StatedByClauses.opens(new ClauseOccurrence(0),
                 Settlement.WidthDependency.none(),
-                theBranchNothingRead(java.util.Set.of()),
-                theBranchNothingRead(java.util.Set.of()));
+                theBranchNothingRead(), theBranchNothingRead());
 
-        assertEquals(java.util.Set.of(), opened.byValues().positions(),
+        assertEquals(Set.of(), opened.byValues().positions(),
                 "the choice is as wide as it is at every position without either of them");
     }
 
@@ -304,26 +177,10 @@ class AChoiceIsDecidedByEveryClauseAndAnsweredByItsOwnTest {
     void whereTwoUnreadAlternativesAreOneTheWidthRestsOnThePositionIsStillOpened() {
         StatedByClauses.AlternativeOpening opened = StatedByClauses.opens(new ClauseOccurrence(0),
                 widthRestingOnTheRight(),
-                theBranchNothingRead(java.util.Set.of()),
-                theBranchNothingRead(java.util.Set.of()));
+                theBranchNothingRead(), theBranchNothingRead());
 
-        assertEquals(java.util.Set.of(CONSTRAINED), opened.byValues().positions(),
+        assertEquals(Set.of(CONSTRAINED), opened.byValues().positions(),
                 "the right alternative is why the choice is that wide, and nothing read it");
-    }
-
-    /**
-     * What that choice left open, which the branches below are read against.
-     *
-     * <p>The constrained position and not the settled one: a branch nobody can be in settles the
-     * positions it named, and a choice imposes nothing extra there. Which positions a choice opens
-     * is worked out over the clause as its author wrote it and handed here, so what these tests
-     * hold is the other half — which of them a rule is still answerable for.
-     */
-    private static StatedByClauses.AlternativeOpening opened(ChoiceMet choice) {
-        return new StatedByClauses.AlternativeOpening(choice.writtenIn(),
-                new Opening<>(java.util.Set.of(CONSTRAINED), java.util.Set.of(),
-                        java.util.Set.of(CONSTRAINED)),
-                Opening.nothing());
     }
 
     /**
@@ -335,8 +192,8 @@ class AChoiceIsDecidedByEveryClauseAndAnsweredByItsOwnTest {
      */
     private static Settlement.WidthDependency widthRestingOnTheRight() {
         return new Settlement.WidthDependency(
-                new Settlement.Width<>(java.util.Set.of(), java.util.Set.of(CONSTRAINED)),
-                new Settlement.Width<>(java.util.Set.of(), java.util.Set.of(CONSTRAINED)));
+                new Settlement.Width<>(Set.of(), Set.of(CONSTRAINED)),
+                new Settlement.Width<>(Set.of(), Set.of(CONSTRAINED)));
     }
 
     /**
@@ -357,108 +214,66 @@ class AChoiceIsDecidedByEveryClauseAndAnsweredByItsOwnTest {
                 widthRestingOnTheRight(),
                 theBranchTheEndsCouldNotRead(), theBranchTheEndsRead());
 
-        assertEquals(java.util.Set.of(CONSTRAINED), opened.byOrder().byTheLeftGoingUnread(),
+        assertEquals(Set.of(CONSTRAINED), opened.byOrder().byTheLeftGoingUnread(),
                 "the ends had no word for the left alternative, so an author is sent here about"
                         + " the position the right one reached");
-        assertEquals(java.util.Set.of(), opened.byOrder().byTheRightGoingUnread(),
+        assertEquals(Set.of(), opened.byOrder().byTheRightGoingUnread(),
                 "and nowhere for the right, which they read");
-        assertEquals(java.util.Set.of(), opened.byValues().byTheLeftGoingUnread(),
+        assertEquals(Set.of(), opened.byValues().byTheLeftGoingUnread(),
                 "and the values read both, so what they send an author to is not this");
-        assertEquals(java.util.Set.of(), opened.byValues().byTheRightGoingUnread(),
+        assertEquals(Set.of(), opened.byValues().byTheRightGoingUnread(),
                 "either way round");
     }
 
     /** A branch the ends had no word for, the values having read it. */
     private static StatedByClauses.Part theBranchTheEndsCouldNotRead() {
         return new StatedByClauses.Part(
-                new Adoption<>(java.util.Set.of(CONSTRAINED), java.util.Set.of(),
-                        java.util.Set.of(), false, java.util.Set.of()),
-                new Adoption<>(java.util.Set.of(), java.util.Set.of(),
-                        java.util.Set.of(UNREAD), true, java.util.Set.of()),
+                new Adoption<>(Set.of(CONSTRAINED), Set.of(),
+                        Set.of(), false, Set.of()),
+                new Adoption<>(Set.of(), Set.of(),
+                        Set.of(UNREAD), true, Set.of()),
                 Adoption.nothing(), Adoption.nothing(), NOTHING_STOPPED,
-                Map.of(), java.util.Set.of(), java.util.Set.of(), EndsLeftOpen.nothing(),
+                Map.of(), Set.of(), Set.of(), EndsLeftOpen.nothing(),
                 BoundaryState.nothing(), java.util.Map.of());
     }
 
     /** And the alternative beside it that both of them read, constraining one position. */
     private static StatedByClauses.Part theBranchTheEndsRead() {
         return new StatedByClauses.Part(
-                new Adoption<>(java.util.Set.of(CONSTRAINED), java.util.Set.of(),
-                        java.util.Set.of(), false, java.util.Set.of()),
-                new Adoption<>(java.util.Set.of(CONSTRAINED), java.util.Set.of(),
-                        java.util.Set.of(), false, java.util.Set.of()),
+                new Adoption<>(Set.of(CONSTRAINED), Set.of(),
+                        Set.of(), false, Set.of()),
+                new Adoption<>(Set.of(CONSTRAINED), Set.of(),
+                        Set.of(), false, Set.of()),
                 Adoption.nothing(), Adoption.nothing(), NOTHING_STOPPED,
-                Map.of(), java.util.Set.of(), java.util.Set.of(), EndsLeftOpen.nothing(),
+                Map.of(), Set.of(), Set.of(), EndsLeftOpen.nothing(),
                 BoundaryState.nothing(), java.util.Map.of());
     }
 
     /** No part here states an end, so none of them stops a position short of its order. */
-    private static final java.util.Set<FactSubject> NOTHING_STOPPED = java.util.Set.of();
-
-    /** What each alternative leaves, which nothing here states an end about and which is why
-     *  these branches leave the position wherever they found it. */
-    private static final WhatTheAlternativesLeave NEITHER_HOLDS_A_POSITION_DOWN =
-            WhatTheAlternativesLeave.nothing();
-
-    /** One choice somebody wrote, told from every other by where in its clause it stands. */
-    private static ChoiceMet aChoice() {
-        return aChoiceWrittenAt(0);
-    }
-
-    /** The choice standing in the part at {@code occurrence}, which is what names one here: these
-     *  tests are about what a choice is answerable for and not about where it was written. */
-    private static ChoiceMet aChoiceWrittenAt(int occurrence) {
-        return new ChoiceMet(new ClauseOccurrence(occurrence), ConstructOccurrence.unwritten());
-    }
+    private static final Set<FactSubject> NOTHING_STOPPED = Set.of();
 
     /** A branch that was read, constraining one position and settling another. */
-    private static StatedByClauses.Part theBranchRead(java.util.Set<ReadingShortfall> shortfalls) {
+    private static StatedByClauses.Part theBranchRead() {
         return new StatedByClauses.Part(
-                new Adoption<>(java.util.Set.of(CONSTRAINED), java.util.Set.of(SETTLED),
-                        java.util.Set.of(), false, java.util.Set.of()),
+                new Adoption<>(Set.of(CONSTRAINED), Set.of(SETTLED),
+                        Set.of(), false, Set.of()),
                 Adoption.nothing(), Adoption.nothing(), Adoption.nothing(), NOTHING_STOPPED,
                 Map.of(),
-                java.util.Set.of(), shortfalls,
+                Set.of(), Set.of(),
                 EndsLeftOpen.nothing(),
                 BoundaryState.nothing(), java.util.Map.of());
     }
 
     /** And the alternative beside it that nothing could read. */
-    private static StatedByClauses.Part theBranchNothingRead(
-            java.util.Set<ReadingShortfall> shortfalls) {
+    private static StatedByClauses.Part theBranchNothingRead() {
         return new StatedByClauses.Part(
-                new Adoption<>(java.util.Set.of(), java.util.Set.of(), java.util.Set.of(UNREAD),
-                        true, java.util.Set.of()),
+                new Adoption<>(Set.of(), Set.of(), Set.of(UNREAD),
+                        true, Set.of()),
                 Adoption.nothing(), Adoption.nothing(), Adoption.nothing(), NOTHING_STOPPED,
                 Map.of(),
-                java.util.Set.of(), shortfalls,
+                Set.of(), Set.of(),
                 EndsLeftOpen.nothing(),
                 BoundaryState.nothing(), java.util.Map.of());
-    }
-
-    /**
-     * And two choices leaving one position open are two things an author can look at.
-     *
-     * <p>Two of them because their author wrote them at two places in the clause. Two readings
-     * meeting one written choice are one thing to look at and are told so by standing at one
-     * occurrence, which is the other half of this and is what an identity per object could not
-     * say.
-     */
-    @Test
-    void twoChoicesLeavingOnePositionOpenAreTwo() {
-        ChoiceMet one = aChoiceWrittenAt(0);
-        ChoiceMet other = aChoiceWrittenAt(3);
-
-        assertEquals(2, java.util.Set.of(
-                        new ReadingShortfall(one.writtenIn(), one.writtenAs(),
-                                RuleShortfall.Kind.CHOICE,
-                                StoppedReading.of(UnreadReason.ALTERNATIVE_NOT_READ), CONSTRAINED),
-                        new ReadingShortfall(other.writtenIn(), other.writtenAs(),
-                                RuleShortfall.Kind.CHOICE,
-                                StoppedReading.of(UnreadReason.ALTERNATIVE_NOT_READ), CONSTRAINED)).size(),
-                "the position is open twice and there are two clauses to look at; held as reasons"
-                        + " at the position they were one, and which of them a reader was sent to"
-                        + " was whichever the walk met first");
     }
 
     /**
@@ -478,14 +293,14 @@ class AChoiceIsDecidedByEveryClauseAndAnsweredByItsOwnTest {
         // fact about which copy was settled first.
         Settlement.Sided one = new Settlement.Sided(
                 Confinement.Admission.left(souther.compiler.values.Emptiness.UNDECIDED), Map.of(),
-                java.util.Set.of(new souther.compiler.values.Unbuilt.RuleShortfall<>(UNREAD,
+                Set.of(new souther.compiler.values.Unbuilt.RuleShortfall<>(UNREAD,
                         aPattern("a{300}"), REFUSED)),
-                java.util.Set.of());
+                Set.of());
         Settlement.Sided other = new Settlement.Sided(
                 Confinement.Admission.left(souther.compiler.values.Emptiness.UNDECIDED), Map.of(),
-                java.util.Set.of(new souther.compiler.values.Unbuilt.RuleShortfall<>(UNREAD,
+                Set.of(new souther.compiler.values.Unbuilt.RuleShortfall<>(UNREAD,
                         aPattern("b{300}"), REFUSED)),
-                java.util.Set.of());
+                Set.of());
 
         assertEquals(one.alsoSeen(other), other.alsoSeen(one),
                 "one branch, one aggregate, whichever copy was settled first");

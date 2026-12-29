@@ -125,13 +125,9 @@ final class LawOverAtoms implements LawAtACall.Reading<Denotations, Holding, Lin
      * How many {@code applied}'s answer holds, read in {@code at}, where its law says it in one
      * case met whatever the arguments are, or in two told apart by whether a container holding
      * each value once holds one ({@link #byAValueHeldOnce}) — or null where no law says, it says
-     * it in other cases ({@link #sizeInCases}), or names a number this cannot.
+     * it in other cases ({@link #sizeInCases}), or names a number this cannot. The call is named by
+     * {@code call} where it is one ({@link #call}).
      */
-    static Sized sizeOf(AnOperationApplied applied, Denotations at, Terms terms) {
-        return sizeOf(applied, at, terms, null);
-    }
-
-    /** The same, of the call named by {@code call} where it is one ({@link #call}). */
     static Sized sizeOf(AnOperationApplied applied, Denotations at, Terms terms, Term call) {
         OperationLaw.Size<DeclaredArgument> law = sizeLawOf(applied);
         if (law == null) {

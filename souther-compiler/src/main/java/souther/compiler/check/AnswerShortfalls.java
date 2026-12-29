@@ -40,11 +40,6 @@ record AnswerShortfalls(Set<StoppedReading> reasons) {
         reasons = Collections.unmodifiableSet(new LinkedHashSet<>(reasons));
     }
 
-    /** Nothing, which is what a question standing on its rule alone has here. */
-    static AnswerShortfalls none() {
-        return new AnswerShortfalls(Set.of());
-    }
-
     /** Whether the answer was short of nothing. */
     boolean isEmpty() {
         return reasons.isEmpty();

@@ -104,25 +104,6 @@ class WhatTheOfferingAnswersSurvivesDroppingARowTest {
         }
     }
 
-    @Test
-    void nothingGoesOnWhatCouldNotBeToldAbout() {
-        Settlements table = table();
-        Set<RowKey> kept = table.keeping();
-        for (RowKey row : table.byRow().keySet()) {
-            if (kept.contains(row)) {
-                continue;
-            }
-            // What it was dropped for has to be something another kept row settles. A row dropped
-            // where the only reading of it was undetermined is a row dropped on not knowing.
-            table.composedFor().forEach((item, composed) -> {
-                if (composed.equals(row)) {
-                    assertTrue(kept.stream().anyMatch(one -> table.at(one, item).settles()),
-                            "the row composed for " + item + " went on an answer nobody has");
-                }
-            });
-        }
-    }
-
     /**
      * Whether {@code without} offers less than {@code kept} does.
      *

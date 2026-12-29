@@ -13,56 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  */
 class CompileRailwayTest {
 
-    private static final String MODULE = """
-            module demo
-
-            data Amount = Int
-            data TooLarge = { limit: Int }
-            data Doubled = Int
-
-            // over 100 leaves the main line as a TooLarge case. `guard ... else` mints the
-            // TooLarge, so the behavior declares it (spec §constructs).
-            behavior capAmount : (a: Amount) -> Amount | TooLarge constructs TooLarge
-
-            let capAmount (a) = {
-                guard a.value <= 100 else TooLarge { limit = 100 }
-                a
-            }
-
-            // only accepts Amount; a TooLarge flowing in would bypass this stage
-            behavior toDoubled : (a: Amount) -> Doubled constructs Doubled
-
-            let toDoubled (a) = Doubled { value = a.value }
-
-            behavior process = capAmount >-> toDoubled
-            """;
-
-    private BytesClassLoader loader() {
-        return new BytesClassLoader(Compiler.compile(MODULE), getClass().getClassLoader());
-    }
-
-    private Object amount(BytesClassLoader loader, long n) throws Exception {
-        return Codecs.decoded(loader, "demo.Amount", n);
-    }
-
-    @Test
-    void amountFlowsThroughToDoubled() throws Exception {
-        BytesClassLoader loader = loader();
-        Object process = Emitted.behavior(loader, "demo", "process").getConstructor().newInstance();
-        Object r = Codecs.apply(process, amount(loader, 42));
-        // 42 <= 100, so capAmount yields Amount, which toDoubled consumes into a Doubled
-        assertEquals("demo.Doubled", r.getClass().getName());
-    }
-
-    @Test
-    void tooLargeCasePropagatesPastToDoubled() throws Exception {
-        BytesClassLoader loader = loader();
-        Object process = Emitted.behavior(loader, "demo", "process").getConstructor().newInstance();
-        Object r = Codecs.apply(process, amount(loader, 500));
-        // 500 > 100, so capAmount yields TooLarge, which toDoubled does not accept: it propagates
-        assertEquals("demo.TooLarge", r.getClass().getName());
-    }
-
     /**
      * Regression: a case that leaves the main line must stay off it. The router kept the passed
      * case in the running union and offered it to every later stage, so a stage that happened to

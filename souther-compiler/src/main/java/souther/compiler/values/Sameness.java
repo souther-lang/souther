@@ -182,11 +182,6 @@ public final class Sameness<A> {
         return Collections.unmodifiableSet(new LinkedHashSet<>(blocks.values()));
     }
 
-    /** Every position held as one with another. */
-    public Set<A> positions() {
-        return blocks.keySet();
-    }
-
     /** This, with {@code one} and {@code other} held as one value, and everything either of them
      *  was already held with. */
     public Sameness<A> joining(A one, A other) {

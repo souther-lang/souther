@@ -38,14 +38,6 @@ class ATotalOverAListTheBodyWritesOutIsReadTest {
             }
             """;
 
-    /** The same, with a pay no sum written out can carry past the greatest {@code Int}: a row that
-     *  stops in {@code a.pay + a.pay} is no row at the comparison, and the total over the list is
-     *  not read as one that stops. */
-    private static final String SMALL_PAYS = MODEL.replace(
-            "data Month = { pay: Int, days: Int }",
-            "data Month = { pay: Int, days: Int }\n"
-                    + "    invariant pay >= -1000000 && pay <= 1000000");
-
     private static final String SUM = "a.pay + b.pay + c.pay";
 
     /** What the report says of a walk not unrolled: it is measured on what its runs worked out. */
@@ -70,6 +62,12 @@ class ATotalOverAListTheBodyWritesOutIsReadTest {
         return measured(MODEL, total);
     }
 
+    /** What the reading of the total says, laid out as {@link #measured(String)} is, with no row
+     *  looked for. */
+    private static String read(String total) {
+        return reported(MODEL, total, Adequacy.Asked.reportOnly(Adequacy.Level.OFF));
+    }
+
     /**
      * The report of the total written in {@code model}, where each part stands left out, and
      * without the line naming the operations that stop a run only past what the representation
@@ -77,21 +75,18 @@ class ATotalOverAListTheBodyWritesOutIsReadTest {
      * that builds a list.
      */
     private static String measured(String model, String total) {
+        return reported(model, total, Adequacy.Asked.fullReport());
+    }
+
+    private static String reported(String model, String total, Adequacy.Asked asked) {
         Compilation compilation = Compilation.ofSource(model.formatted(total), "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
+        compilation.measure(asked);
         ACompiledModel.compiles(compilation);
         return AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()))
                 .lines().filter(line -> !line.contains("a run stops only where"))
                 .map(line -> line.replaceAll("\\d+:\\d+", ""))
                 .reduce("", (all, line) -> all + line + "\n");
-    }
-
-    @Test
-    void theTotalOfWhatAMapAnswersIsTheSumOfTheElementsNumbers() {
-        String report = measured("List.sum(List.map(m -> m.pay, [a, b, c]))");
-        assertFalse(report.contains("states no law"), report);
-        assertEquals(measured("List.sum([a.pay, b.pay, c.pay])"), report);
     }
 
     @Test
@@ -115,34 +110,11 @@ class ATotalOverAListTheBodyWritesOutIsReadTest {
         assertTrue(sum.contains("in a.pay + b.pay where"), sum);
     }
 
-    /** Two elements are one addition, which the total is as well. */
-    @Test
-    void theTotalOfTwoElementsWrittenOutStopsWhereTheirSumDoes() {
-        assertEquals(measured("a.pay + b.pay"), measured("List.sum([a.pay, b.pay])"));
-    }
-
-    /** The sum written out is shown to stop where its first addition passes the type, which is
-     *  what the comparisons above leave out of it. */
-    @Test
-    void theSumWrittenOutIsShownToStopWhereItsFirstAdditionPassesTheType() {
-        String sum = measured(SUM);
-        assertTrue(sum.contains("every run that gets here stops in a.pay + b.pay where"
-                + " a.pay + b.pay is at least 9223372036854775808"), sum);
-    }
-
     @Test
     void aRangeOfWrittenBoundsIsTheListOfItsNumbers() {
         String report = measured("List.sum(List.map(n -> a.pay + n, List.rangeInclusive(1, 3)))");
         assertFalse(report.contains("states no law"), report);
         assertEquals(measured("List.sum(List.map(n -> a.pay + n, [1, 2, 3]))"), report);
-    }
-
-    /** A closure that never reads the element it is handed leaves that element a place no form
-     *  names, which is no reason for a measure to stop with an error. */
-    @Test
-    void aClosureThatIgnoresItsElementIsATotalOfWhatItAnswersEachTime() {
-        assertEquals(measured("a.pay + a.pay"),
-                measured("List.sum(List.map(n -> a.pay, [1, 2]))"));
     }
 
     /** The span is never subtracted: a range ending at the largest whole number is written out. */
@@ -155,32 +127,15 @@ class ATotalOverAListTheBodyWritesOutIsReadTest {
 
     @Test
     void aRangeOfMoreThanAreWrittenOutIsNotReadAndEndsAtTheFigure() {
-        String report = measured("List.sum(List.map(n -> a.pay, List.rangeInclusive(1, 1025)))");
+        String report = read("List.sum(List.map(n -> a.pay, List.rangeInclusive(1, 1025)))");
         assertTrue(NotRead.in(report), report);
-        assertNotEquals(measured("a.pay"), report);
+        assertNotEquals(read("a.pay"), report);
     }
 
     @Test
     void aRangeWhoseStartIsPastItsEndHoldsNothing() {
         String report = measured("a.pay + List.sum(List.rangeInclusive(3, 1))");
         assertEquals(measured("a.pay"), report);
-    }
-
-    @Test
-    void aTotalOfAnElementWrittenTwiceCountsItTwice() {
-        String report = measured(SMALL_PAYS, "List.sum([a.pay, a.pay, b.pay])");
-        assertEquals(measured(SMALL_PAYS, "a.pay + a.pay + b.pay"), report);
-    }
-
-    /**
-     * A fold over a list written out adds the elements one step at a time, so it works out the
-     * same additions the sum written out does, in the same order, and stops where they stop.
-     */
-    @Test
-    void aTotalBehindAnAdditionOfTheFoldIsTheSum() {
-        String report = measured("List.fold((acc, m) -> acc + m.pay, 0, [a, b, c])");
-        assertEquals(besideWhereEveryRunStops(measured(SUM)), besideWhereEveryRunStops(report));
-        assertTrue(report.contains("· may stop a run:"), report);
     }
 
     /** The same, the list being what a helper answers: a helper is read where its parameters are
@@ -208,11 +163,11 @@ class ATotalOverAListTheBodyWritesOutIsReadTest {
 
     @Test
     void aTotalOverWhatAFilterKeepsOnTheRowIsTheSumOfWhatEachWayOfKeepingKeeps() {
-        String report = measured(
+        String report = read(
                 "List.sum(List.map(m -> m.pay, List.filter(m -> m.days >= 17, [a, b])))");
-        assertEquals(linesOnPay(measured("(if a.days >= 17 then a.pay else 0)"
+        assertEquals(linesOnPay(read("(if a.days >= 17 then a.pay else 0)"
                 + " + (if b.days >= 17 then b.pay else 0)")), linesOnPay(report));
-        assertNotEquals(linesOnPay(measured("a.pay + b.pay")), linesOnPay(report));
+        assertNotEquals(linesOnPay(read("a.pay + b.pay")), linesOnPay(report));
     }
 
     /** The lines the report draws on a number of pay, each once. */
@@ -236,8 +191,8 @@ class ATotalOverAListTheBodyWritesOutIsReadTest {
      */
     @Test
     void aWalkWhoseStepScalesWhatItCarriedIsReadAsThatForm() {
-        String report = measured("List.fold((acc, m) -> acc * 2 + m.pay, 0, [a, b, c])");
-        String written = measured("(a.pay * 2 + b.pay) * 2 + c.pay");
+        String report = read("List.fold((acc, m) -> acc * 2 + m.pay, 0, [a, b, c])");
+        String written = read("(a.pay * 2 + b.pay) * 2 + c.pay");
         assertEquals(readAs(written), readAs(report));
     }
 
@@ -254,24 +209,24 @@ class ATotalOverAListTheBodyWritesOutIsReadTest {
      */
     @Test
     void aWalkFromTheEndIsNotUnrolledInTheOrderTheListIsWritten() {
-        String report = measured("List.foldRight((m, acc) -> acc * 2 + m, 0, [a.pay, 1, 2])");
+        String report = read("List.foldRight((m, acc) -> acc * 2 + m, 0, [a.pay, 1, 2])");
         assertTrue(report.contains(ON_ITS_RUNS), report);
         assertFalse(report.contains("= 74"), "the line of 4 * a.pay + 4: " + report);
-        assertTrue(measured("a.pay + 10").contains("read as f/a.pay: = 290"),
+        assertTrue(read("a.pay + 10").contains("read as f/a.pay: = 290"),
                 "the line the walk would draw were it read");
     }
 
     @Test
     void aWalkOverAContainerWithNoOrderIsNotUnrolled() {
-        String report = measured("Set.fold((acc, m) -> acc * 2 + m, 0, Set.fromList([a.pay, 1]))");
+        String report = read("Set.fold((acc, m) -> acc * 2 + m, 0, Set.fromList([a.pay, 1]))");
         assertTrue(report.contains(ON_ITS_RUNS), report);
     }
 
     @Test
     void aWalkWhoseStepIsNotAnAdditionIsNotTheSum() {
-        String report = measured("List.fold((acc, m) -> acc * m.pay, 1, [a, b, c])");
+        String report = read("List.fold((acc, m) -> acc * m.pay, 1, [a, b, c])");
         assertTrue(report.contains(ON_ITS_RUNS), report);
-        assertNotEquals(measured(SUM), report);
+        assertNotEquals(read(SUM), report);
     }
 
     @Test

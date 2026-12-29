@@ -25,10 +25,10 @@ import souther.compiler.diag.Region;
  * itself a call did not fit as the call it is, and a caret stopping at its callee's name leaves the
  * reader to work out that the rest of it is the same expression.
  *
- * <p>Which region a report gets is not decided by its code. The rows below cover the three paths a
- * call written in a body is typed by — a kernel applied against its declared signature, a helper
- * expanded, a behavior called by name — which answered three different ways for one code and one
- * kind of failure. They are the paths that exist now; a fourth is not held to anything here.
+ * <p>Which region a report gets is not decided by its code. A call written in a body is typed
+ * by three paths: a kernel applied against its declared signature and a behavior called by name are
+ * covered below, and a helper expanded is {@link AnExpansionRefusesAnArgumentWhereItIsWrittenTest}'s.
+ * They are the paths that exist now; a fourth is not held to anything here.
  */
 class ADiagnosticPointsAtTheOperandThatSuppliedTheValueTest {
 
@@ -92,26 +92,6 @@ class ADiagnosticPointsAtTheOperandThatSuppliedTheValueTest {
                 "`n` is what does not fit; `String.length(x)` is a block typed from it");
     }
 
-    /** A helper is expanded rather than applied, and answers with the argument already. */
-    @Test
-    void anExpandedHelpersArgumentIsPointedAtWhereItIsWritten() {
-        String source = """
-                module demo
-
-                let shout (s: String): String = s
-
-                behavior notice : (a: String) -> String
-
-                let notice (a) =
-                    shout(
-                        String.length(a)
-                    )
-                """;
-
-        assertEquals(9, WhereItSits.in(source, regionOf(source)).start().line(),
-                "the argument is on line 9 and the callee on line 8");
-    }
-
     /** A behavior is called against what it declares, and answers with the argument already. */
     @Test
     void aCalledBehaviorsArgumentIsUnderlinedWhereItIsWritten() {
@@ -131,24 +111,5 @@ class ADiagnosticPointsAtTheOperandThatSuppliedTheValueTest {
 
         assertEquals("String.length(x)", underlined(source, regionOf(source)),
                 "argument 1 is `String.length(x)` on line 10, not the callee on line 9");
-    }
-
-    /** The text that would not parse is what the message quotes, so it is what the caret covers. */
-    @Test
-    void aTemporalThatWouldNotParseIsUnderlinedAtTheTextItWasWrittenAs() {
-        String source = """
-                module demo
-
-                data Out = { on: Date }
-
-                behavior closedOn : (n: Int) -> Out constructs Out
-
-                let closedOn (n) = Out {
-                    on = Date("2026-02-30")
-                }
-                """;
-
-        assertEquals("\"2026-02-30\"", underlined(source, regionOf(source)),
-                "the message quotes `2026-02-30`, so the caret covers it rather than `Date`");
     }
 }

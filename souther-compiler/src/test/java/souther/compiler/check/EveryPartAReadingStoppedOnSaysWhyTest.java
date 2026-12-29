@@ -36,16 +36,8 @@ class EveryPartAReadingStoppedOnSaysWhyTest {
     private static final String UNREAD_A = souther.compiler.ARuleNoReadingTakesIn.about("a");
     private static final String UNREAD_B = souther.compiler.ARuleNoReadingTakesIn.about("b");
 
-    /** A relation and a pattern about one position, in one clause. */
+    /** A pattern and a relation about one position, in one clause. */
     private static final String TWO_PARTS_AT_ONE_POSITION = """
-            module demo
-
-            data N = { a: String, b: String }
-                invariant both = a < b && UNREAD_A
-            """.replace("UNREAD_A", UNREAD_A);
-
-    /** The two written the other way round, which is the same clause. */
-    private static final String THE_OTHER_ORDER = """
             module demo
 
             data N = { a: String, b: String }
@@ -226,26 +218,17 @@ class EveryPartAReadingStoppedOnSaysWhyTest {
         return out;
     }
 
-    /** Both parts say why, and neither stands in for the other. */
-    @Test
-    void aQuestionStandsWithEveryReasonItStandsFor() {
-        assertEquals(
-                List.of(UnreadReason.RELATES_TWO_POSITIONS, UnreadReason.FORM_NOT_READ),
-                stoppedBy(read(TWO_PARTS_AT_ONE_POSITION)));
-    }
-
     /**
-     * And in the order the clause writes them.
+     * Both parts say why, neither standing in for the other, in the order the clause writes them.
      *
-     * <p>The two assertions together are what says the reasons are not a set. Asked of one order
-     * only, a reading that sorted them or held them in a hash would pass — and an author reading
-     * their own rules back would meet them in an order nothing in their model decides.
+     * <p>Written in the order the reasons are not declared in, so a reading that sorted them would
+     * not agree with it.
      */
     @Test
-    void andInTheOrderTheClauseWritesThem() {
+    void aQuestionStandsWithEveryReasonInTheOrderTheClauseWritesThem() {
         assertEquals(
                 List.of(UnreadReason.FORM_NOT_READ, UnreadReason.RELATES_TWO_POSITIONS),
-                stoppedBy(read(THE_OTHER_ORDER)));
+                stoppedBy(read(TWO_PARTS_AT_ONE_POSITION)));
     }
 
     /**

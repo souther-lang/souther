@@ -55,13 +55,6 @@ class WhereAReadingStoppedComesBackWithWhatItWasReadInTest {
                 "read in the environment the value came back with");
     }
 
-    /** And a stop met where nothing was read through carries the environment it was asked in. */
-    @Test
-    void aStopWithNoNameOverItCarriesTheEnvironmentItWasAskedIn() {
-        assertEquals("where the name was read",
-                stopOf(AffineForms.outcome(UNREADABLE, "where the name was read", reading())).at());
-    }
-
     /** The stop {@code read} came to, or a failure saying what it came to instead. */
     private static AffineForms.Outcome.StoppedAt<String, String> stopOf(
             AffineForms.Outcome<String, String> read) {

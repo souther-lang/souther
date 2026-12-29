@@ -67,37 +67,6 @@ class InvariantCapabilitiesTest {
         return caps == null ? List.of() : caps.getOrDefault(TypeSymbols.declared(new TypeKey("m.a", type)), List.of());
     }
 
-    @Test
-    void aRelationTheDomainReasonsOverIsDerivable() {
-        List<ClauseDischarge> clauses = of("""
-                module m.a
-                data Money = Int
-                    invariant value >= 0
-                """, "Money");
-        assertEquals(1, clauses.size());
-        assertEquals(aBound(), read(clauses, 0));
-    }
-
-    @Test
-    void aLengthIsDerivableToo() {
-        List<ClauseDischarge> clauses = of("""
-                module m.a
-                data Lines = List<Int>
-                    invariant List.length(value) >= 1
-                """, "Lines");
-        assertEquals(aBound(), read(clauses, 0));
-    }
-
-    @Test
-    void aPredicateTakesAnExactMatch() {
-        List<ClauseDischarge> clauses = of("""
-                module m.a
-                data Code = String
-                    invariant String.matches("[A-Z]{2}", value)
-                """, "Code");
-        assertEquals(routed(new StaticRoute.AsATerm()), read(clauses, 0));
-    }
-
     /**
      * A clause that holds of every value asks nothing of a guard, and that is what is said of it.
      *

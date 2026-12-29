@@ -228,20 +228,25 @@ class AChoiceOwedAtAConstructionIsAskedOfThePathTest {
         assertEquals("first", warned.getFirst().values().get("settled"));
     }
 
-    /** Many guards that are choices, none of which bears on the one owed, followed by the guard
-     * that does. With few of them the guard that does establishes the clause; here the look
-     * through them runs out first, and a look that ran out has not shown that no run fails it. */
+    /** Guards that are choices, none of which bears on the one owed, followed by the guard that
+     * does. With one of them the guard that does establishes the clause; each doubles the ways
+     * there are to look through, and with ten the look runs out first, and a look that ran out has
+     * not shown that no run fails it. */
     @Test
     void aLookThroughMoreChoicesThanItMayTakeEstablishesNothing() {
+        assertEquals(List.of(), judged(guardedByChoicesBesideTheOneOwed(1)));
+        assertEquals(List.of("E2011"), judged(guardedByChoicesBesideTheOneOwed(10)));
+    }
+
+    private static String guardedByChoicesBesideTheOneOwed(int many) {
         StringBuilder params = new StringBuilder();
         StringBuilder guards = new StringBuilder();
-        int many = 40;
         for (int i = 0; i < many; i++) {
             params.append(", p").append(i).append(": Int");
             guards.append("    guard p").append(i).append(" < 0 || p").append(i)
                     .append(" > 10 else P { a = 0, b = 0 }\n");
         }
-        String model = """
+        return """
                 module demo
 
                 data P = { a: Int, b: Int }
@@ -254,7 +259,6 @@ class AChoiceOwedAtAConstructionIsAskedOfThePathTest {
                 %s    if y == 0 || x < 3 then P { a = x, b = y } else P { a = 0, b = 0 }
                 }
                 """.formatted(params, names(many), guards);
-        assertEquals(List.of("E2011"), judged(model));
     }
 
     private static String names(int guards) {
@@ -308,33 +312,9 @@ class AChoiceOwedAtAConstructionIsAskedOfThePathTest {
     }
 
     @Test
-    void aGuardOnTheLeftHalfEstablishesIt() {
-        assertEquals(List.of(), judged(choice(
-                "if x < 3 then P { a = x, b = y } else P { a = 0, b = 0 }")));
-    }
-
-    @Test
-    void aGuardOnTheRightHalfEstablishesIt() {
-        assertEquals(List.of(), judged(choice(
-                "if y == 0 then P { a = x, b = y } else P { a = 0, b = 0 }")));
-    }
-
-    @Test
-    void aGuardThatMakesBothHalvesTrueEstablishesIt() {
-        assertEquals(List.of(), judged(choice(
-                "if x < 3 && y == 0 then P { a = x, b = y } else P { a = 0, b = 0 }")));
-    }
-
-    @Test
     void theSameChoiceAsAGuardWithItsHalvesExchangedEstablishesIt() {
         assertEquals(List.of(), judged(choice(
                 "if y == 0 || x < 3 then P { a = x, b = y } else P { a = 0, b = 0 }")));
-    }
-
-    @Test
-    void theSameChoiceAsAGuardInTheOrderItWasWrittenEstablishesIt() {
-        assertEquals(List.of(), judged(choice(
-                "if x < 3 || y == 0 then P { a = x, b = y } else P { a = 0, b = 0 }")));
     }
 
     @Test
@@ -364,29 +344,13 @@ class AChoiceOwedAtAConstructionIsAskedOfThePathTest {
     }
 
     @Test
-    void aConstructionWhoseBothHalvesFoldToFalseIsRefused() {
-        assertEquals(List.of("E2010"), judged(choice("P { a = 5, b = 7 }")));
-    }
-
-    @Test
     void aConstructionWhoseOneHalfFoldsToTrueIsEstablished() {
         assertEquals(List.of(), judged(choice("P { a = 5, b = 0 }")));
     }
 
     @Test
-    void aChoiceNothingOnThePathSettlesIsReported() {
-        assertEquals(List.of("E2011"), judged(choice("P { a = x, b = y }")));
-    }
-
-    @Test
     void aChoiceThatTheValuesAloneAlwaysSatisfyIsEstablished() {
         assertEquals(List.of(), judged(model("a < 3 || a >= 3", "P { a = x, b = y }")));
-    }
-
-    @Test
-    void aGuardThatRulesOutBothHalvesRefusesTheConstruction() {
-        assertEquals(List.of("E2010"), judged(choice(
-                "if x > 5 && y > 5 then P { a = x, b = y } else P { a = 0, b = 0 }")));
     }
 
     @Test

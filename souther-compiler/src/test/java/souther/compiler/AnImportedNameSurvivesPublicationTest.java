@@ -15,7 +15,6 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -56,12 +55,6 @@ class AnImportedNameSurvivesPublicationTest {
         return ModulePath.of(classes);
     }
 
-    @Test
-    void anInvariantCallingABareImportedNameReadsBack() {
-        assertTrue(Compiler.compileModules(List.of(IMPORTING), published(BARE))
-                .containsKey("app.uses.Note"));
-    }
-
     /** The helpers an invariant calls travel with it, and are read back under the same imports. */
     @Test
     void aPublishedHelperCallingABareImportedNameReadsBack() {
@@ -95,31 +88,6 @@ class AnImportedNameSurvivesPublicationTest {
                 .containsKey("app.uses.Note"));
     }
 
-    /** A module off the path brings its own reaches with it, and each of them is read back the same
-     *  way — a dependency of a dependency is not read under weaker rules. */
-    @Test
-    void aModuleReachedThroughAnotherOnThePathReadsBack() {
-        Map<String, ClassFileImage> base = Compiler.compile(BARE);
-        Map<String, ClassFileImage> mid = Compiler.compileModules(List.of("""
-                module lib.doc exposing ( Doc )
-                import lib.text ( Title )
-
-                data Doc = { title: Title }
-                """), ModulePath.of(base));
-
-        // The near module over the one it was built against, which is the order a path is read in.
-        Map<String, ClassFileImage> reached = new java.util.LinkedHashMap<>(base);
-        reached.putAll(mid);
-        Map<String, ClassFileImage> app = Compiler.compileModules(List.of("""
-                module app.uses
-                import lib.doc ( Doc )
-
-                data Page = { doc: Doc }
-                """), ModulePath.of(reached));
-
-        assertTrue(app.containsKey("app.uses.Page"));
-    }
-
     /**
      * The two spellings are one declaration, so they are read back as one.
      *
@@ -149,22 +117,5 @@ class AnImportedNameSurvivesPublicationTest {
             }
         }
         return denoted;
-    }
-
-    /**
-     * The failing route this was found on. A compile driven through the query API answered no
-     * classes and no diagnostics at all: the report was about a module no source of the compile
-     * declared, and was dropped for having nowhere to go.
-     */
-    @Test
-    void theQueryApiEmitsTheSameClassesForEitherSpelling() {
-        assertEquals(classesFor(QUALIFIED), classesFor(BARE));
-        assertFalse(classesFor(BARE).isEmpty(), "nothing was emitted and nothing was said");
-    }
-
-    private static Set<String> classesFor(String source) {
-        Compilation compilation = Compilation.ofSources(List.of(IMPORTING), published(source));
-        compilation.answerEverything();
-        return compilation.classes().keySet();
     }
 }

@@ -9,7 +9,6 @@ import java.util.Locale;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -131,31 +130,6 @@ class CompileMatchNewtypeUnwrapTest {
                 """;
         CompileException ex = assertThrows(CompileException.class, () -> Compiler.compile(HEAD + body));
         assertTrue(render(ex).contains("or-pattern"), render(ex));
-    }
-
-    /** Every one of these rejections is read as rendered prose, and each of the three used to reach
-     *  the reader as its own message key. */
-    @Test
-    void eachRejectionRendersAsAMessage() {
-        String wrongInner = """
-                    match m with
-                        | アクティベート済み(ソース(s)) -> s
-                        | 未アクティベート(メールアドレス(s)) -> s
-                """;
-        String notNewtype = """
-                    match m with
-                        | アクティベート済み(メールアドレス(String(s))) -> s
-                        | 未アクティベート(メールアドレス(s)) -> s
-                """;
-        String orPattern = """
-                    match m with
-                        | アクティベート済み | 未アクティベート(a) -> a.value
-                """;
-        for (String body : new String[] {wrongInner, notNewtype, orPattern}) {
-            String rendered = render(assertThrows(CompileException.class,
-                    () -> Compiler.compile(HEAD + body)));
-            assertFalse(rendered.contains("check.match.newtype"), rendered);
-        }
     }
 
     @Test

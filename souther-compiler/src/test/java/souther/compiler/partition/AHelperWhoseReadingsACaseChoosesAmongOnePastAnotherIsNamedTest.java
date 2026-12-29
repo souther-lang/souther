@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * the helper that wrote the comparisons, which is not the one the factors name — and where it is
  * not, it names none.
  *
- * <p>Every model here searches seven thresholds with three comparisons failing at each, so the
+ * <p>Every model here searches five thresholds with three comparisons failing at each, so the
  * line on what the search found is past the cases taken apart as the choices stand wherever the
  * comparisons are written. What changes from one model to the next is who wrote them and how often a reading of
  * them is chosen past another.
@@ -42,7 +42,7 @@ class AHelperWhoseReadingsACaseChoosesAmongOnePastAnotherIsNamedTest {
     private static final String CALLED_ON_EACH_CANDIDATE = "module demo exposing (g)\n" + OK + """
             behavior g : (x: Int, y: Int) -> Bool
             let g (x, y) =
-                Option.withDefault(0, List.find(t -> ok(x, y, t), [1, 2, 3, 4, 5, 6, 7])) > 3
+                Option.withDefault(0, List.find(t -> ok(x, y, t), [1, 2, 3, 4, 5])) > 2
             """;
 
     /**
@@ -51,19 +51,10 @@ class AHelperWhoseReadingsACaseChoosesAmongOnePastAnotherIsNamedTest {
      */
     private static final String CALLED_INSIDE_HELPERS = "module demo exposing (g)\n" + OK + """
             let first (x: Int, y: Int, step: Int): Int =
-                Option.withDefault(0, List.find(t -> ok(x, y, t * step), [1, 2, 3, 4, 5, 6, 7]))
+                Option.withDefault(0, List.find(t -> ok(x, y, t * step), [1, 2, 3, 4, 5]))
             let pick (x: Int, y: Int): Int = if x > y then first(x, y, 1) else first(y, x, 2)
             behavior g : (x: Int, y: Int) -> Bool
-            let g (x, y) = pick(x, y) > 3
-            """;
-
-    /** The same comparisons written in the behavior's own closure. */
-    private static final String IN_THE_BEHAVIORS_OWN_BODY = """
-            module demo exposing (g)
-            behavior g : (x: Int, y: Int) -> Bool
-            let g (x, y) =
-                Option.withDefault(0, List.find(t -> x > t && y > t && x + y > t,
-                    [1, 2, 3, 4, 5, 6, 7])) > 3
+            let g (x, y) = pick(x, y) > 2
             """;
 
     /**
@@ -74,9 +65,9 @@ class AHelperWhoseReadingsACaseChoosesAmongOnePastAnotherIsNamedTest {
             module demo exposing (g)
             let first (x: Int, y: Int): Int =
                 Option.withDefault(0, List.find(t -> x > t && y > t && x + y > t,
-                    [1, 2, 3, 4, 5, 6, 7]))
+                    [1, 2, 3, 4, 5]))
             behavior g : (x: Int, y: Int) -> Bool
-            let g (x, y) = first(x, y) > 3
+            let g (x, y) = first(x, y) > 2
             """;
 
     /**
@@ -90,7 +81,7 @@ class AHelperWhoseReadingsACaseChoosesAmongOnePastAnotherIsNamedTest {
             behavior g : (x: Int, y: Int) -> Bool
             let g (x, y) =
                 Option.withDefault(0, List.find(t -> x > t && y > t && x + y > t,
-                    [1, 2, 3, 4, 5, 6, 7])) > (if h(y) || h(x) then 3 else 4)
+                    [1, 2, 3, 4, 5])) > (if h(y) || h(x) then 3 else 4)
             """;
 
     /**
@@ -268,14 +259,6 @@ class AHelperWhoseReadingsACaseChoosesAmongOnePastAnotherIsNamedTest {
                             + " into the `let` of the behavior itself"),
                     "the helper, and the helpers its call moves out of: " + line);
         }
-    }
-
-    @Test
-    void comparisonsTheBehaviorWritesItselfNameNoHelper() {
-        List<JsonNode> told = toldOf(IN_THE_BEHAVIORS_OWN_BODY);
-        caseExpansions(told).forEach(reading -> assertEquals(0,
-                reading.path("multipliedHelpers").size(), reading::toString));
-        namesNoHelperCalledOnEachElement(told);
     }
 
     @Test

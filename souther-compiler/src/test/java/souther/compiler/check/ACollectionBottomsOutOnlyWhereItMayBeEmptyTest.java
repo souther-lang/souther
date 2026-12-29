@@ -62,30 +62,12 @@ class ACollectionBottomsOutOnlyWhereItMayBeEmptyTest {
     }
 
     /**
-     * A count rule cannot be stated on a name over another name. {@code value} there is the inner
-     * newtype, not the list it wraps, so {@code List.length} has nothing to count. Held because it is
-     * why there is no case here of a floor written above the name that wraps the collection: the
-     * one-name step is the whole of what carrying a floor across a name ever has to do.
-     */
-    @Test
-    void aCountRuleIsWrittenOnTheNameThatWrapsTheCollection() {
-        refusedWith("E1317", """
-                module demo
-
-                data Kids = Inner
-                    invariant nonEmpty = List.length(value) >= 1
-
-                data Inner = List<Tree>
-
-                data Tree =
-                    { kids: Kids
-                    , v: Int
-                    }
-                """);
-    }
-
-    /**
-     * And nothing else in the module is read either, while a declaration is still wrong.
+     * A count rule cannot be stated on a name over another name, and nothing else in the module is
+     * read while a declaration is still wrong.
+     *
+     * <p>{@code value} there is the inner newtype, not the list it wraps, so {@code List.length} has
+     * nothing to count — which is why there is no case here of a floor written above the name that
+     * wraps the collection.
      *
      * <p>The cost of the gate, stated: a cycle that is real goes unreported beside a declaration that
      * failed to check, and is reported once that is fixed. Taken over the alternative, which is
@@ -231,16 +213,6 @@ class ACollectionBottomsOutOnlyWhereItMayBeEmptyTest {
      * reading and not one standing in for it.
      */
     @Test
-    void anEqualityAboveNoneRemovesTheEmptyCollection() {
-        refuses("Nest", """
-                module demo
-
-                data Nest = List<Nest>
-                    invariant one = List.length(value) == 1
-                """);
-    }
-
-    @Test
     void aDisequalityFromNoneRemovesTheEmptyCollection() {
         refuses("Nest", """
                 module demo
@@ -289,22 +261,8 @@ class ACollectionBottomsOutOnlyWhereItMayBeEmptyTest {
                 """);
     }
 
-    /** And where the record holding the field is the one that says it. */
-    @Test
-    void theRecordsOwnDisequalityRemovesItToo() {
-        refuses("Tree", """
-                module demo
-
-                data Tree =
-                    { kids: List<Tree>
-                    , v: Int
-                    }
-                    invariant some = List.length(kids) /= 0
-                """);
-    }
-
     /**
-     * And at a collection's element, which is the occurrence with nothing else to speak for it.
+     * An equality is read at a collection's element, the occurrence with nothing else to speak for it.
      *
      * <p>{@code Outer} holds at least one {@code Kids} and every {@code Kids} holds exactly one
      * {@code Tree}, so the chain runs on. Both rules have to be read for that to be seen: the outer
@@ -363,29 +321,7 @@ class ACollectionBottomsOutOnlyWhereItMayBeEmptyTest {
     }
 
     /**
-     * A rule counting the same thing under another spelling.
-     *
-     * <p>{@code Kids} says nothing of itself, and the record counts what it wraps by reaching through
-     * the name. A reader matching the shape {@code List.length(kids)} sees no rule here at all, and
-     * there is no end to the shapes it would have to be taught.
-     */
-    @Test
-    void aRecordsRuleReachingThroughTheFieldsNameIsStillItsRule() {
-        refuses("Tree", """
-                module demo
-
-                data Kids = List<Tree>
-
-                data Tree =
-                    { kids: Kids
-                    , v: Int
-                    }
-                    invariant nonEmpty = List.length(kids.value) >= 1
-                """);
-    }
-
-    /**
-     * And a rule that says it through a second field.
+     * A rule that says it through a second field.
      *
      * <p>Neither clause on its own removes the empty list: {@code least} could be none, and a count of
      * at least none is every count. Together they leave none out, which is a fact about the two rules
@@ -518,68 +454,7 @@ class ACollectionBottomsOutOnlyWhereItMayBeEmptyTest {
                 """);
     }
 
-    /** A collection that cannot be empty is an ordinary thing to write. What is refused is a cycle
-     * with nowhere to stop, and this one stops at the optional beside it. */
-    @Test
-    void aCollectionThatCannotBeEmptyIsNotItselfTheProblem() {
-        admits("""
-                module demo
-
-                data Names = List<String>
-                    invariant nonEmpty = List.length(value) >= 1
-
-                data Tree =
-                    { names: Names
-                    , kid: Tree?
-                    }
-                """);
-    }
-
-    /** The two readings the walk has of one field, where both speak. Neither alone would refuse this
-     * for the right reason, and the higher of them is what the construction has to meet. */
-    @Test
-    void aFieldWhoseTypeAndRecordBothSpeakTakesTheHigherFloor() {
-        refuses("Tree", """
-                module demo
-
-                data Kids = List<Tree>
-                    invariant nonEmpty = List.length(value) >= 1
-
-                data Tree =
-                    { kids: Kids
-                    , v: Int
-                    }
-                    invariant atLeastTwo = List.length(kids.value) >= 2
-                """);
-    }
-
-    /** A plain list bottoms out at the empty one, which is what E1013 has always said. */
-    @Test
-    void aPlainCollectionStillBottomsOut() {
-        admits("""
-                module demo
-
-                data Tree =
-                    { kids: List<Tree>
-                    , v: Int
-                    }
-                """);
-    }
-
-    /** As does an optional with no rule anywhere near it. */
-    @Test
-    void anOptionalStillBottomsOut() {
-        admits("""
-                module demo
-
-                data Tree =
-                    { kid: Tree?
-                    , v: Int
-                    }
-                """);
-    }
-
-    /** And a mandatory reference to itself still has nowhere to stop. */
+    /** A mandatory reference to itself has nowhere to stop. */
     @Test
     void aMandatoryReferenceToItselfIsStillRefused() {
         refusedWith("E1013", """

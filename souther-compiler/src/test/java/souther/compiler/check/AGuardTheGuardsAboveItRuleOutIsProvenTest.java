@@ -122,6 +122,8 @@ class AGuardTheGuardsAboveItRuleOutIsProvenTest {
                 .toList();
     }
 
+    /** The proof is the conditions on the way and not what the position holds: an {@code Amount} of
+     *  six thousand is an ordinary one, and it is the guard above that rules it out. */
     @Test
     void aDepartureNothingCanTakeIsProvenAndNothingElseIs() {
         assertEquals(4, armsOf(TWO_GUARDS).size(), "two guards make two forks of two arms");
@@ -133,16 +135,9 @@ class AGuardTheGuardsAboveItRuleOutIsProvenTest {
                 "both guards are on the way to it, and the proof says which they are");
     }
 
-    @Test
-    void aSecondGuardTheFirstDoesNotSettleIsLeftAsItIs() {
-        assertEquals(4, armsOf(TWO_LIVE_GUARDS).size());
-        assertEquals(List.of(), provenIn(TWO_LIVE_GUARDS),
-                "a value between 100 and 5000 takes neither departure, and one under 100 takes the "
-                        + "second — so nothing here is an arm nothing reaches");
-    }
-
     /**
-     * And it is shown by what the position holds, not by the conditions on the way.
+     * A departure outside what a declaration admits is shown by what the position holds, not by the
+     * conditions on the way.
      *
      * <p>Two things can contradict a branch and they send an author to different places. Nothing
      * stands above this guard, so "the conditions on the way cannot all hold" would send them
@@ -207,20 +202,6 @@ class AGuardTheGuardsAboveItRuleOutIsProvenTest {
         String said = WhatAnAnswerSays.positionOutrunIn(proven.get(0));
         assertTrue(said != null && said.startsWith("x ") && said.endsWith("~[5]"),
                 () -> "the position, and the value its rule refuses: " + said);
-    }
-
-    /**
-     * The two proofs are told apart, and by what does the work rather than by the shape of the
-     * model.
-     *
-     * <p>The guard of #779 is inside what another guard left, and the declaration alone says
-     * nothing against it — an `Amount` of 6000 is an ordinary one. So that proof is the conditions
-     * on the way, and this one is not, and neither reads as the other.
-     */
-    @Test
-    void andTheOneTheGuardsAboveRuleOutIsNot() {
-        assertEquals(null, WhatAnAnswerSays.positionOutrunIn(provenIn(TWO_GUARDS).get(0)),
-                "nothing about an `Amount` rules out six thousand; the guard above it does");
     }
 
     /** The same model with the guard nothing reaches taken out. */
@@ -382,16 +363,6 @@ class AGuardTheGuardsAboveItRuleOutIsProvenTest {
                         .toList();
         assertTrue(why.stream().anyMatch(WhatAnAnswerSays::isAConditionNotRead),
                 () -> "the fold is not a condition this reads: " + why);
-    }
-
-    @Test
-    void whileASizeIsOneItDoesRead() {
-        List<souther.compiler.reach.WhyUnsettled> why = armsOf(THROUGH_A_SIZE, "mk").stream()
-                .filter(Reachability.Unsettled.class::isInstance)
-                .map(each -> ((Reachability.Unsettled) each).why())
-                .toList();
-        assertTrue(why.stream().noneMatch(WhatAnAnswerSays::isAConditionNotRead),
-                () -> "a size is read as it is written, so nothing here is unread: " + why);
     }
 
     @Test

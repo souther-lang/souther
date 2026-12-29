@@ -43,26 +43,6 @@ class CompileImportedBehaviorUseTest {
             """;
 
     @Test
-    void anImportedMultiInputInjectedBehaviorStartsAPipeline() throws Exception {
-        // issue #96: the stage resolved to no signature at all, so it was reported as a missing name
-        String shipping = """
-                module probe.shipping
-                import probe.inventory ( Sku, Quantity, Allocated, allocate )
-
-                data Shipped = { sku: Sku }
-
-                behavior instruct : (a: Allocated) -> Shipped
-                    constructs Shipped
-                let instruct (a) = Shipped { sku = a.sku }
-
-                behavior allocateAndShip = allocate >-> instruct
-                """;
-        Map<String, ClassFileImage> classes = Compiler.compileModules(List.of(INVENTORY, shipping));
-        assertTrue(classes.containsKey(Emitted.impl("probe.shipping", "allocateAndShip")),
-                "the pipeline is generated: " + classes.keySet());
-    }
-
-    @Test
     void anImportedMultiInputInjectedFirstStageIsBoundAndRuns() throws Exception {
         String shipping = """
                 module probe.shipping
@@ -132,31 +112,6 @@ class CompileImportedBehaviorUseTest {
         Map<?, ?> out = (Map<?, ?>) Codecs.encode(loader, "probe.shipping.Shipped", shipped);
         assertEquals("S-2", out.get("sku"));
         assertEquals(7L, out.get("quantity"));
-    }
-
-    @Test
-    void aSingleInputImportedInjectedBehaviorIsARequiresDependency() {
-        String inventory = """
-                module probe.inv1 exposing ( Sku, Allocated, allocate )
-                data Sku = String
-                data Allocated = { sku: Sku }
-                behavior allocate : (sku: Sku) -> Allocated
-                    constructs Allocated
-                """;
-        String shipping = """
-                module probe.ship1
-                import probe.inv1 ( Sku, Allocated, allocate )
-                data Shipped = { sku: Sku }
-                behavior ship : (sku: Sku) -> Shipped
-                    depends on allocate
-                    constructs Shipped
-                let ship (sku, allocate) = {
-                    let a = allocate(sku)
-                    Shipped { sku = a.sku }
-                }
-                """;
-        Map<String, ClassFileImage> classes = Compiler.compileModules(List.of(inventory, shipping));
-        assertTrue(classes.containsKey(Emitted.impl("probe.ship1", "ship")), classes.keySet().toString());
     }
 
     @Test

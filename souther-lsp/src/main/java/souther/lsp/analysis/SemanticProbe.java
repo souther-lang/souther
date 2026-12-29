@@ -93,14 +93,8 @@ final class SemanticProbe {
     record Reading(Compilation compilation, String uri, SyntaxNode root, SourceLayout laidOut,
                    SourcePos firstInserted) {
 
-        /** The source this reading is of, which is the buffer with what the cursor was in the
-         *  middle of finished off. */
-        String repaired() {
-            return laidOut.text();
-        }
-
-        /** Where {@code offset} of that source is, as a place. The one way a caller holding an
-         *  offset into the buffer gets a place this reading's answers can be asked about. */
+        /** Where {@code offset} of the repaired source is, as a place. The one way a caller holding
+         *  an offset into the buffer gets a place this reading's answers can be asked about. */
         SourcePos placeAt(int offset) {
             return laidOut.placeAt(offset);
         }

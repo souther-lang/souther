@@ -1585,16 +1585,6 @@ public sealed interface BlockReason {
             imagesNotShown = imagesNotShown.stream().distinct().sorted().toList();
         }
 
-        /** Values open for being long, or open at any length. */
-        public RelationShownOverARegion(boolean atAnyLength, Long longerThan) {
-            this(atAnyLength, longerThan, null, List.of());
-        }
-
-        /** The same, and values open for being short. */
-        public RelationShownOverARegion(boolean atAnyLength, Long longerThan, Long shorterThan) {
-            this(atAnyLength, longerThan, shorterThan, List.of());
-        }
-
         /** Values open for being long, or open at any length, for the operations whose image is
          *  not shown. */
         public RelationShownOverARegion(boolean atAnyLength, Long longerThan,
@@ -1606,14 +1596,9 @@ public sealed interface BlockReason {
          * What a reader is shown of the values {@code open} holds, each as long as it is left
          * open at: whether some are open whatever their length, the fewest code points the
          * values left open for being long are longer than, and the most the values left open for
-         * being short are shorter than.
+         * being short are shorter than — with the operations whose image the values open whatever
+         * their length are open for ({@code imagesNotShown}).
          */
-        public static RelationShownOverARegion of(List<ValuesWithin> open) {
-            return of(open, List.of());
-        }
-
-        /** The same, with the operations whose image the values open whatever their length are
-         *  open for ({@code imagesNotShown}). */
         public static RelationShownOverARegion of(List<ValuesWithin> open,
                                                   List<String> imagesNotShown) {
             return of(open, OperationsNotShown.ofImages(imagesNotShown));

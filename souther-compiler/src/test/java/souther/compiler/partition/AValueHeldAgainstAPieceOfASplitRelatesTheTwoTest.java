@@ -73,16 +73,6 @@ class AValueHeldAgainstAPieceOfASplitRelatesTheTwoTest {
                 """)));
     }
 
-    @Test
-    void aValueHeldAgainstOneOfTheFirstPiecesIsRelatedToTheString() {
-        assertEquals(Set.of(relates("3:36", "email"), overARegion("3:36", "d")),
-                Set.copyOf(said("""
-                module w1
-                behavior m : (email: String, d: String) -> Bool
-                let m (email, d) = List.any(p -> p == d, List.take(1, String.split("@", email)))
-                """)));
-    }
-
     private static String ofTheFork(String at, String position) {
         return "· not read: fork@" + at + " — it is about a value made from this one, and what it"
                 + " says about the values here is not worked out, about `" + position + "`";
@@ -143,17 +133,6 @@ class AValueHeldAgainstAPieceOfASplitRelatesTheTwoTest {
                     && report.get(at + 1).equals("· the operation applied at 7:16 answers true");
         }
         assertTrue(bothOnOnePath, "both are said of one path: " + report);
-    }
-
-    /** None of the pieces taken, the closure is applied to none, and the comparison in it is one
-     *  no run makes: it relates nothing and leaves nothing unread. */
-    @Test
-    void noPieceTakenIsNoRelation() {
-        assertEquals(List.of(), said("""
-                module w1
-                behavior m : (email: String, d: String) -> Bool
-                let m (email, d) = List.any(p -> p == d, List.take(0, String.split("@", email)))
-                """));
     }
 
     @Test

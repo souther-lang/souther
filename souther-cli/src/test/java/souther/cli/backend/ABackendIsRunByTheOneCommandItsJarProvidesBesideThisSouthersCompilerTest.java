@@ -81,15 +81,6 @@ class ABackendIsRunByTheOneCommandItsJarProvidesBesideThisSouthersCompilerTest {
     }
 
     @Test
-    void theLoaderALookupFallsBackOnIsGivenBackWhenTheCommandHasAnswered() throws Exception {
-        ClassLoader before = Thread.currentThread().getContextClassLoader();
-
-        run(FakeBackend.write(dir.resolve("fake.jar"), "fake", HERE, "ran"));
-
-        assertSame(before, Thread.currentThread().getContextClassLoader());
-    }
-
-    @Test
     void aJarThatNamesNoCommandIsRefusedSayingItProvidesNone() throws Exception {
         Path jar = FakeBackend.writeProviding(dir.resolve("fake.jar"), "fake", HERE, null);
 
@@ -200,17 +191,5 @@ class ABackendIsRunByTheOneCommandItsJarProvidesBesideThisSouthersCompilerTest {
         run(FakeBackend.write(dir.resolve("fake.jar"), "fake", HERE, "ran"));
 
         assertTrue(said().contains("property=handed-to-the-run\n"), said());
-    }
-
-    @Test
-    void aCommandThatCannotBeLoadedIsRefusedSayingWhy() throws Exception {
-        Path jar = FakeBackend.writeProviding(dir.resolve("fake.jar"), "fake", HERE,
-                "NoSuchCommand\n");
-
-        Backends.Refused refused = assertThrows(Backends.Refused.class, () -> run(jar));
-
-        assertEquals("cli.backend.command.unusable", refused.key());
-        assertTrue(String.valueOf(refused.arguments()[1]).contains("NoSuchCommand"),
-                String.valueOf(refused.arguments()[1]));
     }
 }

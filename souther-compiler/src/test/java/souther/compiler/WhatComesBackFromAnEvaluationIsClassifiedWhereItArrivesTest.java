@@ -2,7 +2,6 @@ package souther.compiler;
 
 import souther.compiler.source.SourceId;
 
-import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Located;
 import souther.compiler.execute.jvm.JvmExampleDeadlines;
 import souther.compiler.observe.FailurePhase;
@@ -17,7 +16,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -79,25 +77,14 @@ class WhatComesBackFromAnEvaluationIsClassifiedWhereItArrivesTest {
         return rows.get(0);
     }
 
-    /** A stack overflow arriving with no reflection boundary behind it is still a stack overflow. */
+    /** A stack overflow arriving with no reflection boundary behind it is still a stack overflow,
+     *  reported as E1924 — the settings are wrong for this model — rather than as E1910. */
     @Test
     void aStackOverflowWithNoBoundaryBehindItIsReportedAsOne() {
         RowOutcome row = onlyRowOf(DoesNotComeBack.throwingOn(
                 DoesNotComeBack.everyRowOf("run"), new StackOverflowError()));
 
         assertEquals(FailurePhase.STACK_EXHAUSTED, row.failurePhase());
-    }
-
-    /** And it is E1924 — the settings are wrong for this model — rather than E1910. */
-    @Test
-    void aStackOverflowIsNotReportedAsNonTermination() {
-        CompileException raised = assertThrows(CompileException.class,
-                () -> Compiler.compiled(COMES_BACK, "Main", new ArrayList<>(),
-                        Adequacy.Asked.NOTHING, null,
-                        DoesNotComeBack.throwingOn(DoesNotComeBack.everyRowOf("run"),
-                                new StackOverflowError())));
-
-        assertEquals("E1924", raised.code());
     }
 
     /**

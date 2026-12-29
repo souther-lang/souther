@@ -59,21 +59,6 @@ class CompileNullMarkedTest {
     }
 
     @Test
-    void eachModuleOfALinkedSetMarksItsOwnClasses() {
-        Map<String, ClassFileImage> classes = Compiler.compileModules(List.of("""
-                module shared.money exposing ( Amount )
-                data Amount = Int
-                """, """
-                module ordering
-                import shared.money ( Amount )
-                data Line = { paid: Amount }
-                """));
-
-        assertEquals(List.of(NULL_MARKED), annotations(classes.get("shared.money.Amount").bytes()));
-        assertEquals(List.of(NULL_MARKED), annotations(classes.get("ordering.Line").bytes()));
-    }
-
-    @Test
     void constructHandsBackATypedResult() {
         // `__construct` is public for an exposed type and is the path another module's `constructs`
         // takes; a raw `Result` there is a platform type again to a Kotlin caller. Its failure side

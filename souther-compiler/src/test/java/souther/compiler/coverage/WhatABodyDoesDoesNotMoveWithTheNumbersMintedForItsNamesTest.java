@@ -100,15 +100,6 @@ class WhatABodyDoesDoesNotMoveWithTheNumbersMintedForItsNamesTest {
         assertTrue(reIssued > 0, "no name was re-issued at all, so this says nothing");
     }
 
-    /** And two compiles of one source, which is the same claim about the ordinary route. */
-    @Test
-    void twoCompilesOfOneSourceDoTheSameThing() {
-        for (String source : List.of(SPLICED, SHAPES)) {
-            assertEquals(identitiesOf(source), identitiesOf(source),
-                    "what a source's bodies do does not move between two compiles of it");
-        }
-    }
-
     /**
      * And it is not equality on everything: a body reading another parameter does another thing.
      *
@@ -139,13 +130,6 @@ class WhatABodyDoesDoesNotMoveWithTheNumbersMintedForItsNamesTest {
     private static ExecutableIdentity identityOf(String module, String behavior, Core body) {
         return ExecutableIdentity.of(body,
                 Binders.of(module, NodeAddresses.of(behavior, body)));
-    }
-
-    private static List<ExecutableIdentity> identitiesOf(String source) {
-        List<ExecutableIdentity> out = new ArrayList<>();
-        bodiesOf(source).forEach(body ->
-                out.add(identityOf(body.module(), body.behavior(), body.body())));
-        return out;
     }
 
     /** A new number for every name {@code body} binds, of a new copy as well as a new count — which

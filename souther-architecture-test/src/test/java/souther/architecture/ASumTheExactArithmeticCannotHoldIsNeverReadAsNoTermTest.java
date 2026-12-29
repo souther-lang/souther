@@ -10,7 +10,6 @@ import java.lang.classfile.instruction.InvokeDynamicInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.constant.ConstantDesc;
 import java.lang.constant.DirectMethodHandleDesc;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeSet;
 
@@ -40,7 +39,7 @@ class ASumTheExactArithmeticCannotHoldIsNeverReadAsNoTermTest {
 
     @Test
     void noMergeThatTurnsAFailedSumIntoNullThrowsItsAnswerAway() {
-        assertEquals(List.of(), mergesThatLoseAFailedSum(true),
+        assertEquals(List.of(), mergesOfAFailedSum().throwingItAway(),
                 "a merge whose function answers null for a sum that could not be held drops the"
                         + " key; look at what the merge answered, or add the weights with"
                         + " LinearForm.sum, which says that it failed");
@@ -50,15 +49,28 @@ class ASumTheExactArithmeticCannotHoldIsNeverReadAsNoTermTest {
      *  above would hold of a walk that read nothing. */
     @Test
     void theMergesThatLookAtTheirAnswerAreSeenByTheSameWalk() {
-        assertFalse(mergesThatLoseAFailedSum(false).isEmpty(),
+        assertFalse(mergesOfAFailedSum().lookingAtIt().isEmpty(),
                 () -> "the walk saw no merge that turns a failed sum into null");
     }
 
     /** The methods that merge with a function answering null for an unheld sum: those that throw
-     *  the answer away where {@code thrownAwayIsWhatIsAsked}, and those that look at it where
-     *  not. */
-    private static List<String> mergesThatLoseAFailedSum(boolean thrownAwayIsWhatIsAsked) {
-        TreeSet<String> out = new TreeSet<>();
+     *  the answer away, and those that look at it. */
+    private record Merges(List<String> throwingItAway, List<String> lookingAtIt) {
+    }
+
+    /** What the walk found, worked out once for the two tests that ask. */
+    private static Merges found;
+
+    private static synchronized Merges mergesOfAFailedSum() {
+        if (found == null) {
+            found = walked();
+        }
+        return found;
+    }
+
+    private static Merges walked() {
+        TreeSet<String> throwing = new TreeSet<>();
+        TreeSet<String> looking = new TreeSet<>();
         for (ClassModel owner : COMPILED.all()) {
             String name = owner.thisClass().asInternalName();
             for (MethodModel method : owner.methods()) {
@@ -76,13 +88,12 @@ class ASumTheExactArithmeticCannotHoldIsNeverReadAsNoTermTest {
                         next++;
                     }
                     boolean thrownAway = next < code.size() && code.get(next).opcode() == Opcode.POP;
-                    if (thrownAway == thrownAwayIsWhatIsAsked) {
-                        out.add(name + "#" + method.methodName().stringValue());
-                    }
+                    (thrownAway ? throwing : looking)
+                            .add(name + "#" + method.methodName().stringValue());
                 }
             }
         }
-        return new ArrayList<>(out);
+        return new Merges(List.copyOf(throwing), List.copyOf(looking));
     }
 
     private static boolean merges(Instruction instruction) {

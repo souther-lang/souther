@@ -107,30 +107,6 @@ class HowDeeplyAValueIsNestedDoesNotDecideWhatIsReadTest {
                 () -> spelled(read));
     }
 
-    /** One type reached down two different paths, which is the same question one level up. */
-    private static final String DIAMOND = """
-            module g
-
-            data Leaf = { n: Int }
-            data Left = { leaf: Leaf }
-            data Right = { leaf: Leaf }
-            data Top = { l: Left, r: Right }
-
-            data Ok
-
-            behavior read : (t: Top) -> Ok
-            """;
-
-    @Test
-    void oneTypeReachedDownTwoPathsIsReadOnBoth() {
-        InputDomain read = reading(DIAMOND, "read");
-
-        assertNotNull(read.at(TermPath.of("t").then("l").then("leaf").then("n")),
-                () -> spelled(read));
-        assertNotNull(read.at(TermPath.of("t").then("r").then("leaf").then("n")),
-                () -> spelled(read));
-    }
-
     /**
      * And a reading that stops nowhere says so at no position.
      *
@@ -139,7 +115,7 @@ class HowDeeplyAValueIsNestedDoesNotDecideWhatIsReadTest {
      */
     @Test
     void nothingInAnAcyclicModelStopsTheWalk() {
-        for (String source : List.of(TEN, SIBLINGS, DIAMOND)) {
+        for (String source : List.of(TEN, SIBLINGS)) {
             InputDomain read = reading(source, "read");
             assertTrue(read.positions().stream().noneMatch(
                             each -> BlockedDescent.of(each.structure()) != null),

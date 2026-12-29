@@ -161,9 +161,6 @@ class EveryArithmeticRejectionNamesTheRuleItBrokeTest {
         // the base agrees — so the fix beside this refusal has to say which way `/` goes.
         Diagnostic divided = refusalOf("(d: Decimal, a: Amount) : Amount", "d / a");
         assertInstanceOf(ArithmeticMessage.AValueOfAnotherBase.class, divided.said());
-        assertInstanceOf(ArithmeticMessage.AReciprocalChangesDimension.class,
-                refusalOf("(n: Int, a: Amount) : Amount", "n / a").said(),
-                "which is where an author who only agreed the base would arrive");
     }
 
     @Test

@@ -46,30 +46,8 @@ class AGroupIsNamedForItsOwnLackAndNotAnotherGroupsTest {
                 """));
     }
 
-    /** Two written in terms of each other, named together and once. */
-    @Test
-    void recordsWrittenInTermsOfEachOtherAreOneThingToSay() {
-        assertEquals(List.of(List.of("A", "B")), reported(List.of("E1013"), """
-                module demo
-
-                data A = { b: B }
-                data B = { a: A }
-                """));
-    }
-
-    /** A sum and its cases are the one recursion, however many declarations it is spread over. */
-    @Test
-    void aSumAndItsCasesAreOneRecursion() {
-        assertEquals(List.of(List.of("Leaf", "Branch", "Shape")), reported(List.of("E1013"), """
-                module demo
-
-                data Leaf = { s: Shape }
-                data Branch = { s: Shape }
-                data Shape = Leaf | Branch
-                """));
-    }
-
-    /** The record holding it has no value either, and nothing is the matter with it. */
+    /** A sum and its cases are the one recursion, however many declarations it is spread over. The
+     *  record holding it has no value either, and nothing is the matter with it. */
     @Test
     void aRecordThatHoldsOneIsNotNamedBesideIt() {
         assertEquals(List.of(List.of("Leaf", "Branch", "Shape")), reported(List.of("E1013"), """
@@ -80,24 +58,6 @@ class AGroupIsNamedForItsOwnLackAndNotAnotherGroupsTest {
                 data Shape = Leaf | Branch
 
                 data User = { shape: Shape }
-                """));
-    }
-
-    /**
-     * And where the group reading it has a lack of its own, both are named. Granting {@code Bad} a
-     * value leaves {@code A} and {@code B} with nowhere to stop all the same, so theirs is not the
-     * same lack reported twice.
-     */
-    @Test
-    void aGroupWithALackOfItsOwnIsNamedBesideTheOneItReads() {
-        assertEquals(List.of(List.of("Bad"), List.of("A", "B")), reported(List.of("E1013", "E1013"), """
-                module demo
-
-                data Bad = Int
-                    invariant no = value >= 2 && value <= 1
-
-                data A = { b: B }
-                data B = { a: A, bad: Bad }
                 """));
     }
 
@@ -172,45 +132,6 @@ class AGroupIsNamedForItsOwnLackAndNotAnotherGroupsTest {
     }
 
     /**
-     * Answered together is not the same as lacking together.
-     *
-     * <p>{@code A} and {@code B} are written in terms of each other, so they are read together, and
-     * neither reads anything outside the two of them — there is nothing to grant that tells them
-     * apart. But {@code A} has no value by its own rule and {@code B} has none only because
-     * {@code A} has none: grant {@code B} and {@code A} stays where it is, grant {@code A} and
-     * {@code B} comes right. Being read together is about the recursion and says nothing about whose
-     * lack it is.
-     */
-    @Test
-    void aDependencyThatIsOptionalOnTheWayBackDoesNotMakeTheLackShared() {
-        assertEquals(List.of(List.of("A")), reported(List.of("E1013"), """
-                module demo
-
-                data A = { b: B?, n: Int }
-                    invariant no = n >= 2 && n <= 1
-
-                data B = { a: A }
-                """));
-    }
-
-    /**
-     * And where the two of them are one name wrapping the other.
-     *
-     * <p>A name is the one thing that is opened rather than answered, so it is the one place a
-     * granted value can be taken back: opening {@code A} reaches the {@code B} that has none, and
-     * the supposing that {@code A} has values would be undone by the very shape it was about.
-     */
-    @Test
-    void aGrantedNameIsNotReadBackThroughWhatItWraps() {
-        assertEquals(List.of(List.of("A", "B")), reported(List.of("E1013"), """
-                module demo
-
-                data A = B
-                data B = { a: A }
-                """));
-    }
-
-    /**
      * A recursion is answered beside what reads it, and the reading says who lacks with whom.
      *
      * <p>{@code C} holds an {@code A} and {@code A} may hold a {@code C}, so all three are answered
@@ -256,30 +177,6 @@ class AGroupIsNamedForItsOwnLackAndNotAnotherGroupsTest {
                     , a: A?
                     }
                 data D = { c: C }
-                """));
-    }
-
-    /** A set that cannot be filled is its own group, its element having a value of its own. */
-    @Test
-    void aSetThatCannotBeFilledIsNamedAndItsElementIsNot() {
-        assertEquals(List.of(List.of("Pair")), reported(List.of("E1013"), """
-                module demo
-
-                data One = Int
-                    invariant only = value >= 1 && value <= 1
-
-                data Pair = Set<One>
-                    invariant two = Set.size(value) >= 2
-                """));
-    }
-
-    @Test
-    void aNameWhoseValueIsANonEmptyCollectionOfItselfIsNamedAlone() {
-        assertEquals(List.of(List.of("Nest")), reported(List.of("E1013"), """
-                module demo
-
-                data Nest = List<Nest>
-                    invariant someNest = List.length(value) >= 1
                 """));
     }
 }

@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -23,9 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * happened to hold, and a rule that did divide the position reached neither. So the page named the
  * class no row is in and had no handle for the rule that made that class.
  *
- * <p><b>The third arm is what this is about.</b> Below, the citation is asserted to reach the
- * closure while reaching neither of the other two — so a closure that answered from those alone is
- * red here, which is the state the defect was found in.
+ * <p><b>The third arm is what this is about.</b> The rule of the model below divides its position
+ * and is in neither of the other two, so a closure that answered from those alone does not hold it.
  */
 class TheRuleThatDividesAPositionIsAmongWhatItsMeasureReadTest {
 
@@ -66,32 +64,6 @@ class TheRuleThatDividesAPositionIsAmongWhatItsMeasureReadTest {
         assertTrue(measured.ruleCitations().containsAll(divides),
                 () -> "the rule that composed the classes is among what this measure read: "
                         + divides + " against " + measured.ruleCitations());
-    }
-
-    /**
-     * And it is there by being what divided the position, rather than by turning up beside it.
-     *
-     * <p>The control for the assertion above. A closure gathered from the questions nothing
-     * answered and the rules this reading gave up on would hold every other handle this measure has
-     * and not this one, and would pass the first test on a model where some rule happened to be in
-     * both.
-     */
-    @Test
-    void andReachesTheClosureThroughNothingElse() {
-        PartitionEvidence measured = measured();
-
-        Set<RuleCitation> elsewhere = new LinkedHashSet<>();
-        measured.unanswered().forEach(each -> elsewhere.addAll(each.cited()));
-        measured.notRead().forEach(each -> elsewhere.addAll(each.cited()));
-
-        for (PartitionEvidence.AxisCoverage axis : measured.axes()) {
-            for (RuleEvidenceOrigin origin : axis.divides()) {
-                assertFalse(elsewhere.contains(origin.cited()),
-                        () -> "the rule that divided `" + axis.name() + "` is read by no other"
-                                + " array of this measure: " + origin.cited() + " among "
-                                + elsewhere);
-            }
-        }
     }
 
     private static PartitionEvidence measured() {

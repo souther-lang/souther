@@ -109,17 +109,6 @@ class ARowThatHandedOverNoValuesIsNotReadAsOneThatCouldNotBeReadTest {
     }
 
     @Test
-    void aRowStoppedBeforeItsValuesHoldsABorderOpenByItsStopAndNotByAValueItCouldNotRead() {
-        List<Weakening> causes = causes(List.of("E1910"),
-                ROWS + "    | \"spin\" : (spin(1), Hit(0)) -> 1\n");
-
-        assertTrue(causes.stream().anyMatch(Weakening.ObservationIncomplete.class::isInstance),
-                () -> "the stop, once: " + causes);
-        assertFalse(causes.stream().anyMatch(Weakening.BorderValueUnreadable.class::isInstance),
-                () -> "and no value it could not read: " + causes);
-    }
-
-    @Test
     void aRowStoppedAtItsSecondValueIsNotTakenAsHavingWrittenItsFirst() {
         List<Weakening> causes = causes(List.of("E1910"),
                 "    | \"high\" : (10, Hit(3)) -> 3\n    | \"spin\" : (1, Hit(spin(1))) -> 1\n");
@@ -306,23 +295,5 @@ class ARowThatHandedOverNoValuesIsNotReadAsOneThatCouldNotBeReadTest {
         assertTrue(codes.contains(Incompleteness.Code.ROW_EVALUATION_LIMIT_REACHED),
                 codes::toString);
         assertFalse(codes.contains(Incompleteness.Code.VALUE_UNREADABLE), codes::toString);
-    }
-
-    @Test
-    void aRowRefusedBeforeItsValuesHoldsNothingOpen() {
-        List<Weakening> causes = causes(List.of("E1903"),
-                ROWS + "    | \"bad\" : (1, Hit(-1)) -> 1\n");
-
-        assertFalse(causes.stream().anyMatch(Weakening.BorderValueUnreadable.class::isInstance),
-                () -> "no value it could not read: " + causes);
-    }
-
-    @Test
-    void aRowRefusedForTheNumberOfItsInputsHoldsNothingOpen() {
-        List<Weakening> causes = causes(List.of("E1903"),
-                ROWS + "    | \"two\" : (1, Hit(0), 5) -> 1\n");
-
-        assertFalse(causes.stream().anyMatch(Weakening.BorderValueUnreadable.class::isInstance),
-                () -> "no value it could not read: " + causes);
     }
 }

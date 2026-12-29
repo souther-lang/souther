@@ -52,10 +52,6 @@ public final class CanonicalArrangement<T> {
         return written.isEmpty();
     }
 
-    public int size() {
-        return written.size();
-    }
-
     @Override
     public boolean equals(Object other) {
         return other instanceof CanonicalArrangement<?> it && written.equals(it.written);

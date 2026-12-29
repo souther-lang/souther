@@ -156,25 +156,18 @@ public sealed interface Realization {
         }
 
         /**
-         * A walk that tried what it had and settled nothing, and the budgets it met on the way.
+         * A walk that tried what it had and settled nothing, the budgets it met on the way, and the
+         * populations it wrote some of rather than all of.
          *
          * <p>Beside {@link #nothingComposedOne} for the reason above: which of the two a walk says
          * is the walk's own answer, and this one is what a side comes back with whether or not a
          * figure was reached. Which is why it is not named for running out — the figures are said
          * beside the answer and do not choose it.
-         */
-        public static Unknown searchLeftSomethingUntried(
-                Set<CompositionBudget> stoppedBy) {
-            return searchLeftSomethingUntried(stoppedBy, Set.of());
-        }
-
-        /**
-         * The same, of a walk that also wrote some of a population rather than all of it.
          *
-         * <p>Both, and neither stands for the other. A walk may meet a figure and separately be
-         * unable to name the rest of what it was walking, and a reader owed only one of the two is
-         * told either to raise something that was not what stopped it or that nothing of this
-         * compiler's is why — of a walk that looked in one place.
+         * <p>Budgets and populations both, and neither stands for the other. A walk may meet a
+         * figure and separately be unable to name the rest of what it was walking, and a reader
+         * owed only one of the two is told either to raise something that was not what stopped it
+         * or that nothing of this compiler's is why — of a walk that looked in one place.
          */
         public static Unknown searchLeftSomethingUntried(
                 Set<CompositionBudget> stoppedBy,

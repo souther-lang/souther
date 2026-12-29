@@ -134,8 +134,8 @@ public record DeclaredBorders(souther.compiler.diag.Citation at,
         return at(new Key(line));
     }
 
-    /** The same, for a caller holding the key the rule handed it
-     *  ({@code LineOrigin.declaredLine}). */
+    /** The same, for a caller holding the key the line handed it
+     *  ({@code AuthoredLine.declaredLine}). */
     public NumberAt<RuleKey> at(Key line) {
         return forms.get(line);
     }

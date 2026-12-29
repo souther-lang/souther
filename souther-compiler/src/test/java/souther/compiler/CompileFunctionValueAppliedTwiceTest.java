@@ -2,12 +2,12 @@ package souther.compiler;
 
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * A value answering a function, applied twice in one body. Each application is the value applied,
- * so two of them are two applications and not one value named twice.
+ * so two of them are two applications and not one value named twice. A local name bound to it is a
+ * second name for the value, and applying the name is applying the value.
  */
 class CompileFunctionValueAppliedTwiceTest {
 
@@ -27,13 +27,6 @@ class CompileFunctionValueAppliedTwiceTest {
         assertEquals(43L, answered("""
                 let inc = adder(1)
                 """, "Count(inc(inc(c.value)))", 41L));
-    }
-
-    @Test
-    void twoApplicationsInBranchesAreApplied() throws Exception {
-        assertEquals(43L, answered("""
-                let inc = adder(1)
-                """, "if c.value > 0 then Count(inc(c.value)) else Count(inc(c.value + 1))", 42L));
     }
 
     @Test
@@ -67,11 +60,17 @@ class CompileFunctionValueAppliedTwiceTest {
     }
 
     @Test
-    void applicationsInAHelperCalledTwiceAreApplied() throws Exception {
-        assertEquals(88L, answered("""
+    void aLocalNameWithTheTypeWrittenIsAppliedTheSame() throws Exception {
+        assertEquals(42L, answered("""
                 let inc = adder(1)
-                let both (y: Int) = inc(y) + inc(y)
-                """, "Count(both(c.value) + both(c.value))", 21L));
+                """, "{ let g: (Int) -> Int = inc\n Count(g(c.value)) }", 41L));
+    }
+
+    @Test
+    void aLocalNameForTheLocalNameIsAppliedTheSame() throws Exception {
+        assertEquals(42L, answered("""
+                let inc = adder(1)
+                """, "{ let g = inc\n let h = g\n Count(h(c.value)) }", 41L));
     }
 
     @Test
@@ -79,19 +78,6 @@ class CompileFunctionValueAppliedTwiceTest {
         assertEquals(6L, answered("""
                 let inc = adder(1)
                 """, "Count(List.sum(List.map((y) -> inc(y), [c.value, inc(c.value)])) + inc(0))", 1L));
-    }
-
-    @Test
-    void twoApplicationsAreAcceptedWithNoOneToRunThem() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module shop exposing ( use )
-
-                %s
-                let inc = adder(1)
-
-                behavior use : (n: Int) -> Int
-                let use (n) = inc(n) + inc(n)
-                """.formatted(ADDER)));
     }
 
     /** What `use` answers for {@code input}, with {@code values} declared beside it. */

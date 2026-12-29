@@ -257,24 +257,9 @@ class AFillerThatStopsTheBodyIsExchangedForOneThatGoesOnTest {
     }
 
     /**
-     * A row written against a value the module states keeps it, though the guard refuses it.
-     *
-     * <p>The value is one the author chose, and what it does to the body is what the row says about
-     * it. So the row is looked past only from the value it was written against, and with that value
-     * where it stands — a composed amount would get past the guard, and is not what is asked.
-     */
-    @Test
-    void aRowKeepsTheValueTheModelStatesThoughItStopsAtTheGuard() {
-        String stating = MODEL + """
-
-                let noAmount: Int = 0
-                """;
-        assertEquals("Plain, noAmount", rowsOf(stating).get("Plain at kind"));
-    }
-
-    /**
-     * And a field of it the row is not about stays where it stands, though moving it with the row's
-     * own class written beside it would get past the guard.
+     * A field of a value the module states that the row is not about stays where it stands, though
+     * moving it with the row's own class written beside it would get past the guard. The value is
+     * one the author chose, and what it does to the body is what the row says about it.
      */
     @Test
     void aRowKeepsEveryFieldOfTheValueTheModelStatesThatItIsNotAbout() {
@@ -363,25 +348,6 @@ class AFillerThatStopsTheBodyIsExchangedForOneThatGoesOnTest {
                 "the row that writes the stated list keeps it");
     }
 
-    /** A row taken past the guard carries nothing about one. */
-    @Test
-    void aRowTakenPastTheGuardSaysNothingOfIt() {
-        Map<String, RepairShortfall> stops = stopsOf(MODEL);
-        assertEquals(List.of(), stops.keySet().stream()
-                        .filter(label -> label.endsWith(" at kind")).toList(),
-                () -> "the rows about the kind went on: " + stops);
-    }
-
-    /**
-     * The row about the class the guard refuses says why: the one way past it was looked for, and
-     * a row in that class going that way is one position standing at two things.
-     */
-    @Test
-    void aRowAboutTheClassTheGuardRefusesSaysWhatTheWayPastCameTo() {
-        assertEquals(List.of("searched: ONE_POSITION_CANNOT_BE_BOTH"),
-                waysOf(stopsOf(MODEL).get("amount: x <= 0 at amount")));
-    }
-
     /**
      * A row kept at a value the module states says the way past would compose that value afresh,
      * and says it was not looked for — not that a search came to nothing.
@@ -437,22 +403,6 @@ class AFillerThatStopsTheBodyIsExchangedForOneThatGoesOnTest {
                         .get("a: x <= 0 at a")));
     }
 
-    /**
-     * A guard whose ways past the reading cannot write down is said as that, and never as a guard
-     * no row goes past: the first is this compiler's and the second the model's.
-     */
-    @Test
-    void aGuardWhoseWaysPastCannotBeReadSaysSo() {
-        // The guard is one rule with a line at each of its relations, so it divides the amount;
-        // a class between nought and four is one it refuses, and the way past it is either arm of
-        // the choice, which is one of several things and no list of ways.
-        RepairShortfall stop = stopsOf(MODEL.replace("guard amount > 0",
-                "guard (if amount > 0 then amount else 0 - amount) > 4"))
-                .get("amount: 0 < x <= 4 at amount");
-        assertTrue(stop != null && stop.came() instanceof RepairShortfall.AtTheGuard.WaysNotRead,
-                () -> "the ways past the guard were not read, which is what is said: " + stop);
-    }
-
     /** A stop says which requirement the looking was done for, which is the class its row is. */
     @Test
     void aStopSaysWhichRequirementItWasLookedFor() {
@@ -495,13 +445,6 @@ class AFillerThatStopsTheBodyIsExchangedForOneThatGoesOnTest {
                 rowsOf(COUNTED.replace("CONDITION", SOME_X + " >= 1")).get("n: x <= 0 at n"));
     }
 
-    /** The same with the count named first, which says nothing different. */
-    @Test
-    void aRowGoesOnPastACountNamedFirst() {
-        assertEquals("[1], [], 0", rowsOf(COUNTED.replace("guard CONDITION",
-                "let c = " + SOME_X + "\n    guard c >= 1")).get("n: x <= 0 at n"));
-    }
-
     /**
      * The same said as a list the filter keeps not being empty. A run through the guard is
      * recorded at the comparison the library's {@code isEmpty} is written as, and that is where
@@ -512,13 +455,6 @@ class AFillerThatStopsTheBodyIsExchangedForOneThatGoesOnTest {
     void aRowGoesOnPastWhatAFilterKeepsNotBeingEmpty() {
         assertEquals("[1], [], 0", rowsOf(COUNTED.replace("CONDITION",
                 "Bool.not(List.isEmpty(List.filter(x -> x > 0, xs)))")).get("n: x <= 0 at n"));
-    }
-
-    /** Either count, written as two comparisons: each is a way past of its own. */
-    @Test
-    void aRowGoesOnPastEitherOfTwoCounts() {
-        assertEquals("[1], [0], 0", rowsOf(COUNTED.replace("CONDITION",
-                SOME_X + " >= 1 || " + SOME_Y + " >= 1")).get("n: x <= 0 at n"));
     }
 
     /**

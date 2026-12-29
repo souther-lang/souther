@@ -162,7 +162,7 @@ class WhatARuleIsAnswerableForIsWhatItWasBeforeTheTextMovedTest {
     }
 
     private static FieldDomains read(String source) {
-        Compilation compilation = ACompiledModel.answered(source);
+        Compilation compilation = ACompiledModel.checks(Compilation.ofSource(source, "Main"));
         Symbols symbols = Scopes.derived(compilation.db(), "demo").value();
         TypeSymbol.AtModule name = TypeSymbols.declared(new TypeKey(symbols.module(), "N"));
         return FieldDomains.of(name, RuleReadingContext.unshared(RuleReadings.of(compilation, "demo"),

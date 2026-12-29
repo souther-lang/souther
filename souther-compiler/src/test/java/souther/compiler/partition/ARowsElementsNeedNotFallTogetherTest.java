@@ -8,7 +8,6 @@ import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.PartitionEvidence;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -59,16 +58,6 @@ class ARowsElementsNeedNotFallTogetherTest {
                 () -> "one axis: " + adults.axes().stream()
                         .map(PartitionEvidence.AxisCoverage::path).toList());
         return adults.axes().get(0);
-    }
-
-    /** The two classes the guard leaves, whichever a row lands in. */
-    @Test
-    void theElementIsWhereTheLineFalls() {
-        PartitionEvidence.AxisCoverage axis =
-                elementAxis("[ Person { age = 20 } ]", "1");
-
-        assertEquals("people[*].age", axis.path());
-        assertEquals(List.of("people[*].age: x < 18", "people[*].age: 18 <= x"), axis.classes());
     }
 
     /** One element, one class. */

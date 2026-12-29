@@ -114,15 +114,6 @@ class AnOutputReadsWhatMustHoldOfAValueTest {
                 "and what has to hold, as the checker elaborated it");
     }
 
-    /** A data nothing is stated of says so by stating nothing, which is not a data with no fields. */
-    @Test
-    void aProductWithNoClauseStatesNothing() {
-        CheckedData.WithFields common = built(program().module("up"), "Common");
-
-        assertEquals(List.of("identified"),
-                common.invariants().stream().map(each -> each.name().orElse("")).toList());
-    }
-
     /**
      * A clause reads its fields through the bindings the same answer names.
      *

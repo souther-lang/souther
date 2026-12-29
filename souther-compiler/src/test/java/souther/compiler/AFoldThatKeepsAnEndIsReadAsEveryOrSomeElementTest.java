@@ -4,18 +4,16 @@ import souther.compiler.diag.SourceLayouts;
 import souther.compiler.diag.SourceRendering;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
+import souther.compiler.query.RowObservation;
 import souther.compiler.partition.UndividedPosition;
 import souther.compiler.report.AdequacyReport;
 import souther.compiler.report.GeneratedRows;
 import souther.compiler.report.WhyAPlaceIsUndividedIsSaid;
 
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -413,7 +411,7 @@ class AFoldThatKeepsAnEndIsReadAsEveryOrSomeElementTest {
      */
     @Test
     void theComparisonInsideASecondWalkIsReadOnTheWayTheFirstOneDecides() {
-        String both = report(usedTwice("0.10m", "worstOf(lines)"));
+        String both = reportWithRowsComposed(usedTwice("0.10m", "worstOf(lines)"));
         assertFalse(both.contains(NOT_SHOWN_TO_REACH), both);
         assertTrue(both.contains("no IN point is owed at lines[*].discount = 0 (comparison@17:"),
                 both);
@@ -488,7 +486,7 @@ class AFoldThatKeepsAnEndIsReadAsEveryOrSomeElementTest {
                                                         * listPrice.value
                                                         * (1.0m - discount.value))) == 0
                         """, ""))) {
-            String report = readingReport(lines);
+            String report = report(lines);
             assertFalse(report.contains(NOT_SHOWN_TO_REACH), () -> lines + "\n" + report);
         }
     }
@@ -528,7 +526,7 @@ class AFoldThatKeepsAnEndIsReadAsEveryOrSomeElementTest {
                             invariant value >= 1 && value <= 2
                         data Line = { product: Product, discount: Rate }
                         """, "invariant List.allDistinctBy(.product, value)"))) {
-            String report = readingReport(lines);
+            String report = report(lines);
             String again = theWalkAgain(lines);
             assertTrue(report.lines().anyMatch(line -> line.contains(NOT_SHOWN_TO_REACH)
                     && line.contains(again)), () -> again + "\n" + lines + "\n" + report);
@@ -551,11 +549,11 @@ class AFoldThatKeepsAnEndIsReadAsEveryOrSomeElementTest {
                     if List.fold((w, l) -> %s, 0, lines) <= 3 then Within else Needs
                 """;
         String apart = "invariant List.allDistinctBy(.product, value)";
-        String tied = readingReport(keyed.formatted("product", apart, GREATER));
+        String tied = report(keyed.formatted("product", apart, GREATER));
         assertTrue(aComparisonIsNotShown(tied), tied);
-        String apartAlone = readingReport(keyed.formatted("5", apart, GREATER));
+        String apartAlone = report(keyed.formatted("5", apart, GREATER));
         assertFalse(aComparisonIsNotShown(apartAlone), apartAlone);
-        String tiedAlone = readingReport(keyed.formatted("product", "", GREATER));
+        String tiedAlone = report(keyed.formatted("product", "", GREATER));
         assertFalse(aComparisonIsNotShown(tiedAlone), tiedAlone);
     }
 
@@ -648,7 +646,6 @@ class AFoldThatKeepsAnEndIsReadAsEveryOrSomeElementTest {
 
     private static List<String> errorsOf(String model) {
         Compilation compilation = Compilation.ofSource(model, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
         compilation.answerEverything();
         return compilation.errors().stream().map(each -> each.diagnostic().code().toString())
                 .toList();
@@ -694,10 +691,10 @@ class AFoldThatKeepsAnEndIsReadAsEveryOrSomeElementTest {
                     then Within
                     else Needs { worst = worstOf(lines) }
                 """;
-        String four = readingReport(model.formatted(4));
+        String four = report(model.formatted(4));
         assertFalse(four.lines().anyMatch(line -> line.contains(NOT_SHOWN_TO_REACH)
                 && line.contains("worstOf@")), four);
-        String three = readingReport(model.formatted(3));
+        String three = report(model.formatted(3));
         assertTrue(three.lines().anyMatch(line -> line.contains(NOT_SHOWN_TO_REACH)
                 && line.contains("worstOf@")), three);
     }
@@ -914,17 +911,19 @@ class AFoldThatKeepsAnEndIsReadAsEveryOrSomeElementTest {
     }
 
     private static Drawn drawn(String model) {
-        Compilation compilation = ACompiledModel.compiles(compiled(model));
-        String report = reportOf(compilation);
+        Compilation compilation = Compilation.ofSource(model, "Main");
+        compilation.observe(RowObservation.RECORD_ARMS);
+        String report = reportOf(ACompiledModel.compiles(compilation));
         return new Drawn(report, pointsOf(report), rowsOf(compilation));
     }
 
     /**
      * Each point the report says a row is owed at, once for each place it is read as, in order: a
      * comparison drawing two lines owes each point on both, as two comparisons drawing one each do.
+     * Where a point is read as is written under the last line about the point.
      */
     private static List<String> pointsOf(String report) {
-        Pattern point = Pattern.compile("row is at the (ON|OFF|IN|OUT) point \\(");
+        Pattern point = Pattern.compile("row (?:is|can be written) at the (ON|OFF|IN|OUT) point \\(");
         Pattern readAs = Pattern.compile("^\\s+· read as (.+)$");
         List<String> out = new ArrayList<>();
         String owed = null;
@@ -953,55 +952,23 @@ class AFoldThatKeepsAnEndIsReadAsEveryOrSomeElementTest {
                 SourceRendering.namedByIdentity(SourceLayouts.NONE)).textInEnglish());
     }
 
-    private static String report(String model) {
-        Compilation compilation = ACompiledModel.compiles(compiled(model));
-        return reportOf(compilation);
-    }
-
     /**
      * What the report says of the reading alone, with no row measured and no value composed at a
      * line. Whether a comparison is read is the model's own, derived at every level, and a test
      * that asks nothing of the rows leaves out the search that writes them, which is the greater
      * part of what a model with several lists to fill costs.
      */
-    private static String readingReport(String model) {
-        Compilation compilation = Compilation.ofSource(model, "Main");
-        compilation.measure(new Adequacy.Asked(Adequacy.Level.OFF, false));
-        ACompiledModel.compiles(compilation);
-        return reportOf(compilation);
+    private static String report(String model) {
+        return reportOf(ACompiledModel.answered(model));
+    }
+
+    /** That, and what came of composing a row at each point. */
+    private static String reportWithRowsComposed(String model) {
+        return reportOf(ACompiledModel.measured(model, Adequacy.Asked.fullReport()));
     }
 
     private static String reportOf(Compilation compilation) {
         return AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
-    }
-
-    /**
-     * Each model compiled once for the class. Several questions here are asked of the same walk —
-     * what it is read as, what the report says of it, what the comparison inside it divides — and
-     * each only reads the compilation.
-     */
-    private static final Map<String, Compilation> COMPILED = new ConcurrentHashMap<>();
-
-    /** And given back when the class is done with them, so the classes after it do not run above
-     *  what this one kept. */
-    @AfterAll
-    static void released() {
-        COMPILED.clear();
-    }
-
-    private static Compilation compiled(String model) {
-        return COMPILED.computeIfAbsent(model,
-                AFoldThatKeepsAnEndIsReadAsEveryOrSomeElementTest::compiledAfresh);
-    }
-
-    private static Compilation compiledAfresh(String model) {
-        Compilation compilation = Compilation.ofSource(model, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
-        compilation.answerEverything();
-        assertEquals(List.of(), compilation.errors().stream()
-                        .map(each -> each.diagnostic().code().toString()).toList(),
-                () -> "the source compiles: " + model);
-        return compilation;
     }
 }

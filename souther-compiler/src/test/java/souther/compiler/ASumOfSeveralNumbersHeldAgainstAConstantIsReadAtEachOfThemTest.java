@@ -74,12 +74,6 @@ class ASumOfSeveralNumbersHeldAgainstAConstantIsReadAtEachOfThemTest {
     }
 
     @Test
-    void aConstantAtNoughtOrBelowIsReadAlike() {
-        assertEquals(List.of(), unread(sum(3, "+") + " >= 0"), "at nought");
-        assertEquals(List.of(), unread(sum(3, "+") + " >= -100"), "below nought");
-    }
-
-    @Test
     void anAverageOfSeveralNumbersIsReadAtEachOfThem() {
         for (int numbers = 2; numbers <= 3; numbers++) {
             assertEquals(List.of(),

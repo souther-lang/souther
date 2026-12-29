@@ -1,7 +1,6 @@
 package souther.compiler.check;
 
 import souther.compiler.ast.Hir;
-import souther.compiler.diag.Region;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.MaterialisationSite;
@@ -151,12 +150,6 @@ public final class ClausesForDischarge {
         /** Where the author wrote it — the earliest position anything written carries. */
         public SourcePos at() {
             return ClauseHelpers.beginsAt(written());
-        }
-
-        /** The stretch of source it is written over, for a reader holding it against the clause it
-         *  came from. */
-        public Region region() {
-            return written().region();
         }
     }
 }

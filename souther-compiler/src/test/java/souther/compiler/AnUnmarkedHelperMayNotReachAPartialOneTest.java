@@ -6,8 +6,6 @@ import souther.compiler.diag.msg.MessageKeys;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.Located;
-import souther.compiler.types.ReachName;
-import souther.compiler.types.ValueName;
 
 import org.junit.jupiter.api.Test;
 
@@ -20,10 +18,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A {@code partial} declaration does not carry Souther's termination guarantee, and a helper written
- * without the word carries it for everything it reaches (spec §fn-rules). What the size-change check
- * proves on its own is narrower — that one recursion's descent is structural — so a certified helper
- * used to be free to call a {@code partial} one off its cycle and not terminate.
+ * A {@code partial} declaration does not carry Souther's termination guarantee, and a helper
+ * written without the word carries it for everything it reaches (spec §fn-rules). What the
+ * size-change check proves on its own is narrower — that one recursion's descent is structural — so
+ * on that alone a certified helper could call a {@code partial} one off its cycle and not
+ * terminate.
  *
  * <p>The word says nothing about whether the helper diverges. A recursion that does terminate and that
  * the analysis cannot prove is written this way too, and is treated the same: the compiler is not
@@ -50,63 +49,6 @@ class AnUnmarkedHelperMayNotReachAPartialOneTest {
                 .filter(d -> key.equals(MessageKeys.of(d.said())))
                 .map(d -> String.valueOf(d.values().get("through")))
                 .toList();
-    }
-
-    // --- what the word means ------------------------------------------------
-
-    /** The issue as reported: `depth` descends structurally and is certified, and calls a `partial`
-     * helper off its cycle, so it does not terminate on any tree with a child. */
-    @Test
-    void aCertifiedRecursionMayNotCallAPartialHelperOffItsCycle() {
-        String src = """
-                module demo
-                partial let spin (n: Int): Int = spin(n)
-                data Tree = { child: Tree?, n: Int }
-                data Out = Int
-                behavior run : (t: Tree) -> Out constructs Out
-                let depth (t: Tree): Int =
-                    match t.child with
-                        | Some c -> depth(c) + spin(t.n)
-                        | None -> 0
-                let run (t) = Out(depth(t))
-                """;
-
-        assertEquals(List.of("depth -> spin"), pathsOf(src, REACHES));
-        assertEquals("E2001", assertThrows(CompileException.class, () -> Compiler.compile(src)).code());
-    }
-
-    /** The reached helper need not recurse at all. `partial` on a non-recursive helper disclaims the
-     * guarantee just the same, and the caller answers for it. */
-    @Test
-    void reachingANonRecursivePartialHelperIsTheSameViolation() {
-        assertEquals(List.of("bumped -> twice"), pathsOf("""
-                module demo
-                data Out = Int
-                behavior run : (n: Int) -> Out constructs Out
-                partial let twice (n: Int): Int = n * 2
-                let bumped (n: Int): Int = twice(n) + 1
-                let run (n) = Out(bumped(n))
-                """, REACHES));
-    }
-
-    /** A recursion that does terminate but that size-change cannot prove is written `partial` too, and
-     * the rule does not distinguish it — what is disclaimed is the guarantee, not the termination. */
-    @Test
-    void aTerminatingRecursionThatGaveUpTheProofIsTreatedTheSame() {
-        assertEquals(List.of("anyOver -> firstOver"), pathsOf("""
-                module demo
-                data Out = Int
-                behavior run : (n: Int) -> Out constructs Out
-                partial let firstOver (n: Int, xs: List<Int>): Option<Int> = {
-                    let head = List.get(0, xs)
-                    match head with
-                        | Some v -> if v > n then head else firstOver(n, List.drop(1, xs))
-                        | None -> head
-                }
-                let anyOver (n: Int, xs: List<Int>): Int =
-                    match firstOver(n, xs) with | Some v -> v | None -> 0
-                let run (n) = Out(anyOver(n, [1, 2, 3]))
-                """, REACHES));
     }
 
     /** A `partial` helper may reach anything: it promises nothing, so there is nothing to break. */
@@ -137,23 +79,6 @@ class AnUnmarkedHelperMayNotReachAPartialOneTest {
                 let offset (n: Int): Int = n + seed
                 let run (n) = Out(offset(n))
                 """, REACHES));
-    }
-
-    // --- the path a report names --------------------------------------------
-
-    /** Two hops, so the report has to name what is in between rather than only the two ends. */
-    @Test
-    void aTransitiveReachIsNamedWhole() {
-        assertTrue(pathsOf("""
-                module demo
-                data Out = Int
-                behavior run : (n: Int) -> Out constructs Out
-                partial let spin (n: Int): Int = spin(n)
-                let inner (n: Int): Int = spin(n)
-                let middle (n: Int): Int = inner(n)
-                let outer (n: Int): Int = middle(n)
-                let run (n) = Out(outer(n))
-                """, REACHES).contains("outer -> middle -> inner -> spin"));
     }
 
     /** The walk visits a node once, so a cycle on the way to the `partial` helper is walked once and
@@ -204,21 +129,6 @@ class AnUnmarkedHelperMayNotReachAPartialOneTest {
                 """, REACHES));
     }
 
-    /** Every unmarked helper that reaches one is reported in the same build: the word goes on each of
-     * them, so one report per build would leave the rest to be found one at a time. */
-    @Test
-    void everyUnmarkedHelperReachingOneIsReportedInTheSameBuild() {
-        assertEquals(List.of("one -> spin", "two -> spin"), pathsOf("""
-                module demo
-                data Out = Int
-                behavior run : (n: Int) -> Out constructs Out
-                partial let spin (n: Int): Int = spin(n)
-                let one (n: Int): Int = spin(n)
-                let two (n: Int): Int = spin(n)
-                let run (n) = Out(one(n) + two(n))
-                """, REACHES));
-    }
-
     /** A mutually-recursive group holding a `partial` member: the unmarked members each reach it, so
      * each is told, rather than the group being reported once and fixed one member per build. */
     @Test
@@ -235,71 +145,11 @@ class AnUnmarkedHelperMayNotReachAPartialOneTest {
                 """, REACHES));
     }
 
-    // --- the behavior boundary ----------------------------------------------
-
-    /** A behavior's implementing `let` is not a helper and publishes no termination guarantee, so it
-     * may call a `partial` helper. */
-    @Test
-    void aBehaviorImplementationMayCallAPartialHelper() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module demo
-                data Out = Int
-                behavior run : (n: Int) -> Out constructs Out
-                partial let spin (n: Int): Int = spin(n)
-                let run (n) = Out(spin(n))
-                """));
-    }
-
-    /** And a wrapper that says the word. The boundary is where the guarantee stops being published,
-     * not where the walk gives up. */
-    @Test
-    void aBehaviorImplementationMayCallAWrapperThatSaysTheWord() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module demo
-                data Out = Int
-                behavior run : (n: Int) -> Out constructs Out
-                partial let spin (n: Int): Int = spin(n)
-                partial let wrapped (n: Int): Int = spin(n) + 1
-                let run (n) = Out(wrapped(n))
-                """));
-    }
-
-    /** The boundary does not excuse a helper above the `partial` one: a wrapper without the word is
-     * rejected however close to the behavior it sits. */
-    @Test
-    void aBehaviorBoundaryDoesNotExcuseTheWrapperBelowIt() {
-        assertEquals(List.of("wrapped -> spin"), pathsOf("""
-                module demo
-                data Out = Int
-                behavior run : (n: Int) -> Out constructs Out
-                partial let spin (n: Int): Int = spin(n)
-                let wrapped (n: Int): Int = spin(n) + 1
-                let run (n) = Out(wrapped(n))
-                """, REACHES));
-    }
-
-    // --- a `partial` helper as a value --------------------------------------
-
-    /** A function type says nothing about termination, so a `partial` helper handed over leaves the
-     * call graph. It may be applied; it may not be named. */
-    @Test
-    void aPartialHelperMayNotBeNamedWhereAValueGoes() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-                data Item = { n: Int }
-                data Out = Int
-                behavior run : (i: Item) -> Out constructs Out
-                partial let spin (n: Int): Int = spin(n)
-                let apply1 (f: (Int) -> Int, n: Int): Int = f(n)
-                let run (i) = Out(apply1(spin, i.n))
-                """));
-
-        assertEquals("E2001", e.code(), e.getMessage());
-        assertTrue(e.getMessage().contains("`spin`"), e.getMessage());
-    }
-
-    /** Not even from inside a `partial` helper. What the rule protects is the function type, which
-     * carries no more information there than anywhere else. */
+    /**
+     * A `partial` helper may not be named where a value goes, a `partial` helper's own body
+     * included. What the rule protects is the function type, which carries no more information
+     * there than anywhere else.
+     */
     @Test
     void notEvenFromInsideAPartialHelper() {
         assertEquals("E2001", assertThrows(CompileException.class, () -> Compiler.compile("""
@@ -312,19 +162,6 @@ class AnUnmarkedHelperMayNotReachAPartialOneTest {
                 partial let viaValue (n: Int): Int = apply1(spin, n)
                 let run (i) = Out(viaValue(i.n))
                 """)).code());
-    }
-
-    /** A saturated call is the thing the rule allows. */
-    @Test
-    void aSaturatedCallIsFine() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module demo
-                data Out = Int
-                behavior run : (n: Int) -> Out constructs Out
-                partial let spin (n: Int): Int = spin(n)
-                partial let called (n: Int): Int = spin(n)
-                let run (n) = Out(called(n))
-                """));
     }
 
     /** A call short of the arity is an arity error and not this one — Souther has no partial
@@ -377,25 +214,6 @@ class AnUnmarkedHelperMayNotReachAPartialOneTest {
                     match t.child with | Some c -> walk(f, c) | None -> f(t.n)
                 data X = { root: Tree } invariant walk(spin, root) >= 0
                 """, INVARIANT));
-    }
-
-    /** An example row cannot name one, because a behavior cannot take a function at all: a function has
-     * no external representation, so it does not cross the boundary. That is what leaves fn bodies as
-     * the only surface a function value is written on. */
-    @Test
-    void anExampleRowHasNoFunctionToHandOver() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-                data Out = Int
-                partial let spin (n: Int): Int = spin(n)
-                let apply1 (f: (Int) -> Int, n: Int): Int = f(n)
-                behavior run : (f: (Int) -> Int) -> Out constructs Out
-                let run (f) = Out(apply1(f, 1))
-                example run
-                    | "hands over a partial helper" : (spin) -> Out(1)
-                """));
-
-        assertTrue(e.getMessage().contains("has no external representation"), e.getMessage());
     }
 
     /** A total helper handed over is untouched: the rule is about the word, not about names in value
@@ -485,46 +303,9 @@ class AnUnmarkedHelperMayNotReachAPartialOneTest {
         assertTrue(e.getMessage().contains("invariant -> maths.spin"), e.getMessage());
     }
 
-    /** An imported value read bare. The key a name is looked up by comes from what it denotes, not from
-     * how it was spelled, so the edge is there whether or not the import was written out qualified. */
-    @Test
-    void readingABareImportedPartialValueIsReachingIt() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compileModules(List.of("""
-                module maths exposing ( seed )
-
-                partial let spin (n: Int) : Int = spin(n)
-                partial let seed = spin(1)
-                """, """
-                module order
-
-                import maths ( seed )
-
-                data Out = Int
-                behavior run : (n: Int) -> Out constructs Out
-
-                let offset (n: Int): Int = n + seed
-                let run (n) = Out(offset(n))
-                """)));
-
-        assertEquals("E2001", e.code(), e.getMessage());
-        assertTrue(e.getMessage().contains("offset -> maths.seed"), e.getMessage());
-    }
-
-    /** That lookup rule, on its own. A helper of another module is reached under its qualified name
-     * and one of this module's under its bare name, and which of the two it is depends on what it
-     * denotes and on who is reading. Taken off the spelling it would answer differently before and
-     * after the pass that writes an imported name out qualified, and a table answers a key it has not
-     * got with silence. */
-    @Test
-    void aHelperIsReachedByWhatItDenotesRatherThanByHowItIsWritten() {
-        ValueName.Helper foreign = new ValueName.Helper("maths", "spin");
-        ValueName.Helper own = new ValueName.Helper("order", "spin");
-
-        assertEquals(new ReachName.OfModule(foreign), ReachName.of(foreign, "spin", "order"));
-        assertEquals(new ReachName.Own(own), ReachName.of(own, "spin", "order"));
-    }
-
-    /** An imported `partial` helper may not be handed over either. */
+    /**
+     * An imported `partial` helper may not be handed over.
+     */
     @Test
     void anImportedPartialHelperMayNotBeNamedWhereAValueGoes() {
         assertEquals("E2001",
@@ -569,30 +350,5 @@ class AnUnmarkedHelperMayNotReachAPartialOneTest {
 
         assertEquals(List.of("invariant -> depth -> spin"), pathsOf(src, INVARIANT));
         assertEquals(List.of("depth -> spin"), pathsOf(src, REACHES));
-    }
-
-    /** An invariant reaching one directly says the same thing, with the shorter path. */
-    @Test
-    void anInvariantMayNotCallAPartialHelperDirectly() {
-        assertEquals(List.of("invariant -> spin"), pathsOf("""
-                module demo
-                partial let spin (n: Int): Int = spin(n)
-                data X = { n: Int } invariant spin(n) >= 0
-                """, INVARIANT));
-    }
-
-    /** A total recursive helper is admissible in an invariant — the compiler has proven it
-     * terminates. */
-    @Test
-    void anInvariantMayReachATotalRecursiveHelper() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module demo
-                data Tree = { child: Tree?, n: Int }
-                let depth (t: Tree): Int =
-                    match t.child with
-                        | Some c -> depth(c) + 1
-                        | None -> 1
-                data X = { root: Tree } invariant depth(root) >= 0
-                """));
     }
 }

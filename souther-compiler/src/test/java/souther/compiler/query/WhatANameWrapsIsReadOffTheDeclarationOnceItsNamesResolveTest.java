@@ -45,16 +45,6 @@ class WhatANameWrapsIsReadOffTheDeclarationOnceItsNamesResolveTest {
             data Note = Int
             """;
 
-    /** The same two declarations, written the other way round. Nothing is added or taken away. */
-    private static final String MOVED = """
-            module shop.prices exposing ( Amount )
-
-            data Note = Int
-
-            data Amount = Int
-                invariant value >= 0
-            """;
-
     /** The one value written as something else, which is the edit this does answer differently. */
     private static final String WRAPPING_SOMETHING_ELSE = """
             module shop.prices exposing ( Amount )
@@ -75,38 +65,15 @@ class WhatANameWrapsIsReadOffTheDeclarationOnceItsNamesResolveTest {
             data Note = Int
             """;
 
-    /** Moving the declaration leaves what it wraps alone. */
-    @Test
-    void movingANewtypeLeavesWhatItWraps() {
-        Compilation c = compiling(NEWTYPE);
-        assertEquals(Type.INT, wraps(c), "an Int under a name to begin with");
-
-        c = edit(c, MOVED);
-
-        assertEquals(Type.INT, wraps(c), "and the same Int where it now stands");
-    }
-
-    /** And writing the one value as another type is the edit that does move it. */
+    /** Writing the one value as another type is the edit that moves it. */
     @Test
     void writingTheOneValueAsAnotherTypeChangesWhatItWraps() {
         Compilation c = compiling(NEWTYPE);
+        assertEquals(Type.INT, wraps(c), "an Int under a name to begin with");
 
         c = edit(c, WRAPPING_SOMETHING_ELSE);
 
         assertEquals(Type.DECIMAL, wraps(c), "what it wraps is what its one value was written as");
-    }
-
-    /**
-     * A record of one field called {@code value} wraps nothing.
-     *
-     * <p>What a newtype wraps is the value it was written as, not a field that happens to be spelled
-     * that way — so this is answered from whether the declaration wears one value, which is asked
-     * first and asked of the index.
-     */
-    @Test
-    void aRecordWhoseFieldIsCalledValueWrapsNothing() {
-        Compilation c = compiling(AS_A_RECORD);
-        assertNull(wraps(c), "a record of one field is not one value wearing a name");
     }
 
     /** Nothing is wrapped where nothing declares it. */

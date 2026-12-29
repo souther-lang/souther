@@ -18,7 +18,6 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * One reading, reached two ways, with the demands handed to it directly.
@@ -53,29 +52,20 @@ class OneReadingTakesBothRoadsToAPositionTest {
     }
 
     /**
-     * The demanded path is a position, and what was walked through to reach it is not.
+     * The demanded path is a position, what was walked through to reach it is not, and the
+     * enumeration stops where it always stops.
      *
-     * <p>The whole of the distinction, in one reading. Between {@code c} and the head four links
-     * down there are three more {@code Chain}s and three more {@code Cons}es; the reading opened
-     * every one of them, because that is how it knows the fourth {@code head} is an {@code Int} and
-     * whose clauses bound it. None of them is reported, because nothing named them.
+     * <p>Between {@code c} and the head four links down there are three more {@code Chain}s and
+     * three more {@code Cons}es; the reading opened every one of them, because that is how it knows
+     * the fourth {@code head} is an {@code Int} and whose clauses bound it. None of them is
+     * reported, because nothing named them: the demand adds the one position it names.
      */
-    @Test
-    void whatWasWalkedThroughIsNotReported() {
-        InputDomain read = reading(fourLinksDown());
-
-        assertNotNull(read.at(fourLinksDown()), () -> spelled(read));
-        assertNull(read.at(TermPath.of("c").refine(caseOf("Cons")).then("tail")
-                        .refine(caseOf("Cons")).then("head")),
-                () -> "one link down is on the way to it and nothing named it: " + spelled(read));
-    }
-
-    /** And the enumeration is unchanged by the demand: it stops where it always stops. */
     @Test
     void theEnumerationIsWhatItWasWithoutTheDemand() {
         InputDomain alone = readingOf(CHAIN, "read", InputDemand.NONE);
         InputDomain asked = reading(fourLinksDown());
 
+        assertNotNull(asked.at(fourLinksDown()), () -> spelled(asked));
         for (Position each : alone.positions()) {
             assertNotNull(asked.at(each.path()),
                     () -> each.path() + " is what the enumeration found: " + spelled(asked));

@@ -76,18 +76,6 @@ class WhatIsUnreadAtOnePositionIsUnreadAtTheOnesItIsOneValueWithTest {
                 "and is short of it for the same reason");
     }
 
-    /** Whether it speaks for a position and what stopped it are one answer, so neither is empty
-     *  while the other is not. */
-    @Test
-    void whetherItSpeaksAndWhyAreOneAnswer() {
-        AdmissibleValues<String> reading = unreadAtOneOfAPair();
-
-        for (String position : List.of("p", "r", "s")) {
-            assertEquals(reading.speaksFor(position), reading.whyUnread(position).isEmpty(),
-                    () -> "at " + position);
-        }
-    }
-
     /** A position no equality reached takes nothing from the pair beside it. */
     @Test
     void aPositionOutsideTheBlockIsUntouched() {

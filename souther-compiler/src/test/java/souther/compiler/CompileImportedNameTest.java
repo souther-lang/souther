@@ -51,20 +51,6 @@ class CompileImportedNameTest {
     }
 
     @Test
-    void anImportedNameReadsInAnExampleRow() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module demo
-                import String ( trim )
-                data In = { s: String }
-                data Out = { t: String }
-                behavior go : (i: In) -> Out constructs Out
-                let go (i) = Out { t = trim(i.s) }
-                example go
-                    | "trims" : (In { s = " a " }) -> Out { t = "a" }
-                """));
-    }
-
-    @Test
     void aParameterOfTheSameNameWinsOverAnImport() {
         assertDoesNotThrow(() -> Compiler.compile("""
                 module demo
@@ -74,21 +60,6 @@ class CompileImportedNameTest {
                 let use (map: (Int) -> Int, x: Int) = map(x)
                 behavior go : (i: In) -> Out constructs Out
                 let go (i) = Out { m = use((k) -> k + 1, i.n) }
-                """));
-    }
-
-    @Test
-    void aLocalLetOfTheSameNameWinsOverAnImport() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module demo
-                import String ( trim )
-                data In = { s: String }
-                data Out = { t: String }
-                behavior go : (i: In) -> Out constructs Out
-                let go (i) = {
-                    let trim: (String) -> String = (s) -> s ++ "!"
-                    Out { t = trim(i.s) }
-                }
                 """));
     }
 

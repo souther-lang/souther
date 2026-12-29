@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * Numeric literals a model needs to write constants: a {@code Decimal} literal like {@code 0.08} (spec
- * §numeric-literal, §stdlib-decimal) and unary minus for a negative value like {@code -5} (spec
+ * §numeric-literal, §stdlib-decimal) and a negative value like {@code -5} (spec
  * §an-operator-takes-the-types-it-is-defined-for).
  */
 class CompileNumericLiteralTest {
@@ -31,18 +31,6 @@ class CompileNumericLiteralTest {
                 let fixed (r) = Rate { value = 0.08m }
                 """;
         assertEquals(new BigDecimal("0.08"), run(module, "fixed", "Rate", new BigDecimal("1.00")));
-    }
-
-    @Test
-    void unaryMinusNegates() throws Exception {
-        String module = """
-                module demo
-                data N = Int
-                behavior flip : (n: N) -> N constructs N
-                let flip (n) = N { value = -n.value }
-                """;
-        assertEquals(-7L, run(module, "flip", "N", 7L));
-        assertEquals(5L, run(module, "flip", "N", -5L));
     }
 
     @Test

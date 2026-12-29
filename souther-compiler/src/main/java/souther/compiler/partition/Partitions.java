@@ -212,29 +212,6 @@ public final class Partitions {
                     List.of());
         }
 
-        /** The same, with no line read on an application of a closure. */
-        public Partitioning(List<PositionMeasurements> measurements,
-                            List<StandingQuestion> unanswered,
-                            Set<NumericTerm> uncertain,
-                            List<RuleWithoutALine> rulesWithoutALine,
-                            List<WhatIsShownOfAStop> stopsShown,
-                            List<PositionValuesNotSeparated> notSeparated,
-                            List<Border> between,
-                            Map<AxisId, List<Border>> along,
-                            ReachingCuts reaching,
-                            MeasureClosure.OfThePartition partitionClosure,
-                            MeasureClosure.OfTheBorder borderClosure,
-                            EmptyInput inputIsEmpty,
-                            WhereTheOperationsStand operationsStanding,
-                            StringsReached strings,
-                            List<DerivedValue.Replaced> replaced,
-                            List<CasesAtARule<CaseExpansion.CameTo>> caseExpansions) {
-            this(measurements, unanswered, uncertain, rulesWithoutALine, stopsShown,
-                    notSeparated, between, along, reaching, partitionClosure, borderClosure,
-                    inputIsEmpty, operationsStanding, strings, replaced, caseExpansions,
-                    ReadingsReadOn.NONE);
-        }
-
         /** The same, with no rule's cases told of. */
         public Partitioning(List<PositionMeasurements> measurements,
                             List<StandingQuestion> unanswered,

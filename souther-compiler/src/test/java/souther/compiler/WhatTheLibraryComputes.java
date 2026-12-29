@@ -194,7 +194,7 @@ public final class WhatTheLibraryComputes {
     private static Map<String, ClassFileImage> classesOf(String source) {
         Compilation compilation = Compilation.ofSource(source, ImplicitModuleName.OF_A_TEXT);
         Map<String, ClassFileImage> classes = compilation.classes();
-        ACompiledModel.compiles(compilation);
+        ACompiledModel.checks(compilation);
         return classes;
     }
 

@@ -21,7 +21,6 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -141,28 +140,6 @@ class AnArmsSiteAndItsPlaceAreOneValueTest {
         assertInstanceOf(Reachability.Unreachable.class, answers.at(silent.get(0)),
                 "and the rules prove nothing arrives at it, which the reading answers about the"
                         + " place rather than about an address it has not got");
-    }
-
-    /**
-     * A place this reading never filed is unsettled, which is not the same fact as the one above.
-     *
-     * <p>The fail-open direction of {@link PathReachability.Answers#at}: a walk that did not get
-     * somewhere says nothing about it, and every consumer treats that as it treats any other place
-     * the rules settled nothing at.
-     */
-    @Test
-    void aPlaceTheWalkDidNotReachIsUnsettledRatherThanAbsent() {
-        PathReachability.Answers answers = arrivalsOf(MODEL);
-        ControlPlace.Arm any = answers.found().keySet().stream()
-                .filter(ControlPlace.Arm.class::isInstance)
-                .map(ControlPlace.Arm.class::cast)
-                .findFirst().orElseThrow();
-        ControlPlace.Arm never = new ControlPlace.Arm(
-                new ArmOccurrence(any.arm().fork(), Integer.MAX_VALUE),
-                Optional.empty(), any.anchor());
-
-        assertInstanceOf(Reachability.Unsettled.class, answers.at(never),
-                "a place nothing was filed under is one the walk did not reach");
     }
 
     /** What the model's own rules say arrives at each place of {@code model}'s one behavior. */

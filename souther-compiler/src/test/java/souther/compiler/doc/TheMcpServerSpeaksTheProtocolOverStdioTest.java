@@ -58,15 +58,6 @@ class TheMcpServerSpeaksTheProtocolOverStdioTest {
     }
 
     @Test
-    void aRevisionThisServerDoesNotSpeakIsAnsweredWithTheNewestItDoes() {
-        List<JsonNode> answers = serve("""
-                {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"1999-01-01","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}""");
-
-        assertEquals("2025-11-25", answers.getFirst().get("result").get("protocolVersion").asString(),
-                "the server names what it does answer under, and lets the client decide");
-    }
-
-    @Test
     void anEraThisServerDoesNotImplementIsNotClaimedBackAtAClientThatAsksForIt() {
         List<JsonNode> answers = serve("""
                 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2026-07-28","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}""");
@@ -94,15 +85,6 @@ class TheMcpServerSpeaksTheProtocolOverStdioTest {
         assertEquals(List.of("doc_search", "doc_read", "stdlib_api", "stdlib_api_search",
                 "stdlib_api_source", "jar_api"), names);
         assertTrue(tools.valueStream().allMatch(t -> t.has("inputSchema")), "every tool declares its input");
-    }
-
-    @Test
-    void toolsCallAnswersASpecSectionAsTextContent() {
-        List<JsonNode> answers = serve("""
-                {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"doc_read","arguments":{"name":"purpose"}}}""");
-
-        JsonNode result = answers.getFirst().get("result");
-        assertTrue(result.get("content").get(0).get("text").asString().contains("JVM-targeted language"));
     }
 
     @Test

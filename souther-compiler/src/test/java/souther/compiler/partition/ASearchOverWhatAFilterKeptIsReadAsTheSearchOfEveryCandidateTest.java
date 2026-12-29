@@ -26,7 +26,6 @@ import souther.compiler.report.AdequacyReport;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -114,12 +113,9 @@ class ASearchOverWhatAFilterKeptIsReadAsTheSearchOfEveryCandidateTest {
     /** What was found, against a constant. */
     private static final String WHAT_WAS_FOUND = "first(base, h) > 2";
 
-    /** Each model measured once, however many of the tests ask its report. */
-    private static final Map<String, JsonNode> PARTITIONS = new HashMap<>();
-
-    /** The model, compiled and nothing asked of it yet. */
-    private static Compilation compiled(String search, String rule) {
-        return ACompiledModel.compiles(modelOf(search, rule));
+    /** The model, held to its checks, which is all that reading what its body states stands on. */
+    private static Compilation checked(String search, String rule) {
+        return ACompiledModel.checks(modelOf(search, rule));
     }
 
     private static Compilation modelOf(String search, String rule) {
@@ -172,16 +168,11 @@ class ASearchOverWhatAFilterKeptIsReadAsTheSearchOfEveryCandidateTest {
         return out;
     }
 
-    /** The partition the report says of {@code g}, the model measured for its report alone. */
+    /** The partition the report says of {@code g}, with no measure of its rows asked. */
     private static JsonNode partition(String search, String rule) {
-        return PARTITIONS.computeIfAbsent(search + "\n" + rule, _ -> {
-            Compilation compilation = modelOf(search, rule);
-            compilation.measure(Adequacy.Asked.reportOnly(Adequacy.Level.OFF));
-            ACompiledModel.compiles(compilation);
-            return JSON.readTree(AdequacyReport.of(compilation)
-                    .json(SourceRendering.namedByIdentity(SourceLayouts.NONE)))
-                    .path("modules").get(0).path("behaviors").get(0).path("partition");
-        });
+        return JSON.readTree(AdequacyReport.of(checked(search, rule))
+                .json(SourceRendering.namedByIdentity(SourceLayouts.NONE)))
+                .path("modules").get(0).path("behaviors").get(0).path("partition");
     }
 
     /** Whether {@code rule} is written in the behavior's body, and not in the helper's. */
@@ -278,8 +269,8 @@ class ASearchOverWhatAFilterKeptIsReadAsTheSearchOfEveryCandidateTest {
     }
 
     private static void sameStatement(Written search, String rule) {
-        Compilation one = compiled(search.everyCandidate(), rule);
-        Compilation other = compiled(search.whatAFilterKept(), rule);
+        Compilation one = checked(search.everyCandidate(), rule);
+        Compilation other = checked(search.whatAFilterKept(), rule);
         Proposition everyCandidate = stated(one);
         Proposition whatAFilterKept = stated(other);
         assertEquals(everyCandidate, whatAFilterKept, search + " " + rule);

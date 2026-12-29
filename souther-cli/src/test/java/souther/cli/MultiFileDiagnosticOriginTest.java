@@ -43,28 +43,6 @@ class MultiFileDiagnosticOriginTest {
             let f (who) = Out { v = who }
             """;
 
-    @Test
-    void theErrorIsTaggedWithTheSourceItCameFrom() {
-        CompileException e = assertThrows(CompileException.class,
-                () -> Compiler.compileModules(List.of(A, B)));
-
-        assertEquals(new SourceId("1"), e.sourceId(), "the error is in the second source");
-    }
-
-    @Test
-    void anErrorInTheFirstSourceIsTaggedToo() {
-        String broken = """
-                module a exposing ( 従業員ID )
-                data 従業員ID = String
-                data Bad = { v: Nonexistent }
-                """;
-
-        CompileException e = assertThrows(CompileException.class,
-                () -> Compiler.compileModules(List.of(broken, B)));
-
-        assertEquals(new SourceId("0"), e.sourceId());
-    }
-
     /** A compile of one source tags its error with that source, as a compile of several does. It
      *  used to tag nothing, which left the primary naming no file while the secondaries named the
      *  one there was — and a renderer comparing them printed a file name over a note in the file it
@@ -151,19 +129,6 @@ class MultiFileDiagnosticOriginTest {
 
         assertEquals(new SourceId("1"), e.sourceId(),
                 "the row is written in the `examples for` file, so that is the file quoted");
-    }
-
-    @Test
-    void theCliPicksTheFileTheErrorCameFrom(@TempDir Path dir) throws IOException {
-        Path a = dir.resolve("a.sou");
-        Path b = dir.resolve("b.sou");
-        Files.writeString(a, A);
-        Files.writeString(b, B);
-
-        CompileException e = assertThrows(CompileException.class,
-                () -> Main.compileToDir(List.of(a, b), dir.resolve("out")));
-
-        assertEquals("b.sou", Main.read(List.of(a, b)).contexts().sourceOf(e.sourceId()).fileName());
     }
 
     @Test

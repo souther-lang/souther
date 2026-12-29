@@ -8,9 +8,6 @@ import souther.compiler.types.MapKeyRepresentation;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
-import java.util.ArrayList;
-import java.util.List;
-
 /**
  * What a fixture may supply a value of, at one position.
  *
@@ -184,15 +181,6 @@ public sealed interface FixtureShape {
             case MapKeyRepresentation.Lexical l -> new Scalar(l.leaf());
             case MapKeyRepresentation.NamedKey n -> new Nominal(n.name());
         };
-    }
-
-    /** Every position of a signature a fixture supplies, in order. */
-    static List<FixtureShape> of(List<Type> types, Symbols symbols) {
-        List<FixtureShape> shapes = new ArrayList<>(types.size());
-        for (Type t : types) {
-            shapes.add(of(t, symbols));
-        }
-        return List.copyOf(shapes);
     }
 
     private static FixtureShape scalar(Type.Prim prim) {

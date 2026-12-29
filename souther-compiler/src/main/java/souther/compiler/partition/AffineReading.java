@@ -125,7 +125,7 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
          * <p>The one exception is a reading that stopped, whatever it stopped at: the lines drawn
          * from it are another analysis's (a product, a remainder, a date, a fold, a lookup, the
          * arms of a branch), built from the statement's form and not from this walk. The
-         * comparison is read again with the stopped value held aside ({@link Stopped#apart}).
+         * comparison is read again with the stopped value held aside ({@link Stopped#worksOut}).
          * Where neither working that value out nor anything beside it can stop a row the lines
          * are answered for their rows by the form's sizes
          * ({@link UndividedByARelation.Working#AS_THE_FORM}); where something can, the operations
@@ -249,14 +249,10 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
              * own operations are told, and a row is not shown computed for an operation beside it
              * that is not. {@code answersFor} says what of the expressions held aside, the stopped
              * one among them, the analysis answers for; any other that may end a run where its
-             * answer has a place leaves the operations told as not every one.
+             * answer has a place leaves the operations told as not every one. With it, what a run
+             * getting to the comparison works out, off the one reading
+             * ({@link WhatLiesBesideTheStop#worksOut}).
              */
-            UndividedByARelation.Working apart(WhatTheAnalysisAnswersFor answersFor) {
-                return beside.apart(answersFor);
-            }
-
-            /** The same, with what a run getting to the comparison works out, off the one reading
-             *  ({@link WhatLiesBesideTheStop#worksOut}). */
             WorkedOut worksOut(WhatTheAnalysisAnswersFor answersFor) {
                 return beside.worksOut(answersFor);
             }
@@ -4109,15 +4105,9 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
         /**
          * What is worked out beside the stop, where nothing of the stopped value is told: the
          * operations beside it are every one that is told, and the sizes of the form answer for a
-         * row where there are none.
-         */
-        UndividedByARelation.Working apart(WhatTheAnalysisAnswersFor answersFor) {
-            return worksOut(answersFor).toGetPast();
-        }
-
-        /**
-         * The same, with what a run getting to the comparison works out, read off the one reading:
-         * the operations left to a witness as well, which a run works out all the same.
+         * row where there are none. With it, what a run getting to the comparison works out, read
+         * off the one reading: the operations left to a witness as well, which a run works out all
+         * the same.
          */
         WorkedOut worksOut(WhatTheAnalysisAnswersFor answersFor) {
             WorkedOut beside = beside(new StoppedValues(node, nodeAt, false, ofTheInput,
@@ -4354,10 +4344,4 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
         }
         return on.isEmpty() ? null : on;
     }
-
-    /** Whether the operator orders the values around the threshold rather than singling one out. */
-    boolean orders() {
-        return claim instanceof ComparisonClaim.Cut;
-    }
-
 }

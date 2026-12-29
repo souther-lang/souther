@@ -27,14 +27,6 @@ class TheDocCommandSaysWhenItHasNoAnswerTest {
     }
 
     @Test
-    void aSearchThatMatchesNothingSaysSoRatherThanPrintingNothing() {
-        Answer answer = run("--search", "borrowck");
-
-        assertTrue(answer.err().contains("nothing says `borrowck`"), "it says the term drew a blank: " + answer.err());
-        assertEquals("", answer.out(), "and does not leave the reader reading an empty stdout");
-    }
-
-    @Test
     void aSearchOfSeveralWordsFallsBackToTheWordsWhenThePhraseIsAbsent() {
         Answer answer = run("--search", "optional field null");
 

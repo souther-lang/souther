@@ -50,7 +50,7 @@ class WhichTableAnswersAQuestionIsWrittenDownForEachOfThemTest {
      * why its answer may turn on a derivation.
      */
     private static final Set<String> FROM_THE_DERIVED_TABLE = new LinkedHashSet<>(List.of(
-            "declarations", "reachable", "derived"));
+            "declarations", "derived"));
 
     @Test
     void onlyTheQuestionsAboutARepresentationAreAnsweredFromTheDerivedTable() {
@@ -74,11 +74,9 @@ class WhichTableAnswersAQuestionIsWrittenDownForEachOfThemTest {
         assertTrue(fromResolution.containsAll(List.of("scope", "declares", "declaredByCompilation",
                         "declaredNamesIn", "module", "library")),
                 "answered from the resolution: " + fromResolution);
-        assertEquals(Set.of("reachable"), intersection(fromResolution, FROM_THE_DERIVED_TABLE),
-                "the one question that is two: which spellings are in scope is resolution's, and"
-                        + " what the derived table holds under each of them is the table's. A"
-                        + " second question reading two tables is one whose answer moves with"
-                        + " whichever came back first");
+        assertEquals(Set.of(), intersection(fromResolution, FROM_THE_DERIVED_TABLE),
+                "a question reading two tables is one whose answer moves with whichever came back"
+                        + " first");
     }
 
     /** The methods of {@link DerivedSymbols} that read {@code field}. */

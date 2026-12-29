@@ -41,11 +41,6 @@ public final class WrittenConditions {
         return which == null ? null : byCondition.get(which);
     }
 
-    /** How many were found, which is what says a walk reached a module at all. */
-    public int count() {
-        return byCondition.size();
-    }
-
     @Override
     public boolean equals(Object other) {
         return other instanceof WrittenConditions written

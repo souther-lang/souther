@@ -436,11 +436,6 @@ public final class TypeCardinality {
             return components;
         }
 
-        /** What each declaration reads. */
-        Map<TypeSymbol, Set<TypeSymbol>> edges() {
-            return edges;
-        }
-
         /**
          * What {@code these} and everything they read come to with {@code granted} taken as having
          * values.

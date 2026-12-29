@@ -66,8 +66,6 @@ final class PathEngine {
      */
     static List<Core> SEEDED;
 
-
-    private final Symbols symbols;
     /** Where the declarations' readings are asked for, which a value entered asks for what its
      *  declaration leaves its names ({@link Seeding#entered}). */
     private final RuleReadingContext ruleReading;
@@ -139,7 +137,6 @@ final class PathEngine {
     PathEngine(RuleReadingContext ruleReading,
                Map<ValueName.Behavior, AssumedContract> contracts,
                Terms.Of reading, ValueTemplates templates, ElementBindings elements) {
-        this.symbols = ruleReading.source().symbols();
         this.ruleReading = ruleReading;
         this.terms = new Terms(reading, ruleReading, templates, elements, reachability,
                 this::mostAnsweredForEveryArgument);
@@ -150,10 +147,6 @@ final class PathEngine {
         this.guarantees = terms.guarantees();
         this.walk = terms.walk();
         this.contracts = Map.copyOf(contracts);
-    }
-
-    Symbols symbols() {
-        return symbols;
     }
 
     /** Whether a state reaches nothing, as every reader under this engine asks it. */
@@ -213,13 +206,7 @@ final class PathEngine {
      * separate readers, and introducing a location answers both at once. Returning only one of them
      * is what let a binding be named without being seeded.
      */
-    record Entered(Known known, Denotations at) {
-
-        /** {@link Known#top}, at no place, for a reader that holds no engine. */
-        static Entered nothing() {
-            return new Entered(Known.top(), Denotations.none());
-        }
-    }
+    record Entered(Known known, Denotations at) {}
 
     // --- the three acts ------------------------------------------------------------------------
 

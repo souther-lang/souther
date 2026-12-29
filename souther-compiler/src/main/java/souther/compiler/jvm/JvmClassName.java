@@ -87,12 +87,6 @@ public final class JvmClassName {
         return classFile(binaryName);
     }
 
-    /** Whether {@code c} is the class of this name. The question a reader of a run asks — which is
-     *  asked of the name the ABI decided, not of a spelling the reader assembled. */
-    public boolean is(Class<?> c) {
-        return c != null && c.getName().equals(binaryName);
-    }
-
     @Override
     public boolean equals(Object other) {
         return other instanceof JvmClassName o && binaryName.equals(o.binaryName);

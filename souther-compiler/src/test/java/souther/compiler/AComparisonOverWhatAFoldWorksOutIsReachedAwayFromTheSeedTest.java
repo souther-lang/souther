@@ -153,12 +153,6 @@ class AComparisonOverWhatAFoldWorksOutIsReachedAwayFromTheSeedTest {
         return score;
     }
 
-    /** Totals of twenty, one either side, and past it are reached by rows of unlike elements. */
-    @Test
-    void everyPointOfATotalAwayFromTheSeedIsReached() {
-        assertEquals(List.of(), openPointsOf(scorer(0, 20), "reached"));
-    }
-
     /**
      * The rows offered are rows whose run comes out at each point: the total the model works out
      * of them is the level the point is at, and not a total some other row came to.

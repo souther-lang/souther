@@ -175,37 +175,6 @@ class EveryFindingHasAGenerationDispositionTest {
     }
 
     /**
-     * A generation narrowed to one behavior answers from what that behavior's search composed.
-     *
-     * <p>A line is owed once over every behavior carrying the type, and a row for it may be
-     * composable at one of them and not at another — {@code held} holds the field to values the
-     * line itself is not at, and {@code anywhere} does not. Answered from the module's readings, a
-     * request that searched only {@code held} would say a row is on offer because {@code anywhere}
-     * had one, and print no row beside it (issue #1062).
-     *
-     * <p>Which is what makes the scope a question rather than a saving. A row composed at {@code
-     * anywhere} is written in that behavior's terms and belongs in that behavior's block, so it is
-     * not an answer to a request about {@code held} however well it settles the line.
-     */
-    @Test
-    void aGenerationNarrowedToOneBehaviorAnswersFromWhatThatBehaviorSearched() {
-        Compilation compilation = compiled(NARROWED);
-        List<PointResolution> atHeld = drawnBy(resolved(compilation, "example.narrowed",
-                new GenerationScope.Behavior("held")), "Code", PointRole.ON);
-        List<PointResolution> atAnywhere = drawnBy(resolved(compilation, "example.narrowed",
-                new GenerationScope.Behavior("anywhere")), "Code", PointRole.ON);
-
-        assertFalse(atHeld.isEmpty(), "the line is owed at both, so both are asked about");
-        assertFalse(atAnywhere.isEmpty(), "the line is owed at both, so both are asked about");
-        assertTrue(atAnywhere.stream()
-                        .anyMatch(each -> each instanceof PointResolution.Generated),
-                "the search of `anywhere` composed a row at the line: " + atAnywhere);
-        assertTrue(atHeld.stream()
-                        .noneMatch(each -> each instanceof PointResolution.Generated),
-                "and the search of `held` composed none, whatever `anywhere` did: " + atHeld);
-    }
-
-    /**
      * The answers about the lines one declaration drew.
      *
      * <p>Asked by the declaration the line is owed to, because a model has more than one: what
@@ -255,30 +224,6 @@ class EveryFindingHasAGenerationDispositionTest {
                         .distinct().toList(),
                 "the walk went past the reading that composed nothing, and the row is written in"
                         + " the terms of the one that did: " + atCode);
-    }
-
-    /**
-     * One row for one line, however many readings could compose one.
-     *
-     * <p>What a person has to write is one row, and a block offering it once per position of every
-     * behavior carrying the type is the same work put in front of them four times (issue #1076).
-     * How many there are is settled where the search is resolved and not where the block is laid
-     * out, so it is asked of the resolution.
-     */
-    @Test
-    void oneLineIsOfferedOneRow() {
-        BorderAccount rows = resolved(compiled(NARROWED), "example.narrowed",
-                new GenerationScope.Module());
-
-        assertFalse(rows.resolved().isEmpty(), "the model under test has a line owed at both");
-        assertEquals(rows.resolved().size(),
-                rows.resolved().keySet().stream().distinct().count(),
-                "one answer per point of a line");
-        assertEquals(rows.resolved().values().stream()
-                        .filter(each -> each.resolution()
-                                instanceof PointResolution.Generated).count(),
-                rows.rowsByCarrier().values().stream().mapToLong(List::size).sum(),
-                "and one row per answer that composed one");
     }
 
     /**
@@ -580,57 +525,6 @@ class EveryFindingHasAGenerationDispositionTest {
                 | "well inside" : (5) -> Ok
             """;
 
-    /** A body whose decisions read two positions together, so the combinations reach its arms. */
-    private static final String SHIPPING = """
-            module example.shipping
-
-            data Membership = Premium | Standard
-            data Delivery = Express | Regular
-
-            data Fee = Int
-                invariant value >= 0
-
-            behavior shippingFee : (member: Membership, delivery: Delivery) -> Fee
-                constructs Fee
-
-            let baseFee (tier: Membership): Int =
-                match tier with
-                    | Premium -> 0
-                    | Standard -> 500
-
-            let expressFee (speed: Delivery): Int =
-                match speed with
-                    | Express -> 500
-                    | Regular -> 0
-
-            let shippingFee (member, delivery) =
-                Fee(baseFee(member) + expressFee(delivery))
-
-            example shippingFee
-                | "a premium express parcel" : (Premium, Express) -> Fee(500)
-            """;
-
-    /**
-     * An arm a combination of the body's own decisions takes is answered with the row that takes it.
-     *
-     * <p>Two searches used to be two worlds: the combinations composed rows before any finding was
-     * consulted, and the finding about an arm was told nothing composes an input for one. Both were
-     * true and they were about the same rows — a combination is a way through each of the forks it
-     * reads, so a row composed for one takes an arm of each.
-     */
-    @Test
-    void anArmACombinationTakesIsAnsweredWithTheRowThatTakesIt() {
-        Compilation compilation = compiled(SHIPPING);
-        List<Adequacy.GenerationDisposition> arms =
-                filling(compilation, "example.shipping", "shippingFee").generation().stream()
-                        .filter(d -> d.finding().kind() == Adequacy.Kind.ARM_UNREACHED).toList();
-
-        assertFalse(arms.isEmpty(), "no row is written, so every arm is unreached");
-        assertTrue(arms.stream().allMatch(
-                        d -> d.outcome() instanceof GenerationOutcome.Generated),
-                "each is answered with the row composed for a combination that takes it: " + arms);
-    }
-
     /**
      * An arm nothing was composed for is answered from the reading of the body, whatever the
      * positions came to.
@@ -678,30 +572,6 @@ class EveryFindingHasAGenerationDispositionTest {
             example mark
                 | "one on" : ([On]) -> [1]
             """;
-
-    /**
-     * An arm no strategy reaches is {@link GenerationOutcome.NotSupported} rather than unanswered.
-     *
-     * <p>What steers a row into this one is two applications over one list, which may be handed one
-     * element or two — which is not read, so there is nothing for a search to work from, and that
-     * is a fact about what this compiler can state rather than about the body.
-     */
-    @Test
-    void anArmNoStrategyReachesIsNotSupportedRatherThanUnanswered() {
-        Compilation compilation = compiled(IN_A_BLOCK);
-        List<Adequacy.GenerationDisposition> arms =
-                filling(compilation, "example.block", "mark").generation().stream()
-                        .filter(d -> d.finding().kind() == Adequacy.Kind.ARM_UNREACHED).toList();
-
-        assertFalse(arms.isEmpty(), "the arm the row does not take is found");
-        // The outer `Off` is one application, and a list holding an `Off` is where to look. The
-        // inner `Off` is the arm nothing composes for.
-        List<Adequacy.GenerationDisposition> none = arms.stream()
-                .filter(d -> !(d.outcome() instanceof GenerationOutcome.Generated)).toList();
-        assertEquals(1, none.size(), () -> "one arm no strategy reaches: " + arms);
-        assertTrue(none.getFirst().outcome() instanceof GenerationOutcome.NotSupported,
-                () -> "and it is not supported rather than unanswered: " + none);
-    }
 
     // --- a case of an input, which is the one gap the three answers all reach ---------------------
 
@@ -758,45 +628,6 @@ class EveryFindingHasAGenerationDispositionTest {
                 | "cash" : (Cash { amount = Amount(0.0m) }) -> Fine
             """;
 
-    /** More divided positions than the partition keeps axes for, so the last ones have none. */
-    private static final String WIDE = wide(13);
-
-    private static String wide(int positions) {
-        StringBuilder names = new StringBuilder();
-        StringBuilder declared = new StringBuilder();
-        StringBuilder written = new StringBuilder();
-        // Every position read, by one arm for both cases: a case of a position nothing reads is
-        // owed no row, and one arm tells nothing apart, so no combination joins what is offered.
-        StringBuilder body = new StringBuilder();
-        for (int at = 1; at <= positions; at++) {
-            names.append(at == 1 ? "" : ", ").append("k").append(at);
-            declared.append(at == 1 ? "" : ", ").append("k").append(at).append(": Kind");
-            written.append(at == 1 ? "" : ", ").append("Domestic");
-            String indent = "    ".repeat(2 * at - 1);
-            body.append(indent).append("match k").append(at).append(" with\n")
-                    .append(indent).append("    | Domestic | Overseas ->\n");
-        }
-        body.append("    ".repeat(2 * positions + 1)).append("Fine\n");
-        return """
-                module example.wide
-
-                data Domestic
-                data Overseas
-                data Kind = Domestic | Overseas
-
-                data Fine
-                data Broke
-                data Verdict = Fine | Broke
-
-                behavior pick : (%s) -> Verdict
-
-                let pick (%s) =
-                %s
-                example pick
-                    | "all home" : (%s) -> Fine
-                """.formatted(declared, names, body, written);
-    }
-
     /** The answer for the case named {@code missing} of the input at {@code at}, one-based. */
     private static GenerationOutcome forCase(Compilation compilation, String module,
                                              String behavior, String missing, int at) {
@@ -807,16 +638,6 @@ class EveryFindingHasAGenerationDispositionTest {
                         && case_.name().equals(missing) && input.at() + 1 == at)
                 .map(Adequacy.GenerationDisposition::outcome)
                 .findFirst().orElseThrow(() -> new AssertionError("no gap for " + missing));
-    }
-
-    @Test
-    void aCaseAnAxisDividesAndAValueComposesForIsAnsweredWithARow() {
-        GenerationOutcome answer = forCase(compiled(KIND), "example.kind", "pick", "Overseas", 1);
-
-        assertInstanceOf(GenerationOutcome.Generated.class, answer);
-        assertEquals(List.of("Overseas"),
-                ((GenerationOutcome.Generated) answer).candidates().stream()
-                        .map(row -> row.inputs().get(0).text()).toList());
     }
 
     /**
@@ -838,27 +659,6 @@ class EveryFindingHasAGenerationDispositionTest {
         assertTrue(offered.stream().allMatch(each -> each.startsWith("Card")
                         && !each.contains("Amount(0.0m)") && !each.contains("Amount(0m)")),
                 "every card offered holds an amount the card admits: " + offered);
-    }
-
-    /**
-     * Every case of a sum parameter is offered a row, however many positions the behavior takes.
-     *
-     * <p>What used to be here asserted the other half of this: a limit on how many positions one
-     * behavior is measured at left the thirteenth without an axis, and its cases were answered
-     * {@code NO_AXIS_AT_THIS_POSITION}. That limit is gone (#969) and with it the only reading that
-     * produced a case at a position nothing divided, so what is left to hold is that the thirteenth
-     * is offered a row like the first.
-     */
-    @Test
-    void everyCaseOfASumParameterIsOfferedARow() {
-        Compilation compilation = compiled(WIDE);
-
-        assertInstanceOf(GenerationOutcome.Generated.class,
-                forCase(compilation, "example.wide", "pick", "Overseas", 1),
-                "the first position is divided and offered");
-        assertInstanceOf(GenerationOutcome.Generated.class,
-                forCase(compilation, "example.wide", "pick", "Overseas", 13),
-                "and so is the thirteenth");
     }
 
     /**

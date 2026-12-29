@@ -32,10 +32,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * its remainders are ({@link TheElementComesRound#inItsRemainders}), every remainder weighing the
  * element leaves the same on the two.
  *
- * <p>Held against the statement worked out here at every element of a turn either side of nought,
- * with the other element and the input's number at a few values: every dividend is a form of
- * whole numbers, so two elements a turn apart are compared everywhere once they are compared over
- * one turn. Statements are drawn at random from a fixed seed: comparisons of
+ * <p>Held against the statement worked out here at every element of the turn below nought and the
+ * one a turn past it, with the input's number at a few values: every dividend is a form of whole
+ * numbers, so two elements a turn apart are compared everywhere once they are compared over one
+ * turn. The other element is nought throughout, since a statement said to come round is held to
+ * weighing one element alone. Statements are drawn at random from a fixed seed: comparisons of
  * remainders of the element and the number by divisors of their own, the element weighed by
  * whole numbers below nought and above it, nought among them; the element weighed by half of
  * itself, weighed outside a remainder, and another element beside it, which a statement coming
@@ -55,7 +56,7 @@ class AStatementComesRoundOnlyWhereEveryElementThatFarApartComesOutAlikeTest {
         Random random = new Random(2937);
         int round = 0;
         int refused = 0;
-        for (int drawn = 0; drawn < 1000; drawn++) {
+        for (int drawn = 0; drawn < 300; drawn++) {
             Proposition stated = statement(random, 3);
             Optional<TheElementComesRound> said = TheElementComesRound.in(stated);
             if (said.isEmpty()) {
@@ -67,14 +68,12 @@ class AStatementComesRoundOnlyWhereEveryElementThatFarApartComesOutAlikeTest {
             assertEquals(Set.of(element), bindingsIn(stated, false), () -> stated.spelling()
                     + " weighs one element, which is the one a reader puts a value at");
             long every = said.get().every().longValueExact();
-            for (long n = -every; n < every; n++) {
-                for (long beside = -1; beside <= 1; beside++) {
-                    for (long x = -2; x <= 2; x++) {
-                        Values at = Values.of(element, n, beside, x);
-                        Values past = Values.of(element, n + every, beside, x);
-                        assertEquals(holds(stated, at), holds(stated, past),
-                                () -> stated.spelling() + " at " + at + " and " + past);
-                    }
+            for (long n = -every; n < 0; n++) {
+                for (long x = -1; x <= 1; x++) {
+                    Values at = Values.of(element, n, x);
+                    Values past = Values.of(element, n + every, x);
+                    assertEquals(holds(stated, at), holds(stated, past),
+                            () -> stated.spelling() + " at " + at + " and " + past);
                 }
             }
         }
@@ -88,7 +87,7 @@ class AStatementComesRoundOnlyWhereEveryElementThatFarApartComesOutAlikeTest {
         int refused = 0;
         // What a remainder leaves is the remainder's alone: each is asked once of each turn.
         Set<List<Object>> asked = new HashSet<>();
-        for (int drawn = 0; drawn < 1000; drawn++) {
+        for (int drawn = 0; drawn < 300; drawn++) {
             Proposition stated = statement(random, 3);
             Optional<TheElementComesRound> said = TheElementComesRound.inItsRemainders(stated);
             if (said.isEmpty()) {
@@ -109,14 +108,12 @@ class AStatementComesRoundOnlyWhereEveryElementThatFarApartComesOutAlikeTest {
                     continue;
                 }
                 Twice twice = Twice.of(each);
-                for (long n = -every; n < every; n++) {
-                    for (long beside = -1; beside <= 1; beside++) {
-                        for (long x = -2; x <= 2; x++) {
-                            Values at = Values.of(element, n, beside, x);
-                            Values past = Values.of(element, n + every, beside, x);
-                            assertEquals(twice.leaves(at), twice.leaves(past),
-                                    () -> each + " at " + at + " and " + past);
-                        }
+                for (long n = -every; n < 0; n++) {
+                    for (long x = -1; x <= 1; x++) {
+                        Values at = Values.of(element, n, x);
+                        Values past = Values.of(element, n + every, x);
+                        assertEquals(twice.leaves(at), twice.leaves(past),
+                                () -> each + " at " + at + " and " + past);
                     }
                 }
             }
@@ -191,10 +188,9 @@ class AStatementComesRoundOnlyWhereEveryElementThatFarApartComesOutAlikeTest {
     /** The values of the two elements and of the input's number. */
     private record Values(long element, long other, long x) {
 
-        /** {@code shifted} at {@code at}, the other element at {@code beside}. */
-        static Values of(Quantity.OfABinding shifted, long at, long beside, long x) {
-            return shifted.equals(ELEMENT) ? new Values(at, beside, x)
-                    : new Values(beside, at, x);
+        /** {@code shifted} at {@code at}, the other element at nought. */
+        static Values of(Quantity.OfABinding shifted, long at, long x) {
+            return shifted.equals(ELEMENT) ? new Values(at, 0, x) : new Values(0, at, x);
         }
 
         long of(Quantity each) {

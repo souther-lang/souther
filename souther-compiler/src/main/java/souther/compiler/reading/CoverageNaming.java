@@ -78,11 +78,6 @@ final class CoverageNaming implements Naming<Outcome> {
         this.numbers = numbers;
     }
 
-    /** What a name reads here, which a caller walking the body needs for its own naming. */
-    InputReads reads() {
-        return reads;
-    }
-
     @Override
     public Outcome nowhere() {
         return new Outcome(List.of());

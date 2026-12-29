@@ -186,13 +186,17 @@ class AFigureACompilationSetsIsReadWhereItIsUsedTest {
             }
         }
         Compiled.Reading fixtures = Compiled.read(held);
-        List<Compiled.Site> sites = new ArrayList<>(Compiled.sites());
-        sites.addAll(fixtures.sites());
-        List<Compiled.StaticRead> reads = new ArrayList<>(Compiled.staticReads());
-        reads.addAll(fixtures.staticReads());
+        // What the three run of the compiler that asks a figure is the making of a stop, so it is
+        // read with the package that makes one and with no more of the compiler.
+        String making = WhyUnread.class.getPackageName() + ".";
+        List<Compiled.Site> sites = new ArrayList<>(fixtures.sites());
+        Compiled.sites().stream().filter(each -> each.from().startsWith(making)).forEach(sites::add);
+        List<Compiled.StaticRead> reads = new ArrayList<>(fixtures.staticReads());
+        Compiled.staticReads().stream().filter(each -> each.read().from().startsWith(making))
+                .forEach(reads::add);
 
-        // Followed through the compiler, and asked of the three written for it alone: what is
-        // claimed is that each of them is found, and the compiler's own are the other test's.
+        // Asked of the three written for it alone: what is claimed is that each of them is found,
+        // and the compiler's own are the other test's.
         Set<String> written = new TreeSet<>();
         fixtureClasses.forEach(each -> written.add(each.getName()));
         Map<String, String> reaching = loadedRunningWhatAsks(

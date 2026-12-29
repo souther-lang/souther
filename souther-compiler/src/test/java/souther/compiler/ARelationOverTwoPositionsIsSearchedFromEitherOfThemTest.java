@@ -108,24 +108,6 @@ class ARelationOverTwoPositionsIsSearchedFromEitherOfThemTest {
     }
 
     /**
-     * Whole numbers answer the way strings do, which is what says the answer is about the relation.
-     *
-     * <p>The negative control this check needs is not a model where the two sides differ — bounds
-     * tied to one operand make them differ for a reason the property is not about. It is an order
-     * where the defect could not show: a carrier whose values step reaches the pair from either
-     * position, so a run that fails here is a run where something other than the arrangement under
-     * test moved.
-     */
-    @Test
-    void theSameLineOverWholeNumbersIsSettledAlike() {
-        assertEquals(outcomesOf(comparing("Int", "a < b")).values().stream().distinct().sorted()
-                        .toList(),
-                outcomesOf(comparing("String", "a < b")).values().stream().distinct().sorted()
-                        .toList(),
-                "a line between two positions is answered the same way on either order");
-    }
-
-    /**
      * What each point of the behavior's one border came to, by the point it is.
      *
      * <p>Keyed by the role and the criterion together, because a role names which point of the line

@@ -136,22 +136,16 @@ final class IntrinsicNumericFacts {
     }
 
     /**
-     * How many {@code container} holds, where the laws of the operation that answered it say so by
-     * what it was handed: whether it holds anything, and how many case by case — or null where no
-     * operation answered it, no law says either, or no part of either is one this side has a name
-     * for ({@link LawOverAtoms}).
+     * How many the container {@code applied} answers holds, where the laws of the operation say so
+     * by what it was handed: whether it holds anything, and how many case by case — or null where no
+     * law says either, or no part of either is one this side has a name for ({@link LawOverAtoms}).
      *
      * <p>Each law whole, with a part this side has no name for held as one that settles nothing.
      * One says when the answer holds something and, by the same statement, when it holds nothing,
      * so a part of it left out would answer the second wrong.
+     *
+     * @param call what the application is named by, where it is a call
      */
-    static Derivation heldWhereItsLawsSay(Core container, FactSubject atom, Denotations at,
-                                          Terms terms, Term call) {
-        return heldWhereItsLawsSay(AnOperationApplied.of(container), atom, at, terms, call);
-    }
-
-    /** The same, of an application of an operation however it was found, and of the call named by
-     *  {@code call} where it is one ({@link LawOverAtoms}). */
     static Derivation heldWhereItsLawsSay(AnOperationApplied applied, FactSubject atom,
                                           Denotations at, Terms terms, Term call) {
         Derivation.HoldsSomethingWhere.Holding holds =

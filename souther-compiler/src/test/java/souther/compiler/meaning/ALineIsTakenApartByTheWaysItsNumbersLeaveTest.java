@@ -20,6 +20,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -418,7 +419,8 @@ class ALineIsTakenApartByTheWaysItsNumbersLeaveTest {
      * every way of choosing the line, tried at every remainder and asked of its whole, keeps. The
      * answer given is one a prefix cannot take back: the case is dropped where it holds two parts
      * chosen alike, as a case is that rows are shown to stand on one side of, which every way
-     * past it is as well. Tried for each pair of the parts, and for the cases it drops.
+     * past it is as well. Tried for each pair of the parts, and for the cases it drops; of the truths,
+     * which are chosen alike, the pairs are of the first and the last the walk comes to.
      */
     @Test
     void theWalkKeepsTheCasesEveryWayOfChoosingKeepsWhateverPairOfPartsDropsOne() {
@@ -440,14 +442,15 @@ class ALineIsTakenApartByTheWaysItsNumbersLeaveTest {
         DecidingCase.Cases cases = new DecidingCase.Cases.Together(choices);
         assertTrue(cases.waysOfChoosing(TAKEN_APART) > TAKEN_APART, "taken apart by the numbers");
 
-        List<List<Proposition>> consistent = new ArrayList<>();
+        // Each way the numbers leave, by which of what is asked it denies.
+        Map<Integer, Proposition> consistent = new LinkedHashMap<>();
         for (int way = 0; way < 1 << asked.size(); way++) {
             List<Proposition> parts = new ArrayList<>();
             for (int at = 0; at < asked.size(); at++) {
                 parts.add((way >> at & 1) == 0 ? asked.get(at) : asked.get(at).denied());
             }
             if (someRemainderMeets(Proposition.all(parts), 7)) {
-                consistent.add(parts);
+                consistent.put(way, Proposition.all(parts));
             }
         }
         List<Proposition> parts = new ArrayList<>();
@@ -456,16 +459,23 @@ class ALineIsTakenApartByTheWaysItsNumbersLeaveTest {
             parts.add(each.denied());
         });
         int tried = 0;
-        for (int one = 0; one < parts.size(); one++) {
-            for (int other = one + 1; other < parts.size(); other++) {
+        int firstTruth = 2 * noughts.size();
+        int lastTruth = parts.size() - 2;
+        List<Integer> paired = IntStream.range(0, parts.size())
+                .filter(part -> part < firstTruth + 2 || part >= lastTruth).boxed().toList();
+        for (int one : paired) {
+            for (int other : paired) {
+                if (other <= one) {
+                    continue;
+                }
                 Proposition dropping = parts.get(one);
                 Proposition with = parts.get(other);
                 Set<Proposition> kept = new HashSet<>();
-                for (List<Proposition> way : consistent) {
-                    if (!(way.contains(dropping) && way.contains(with))) {
-                        kept.add(Proposition.all(way));
+                consistent.forEach((way, chosen) -> {
+                    if (!(holds(way, one) && holds(way, other))) {
+                        kept.add(chosen);
                     }
-                }
+                });
                 if (kept.size() == consistent.size() || kept.isEmpty()) {
                     continue;
                 }
@@ -486,6 +496,12 @@ class ALineIsTakenApartByTheWaysItsNumbersLeaveTest {
             }
         }
         assertTrue(tried > 10, "pairs that drop some way and not every way: " + tried);
+    }
+
+    /** Whether {@code way} holds the part at {@code part}, where each asked is followed by its
+     *  denial. */
+    private static boolean holds(int way, int part) {
+        return ((way >> (part / 2)) & 1) == part % 2;
     }
 
     /**

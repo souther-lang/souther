@@ -36,12 +36,12 @@ class ATotalOfWhatAFilterKeepsIsHeldToTheListItKeepsFromTest {
             data Month = { pay: Yen, days: Days }
             data NoMonth = { why: Int }
 
-            let keptOf (a: Month, b: Month, c: Month): List<Month> =
-                List.filter(m -> m.days.value >= 17, [a, b, c])
+            let keptOf (a: Month, b: Month): List<Month> =
+                List.filter(m -> m.days.value >= 17, [a, b])
 
-            behavior decide : (a: Month, b: Month, c: Month) -> Int | NoMonth
+            behavior decide : (a: Month, b: Month) -> Int | NoMonth
 
-            let decide (a, b, c) = {
+            let decide (a, b) = {
                 let ms = %s
                 guard List.length(ms) >= 1 else NoMonth { why = 0 }
                 if %s >= 200 then 2 else 1
@@ -54,7 +54,7 @@ class ATotalOfWhatAFilterKeepsIsHeldToTheListItKeepsFromTest {
 
     private static final String BOUNDED =" && value <= 1000000000000";
 
-    private static final String FILTERED_HERE = "List.filter(m -> m.days.value >= 17, [a, b, c])";
+    private static final String FILTERED_HERE = "List.filter(m -> m.days.value >= 17, [a, b])";
 
     private static final String TOTAL = "List.sum(List.map(m -> m.pay.value, ms))";
 
@@ -96,12 +96,12 @@ class ATotalOfWhatAFilterKeepsIsHeldToTheListItKeepsFromTest {
     /** The kept list is what a helper answers, or a map of it. */
     @ParameterizedTest
     @ValueSource(strings = {
-            "keptOf(a, b, c)",
+            "keptOf(a, b)",
             "List.map(m -> m, " + FILTERED_HERE + ")",
-            "{ let all = [a, b, c]\n        List.filter(m -> m.days.value >= 17, all) }",
+            "{ let all = [a, b]\n        List.filter(m -> m.days.value >= 17, all) }",
             // An element built here stands at no place, and holds what the rules of its type
             // leave it, whatever made it.
-            "List.filter(m -> m.days.value >= 17, [a, b, Month { pay = Yen(5), days = Days(20) }])",
+            "List.filter(m -> m.days.value >= 17, [a, Month { pay = Yen(5), days = Days(20) }])",
     })
     void theFilteredListReachedAnotherWayIsRead(String kept) {
         List<String> report = report(BOUNDED, kept, TOTAL + " / List.length(ms)");
@@ -166,10 +166,10 @@ class ATotalOfWhatAFilterKeepsIsHeldToTheListItKeepsFromTest {
 
             let totalOf (p: Pay): %s
 
-            behavior decide : (a: Month, b: Month, c: Month) -> Int | NoMonth
+            behavior decide : (a: Month, b: Month) -> Int | NoMonth
 
-            let decide (a, b, c) = {
-                let ms = List.filter(m -> m.days.value >= 17, [a, b, c])
+            let decide (a, b) = {
+                let ms = List.filter(m -> m.days.value >= 17, [a, b])
                 guard List.length(ms) >= 1 else NoMonth { why = 0 }
                 if List.sum(List.map(m -> totalOf(m.pay)%s, ms)) / List.length(ms) >= 200
                 then 2 else 1
@@ -221,14 +221,14 @@ class ATotalOfWhatAFilterKeepsIsHeldToTheListItKeepsFromTest {
         assertEquals(List.of(), ofTheSum.stops(), "control");
     }
 
-    /** Control: with each amount unbounded above the total of three passes an {@code Int}, and
-     *  a stop in the sum of the three amounts is said of the run that gets there, shown or not
+    /** Control: with each amount unbounded above the total of two passes an {@code Int}, and
+     *  a stop in the sum of the two amounts is said of the run that gets there, shown or not
      *  resolved. */
     @Test
     void withTheAmountsUnboundedTheTotalIsSaidToStopInTheSumOfTheAmounts() {
         StopsTheReportSays.Said unbounded = said("", FILTERED_HERE, TOTAL + " / List.length(ms)");
         assertTrue(unbounded.stops().stream().flatMap(stop -> stop.operations().stream())
-                .anyMatch(each -> "a.pay + b.pay + c.pay".equals(each.written())),
+                .anyMatch(each -> "a.pay + b.pay".equals(each.written())),
                 unbounded::toString);
     }
 

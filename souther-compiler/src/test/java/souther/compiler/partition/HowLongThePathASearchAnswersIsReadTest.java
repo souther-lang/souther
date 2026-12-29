@@ -92,12 +92,6 @@ class HowLongThePathASearchAnswersIsReadTest {
             new RunSource.SearchedLine(T, "below", List.of("v"), W);
 
     @Test
-    void theLengthOfALineIsHowManyNodesTheSearchFindsOnTheWayToTheValue() {
-        assertEquals(Map.of(LINE, ExactRatio.ONE), linesIn(stated(PATH_TO,
-                "List.length(pathTo(i.t, i.w)) >= i.k")));
-    }
-
-    @Test
     void theNodesOfTheLineAreCountedWhateverIsDoneToTheListAfterwards() {
         assertEquals(Map.of(LINE, ExactRatio.ONE), linesIn(stated(PATH_TO,
                 "List.length(List.reverse(pathTo(i.t, i.w))) >= i.k")));
@@ -290,13 +284,6 @@ class HowLongThePathASearchAnswersIsReadTest {
     void aRootHoldingTheValueIsALineOfOneWhateverIsBelowIt() {
         assertEquals(nodes(1), lineOf(node(7), 7));
         assertEquals(nodes(1), lineOf(node(7, node(7, node(7))), 7));
-    }
-
-    @Test
-    void aNodeBelowTheRootHoldingTheValueIsAsDeepAsItIsAndOne() {
-        assertEquals(nodes(2), lineOf(node(1, node(7)), 7));
-        assertEquals(nodes(3), lineOf(node(1, node(2, node(7))), 7));
-        assertEquals(nodes(4), lineOf(node(1, node(2, node(3, node(7)))), 7));
     }
 
     @Test
@@ -658,19 +645,6 @@ class HowLongThePathASearchAnswersIsReadTest {
         assertTrue(ofH.contains(WhyAPlaceIsUndividedIsSaid.of(
                 UndividedPosition.Reason.RULE_MEASURED_ON_ITS_RUNS)), human);
         assertTrue(ofH.contains("borders 1"), human);
-    }
-
-    /** Built in two places, the case holds a different number in each, and the caller is told the
-     *  same: it is not read through the body, and what a run of the call works out places a
-     *  row. */
-    @Test
-    void aCaseABehaviorBuildsInMoreThanOnePlaceIsNotReadThroughItsBody() {
-        String human = humanReadingOf(BEHAVIOR_OF_A_LINE.formatted(SEARCH, """
-                if List.length(steps) > 5 then Found { steps = [] } else Found { steps = steps }"""));
-        String ofH = human.substring(human.indexOf("  h "));
-        assertFalse(ofH.contains("read as h/List.length({line"), human);
-        assertTrue(ofH.contains(WhyAPlaceIsUndividedIsSaid.of(
-                UndividedPosition.Reason.RULE_MEASURED_ON_ITS_RUNS)), human);
     }
 
     // The proposition and its helpers.

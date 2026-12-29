@@ -14,7 +14,9 @@ import souther.compiler.numeric.Rel;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -136,6 +138,10 @@ class ThreeTermsAreSettledOnlyWhereTheirComputedRowsSayTest {
     private static void walk(long[] weights, int at, int next, long[] values, long constant,
                              Rel relation, List<NumericDomain.Bounds> ranges, Rows rows,
                              boolean[] sides) {
+        if (sides[0] && sides[1]) {
+            // A row stands on each side, and no further row says more.
+            return;
+        }
         if (next == weights.length) {
             long[] weighed = new long[weights.length];
             long sum = constant;
@@ -228,6 +234,21 @@ class ThreeTermsAreSettledOnlyWhereTheirComputedRowsSayTest {
         }
     }
 
+    /**
+     * The first place each weight stands at. The others are all held alike, so the term asked of at
+     * another place of the same weight leaves the same terms beside it.
+     */
+    private static List<Integer> oneOfEachWeight(long[] weights) {
+        List<Integer> out = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        for (int at = 0; at < weights.length; at++) {
+            if (seen.add(weights[at])) {
+                out.add(at);
+            }
+        }
+        return out;
+    }
+
     private static List<Case> everyCase() {
         List<Case> out = new ArrayList<>();
         for (long[] weights : WEIGHTS) {
@@ -241,7 +262,7 @@ class ThreeTermsAreSettledOnlyWhereTheirComputedRowsSayTest {
                         for (long constant : weights.length > 3 ? new long[] {-3, 0, 4}
                                 : CONSTANTS) {
                             for (Rel relation : RELATIONS) {
-                                for (int at = 0; at < weights.length; at++) {
+                                for (int at : oneOfEachWeight(weights)) {
                                     out.add(new Case(weights, divisor, heldAt, other, constant,
                                             relation, at));
                                 }

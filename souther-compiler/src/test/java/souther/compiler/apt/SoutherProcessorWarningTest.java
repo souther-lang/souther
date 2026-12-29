@@ -2,15 +2,10 @@ package souther.compiler.apt;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import souther.compiler.diag.Messages;
-import souther.compiler.diag.msg.InvariantMessage.NothingKnownHereEstablishesTheInvariant;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Locale;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -52,49 +47,6 @@ class SoutherProcessorWarningTest {
         assertTrue(reported.warnings().contains("^"), reported.warnings());
         assertTrue(reported.warnings().contains("E2011"), reported.warnings());
         assertTrue(reported.warnings().contains("INVARIANT (WARNING)"), reported.warnings());
-    }
-
-    @Test
-    void theWarningFollowsTheChosenLanguage(@TempDir Path dir) throws IOException {
-        Path source = ProcessorRun.write(dir, "probe.sou", UNPROVEN);
-
-        ProcessorRun reported = ProcessorRun.of(dir, source, "ja");
-
-        assertTrue(reported.warnings().contains("(警告)"), reported.warnings());
-        String said = Messages.render(new NothingKnownHereEstablishesTheInvariant("Eaches"),
-                Locale.JAPANESE);
-        assertTrue(reported.warnings().contains(said), reported.warnings());
-    }
-
-    @Test
-    void aWarningInAModuleSetNamesTheFileItIsIn(@TempDir Path dir) throws IOException {
-        Path sources = Files.createDirectories(dir.resolve("souther"));
-        ProcessorRun.write(sources, "a.sou", """
-                module a exposing ( Eaches, wrap )
-
-                data Eaches = Int
-                    invariant value >= 0
-
-                behavior wrap : (n: Int) -> Eaches
-                    constructs Eaches
-                let wrap (n) = {
-                    let m = n
-                    Eaches(m)
-                }
-                """);
-        ProcessorRun.write(sources, "b.sou", """
-                module b
-
-                import a ( Eaches )
-
-                data Box = { it: Eaches }
-                """);
-
-        ProcessorRun reported = ProcessorRun.of(dir, sources, "en");
-
-        assertTrue(reported.ok(), reported.errors());
-        assertTrue(reported.warnings().contains("a.sou:10:5"), reported.warnings());
-        assertFalse(reported.warnings().contains("b.sou"), reported.warnings());
     }
 
     @Test

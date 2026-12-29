@@ -77,16 +77,6 @@ class EveryParameterAnImplementationWroteStandsForSomethingTest {
                 "the rest are the behaviors the clause names, in the order it names them");
     }
 
-    /** And the facts about the whole shape say it is one a caller may go on from. */
-    @Test
-    void anImplementationTheDeclarationAccountsForIsCompleteInShape() {
-        SpecImplementation.Implemented implemented = alignmentOf(TWO_OF_EACH, "place");
-
-        assertTrue(implemented.hasExactArity());
-        assertTrue(implemented.hasAnsweredDependencies());
-        assertTrue(implemented.hasCompleteShape());
-    }
-
     /**
      * A parameter the declaration asks for no position for is one of these, and says so.
      *

@@ -3,7 +3,6 @@ package souther.compiler.partition;
 import souther.compiler.check.ComparisonClaim;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.numeric.ExactAnswer;
-import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.Place;
 
 import java.util.Map;
@@ -63,10 +62,5 @@ public record SingledAffineBoundary(LinearQuantity of, CutPosition at, boolean h
     public ExactAnswer<Boolean> satisfies(Map<NumericTerm, Place> values) {
         return OrderedAffineBoundary.along(direction, values)
                 .map(value -> (at.compare(value) == 0) == holdsAtTheValue);
-    }
-
-    /** The place singled out, as a number along the direction. */
-    public ExactRatio value() {
-        return at.exactly();
     }
 }

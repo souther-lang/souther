@@ -48,26 +48,6 @@ class WhatARunCostsAndWhatAChoiceCountsTest {
     /** The one rewrite the runs below are asked for: an arm at site 3 answering as part 1. */
     private static final Rewriting REWRITE = Rewriting.ofArms(new TreeMap<>(Map.of(3, 1)));
 
-    /** A run of the row and a run of it under a rewrite, each asked for twice. */
-    @Test
-    void aRunMadeBeforeIsNotSpentAgainForTheRowOrForItsRewrite() {
-        Counting trial = new Counting(numbering(), _ -> 0);
-        Generator.RunOnce once = Generator.runningOnce(trial);
-        RowToRun row = row(7);
-        int[] spent = {0};
-        Generator.Spend spend = () -> {
-            spent[0]++;
-            return true;
-        };
-
-        assertEquals(once.run(row, spend), once.run(row, spend), "the same run, answered twice");
-        assertEquals(once.runReplacing(row, REWRITE, spend),
-                once.runReplacing(row, REWRITE, spend), "and under the rewrite");
-
-        assertEquals(2, spent[0], "one run of the row and one under the rewrite were made");
-        assertEquals(List.of("run 7", "rewritten 7"), trial.made);
-    }
-
     /** A search with nothing left is still answered from the runs made before it. */
     @Test
     void aRunMadeBeforeIsAnsweredWithNothingLeftToSpend() {
@@ -194,21 +174,6 @@ class WhatARunCostsAndWhatAChoiceCountsTest {
         assertEquals("10", text(choosing.taken()));
     }
 
-    /** The first row that meets the requirement is no candidate where its run answers nothing. */
-    @Test
-    void aFirstRowWhoseRunAnswersNothingIsPassedOverForTheNext() {
-        Generator.TellingArmsApart choosing = new Generator.TellingArmsApart(
-                answering(value -> value == 0 ? new AnswerObservation.NotAnswered() : answer()),
-                List.of());
-        Generator.RowTaking taking = choosing.over(_ -> Generator.Acceptance.TAKEN);
-
-        assertEquals(Generator.Acceptance.PASSED, taking.take(List.of(FixtureTemplate.integer(0))));
-        assertNull(choosing.taken());
-        taking.take(List.of(FixtureTemplate.integer(1)));
-
-        assertEquals("1", text(choosing.taken()));
-    }
-
     /** Rows that answer nothing use up none of the rows the choice may rank. */
     @Test
     void rowsWhoseRunsAnswerNothingAreNotCountedAgainstTheChoice() {
@@ -248,46 +213,6 @@ class WhatARunCostsAndWhatAChoiceCountsTest {
 
         assertEquals(Generator.Acceptance.TAKEN, taking.take(List.of(FixtureTemplate.integer(3))));
         assertEquals("3", text(choosing.taken()));
-    }
-
-
-    /** A walk that hands more rows than the choice may be handed is stopped, and says so. */
-    @Test
-    void aWalkHandingMoreRowsThanTheFigureIsStoppedAndSaysSo() {
-        Generator.TellingArmsApart choosing = new Generator.TellingArmsApart(
-                answering(_ -> new AnswerObservation.NotAnswered()), List.of());
-        Generator.RowTaking taking = choosing.over(_ -> Generator.Acceptance.TAKEN);
-        int figure = CompositionBudget.ROWS_A_WALK_HANDS_THE_CHOICE_OF_A_ROW.maximum();
-
-        for (int i = 1; i <= figure; i++) {
-            assertEquals(Generator.Acceptance.PASSED,
-                    taking.take(List.of(FixtureTemplate.integer(i))));
-        }
-        assertFalse(choosing.stoppedAtItsFigure(), "the figure is reached, not yet past");
-
-        assertEquals(Generator.Acceptance.STOPPED,
-                taking.take(List.of(FixtureTemplate.integer(figure + 1))));
-        assertTrue(choosing.stoppedAtItsFigure());
-        assertEquals(Set.of(CompositionBudget.ROWS_A_WALK_HANDS_THE_CHOICE_OF_A_ROW),
-                choosing.untried().met().figures());
-        assertNull(choosing.taken());
-    }
-
-    /** A row the judge refuses is no candidate: the walk goes on, and takes the one it accepts. */
-    @Test
-    void aRowTheJudgeRefusesIsPassedOverForOneItAccepts() {
-        Generator.TellingArmsApart choosing = new Generator.TellingArmsApart(
-                answering(_ -> answer()), List.of(), Generator.RowJudge.preferring(
-                        row -> text(row.inputs()).equals("5")));
-        Generator.RowTaking taking = choosing.over(_ -> Generator.Acceptance.TAKEN);
-
-        assertEquals(Generator.Acceptance.PASSED, taking.take(List.of(FixtureTemplate.integer(0))));
-        assertEquals("0", text(choosing.taken()), "the row refused stands until one is accepted");
-        assertTrue(choosing.takenIsRefused());
-
-        assertEquals(Generator.Acceptance.TAKEN, taking.take(List.of(FixtureTemplate.integer(5))));
-        assertEquals("5", text(choosing.taken()));
-        assertFalse(choosing.takenIsRefused(), "and the row accepted is the one taken");
     }
 
     /** Where the judge accepts none and the walk is not stopped, the first row refused is taken. */

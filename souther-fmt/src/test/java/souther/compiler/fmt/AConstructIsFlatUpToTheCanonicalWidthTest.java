@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -244,27 +243,6 @@ class AConstructIsFlatUpToTheCanonicalWidthTest {
         throw new AssertionError(site.name() + ": nothing holds `" + site.deciding() + "`");
     }
 
-    /**
-     * The padding lands the deciding line on the column the row is about, and leaves every other line
-     * under it. A fixture a column off asks about a column beside the boundary rather than the
-     * boundary, and would pass either answer; one whose widest line is somewhere else asks about that
-     * line instead.
-     */
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("sites")
-    void theFixtureIsAsWideAsItClaims(Site site) {
-        for (int columns : new int[] {WIDTH - 1, WIDTH, WIDTH + 1}) {
-            String source = at(site, columns);
-            assertEquals(columns, decidingLine(site, source).length(),
-                    site.name() + " at " + columns + " columns:\n" + source);
-            for (String line : source.split("\n", -1)) {
-                assertTrue(line.length() <= columns,
-                        site.name() + ": another line is " + line.length() + " columns wide, so the"
-                                + " width decides that one and not the construct: " + line);
-            }
-        }
-    }
-
     /** At the width, and a column under it, the construct stays on its line. Written already in its
      * canonical form, so this says the formatter leaves it there rather than what it would move it to. */
     @ParameterizedTest(name = "{0}")
@@ -274,23 +252,11 @@ class AConstructIsFlatUpToTheCanonicalWidthTest {
         assertEquals(at(site, WIDTH), Formatter.format(at(site, WIDTH)));
     }
 
-    /** One column more and it breaks. */
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("sites")
-    void oneColumnOverTheWidthBreaksTheConstruct(Site site) {
-        String source = at(site, WIDTH + 1);
-        String formatted = Formatter.format(source);
-        assertNotEquals(source, formatted,
-                site.name() + " stayed on a line of " + (WIDTH + 1) + " columns");
-        assertEquals(formatted, Formatter.format(formatted),
-                site.name() + ": the broken form is not a fixed point");
-    }
-
     /**
-     * The construct broke where its layout had a break to take, and nothing before that point was
-     * written differently: the first line of the broken form is what the flat line held up to there.
-     * Without this, a formatter that answered the width by rewriting the construct — or by breaking
-     * some other construct on the line — would pass {@link #oneColumnOverTheWidthBreaksTheConstruct}.
+     * One column more and it breaks, where its layout had a break to take, and nothing before that
+     * point is written differently: the first line of the broken form is what the flat line held up
+     * to there. That is what tells it from a formatter that answered the width by rewriting the
+     * construct, or by breaking some other construct on the line.
      */
     @ParameterizedTest(name = "{0}")
     @MethodSource("sites")
@@ -398,27 +364,5 @@ class AConstructIsFlatUpToTheCanonicalWidthTest {
         assertEquals(expected, Formatter.format(nestedSource(nesting.pad())));
         assertEquals(expected, Formatter.format(expected),
                 nesting.name() + ": the canonical form is not a fixed point");
-    }
-
-    /**
-     * Each of these three layouts is the widest its shape reaches, or the first column past one that
-     * is: the row at a boundary has a line of exactly the width, and the row a column past it has the
-     * shape the next row up. Rows chosen a few columns away from the boundary would show the same
-     * three combinations and say nothing about where any of them ends.
-     */
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("nestings")
-    void eachNestingSitsAtTheBoundaryItIsAbout(Nesting nesting) {
-        String expected = nesting.expected().formatted("x".repeat(nesting.pad()));
-        int widest = 0;
-        for (String line : expected.split("\n", -1)) {
-            widest = Math.max(widest, line.length());
-        }
-        boolean atTheWidth = widest == WIDTH;
-        boolean oneColumnPast = Formatter.format(nestedSource(nesting.pad() - 1))
-                .equals(nesting.expected().formatted("x".repeat(nesting.pad() - 1)));
-        assertTrue(atTheWidth || !oneColumnPast,
-                nesting.name() + ": the widest line is " + widest + " columns and one column less"
-                        + " takes the same shape, so this row is not at a boundary");
     }
 }

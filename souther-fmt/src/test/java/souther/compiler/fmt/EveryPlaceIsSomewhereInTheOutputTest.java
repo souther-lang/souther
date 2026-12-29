@@ -101,23 +101,19 @@ class EveryPlaceIsSomewhereInTheOutputTest {
         assertEquals(canonical.text().length(), extent.end());
     }
 
-    /** And a comment an anchor carries can be found from where the anchor is. */
+    /** And a construct's place covers what was written for it. */
     @Test
-    void andACommentAnAnchorCarriesIsFoundFromIt() {
-        Formatter.CanonicalForm canonical = canonical("""
+    void andASpanCoversWhatWasWrittenThere() {
+        Layout layout = canonical("""
                 module m
 
-                data D =   // about the block
-                    { a: Int
-                    }
-                """);
-        Place anchor = canonical.places().stream()
-                .filter(p -> p.construct() == souther.compiler.cst.SyntaxKind.ASSIGN)
-                .findFirst().orElseThrow();
-        Extent at = canonical.layout().extents().get(anchor);
-
-        assertTrue(canonical.text().startsWith(" // about the block", at.start()),
-                "the comment is written where the anchor is");
+                let g (x: Int): Int = x
+                """).layout();
+        List<String> covered = layout.extents().entrySet().stream()
+                .filter(e -> e.getKey().construct() == souther.compiler.cst.SyntaxKind.FN_PARAM_LIST)
+                .map(e -> layout.text().substring(e.getValue().start(), e.getValue().end()))
+                .toList();
+        assertEquals(List.of("(x: Int)"), covered);
     }
 
     /**

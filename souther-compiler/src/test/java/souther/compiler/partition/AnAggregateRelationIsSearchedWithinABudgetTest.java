@@ -78,13 +78,14 @@ class AnAggregateRelationIsSearchedWithinABudgetTest {
 
     /**
      * Seven counts weighed evenly against an odd number: every range still leaves the sum open, so
-     * the search is walked until it is stopped, and says the figure that stopped it.
+     * the search is walked until it is stopped, and says the figure that stopped it. Containers of
+     * up to four elements have more such counts than are tried, where up to three have fewer.
      */
     @Test
     void aRelationNoWholeNumberMeetsStopsAtAFigureAndSaysSo() {
         AggregateRelation odd = weighing(new int[] {2, -2, 2, -2, 2, -2, 2}, -1, Rel.EQ);
         assertEquals(new AggregateRelation.Fewest.Missing(
                         CompositionBudget.TUPLES_OF_COUNTS_A_RELATION_IS_TRIED_AT),
-                odd.fewestWithin(MOST, anyNumber(7)));
+                odd.fewestWithin(4, anyNumber(7)));
     }
 }

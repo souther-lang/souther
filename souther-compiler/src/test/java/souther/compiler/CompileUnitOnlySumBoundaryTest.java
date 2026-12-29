@@ -106,33 +106,6 @@ class CompileUnitOnlySumBoundaryTest {
         }
     }
 
-    @Test
-    void anExampleWritesAnEnumerationCaseByName() {
-        String src = """
-                module demo
-
-                data Stage = Prospecting | Won | Lost
-                data In = { stage: Stage }
-                data Out = { won: Bool }
-
-                behavior run : (i: In) -> Out constructs Out
-
-                let run (i) =
-                    Out { won = match i.stage with
-                                    | Won -> true
-                                    | Prospecting -> false
-                                    | Lost -> false }
-
-                example run
-                    | "a won deal is won" : (In { stage = Won }) -> Out { won = true }
-                    | "a lost deal is not" : (In { stage = Lost }) -> Out { won = false }
-                """;
-
-        // the fixture is built through the same neutral form the boundary uses, so a unit case that
-        // belongs to an enumeration has to be written there as its name, not as a tagged object
-        assertDoesNotThrow(() -> Compiler.compile(src));
-    }
-
     /**
      * A unit data may be a case of an enumeration and of a sum that has a field-bearing case, and the
      * two travel differently. Which form a fixture writes is decided by the type of the position it
@@ -169,18 +142,6 @@ class CompileUnitOnlySumBoundaryTest {
                 """;
 
         assertDoesNotThrow(() -> Compiler.compile(src));
-    }
-
-    @Test
-    void theSameCaseInASumThatHasAFieldBearingCaseKeepsTheObject() throws Exception {
-        BytesClassLoader loader =
-                new BytesClassLoader(Compiler.compile(OPEN_IN_TWO_SUMS), getClass().getClassLoader());
-
-        // Outcome has a field-bearing case, so it stays an object with the discriminator; State, whose
-        // cases are all unit data, is the bare name — the same `Open` in both
-        assertInstanceOf(Ok.class,
-                Codecs.decode(loader, "demo.Attempt", Map.of("outcome", Map.of("type", "Open"))));
-        assertInstanceOf(Ok.class, Codecs.decode(loader, "demo.In", Map.of("state", "Open")));
     }
 
     @Test

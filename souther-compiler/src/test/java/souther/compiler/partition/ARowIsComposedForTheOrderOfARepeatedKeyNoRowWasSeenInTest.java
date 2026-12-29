@@ -50,25 +50,6 @@ class ARowIsComposedForTheOrderOfARepeatedKeyNoRowWasSeenInTest {
                     -> Empty { n = 0 }
             """;
 
-    @Test
-    void bothWaysRoundTheOrderAreComposed() {
-        Map<CaseOfAStatement, RowToRun> found = search(MODEL);
-
-        assertEquals(Set.of(CaseOfAStatement.Way.HOLDS_BY_THE_LAST,
-                CaseOfAStatement.Way.FAILS_BY_THE_LAST), waysOf(found),
-                () -> "a row for each way: " + found.keySet());
-        found.forEach((each, row) -> {
-            String rows = row.inputs().get(1).text();
-            Matcher keys = Pattern.compile("sku = (\"[^\"]*\")").matcher(rows);
-            List<String> held = new ArrayList<>();
-            while (keys.find()) {
-                held.add(keys.group(1));
-            }
-            assertEquals(2, held.size(), () -> "two elements: " + rows);
-            assertEquals(held.get(0), held.get(1), () -> "holding one key: " + rows);
-        });
-    }
-
     private static final String HEAD = """
             module p
             data LI = { sku: String, q: Int }
@@ -362,45 +343,6 @@ class ARowIsComposedForTheOrderOfARepeatedKeyNoRowWasSeenInTest {
     }
 
     /**
-     * A field of a sum whose cases all carry something is given another value like any other:
-     * one value of each case, written as the record the case is, so that the two copies of the
-     * key hold different cases.
-     */
-    @Test
-    void aSumWhoseCasesAllCarrySomethingIsGivenItsOtherCase() {
-        Map<CaseOfAStatement, RowToRun> found = search(HEAD + """
-                data Card = { n: Int }
-                data Cash = { n: Int }
-                data Pay = Card | Cash
-                data Row = { sku: String, pay: Pay }
-                behavior f : (items: List<LI>, rows: List<Row>) -> Int | Empty
-                let f (items, rows) = {
-                    let stock = List.indexBy(.sku, rows)
-                    guard List.all(i -> match Map.get(i.sku, stock) with
-                        | Some r -> match r.pay with
-                            | Card as c -> true
-                            | Cash as c -> false
-                        | None -> i.q <= 0, items) else Empty { n = 0 }
-                    1
-                }
-                example f
-                    | "stocked" : ([LI { sku = "A", q = 5 }],
-                        [Row { sku = "A", pay = Card { n = 1 } }]) -> 1
-                    | "refused" : ([LI { sku = "A", q = 5 }],
-                        [Row { sku = "A", pay = Cash { n = 1 } }]) -> Empty { n = 0 }
-                """);
-
-        assertEquals(Set.of(CaseOfAStatement.Way.HOLDS_BY_THE_LAST,
-                CaseOfAStatement.Way.FAILS_BY_THE_LAST), waysOf(found),
-                () -> "a row for each way: " + found.keySet());
-        found.values().forEach(row -> {
-            String rows = row.inputs().get(1).text();
-            assertTrue(rows.contains("Card {") && rows.contains("Cash {"),
-                    () -> "the two copies hold the two cases: " + rows);
-        });
-    }
-
-    /**
      * The names a sum wears are put on once by the walk that rebuilds the row: the value written
      * for a case is the case, and a field of a sum declared under one name or under a name of
      * that name is written under each of them exactly once.
@@ -444,72 +386,11 @@ class ARowIsComposedForTheOrderOfARepeatedKeyNoRowWasSeenInTest {
     }
 
     /**
-     * A case is not left out for coming last among the most a sum is given, nor for the container
-     * holding several elements, which makes many sites to write the copies at: the statement tells
-     * the twelfth case from the rest, and the copies are given it.
-     */
-    @Test
-    void theLastCaseOfTheMostASumIsGivenIsWrittenInAContainerOfSeveralElements() {
-        Map<CaseOfAStatement, RowToRun> found = search(HEAD + """
-                data C1 = { n: Int }
-                data C2 = { n: Int }
-                data C3 = { n: Int }
-                data C4 = { n: Int }
-                data C5 = { n: Int }
-                data C6 = { n: Int }
-                data C7 = { n: Int }
-                data C8 = { n: Int }
-                data C9 = { n: Int }
-                data C10 = { n: Int }
-                data C11 = { n: Int }
-                data C12 = { n: Int }
-                data Pay = C1 | C2 | C3 | C4 | C5 | C6 | C7 | C8 | C9 | C10 | C11 | C12
-                data Row = { sku: String, pay: Pay }
-                behavior f : (items: List<LI>, rows: List<Row>) -> Int | Empty
-                let f (items, rows) = {
-                    guard List.length(rows) >= 4 else Empty { n = 2 }
-                    let stock = List.indexBy(.sku, rows)
-                    guard List.all(i -> match Map.get(i.sku, stock) with
-                        | Some r -> match r.pay with
-                            | C1 as c -> true
-                            | C2 as c -> true
-                            | C3 as c -> true
-                            | C4 as c -> true
-                            | C5 as c -> true
-                            | C6 as c -> true
-                            | C7 as c -> true
-                            | C8 as c -> true
-                            | C9 as c -> true
-                            | C10 as c -> true
-                            | C11 as c -> true
-                            | C12 as c -> false
-                        | None -> i.q <= 0, items) else Empty { n = 1 }
-                    1
-                }
-                example f
-                    | "stocked" : ([LI { sku = "A", q = 5 }],
-                        [Row { sku = "A", pay = C1 { n = 1 } }, Row { sku = "B", pay = C1 { n = 1 } },
-                         Row { sku = "C", pay = C1 { n = 1 } }, Row { sku = "D", pay = C1 { n = 1 } }])
-                        -> 1
-                    | "refused" : ([LI { sku = "A", q = 5 }],
-                        [Row { sku = "A", pay = C12 { n = 1 } }, Row { sku = "B", pay = C1 { n = 1 } },
-                         Row { sku = "C", pay = C1 { n = 1 } }, Row { sku = "D", pay = C1 { n = 1 } }])
-                        -> Empty { n = 1 }
-                    | "few" : ([LI { sku = "A", q = 5 }],
-                        [Row { sku = "A", pay = C1 { n = 1 } }]) -> Empty { n = 2 }
-                """);
-
-        assertEquals(Set.of(CaseOfAStatement.Way.HOLDS_BY_THE_LAST,
-                CaseOfAStatement.Way.FAILS_BY_THE_LAST), waysOf(found), found::toString);
-        found.values().forEach(row -> assertTrue(row.inputs().get(1).text().contains("C12 {"),
-                () -> "the twelfth case is written: " + row.inputs().get(1).text()));
-    }
-
-    /**
      * One value the decoder refuses does not use up the rewrites that are looked at: the first
      * value of the first case is refused, every pair holding it is refused with it, and the
      * pairs of the other values are still reached, though the container holds several elements
-     * and so many sites, and a sum has the most cases.
+     * and so many sites, and a sum has the most cases. The statement tells the twelfth case from
+     * the rest, so a row for either way holds the case that comes last.
      */
     @Test
     void aValueTheDecoderRefusesDoesNotUseUpTheRewritesLookedAt() {

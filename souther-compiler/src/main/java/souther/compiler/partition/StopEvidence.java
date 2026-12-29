@@ -93,12 +93,6 @@ record StopEvidence(UndividedByARelation.Working operations, boolean everyStopSa
         return new StopEvidence(working, working.exact() && !working.aStopUntold());
     }
 
-    /** Whether every operation that can stop a run is among {@link #operations}: not where a
-     *  stop is left untold ({@link UndividedByARelation.Working#aStopUntold}). */
-    boolean exact() {
-        return operations.exact() && !operations.aStopUntold();
-    }
-
     /** Whether no operation is told ({@link UndividedByARelation#tellsNoOperation}). Nothing is
      *  said of whether a run stops: no reading made, one that met something it told nothing for,
      *  and one that showed no operation stops all tell no operation. Not said where a stop is

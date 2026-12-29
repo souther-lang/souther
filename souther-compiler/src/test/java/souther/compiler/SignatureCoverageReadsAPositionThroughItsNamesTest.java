@@ -69,33 +69,11 @@ class SignatureCoverageReadsAPositionThroughItsNamesTest {
         assertEquals(MeasurementStatus.COMPLETE, AdequacyReport.statusOf(wrapped.cases()));
     }
 
-    /** The same position, read at the case a row wrote there. */
-    @Test
-    void aRowUnderTheNameSuppliesTheCaseUnderIt() {
-        InputCaseEvidence wrapped = input("""
-                example wrapped
-                    | (DecisionN(Approved { id = 1 })) -> Ok
-                """, "wrapped");
-
-        assertEquals(List.of("Approved"), names(wrapped.seen().specified()));
-        assertEquals(List.of("Rejected"), names(wrapped.unspecified()));
-    }
-
-    /** Each case, so that neither is the one the reader happens to answer with. */
-    @Test
-    void eitherCaseUnderTheNameIsTheCaseItSupplies() {
-        InputCaseEvidence wrapped = input("""
-                example wrapped
-                    | (DecisionN(Rejected { why = "no" })) -> Ok
-                """, "wrapped");
-
-        assertEquals(List.of("Rejected"), names(wrapped.seen().specified()));
-        assertEquals(List.of("Approved"), names(wrapped.unspecified()));
-    }
-
     /**
-     * A count and the cases beside it say one thing. A reader answering with the name would land
-     * outside the set it is counted in, and both rows would be reported as covering nothing.
+     * A row supplies the case under the name, and a count and the cases beside it say one thing. A
+     * reader answering with the name would land outside the set it is counted in, and both rows
+     * would be reported as covering nothing. One row for each case, so that neither is the one the
+     * reader happens to answer with.
      */
     @Test
     void nothingIsSuppliedThatThePositionDoesNotHave() {

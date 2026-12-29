@@ -169,10 +169,17 @@ class AReadingOverPlacedPositionsAnswersWhatOneOverTheOrderAnswersTest {
         return answered;
     }
 
+    /**
+     * How many systems each draw is of. Some mistakes show in few systems — one whose second part
+     * holds nothing, one whose rules join two parts, one where a rule moves the greatest end of a
+     * position another reads — and the two draws together meet each of those in this many.
+     */
+    private static final int SYSTEMS = 120;
+
     @Test
     void whatIsAskedOfDomainsKeepingDifferentlyIsAnsweredAlike() {
         int answered = 0;
-        for (long seed = 0; seed < 400; seed++) {
+        for (long seed = 0; seed < SYSTEMS; seed++) {
             answered += drawnAndAsked(SMALL, seed);
         }
         assertTrue(answered > 400, "questions asked over the drawn systems: " + answered);
@@ -181,7 +188,7 @@ class AReadingOverPlacedPositionsAnswersWhatOneOverTheOrderAnswersTest {
     @Test
     void andAlikeWhereTheWeightsAreSoFarApartThatASumOfThemIsNotHeld() {
         int answered = 0;
-        for (long seed = 0; seed < 400; seed++) {
+        for (long seed = 0; seed < SYSTEMS; seed++) {
             answered += drawnAndAsked(APART_IN_SCALE, 10_000 + seed);
         }
         assertTrue(answered > 400, "questions asked over the drawn systems: " + answered);

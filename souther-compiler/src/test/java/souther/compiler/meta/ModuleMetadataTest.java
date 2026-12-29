@@ -100,17 +100,6 @@ class ModuleMetadataTest {
         assertEquals(List.of("import String ( length )"), strings(module, "imports"));
     }
 
-    /** An invariant is part of what the type is, so the helpers it calls travel with it. A helper no
-     * invariant reaches is the module's own business and stays behind. */
-    @Test
-    void onlyTheHelpersAnInvariantReachesAreCarried() {
-        Map<String, ClassFileImage> classes = Compiler.compile(UP);
-
-        assertEquals(List.of("let withinCap (n: Int) = n <= 1000000"),
-                strings(annotation(classes, Emitted.declarations("shared.money"), "SoutherModule"),
-                        "invariantHelpers"));
-    }
-
     /** What a clause reaches is read off the names it resolved to. A parameter is a binding, so a
      *  helper it happens to be spelled like is not one this declaration needs. */
     @Test
@@ -128,34 +117,6 @@ class ModuleMetadataTest {
         assertEquals(List.of(),
                 strings(annotation(classes, Emitted.declarations("shadow.helper"), "SoutherModule"),
                         "invariantHelpers"));
-    }
-
-    /**
-     * And a behavior's body never crosses, whatever is spelled like it.
-     *
-     * <p>The strongest form of the same rule: an implementation is not part of what a reader of the
-     * declarations needs, so a parameter sharing a behavior's name must not carry that behavior's
-     * `let` — nor, through it, the helpers only the implementation reaches.
-     */
-    @Test
-    void aParameterSpelledLikeABehaviorDoesNotCarryItsImplementation() {
-        Map<String, ClassFileImage> classes = Compiler.compile("""
-                module shadow.impl exposing ( echo )
-
-                behavior calculate : (x: Int) -> Int
-                let calculate (x) = implementationOnly(x)
-
-                let implementationOnly (n: Int) = n + 1
-
-                behavior echo : (calculate: Int) -> Int
-                    ensures value == calculate
-                let echo (calculate) = calculate
-                """);
-
-        assertEquals(List.of(),
-                strings(annotation(classes, Emitted.declarations("shadow.impl"), "SoutherModule"),
-                        "invariantHelpers"),
-                "an implementation does not cross the boundary, and neither does what only it reaches");
     }
 
     /** A helper a clause really calls is carried, since a reader cannot read the clause without it. */

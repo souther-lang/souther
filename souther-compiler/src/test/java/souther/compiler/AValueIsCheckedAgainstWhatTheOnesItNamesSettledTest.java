@@ -30,30 +30,9 @@ class AValueIsCheckedAgainstWhatTheOnesItNamesSettledTest {
         return new BytesClassLoader(Compiler.compile(source), getClass().getClassLoader());
     }
 
-    /** A chain of values still computes what it says. The check reads each one's settled answer;
-     *  the emitted body reads the substitution, and the two have to agree. */
-    @Test
-    void aChainOfValuesIsStillSubstitutedIntoWhatTheBackendEmits() throws Exception {
-        BytesClassLoader loader = loader("""
-                module demo
-
-                data In = { n: Int }
-                data Out = { n: Int }
-
-                let one = 1
-                let two = one + 1
-                let four = two + two
-
-                behavior bump : (i: In) -> Out constructs Out
-                let bump (i) = Out { n = i.n + four }
-                """);
-        Object behavior = Emitted.behavior(loader, "demo", "bump").getConstructor().newInstance();
-        Object out = Codecs.apply(behavior, Codecs.decoded(loader, "demo.In", Map.of("n", 10L)));
-        assertEquals(14L, ((Map<?, ?>) Codecs.encode(loader, "demo.Out", out)).get("n"));
-    }
-
-    /** The order the module wrote them in is not the order they have to be settled in: a value may
-     *  be written above the one it names. */
+    /** A chain of values computes what it says: the check reads each one's settled answer, the
+     *  emitted body reads the substitution, and the two agree. The order the module wrote them in is
+     *  not the order they have to be settled in: a value may be written above the one it names. */
     @Test
     void aValueMayBeWrittenAboveTheOneItNames() throws Exception {
         BytesClassLoader loader = loader("""
@@ -118,30 +97,11 @@ class AValueIsCheckedAgainstWhatTheOnesItNamesSettledTest {
         assertEquals(13L, ((Map<?, ?>) Codecs.encode(loader, "demo.Out", out)).get("n"));
     }
 
-    /** Naming a value in a position that demands a compile-time string still reaches the string.
-     *  The value is written out as the constant it folded to, so the fold reads a literal — and it
-     *  reaches through a chain of values, each of which folded before the next was checked. */
-    @Test
-    void aChainOfValuesStillComposesACompileTimePattern() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module demo
-
-                data In = { s: String }
-                data Out = Bool
-
-                let digits = "[0-9]"
-                let three = digits ++ digits ++ digits
-                let code = three ++ "-" ++ digits
-
-                behavior check : (i: In) -> Out constructs Out
-                let check (i) = Out(String.matches(code, i.s))
-                """));
-    }
-
     /**
-     * The same demand inside a value's own body, which is the check that reads a value by its
-     * settled answer rather than by a copy. The pattern names another value, and the fold has to
-     * reach the string through it — which is what writing a constant out at the reference is for.
+     * A position that demands a compile-time string, inside a value's own body, which is the check
+     * that reads a value by its settled answer rather than by a copy. The pattern names another
+     * value, and the fold has to reach the string through it — which is what writing a constant out
+     * at the reference is for.
      */
     @Test
     void aValueMayItselfDemandACompileTimePatternOfAnotherValue() {

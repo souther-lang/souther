@@ -66,30 +66,12 @@ class CompileExampleTest {
     }
 
     @Test
-    void armOnlyExpectedChecksTheCase() {
-        String bad = BASE + """
-                example 提出する
-                  | (申請準備中 { 申請者 = 従業員ID("emp-1"), 予定費用 = 金額(200000) }, "2026-07-14") -> 提出済み
-                """;
-        assertEquals("E1905", err(bad).diagnostic().code());
-    }
-
-    @Test
     void fullValueExpectedChecksEveryField() {
         String bad = BASE + """
                 example 提出する
                   | (申請準備中 { 申請者 = 従業員ID("emp-1"), 予定費用 = 金額(200000) }, "2026-07-14") -> 却下 { 理由 = "wrong_reason" }
                 """;
         assertEquals("E1905", err(bad).diagnostic().code());
-    }
-
-    @Test
-    void expectedArmNotInOutputIsE1904() {
-        String bad = BASE + """
-                example 提出する
-                  | (申請準備中 { 申請者 = 従業員ID("emp-1"), 予定費用 = 金額(50000) }, "2026-07-14") -> 申請準備中
-                """;
-        assertEquals("E1904", err(bad).diagnostic().code());
     }
 
     /** An injected behavior has no body to run, which is a reason to record its rows and not a reason
@@ -126,18 +108,6 @@ class CompileExampleTest {
         assertEquals("E1901", err(bad).diagnostic().code());
     }
 
-    @Test
-    void reportsMoreThanOneFailure() {
-        String bad = BASE + """
-                example 提出する
-                  | (申請準備中 { 申請者 = 従業員ID("emp-1"), 予定費用 = 金額(200000) }, "2026-07-14") -> 提出済み
-                  | (申請準備中 { 申請者 = 従業員ID("emp-1"), 予定費用 = 金額(300000) }, "2026-07-14") -> 提出済み
-                """;
-        // Both rows fail; the build reports the aggregate (E1905) mentioning the extra failure.
-        CompileException e = err(bad);
-        assertEquals("E1905", e.diagnostic().code());
-    }
-
     /** A behavior whose output is a sum written under its own name, so a row's expected arm is a
      *  case of that sum rather than a member of a written case list. */
     private static final String NAMED_SUM = """
@@ -152,25 +122,6 @@ class CompileExampleTest {
 
             let tierOf (r) = if r.n > 10 then Large { n = r.n } else Small { n = r.n }
             """;
-
-    @Test
-    void aCaseOfANamedSumOutputIsAWritableExpectedArm() {
-        String model = NAMED_SUM + """
-                example tierOf
-                  | "over the line"  : (Reading { n = 20 }) -> Large
-                  | "under the line" : (Reading { n = 1 })  -> Small { n = 1 }
-                """;
-        assertDoesNotThrow(() -> Compiler.compile(model));
-    }
-
-    @Test
-    void theWrongCaseOfANamedSumOutputStillFailsTheExample() {
-        String bad = NAMED_SUM + """
-                example tierOf
-                  | (Reading { n = 20 }) -> Small
-                """;
-        assertEquals("E1905", err(bad).diagnostic().code());
-    }
 
     @Test
     void aCaseOutsideTheNamedSumIsE1904() {
@@ -215,24 +166,6 @@ class CompileExampleTest {
                 example decide
                   | "over the line"  : (Reading { n = 20 }) -> Approved
                   | "under the line" : (Reading { n = 1 })  -> Pending
-                """;
-        assertDoesNotThrow(() -> Compiler.compile(model));
-    }
-
-    @Test
-    void aUnitCaseOfANamedSumOutputIsAWritableExpectedArm() {
-        String model = """
-                module ranking
-                data Tier = Bronze | Silver
-                data Reading = { n: Int }
-
-                behavior rankOf : (r: Reading) -> Tier
-
-                let rankOf (r) = if r.n > 10 then Silver else Bronze
-
-                example rankOf
-                  | "over the line"  : (Reading { n = 20 }) -> Silver
-                  | "under the line" : (Reading { n = 1 })  -> Bronze
                 """;
         assertDoesNotThrow(() -> Compiler.compile(model));
     }

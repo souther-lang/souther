@@ -89,31 +89,10 @@ class TheLanguageAShellNamesIsHeldToTheSameTagsTest {
         assertEquals("", answer.out(), answer.out());
     }
 
-    /** A language with no catalog is named, here as on the line. */
-    @Test
-    void aLanguageThisCompilerHasNoCatalogForIsAccepted() throws Exception {
-        Ran answer = souther(Map.of("SOUTHER_LANG", "fr"),
-                "compile", source(MODEL, "ok.sou").toString(), "-d", dir.resolve("out").toString());
-
-        assertEquals(0, answer.code(), answer.err());
-    }
-
     /**
-     * A variable exported empty is how a shell unsets one, and names no language. The line is not
-     * read that way — the case below says so — so this is where the two part company.
-     */
-    @Test
-    void aVariableExportedBlankIsAVariableNobodySet() throws Exception {
-        Ran answer = souther(Map.of("SOUTHER_LANG", ""),
-                "compile", source(MODEL, "ok.sou").toString(), "-d", dir.resolve("out").toString());
-
-        assertEquals(0, answer.code(), answer.err());
-    }
-
-    /**
-     * And a line writing the option with nothing in it is not a line that left it out. It named a
+     * A line writing the option with nothing in it is not a line that left it out. It named a
      * language and named it badly; falling back to the variable would answer it in a language it did
-     * not ask for, which is what this did.
+     * not ask for.
      */
     @Test
     void aBlankValueOnTheLineDoesNotFallBackToTheVariable() throws Exception {

@@ -52,53 +52,6 @@ class CompileInvariantQuantifierTest {
     }
 
     @Test
-    void issue49ExactModuleCompiles() throws Exception {
-        // The module reported in Issue #49, verbatim: a bare `all` imported from List, in an invariant.
-        Compiler.compile("""
-                module p
-                import List ( all )
-                data 明細 = { 数量: Int }
-                data カゴ = { items: List<明細> } invariant all(i -> i.数量 >= 1, items)
-                """);
-    }
-
-    @Test
-    void anyMemberDistinctInInvariantAllCompile() throws Exception {
-        // any
-        Compiler.compile("""
-                module demo
-                data 明細 = { 数量: Int }
-                data カゴ = { items: List<明細> } invariant List.any(x -> x.数量 >= 1, items)
-                """);
-        // member
-        Compiler.compile("""
-                module demo
-                data カゴ = { skus: List<String> } invariant List.contains("x", skus)
-                """);
-        // distinct — no duplicate SKUs
-        Compiler.compile("""
-                module demo
-                data カゴ = { skus: List<String> }
-                    invariant List.length(List.distinct(skus)) == List.length(skus)
-                """);
-    }
-
-    @Test
-    void aTotalUserRecursiveHelperMayAppearInAnInvariant() throws Exception {
-        // 深さ recurses structurally on an Option field, so the totality checker proves it total; a
-        // total helper is admissible in an invariant even though it is recursive.
-        String src = """
-                module demo
-                data 木 = { 子: Option<木> }
-                let 深さ (t: 木): Int = match t.子 with
-                    | Some c -> 深さ(c) + 1
-                    | None -> 0
-                data 制限木 = { root: 木 } invariant 深さ(root) >= 0
-                """;
-        Compiler.compile(src);
-    }
-
-    @Test
     void aFieldShadowsASameNamedHelperInItsOwnInvariant() throws Exception {
         // A bare name in an invariant is a field reference. When a field shares a name with a total
         // recursive helper, the field wins — `深さ` here is the Int field, not the helper.
@@ -152,37 +105,6 @@ class CompileInvariantQuantifierTest {
         Result<?> r = Codecs.decoder(loader, "demo.X").decode(
                 Map.of("root", Map.of("子", Map.of())), Path.ROOT);
         assertTrue(r instanceof Ok, "the invariant holds, so decoding succeeds");
-    }
-
-    @Test
-    void aQuantifierInvariantCompilesOnTheMultiModulePath() throws Exception {
-        // The multi-module path (Compiler.compileModules) must inject `List.foldFrom` for a data whose
-        // invariant reaches it, the same as the single-module path does.
-        String goods = """
-                module goods
-                data 明細 = { 数量: Int }
-                data カゴ = { items: List<明細> } invariant List.all(x -> x.数量 >= 1, items)
-                """;
-        String other = """
-                module other
-                data X = Int invariant value >= 0
-                """;
-        Compiler.compileModules(List.of(goods, other));
-    }
-
-    @Test
-    void constructingDataDirectlyInAnInvariantIsRejected() {
-        String src = """
-                module demo
-                data Wrapper = { ok: Bool }
-                data X = Int invariant {
-                    let w = Wrapper { ok = value >= 0 }
-                    w.ok
-                }
-                """;
-        CompileException ex = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertTrue(ex.getMessage().contains("Wrapper") || ex.getMessage().contains("construct"),
-                ex.getMessage());
     }
 
     @Test

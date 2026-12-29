@@ -89,19 +89,6 @@ public final class Lower {
     }
 
     /**
-     * One fn as the backend emits it: its helper calls expanded and its comprehensions desugared.
-     *
-     * <p>A behavior body and a recursive helper both survive to the backend this way — non-recursive
-     * calls expanded, recursive calls left standing (spec §fn-declaration). A recursive helper expands its own
-     * body with its parameters hidden from helper resolution ({@code foldFrom}'s {@code step} is a
-     * parameter, not a same-named user helper), which is what {@code recursive} says. A helper that is
-     * neither is fully inlined at its call sites and never emitted, so nothing asks for it here.
-     */
-    public static Expansion<Hir.FnDef> body(Hir.FnDef fn, HelperInliner inliner, boolean recursive) {
-        return body(fn, inliner, recursive, Map.of());
-    }
-
-    /**
      * {@code inliner}, refused unless it shares each value per evaluation region.
      *
      * <p>Every tree written here is one that runs or one a walk of regions reads, and both hold a
@@ -117,7 +104,15 @@ public final class Lower {
     }
 
     /**
-     * The same, for a behavior's implementation, told what its behavior declares in {@code depends
+     * One fn as the backend emits it: its helper calls expanded and its comprehensions desugared.
+     *
+     * <p>A behavior body and a recursive helper both survive to the backend this way — non-recursive
+     * calls expanded, recursive calls left standing (spec §fn-declaration). A recursive helper expands its own
+     * body with its parameters hidden from helper resolution ({@code foldFrom}'s {@code step} is a
+     * parameter, not a same-named user helper), which is what {@code recursive} says. A helper that is
+     * neither is fully inlined at its call sites and never emitted, so nothing asks for it here.
+     *
+     * <p>{@code dependencies} is what the behavior {@code fn} implements declares in {@code depends
      * on} — the names that arrive as the {@code let}'s trailing parameters (spec §depends-on), and
      * how many inputs each of those behaviors takes. A helper has none, and neither has a
      * recursive helper's own body.

@@ -201,17 +201,9 @@ public final class FixtureReader {
         return ran(emittedAs, "the value the row writes");
     }
 
-    Object built(Hir.Expr written, Type type) {
-        String method = emittedFor(written);
-        if (method != null) {
-            return ran(method);
-        }
-        return built(written, FixtureShape.of(type, symbols));
-    }
-
-    /** The same at a position a behavior's boundary established, which carries its own admitted
-     *  answer: it is read rather than the type it was admitted from being put through the walk
-     *  again. */
+    /** The value {@code written} is at a position a behavior's boundary established, which carries
+     *  its own admitted answer: it is read rather than the type it was admitted from being put
+     *  through the walk again. */
     Object built(Hir.Expr written, BoundaryInput in) {
         String method = emittedFor(written);
         if (method != null) {
@@ -554,38 +546,6 @@ public final class FixtureReader {
     private boolean constructsANewtype(Hir.Apply c) {
         TypeSymbol built = constructs(c);
         return built != null && neutral.isNewtype(built);
-    }
-
-    /**
-     * What a row wrote, as the value it is, for asking whether two keys are one key.
-     *
-     * <p>The one thing this drops is which collection a sequence is, and a map's key cannot be one: a
-     * key that crosses a boundary renders as and parses from a bare string, which no collection does.
-     * So nothing a key can be loses anything here.
-     */
-    private static ObservedValue flattened(Asserted a) {
-        return switch (a) {
-            case Asserted.Value(ObservedValue v) -> v;
-            case Asserted.Built built -> {
-                Map<String, ObservedValue> fields = ObservedValue.fields();
-                built.fields().forEach((name, held) -> fields.put(name, flattened(held)));
-                yield new ObservedValue.Constructed(built.type(), fields);
-            }
-            case Asserted.Elements elements -> {
-                List<ObservedValue> out = new ArrayList<>();
-                for (Asserted e : elements.elements()) {
-                    out.add(flattened(e));
-                }
-                yield new ObservedValue.Sequence(out);
-            }
-            case Asserted.Entries entries -> {
-                List<ObservedValue.Entry> out = new ArrayList<>();
-                for (Asserted.Entry e : entries.entries()) {
-                    out.add(new ObservedValue.Entry(flattened(e.key()), flattened(e.value())));
-                }
-                yield new ObservedValue.Mapping(out);
-            }
-        };
     }
 
     /**
@@ -1880,10 +1840,6 @@ public final class FixtureReader {
     /** What a value is, named as the language names it. */
     String typeShown(Asserted a) {
         return new ValueRendering(neutral).typeShown(a);
-    }
-
-    String typeShown(ObservedValue v, Type position) {
-        return new ValueRendering(neutral).typeShown(v, position);
     }
 
     String typeShown(ObservedValue v, Position position) {

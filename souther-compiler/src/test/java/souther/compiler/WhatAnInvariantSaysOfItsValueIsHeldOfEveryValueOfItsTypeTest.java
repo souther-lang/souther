@@ -2,13 +2,19 @@ package souther.compiler;
 
 import org.junit.jupiter.api.Test;
 
+import souther.compiler.diag.Diagnostic;
+import souther.compiler.diag.Primary;
 import souther.compiler.diag.Severity;
 import souther.compiler.query.Compilation;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 /**
  * An invariant written as a call of the library says of the value what the law of the call says
@@ -110,35 +116,53 @@ class WhatAnInvariantSaysOfItsValueIsHeldOfEveryValueOfItsTypeTest {
             data Wrapped = String
                 invariant either = threeOrFive(value)
 
-            behavior f : (three: Three, letters: Letters, prefixed: Prefixed, plain: Plain,
+            """;
+
+    /** A behavior with the body of one row, which stands on a line of its own. */
+    private static final String BEHAVIOR = """
+
+            behavior f%1$d : (three: Three, letters: Letters, prefixed: Prefixed, plain: Plain,
                           notDigits: NotDigits, either: Either, computed: Computed,
                           viaHelper: ViaHelper, wrapped: Wrapped)
                 -> Digit
                 constructs Digit
-            let f (three, letters, prefixed, plain, notDigits, either, computed, viaHelper,
+            let f%1$d (three, letters, prefixed, plain, notDigits, either, computed, viaHelper,
                    wrapped) =
-                %s
+                %2$s
             """;
 
+    /** The rows are one module, a behavior each, and what one is owed is said at the line of its
+     *  body. */
     @Test
     void eachRowIsOwedWhatTheInvariantsLeaveOpen() {
-        List<String> wrong = new ArrayList<>();
+        StringBuilder model = new StringBuilder(MODEL);
+        for (int at = 0; at < ROWS.size(); at++) {
+            model.append(BEHAVIOR.formatted(at, ROWS.get(at).body()));
+        }
+        String source = model.toString();
+        Compilation compilation = ACompiledModel.refusedWith(
+                ROWS.stream().flatMap(row -> row.refused().stream()).toList(),
+                Compilation.ofSource(source, "Main"));
+        Map<String, List<String>> owed = new LinkedHashMap<>();
+        Stream.concat(compilation.errors().stream(), compilation.warnings().stream()
+                        .filter(each -> each.diagnostic().severity() == Severity.WARNING
+                                && "E2011".equals(each.diagnostic().code())))
+                .forEach(each -> owed.computeIfAbsent(lineOf(source, each.diagnostic()),
+                        _ -> new ArrayList<>()).add(each.diagnostic().code()));
+        Map<String, List<String>> expected = new LinkedHashMap<>();
         for (Row row : ROWS) {
-            boolean owed = owedBy(row);
-            if (owed != row.owed()) {
-                wrong.add(row.body() + " is owed: " + owed);
+            if (row.owed()) {
+                expected.put(row.body(),
+                        row.refused().isEmpty() ? List.of("E2011") : row.refused());
             }
         }
-        assertEquals(List.of(), wrong, "each row is owed exactly what the invariants leave open");
+        assertEquals(expected, owed, "each row is owed exactly what the invariants leave open");
     }
 
-    /** Whether the discharge leaves anything owed of a behavior with the body of {@code row}. */
-    private static boolean owedBy(Row row) {
-        Compilation compilation = ACompiledModel.refusedWith(row.refused(),
-                Compilation.ofSource(MODEL.formatted(row.body()), "Main"));
-        return !row.refused().isEmpty()
-                || compilation.warnings().stream().anyMatch(each ->
-                each.diagnostic().severity() == Severity.WARNING
-                        && "E2011".equals(each.diagnostic().code()));
+    /** The line of {@code source} that {@code said} points at, as it is written. */
+    private static String lineOf(String source, Diagnostic said) {
+        Primary.InSource at = assertInstanceOf(Primary.InSource.class, said.primary());
+        int line = WhereItSits.in(source, at.place().region()).start().line();
+        return source.lines().toList().get(line - 1).strip();
     }
 }

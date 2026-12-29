@@ -47,17 +47,8 @@ class APositionOffersASecondValueWhereItsRangeIsNotCertifiedTest {
         return CliInProcess.printed("examples", "--generate", file.toString());
     }
 
-    /** A hole in a range, which a range cannot hold. Nothing certifies the range, so the position is
-     * offered the zero it would have been offered anyway, and the rule refuses exactly that. */
-    @Test
-    void aDisequalityIsMetByTheValueBesideTheHole() throws Exception {
-        String rows = rowsFor("a /= 0");
-
-        assertTrue(rows.contains("a = 1"), () -> "one step off the value the rule rules out:\n" + rows);
-        assertFalse(rows.contains("every value tried was refused"), () -> rows);
-    }
-
-    /** The same where the bound is real and the hole sits on it. */
+    /** A hole in a range, which a range cannot hold, sitting on the end the position is offered
+     * first: the rule refuses exactly that value, and the one beside it is what is left. */
     @Test
     void aHoleOnTheEndOfARangeIsSteppedOff() throws Exception {
         String rows = rowsFor("a >= 0 && a /= 0");

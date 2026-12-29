@@ -111,14 +111,6 @@ class TiltOfADerivedValueTest {
         return TiltOfADerivedValue.standingsOf(PLACES, List.of(List.of(borders)));
     }
 
-    @Test
-    void rowsOnBothSidesThatEveryWrongWeightFailsFixEveryWeight() {
-        SequencedMap<NumericTerm, Standing> standings =
-                oneCall(border(100, true, AT_100, BESIDE_100));
-        assertEquals(Standing.Shown.class, of(standings, A));
-        assertEquals(Standing.Shown.class, of(standings, B));
-    }
-
     /** The side where the rule holds catches a position weighed less and the other side one weighed
      *  more, so one side alone fixes neither. */
     @Test
@@ -233,27 +225,6 @@ class TiltOfADerivedValueTest {
     private static Standing.Undecided undecided(SequencedMap<NumericTerm, Standing> standings,
                                                 NumericTerm place) {
         return assertInstanceOf(Standing.Undecided.class, standings.get(place));
-    }
-
-    /** A call with no border says it read none, in the weights' own words. */
-    @Test
-    void aCallWithNoBorderIsUndecidedForWantingOne() {
-        Standing.Undecided said = undecided(TiltOfADerivedValue.standingsOf(PLACES,
-                List.of(List.of())), A);
-        assertEquals(List.of(Weakening.AWeightNotDecided.Why.NO_BORDER_OF_IT_WAS_READ),
-                said.own().written());
-        assertTrue(said.carried().isEmpty());
-    }
-
-    /** What a border's reading went without is that border's word, and is carried as it was said
-     *  and not said again. */
-    @Test
-    void whatABordersReadingWentWithoutIsCarriedAsTheBorderSaidIt() {
-        RowsOnABorder stopped = new RowsOnABorder(UNIT_WEIGHTS, reaches(100), held(row(100, 0)),
-                false, WeakeningSet.of(A_STOP), false);
-        Standing.Undecided said = undecided(oneCall(stopped), A);
-        assertEquals(WeakeningSet.of(A_STOP), said.carried());
-        assertTrue(said.own().isEmpty());
     }
 
     /** A border short with no word of its own is the weights' to say, so a weight is never

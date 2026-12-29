@@ -164,7 +164,7 @@ public final class ReportedReason {
      * <p>Kept in a set, because how many of these there are is how many parts of the rule a reader
      * is sent to and not how many words the vocabulary has. A scan of what is already held was
      * bounded while a member was a word; a member is now a word and a place, so the scan would grow
-     * with the choices somebody wrote. {@link Published#words()} keeps its scan for the opposite
+     * with the choices somebody wrote. {@link #words} keeps its scan for the opposite
      * reason: it throws the places away, so what it holds is bounded by the vocabulary again.
      */
     private static List<Stop> distinct(List<RuleReasons.Said> these) {
@@ -187,17 +187,6 @@ public final class ReportedReason {
 
         /** What the question stands on, in whatever order this arm answers for. */
         List<Stop> written();
-
-        /** The words alone, each once, for a reader that has no use for where to go about them. */
-        default List<UndividedPosition.Reason> words() {
-            List<UndividedPosition.Reason> out = new ArrayList<>();
-            for (Stop each : written()) {
-                if (!out.contains(each.reason())) {
-                    out.add(each.reason());
-                }
-            }
-            return List.copyOf(out);
-        }
 
         /** Reasons of one text, in the order that text puts the places they stand on. */
         record AsTheAuthorWroteThem(SourceOrdered<Stop> order) implements Published {

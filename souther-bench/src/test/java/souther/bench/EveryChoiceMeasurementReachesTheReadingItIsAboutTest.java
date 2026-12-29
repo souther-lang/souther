@@ -6,6 +6,7 @@ import souther.compiler.check.ChoicesRead;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.ToLongFunction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -53,12 +54,32 @@ class EveryChoiceMeasurementReachesTheReadingItIsAboutTest {
         return Choices.time(point, 0, 1).read();
     }
 
+    /** What each of {@link Choices#points()} read, in their order. */
+    private static List<ChoicesRead.Snapshot> readings;
+
+    /** Run when the first check asks and given to the other: a reading is the same whichever of
+     *  them has the point run. */
+    private static synchronized List<ChoicesRead.Snapshot> readings() {
+        if (readings == null) {
+            readings = Choices.points().stream()
+                    .map(EveryChoiceMeasurementReachesTheReadingItIsAboutTest::readingOf).toList();
+        }
+        return readings;
+    }
+
+    /** What the points read of one kind, all of them together. */
+    private static long inAll(ToLongFunction<ChoicesRead.Snapshot> kind) {
+        return readings().stream().mapToLong(kind).sum();
+    }
+
     /** Every point, and every one of them arriving where its line says the figure came from. */
     @Test
     void everyPointReachesWhatItsFigureIsAbout() {
         List<String> unmet = new ArrayList<>();
-        for (Choices.Point point : Choices.points()) {
-            String why = point.claim().unmetBy(readingOf(point));
+        List<Choices.Point> points = Choices.points();
+        for (int i = 0; i < points.size(); i++) {
+            Choices.Point point = points.get(i);
+            String why = point.claim().unmetBy(readings().get(i));
             if (why != null) {
                 unmet.add(point.series() + " " + point.label() + " " + why);
             }
@@ -79,20 +100,15 @@ class EveryChoiceMeasurementReachesTheReadingItIsAboutTest {
      */
     @Test
     void thePointsBetweenThemReachEachWayAChoiceIsRead() {
-        ChoicesRead.Snapshot everything = ChoicesRead.snapshot();
-        for (Choices.Point point : Choices.points()) {
-            readingOf(point);
-        }
-        ChoicesRead.Snapshot read = ChoicesRead.snapshot().since(everything);
-
-        assertTrue(read.merged() > 0, "no point of this measurement is past the limit");
-        assertTrue(read.carriedToSettlement() > 0, "no point of it reaches the settlement");
-        assertTrue(read.settledOffDescriptions() > 0,
+        assertTrue(inAll(ChoicesRead.Snapshot::merged) > 0, "no point of this measurement is past the limit");
+        assertTrue(inAll(ChoicesRead.Snapshot::carriedToSettlement) > 0, "no point of it reaches the settlement");
+        assertTrue(inAll(ChoicesRead.Snapshot::settledOffDescriptions) > 0,
                 "no point of it is settled off the descriptions alone");
-        assertTrue(read.placesMet() > read.carriedToSettlement(),
+        assertTrue(inAll(ChoicesRead.Snapshot::placesMet) > inAll(ChoicesRead.Snapshot::carriedToSettlement),
                 "no point of it puts a branch anywhere but where it was written");
-        assertTrue(read.everyAlternativeStood() > 0 && read.oneAlternativeStood() > 0
-                        && read.noAlternativeStood() > 0,
+        assertTrue(inAll(ChoicesRead.Snapshot::everyAlternativeStood) > 0
+                        && inAll(ChoicesRead.Snapshot::oneAlternativeStood) > 0
+                        && inAll(ChoicesRead.Snapshot::noAlternativeStood) > 0,
                 "the points do not between them reach every fate a choice comes to");
     }
 }

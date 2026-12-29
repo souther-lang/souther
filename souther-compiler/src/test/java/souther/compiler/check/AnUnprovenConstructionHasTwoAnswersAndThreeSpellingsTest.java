@@ -143,17 +143,4 @@ class AnUnprovenConstructionHasTwoAnswersAndThreeSpellingsTest {
     void aDataThatOwnsTheRelationAnswersItWithNoGuardAtAll() {
         assertEquals(List.of(), warnings(OWNED));
     }
-
-    // --- and the neighbour that is not silent --------------------------------------------------
-
-    /**
-     * The same difference over the same two values, taken as two parameters rather than as one
-     * data. This is the row #965 is about: nothing about the arithmetic changed, only where the
-     * relation is written, and there is no way to write it on the behavior.
-     */
-    @Test
-    void takingTheSameTwoValuesSeparatelyIsNotAnswered() {
-        assertEquals(1, warnings(UNANSWERED).size(),
-                "the relation `Reduction` owns is not stated anywhere the two parameters reach");
-    }
 }

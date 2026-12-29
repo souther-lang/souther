@@ -401,35 +401,31 @@ class ACountOfWrittenValuesThatComesToWhichCasesAListHoldsIsReadTest {
     }
 
     /**
-     * Exactly nine of eighteen values written out, each a number of its own, is more choices than a
-     * reader of them is handed — more than one condition is read in: the count is read and held
-     * whole, and where each of its lines decides is worked out from the count and not from its
-     * choices. Each statement is a line, and it decides where the other seventeen come to eight
-     * or to nine; neither a stop at the figure the choices are past nor a part not read is said.
+     * Exactly five of eleven values written out, each a number of its own, is four hundred and
+     * sixty-two choices, more than a reader of them is handed — more than one condition is read in
+     * — where five of ten is not: the count is read and held whole, and where each of its lines
+     * decides is worked out from the count and not from its choices. Each statement is a line, and
+     * it decides where the other ten come to four or to five; neither a stop at the figure the
+     * choices are past nor a part not read is said.
      *
      * <p>Numbers of their own, since statements about one number cannot hold in most of the ways
      * a choice asks, and written out those ways are none.
      */
     @Test
     void aCountWhoseChoicesArePastWhatAReaderIsHandedIsReadWholeAndItsLinesAreDrawn() {
-        String fields = IntStream.range(0, 18).mapToObj(at -> "f" + at + ": Int")
+        String fields = IntStream.range(0, 11).mapToObj(at -> "f" + at + ": Int")
                 .collect(Collectors.joining(", "));
-        String values = IntStream.range(0, 18).mapToObj(at -> "w.f" + at)
+        String values = IntStream.range(0, 11).mapToObj(at -> "w.f" + at)
                 .collect(Collectors.joining(", ", "[", "]"));
-        String zeros = IntStream.range(0, 18).mapToObj(at -> "f" + at + " = " + (at < 9 ? 1 : 0))
-                .collect(Collectors.joining(", "));
         String source = """
                 module p
                 import List ( filter, length )
                 data W = { %s }
                 behavior f : (w: W) -> Int
-                let f (w) = if length(filter(x -> x > 0, %s)) == 9 then 1 else 2
-                example f
-                    | "a" : (W { %s }) -> 1
-                """.formatted(fields, values, zeros);
-        Compilation compilation = Compilation.ofSource(source, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
-        ACompiledModel.compiles(compilation);
+                let f (w) = if length(filter(x -> x > 0, %s)) == 5 then 1 else 2
+                """.formatted(fields, values);
+        // What was read is the model's own, whatever is measured of its rows.
+        Compilation compilation = ACompiledModel.answered(source);
         String human = AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
 
@@ -437,7 +433,7 @@ class ACountOfWrittenValuesThatComesToWhichCasesAListHoldsIsReadTest {
         assertFalse(human.contains("stopped at " + InEnglish.said(figure.countsSaid()) +" (" + figure.name() + ", "
                 + figure.maximum() + ")"), human);
         assertFalse(human.contains("a part of what it states was not read"), human);
-        assertTrue(human.contains("axes 18"), human);
+        assertTrue(human.contains("axes 11"), human);
     }
 
     /** Each finding's kind and what it is about. */

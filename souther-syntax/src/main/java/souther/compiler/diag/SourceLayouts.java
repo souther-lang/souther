@@ -25,12 +25,6 @@ public interface SourceLayouts {
         return text == null ? null : text.resolve(place);
     }
 
-    /** The same, for both ends of a region. */
-    default PhysicalRegion resolve(Region region) {
-        LaidOutText text = region == null ? null : of(region.start());
-        return text == null ? null : text.resolve(region);
-    }
-
     /** One that holds nothing — for a caller with no texts to hand over. */
     SourceLayouts NONE = _ -> null;
 }

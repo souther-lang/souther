@@ -200,18 +200,6 @@ sealed interface Doc {
         return new Group(new GroupRef(), doc);
     }
 
-    /** Joins {@code parts} with {@code sep} between each. */
-    static Doc join(Doc sep, List<Doc> parts) {
-        List<Doc> out = new ArrayList<>();
-        for (int i = 0; i < parts.size(); i++) {
-            if (i > 0) {
-                out.add(sep);
-            }
-            out.add(parts.get(i));
-        }
-        return new Concat(out);
-    }
-
     /** The text this document lays out to at the given target {@code width} (columns), which is
      * {@link #layout}'s projection. */
     default String render(int width) {

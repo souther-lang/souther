@@ -6,7 +6,6 @@ import souther.compiler.ACompiledModel;
 import souther.compiler.partition.DecisionReading;
 
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -46,28 +45,8 @@ class ARuleNothingWasReadAboutIsNotARuleNoRowTakesTest {
                 | "under" : (Count(1)) -> No
             """;
 
-    @Test
-    void aReadingThatPlacedNoRunLeavesEveryRuleUnsaidRatherThanUncovered() {
-        DecisionEvidence read = decision();
-        assertFalse(read.rules().isEmpty(), "the body states rules");
-
-        // The same rules, with a reading of the runs that could not be finished.
-        DecisionEvidence unread = new DecisionEvidence(read.read(),
-                new Measurement.FailedToMeasure<>(
-                        DecisionEvidence.Unreadable.NO_ROW_CAME_BACK,
-                        WeakeningSet.of(new Weakening.BodyNotInEvaluation("decides"))),
-                Map.of());
-
-        assertEquals(List.of(), unread.notTakenByRows(),
-                () -> "no rule is said to be one no row takes: " + unread.notTakenByRows());
-        assertFalse(unread.weakening().isEmpty(),
-                "and the account says what the reading went without");
-        assertTrue(unread.covered().isEmpty(),
-                "which is not a count of none taken");
-    }
-
     /**
-     * And a finding made from a reading that placed some of the runs is not one to refuse over.
+     * A finding made from a reading that placed some of the runs is not one to refuse over.
      *
      * <p>Said of the finding rather than of the report, because the disposition is what every
      * surface reads: a build refuses over it, a page marks it, and a generation decides from it

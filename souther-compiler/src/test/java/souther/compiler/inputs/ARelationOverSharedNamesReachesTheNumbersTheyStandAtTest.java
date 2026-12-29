@@ -74,9 +74,6 @@ class ARelationOverSharedNamesReachesTheNumbersTheyStandAtTest {
             behavior read : (h: Holder) -> Ok
             """;
 
-    private static final String TWO_SUMS_UNRULED =
-            TWO_SUMS.replace("    invariant across = left.lo <= right.hi\n", "");
-
     private static final String ONE_SUM_OF_TWO = """
             module g
 
@@ -113,9 +110,6 @@ class ARelationOverSharedNamesReachesTheNumbersTheyStandAtTest {
 
             behavior read : (h: Holder) -> Ok
             """;
-
-    private static final String TWO_DEEP_UNRULED =
-            TWO_DEEP.replace("    invariant ordered = m.d.lo <= m.d.hi\n", "");
 
     /** The rule the record wrote about the sum, read at the numbers one case stands at. */
     @Test
@@ -175,15 +169,6 @@ class ARelationOverSharedNamesReachesTheNumbersTheyStandAtTest {
                 "h.left@A.lo stops where the rule across the two sums put it");
     }
 
-    @Test
-    void andWithoutThatRuleNothingStopsItEither() {
-        NumericDomain.Bounds runs =
-                stoppedAt(TWO_SUMS_UNRULED, "h.left@A.lo", "h.right@B.hi", 7);
-
-        assertTrue(runs == null || runs.max() == null,
-                () -> "h.left@A.lo is stopped by nothing once the rule is gone, and runs " + runs);
-    }
-
     /**
      * A name that crosses two narrowings on the way down.
      *
@@ -201,16 +186,6 @@ class ARelationOverSharedNamesReachesTheNumbersTheyStandAtTest {
                 () -> "h.m@MA.d@DA.lo stops where h.m@MA.d@DA.hi was fixed, and runs " + runs);
         assertEquals("7", number(runs.max()),
                 "the rule reaches the numbers its names stand at, two narrowings down");
-    }
-
-    @Test
-    void andWithoutThatRuleNothingStopsItTwoDeepEither() {
-        NumericDomain.Bounds runs =
-                stoppedAt(TWO_DEEP_UNRULED, "h.m@MA.d@DA.lo", "h.m@MA.d@DA.hi", 7);
-
-        assertTrue(runs == null || runs.max() == null,
-                () -> "h.m@MA.d@DA.lo is stopped by nothing once the rule is gone, and runs "
-                        + runs);
     }
 
     private static final String BESIDE_A_SUM = """

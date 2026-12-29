@@ -43,11 +43,6 @@ public record WhatAConstructionAsks(TypeKey construction, SourcePos at, Asked as
         }
     }
 
-    /** Whether a rule that reads {@code reads} is one this is said under. */
-    public boolean bearsOn(Set<TermPath> reads) {
-        return bearing.bearsOn(reads);
-    }
-
     /**
      * Which rules what a construction asks is said under: the construction asks the same of every
      * run that works it out, and a rule that reads none of the places its numbers are of is

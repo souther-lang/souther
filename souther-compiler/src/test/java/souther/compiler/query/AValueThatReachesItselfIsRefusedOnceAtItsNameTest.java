@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -78,14 +77,6 @@ class AValueThatReachesItselfIsRefusedOnceAtItsNameTest {
                 .toList();
         assertEquals(1, cycles.size(), "one value reaching itself, one refusal: " + found);
         return cycles.get(0);
-    }
-
-    @Test
-    void aValueReachingItselfIsOneDiagnostic() {
-        List<Diagnostic> found = diagnose(CYCLE);
-
-        assertEquals(1, found.size(), "one mistake, one report: " + found);
-        assertInstanceOf(NameMessage.AValueReachesItself.class, found.get(0).said());
     }
 
     @Test

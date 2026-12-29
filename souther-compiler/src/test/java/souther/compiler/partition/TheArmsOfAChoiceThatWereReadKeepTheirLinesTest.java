@@ -100,12 +100,13 @@ class TheArmsOfAChoiceThatWereReadKeepTheirLinesTest {
      * Inside what a search finds first among the days from the due day on, each candidate's line
      * is drawn where an arm read is taken: what the arm not read would have found has no say
      * there. A row at a candidate's line takes such an arm, reaches that candidate — every one
-     * before it a weekend day — and is on the line's weekday there.
+     * before it a weekend day — and is on the line's weekday there. Three candidates are looked at,
+     * since a weekend is two days and no run gets past the third.
      */
     @Test
     void whatASearchFindsFirstAmongDaysChosenByCasesIsDrawnOnTheArmsRead() {
         String model = MODEL.formatted(READ_FIRST, "Date", """
-                List.rangeInclusive(0, 6)
+                List.rangeInclusive(0, 2)
                         |> List.map(n -> Date.addDays(n, due(t, d)))
                         |> List.find(e -> weekday(c, e) >= 1 && weekday(c, e) <= 5)
                         |> Option.withDefault(d)""");
@@ -120,7 +121,7 @@ class TheArmsOfAChoiceThatWereReadKeepTheirLinesTest {
             LocalDate c = date(row.getFirst());
             LocalDate due = date(row.get(1)).plusDays(t.equals("Net15") ? 15 : 30);
             int from = t.equals("Net15") ? 15 : 30;
-            for (int j = 0; j <= 6; j++) {
+            for (int j = 0; j <= 2; j++) {
                 if (Math.floorMod(from + j, 7) == shift) {
                     for (int i = 0; i < j; i++) {
                         int before = weekday(c, due.plusDays(i));

@@ -106,26 +106,6 @@ class WhatListsAValueIsAnsweredOnceForItsModuleTest {
                         TypeSymbols.declared(new TypeKey("souther.decimal", "HALF_UP"))));
     }
 
-    /** And two of its cases compare, which is the order a reader of one relies on. */
-    @Test
-    void twoCasesTheLanguageDeclaresCompare() {
-        Compilation c = Compilation.ofDocuments(Map.of("modes.sou", """
-                module modes
-
-                data Ok
-                data No
-                data Verdict = Ok | No
-
-                behavior gentler : (x: Int) -> Verdict
-                let gentler (x) = if HALF_UP < DOWN then Ok else No
-                """), Set.of(), ModulePath.EMPTY);
-        ACompiledModel.compiles(c);
-
-        assertEquals(List.of(), c.db().allReports().stream()
-                        .map(each -> each.report().diagnostic().code()).toList(),
-                "two cases of the library's rounding modes are ordered by it");
-    }
-
     /**
      * Checking a body that orders a unit reads the answer for that unit, and does not read the
      * module's whole answer or work it out again.

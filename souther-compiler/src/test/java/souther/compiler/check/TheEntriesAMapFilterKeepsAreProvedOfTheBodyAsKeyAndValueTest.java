@@ -85,18 +85,6 @@ class TheEntriesAMapFilterKeepsAreProvedOfTheBodyAsKeyAndValueTest {
         assertEquals(List.of(FILTER_ENTRIES), unproved(facts), "stated, and left unproved");
     }
 
-    /** A step filing the value under another entry's key keeps the right values under the wrong
-     *  keys. */
-    @Test
-    void aStepFilingTheValueUnderAnotherEntrysKeyIsNoFilter() {
-        BoundOperationFacts facts = proved("Map.fold((acc, k, v) -> if keep(k, v) then "
-                + "Map.fold((acc2, k2, v2) -> Map.insert(k2, v, acc2), acc, m) else acc, "
-                + "Map.empty, m)");
-
-        assertNull(facts.keepsEntriesWhereItHolds(FILTER_ENTRIES));
-        assertEquals(List.of(FILTER_ENTRIES), unproved(facts), "stated, and left unproved");
-    }
-
     /** A step putting the entry into nothing and not into what was carried drops every entry kept
      *  before it. */
     @Test

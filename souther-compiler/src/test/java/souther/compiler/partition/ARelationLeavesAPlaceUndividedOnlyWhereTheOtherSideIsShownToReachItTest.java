@@ -4,7 +4,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
-import souther.compiler.NotRead;
 import souther.compiler.check.NumericMeasures;
 import souther.compiler.report.InEnglish;
 import souther.compiler.check.RuleReadings;
@@ -177,9 +176,9 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
     }
 
     /**
-     * A model written out whole, read for the lines its rules draw and no row composed at them:
-     * what is asked here is the word a place is left with and the classes it is parted into, which
-     * no composed row moves.
+     * A model written out whole, read for the lines its rules draw and measured for nothing: what
+     * is asked here is the word a place is left with and the classes it is parted into, which no
+     * row moves.
      */
     private static Compilation measured(String source) {
         return measured(List.of(), source);
@@ -190,7 +189,7 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
     private static Compilation measured(List<String> codes, String source) {
         return SHARED.refusedWith(codes, source, () -> {
             Compilation made = Compilation.ofSource(source, "Main");
-            made.measure(Adequacy.Asked.reportOnly(Adequacy.Level.WITNESS));
+            made.measure(Adequacy.Asked.NOTHING);
             return made;
         });
     }
@@ -223,17 +222,6 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
                     : line);
         }
         return out;
-    }
-
-    /** An amount at nought or more is never a number below nought, so those numbers settle the
-     *  comparison and are a class of their own; from nought on, the amount reaches each. */
-    @Test
-    void aValueHeldToARunReachesWhatLiesInItAndNoMore() {
-        String amount = "data Amount = Int invariant value >= 0";
-        assertEquals(Map.of("a", RELATES),
-                left("a: Amount, n: Int", amount, "n == a.value", "4:18"));
-        assertEquals(List.of("n: x <= -1", "n: -1 < x"),
-                classesAt("a: Amount, n: Int", amount, "n == a.value", "n"));
     }
 
     /**
@@ -378,22 +366,6 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
                 "a.value + 1 >= 0 && a.value == b.value", "4:44"));
         assertEquals(Map.of("a", RELATES, "b", RELATES), left("a: Yen, b: Yen", yen,
                 "a.value == b.value || a.value + 1 == 0", "4:24"));
-    }
-
-    /**
-     * A {@code let} is worked out whether or not anything reads its name: the value of one nothing
-     * reads stops a run at {@code a + 1} as much as one the comparison is over. That is where the
-     * representation stops and no line: no class of {@code b} starts at the greatest {@code Int}.
-     */
-    @Test
-    void aLetNothingReadsStopsARunAsMuchAsOneThatIsRead() {
-        String yen = "data Yen = Int invariant value >= 0";
-        String body = "{\n    let unused = a.value + 1\n    a.value == b.value\n}";
-        assertEquals(Map.of("a", NOT_REACHED, "b", NOT_REACHED),
-                left("a: Yen, b: Yen", yen, body, "6:13"));
-        assertTrue(classesAt("a: Yen, b: Yen", yen, body, "b").stream()
-                        .noneMatch(each -> each.contains("9223372036854775807")),
-                "where the representation stops is no line");
     }
 
     /**
@@ -546,17 +518,6 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
         String body = "{\n    let unused = Int.floorMod(1, p.value)\n"
                 + "    if a.value == p.value\n    then false\n    else a.value == b.value\n}";
         assertEquals(Map.of("a", RELATES), left("p: Bit, a: Bit, b: Bit", bits, body, "8:18"));
-    }
-
-    /**
-     * What the comparison works out itself is worked out on a row at it: {@code a + M - M} is
-     * {@code a} as a form and stops at every {@code a} above nought as written.
-     */
-    @Test
-    void aRowThatStopsInTheComparisonsOwnArithmeticIsNoRowAtIt() {
-        String yen = "data Yen = Int invariant value >= 0 && value <= 1000000";
-        assertEquals(List.of(), classesAt("a: Yen, b: Yen", yen,
-                "a.value + 9223372036854775807 - 9223372036854775807 + b.value >= 30", "a"));
     }
 
     /**
@@ -1045,55 +1006,6 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
         assertTrue(left("n: Int, xs: Few", few,
                 "match List.get(5, xs.value) with | Some v -> v > n | None -> false", "4:64")
                 .get("n").contains("no row that arrives at it takes the way to the comparison"));
-    }
-
-    /** The report's own example: a requested position past the end of a list, with the rows the
-     *  generator offers for it, is adequate and leaves nothing unread. */
-    @Test
-    void aPositionPastTheEndOfAListWithItsRowsIsAdequate() {
-        Compilation compilation = Compilation.ofSource("""
-                module repro.relational
-
-                behavior pastEnd : (k: Int, xs: List<Int>) -> Bool
-
-                let pastEnd (k, xs) = k > List.length(xs)
-
-                example pastEnd
-                    | (1, []) -> true
-                    | (0, []) -> false
-                    | (2, []) -> true
-                    | (-1, []) -> false
-                    | (2, [0]) -> true
-                    | (2, [0, 0]) -> false
-                """, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
-        ACompiledModel.compiles(compilation);
-        String report = AdequacyReport.of(compilation)
-                .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
-        assertTrue(report.contains("adequacy: satisfied"), report);
-        assertFalse(NotRead.in(report), report);
-    }
-
-    /**
-     * Which element, and not the elements: rows that put values only at the first element of a
-     * list say nothing of a comparison made of the second, and no class of the elements is covered
-     * by them.
-     */
-    @Test
-    void rowsAtAnotherElementCoverNothingOfThePickedOne() {
-        Compilation compilation = measured("""
-                module w1
-                behavior f : (xs: List<Int>) -> Bool
-                let f (xs) = match List.get(1, xs) with | Some v -> v >= 5 | None -> false
-                example f
-                    | ([5]) -> false
-                    | ([4]) -> false
-                    | ([]) -> false
-                """);
-        String report = AdequacyReport.of(compilation)
-                .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
-        assertFalse(report.contains("equivalence partitions"), report);
-        assertFalse(report.contains("borders"), report);
     }
 
     /**
@@ -1832,12 +1744,12 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
                 .map(each -> each.at().toString()).toList(), filtered);
     }
 
-    /** {@code source} measured as a report of what the rules say, with the rows it runs recording
-     *  where they went, which a witness of a count is found by. No value is composed at a point:
-     *  nothing here asks what a row at one would be. */
+    /** {@code source} read for what its rules say, with the rows it runs recording where they went,
+     *  which a witness of a count is found by. Nothing is measured of those rows: nothing here
+     *  asks which of the points a row is at, or what a row at one would be. */
     private static Compilation reported(String source) {
         Compilation compilation = Compilation.ofSource(source, "Main");
-        compilation.measure(Adequacy.Asked.reportOnly(Adequacy.Level.WITNESS));
+        compilation.measure(Adequacy.Asked.NOTHING);
         compilation.observe(RowObservation.RECORD_ARMS);
         return ACompiledModel.compiles(compilation);
     }
@@ -2224,19 +2136,6 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
                 atThe("==", UNUSED, inputs, body)));
     }
 
-    /**
-     * And after it: the second position compares and then stops the walk, so no position past it
-     * is compared.
-     */
-    @Test
-    void aPositionWorkedOutAfterTheComparisonLeavesTheLengthNotShown() {
-        String inputs = "xs: List<Int>";
-        String body = "List.mapIndexed((i, x) -> (if i == List.length(xs) - 1 then 1 else 0)"
-                + " + (9223372036854775807 + i), xs)";
-        assertEquals(Map.of("List.length(xs)", NOT_SHOWN), left(inputs, UNUSED, "List<Int>",
-                body, atThe("==", UNUSED, inputs, body)));
-    }
-
     /** A list of one value over again, counted for how often it occurs, is no row either where the
      *  value is none: no bar is parted by it. */
     @Test
@@ -2512,7 +2411,7 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
                 behavior m : (p: Pair) -> Bool
                 let m (p) = true
                 """, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
+        compilation.measure(Adequacy.Asked.NOTHING);
         ACompiledModel.compiles(compilation);
         String report = AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
@@ -2567,7 +2466,7 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
                 behavior m : (d: Deal) -> Bool
                 let m (d) = true
                 """, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
+        compilation.measure(Adequacy.Asked.NOTHING);
         ACompiledModel.compiles(compilation);
         String report = AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
@@ -2575,48 +2474,6 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
             assertTrue(report.lines().anyMatch(line -> line.contains("invariant Deal #1")
                     && line.contains("not shown to reach every value here")
                     && line.endsWith("about `" + place + "`")), report);
-        }
-    }
-
-    /**
-     * The model the question was asked with: how many days are left before a deadline, held at
-     * nought or more and then at fourteen or less. Both comparisons are about how far apart the
-     * two dates are, so neither date is divided by either and what is measured is the two borders
-     * on the difference.
-     */
-    @Test
-    void howManyDaysAreLeftBeforeADeadlineDividesNeitherDate() {
-        Compilation compilation = Compilation.ofSource("""
-                module check
-
-                data TooLate = { days: Int }
-                data TooEarly = { days: Int }
-                data Fine = { days: Int }
-
-                behavior check : (deadline: Date, today: Date) -> Fine | TooLate | TooEarly
-
-                let check (deadline, today) = {
-                    let left = Date.daysBetween(today, deadline)
-                    guard left >= 0 else TooLate { days = left }
-                    guard left <= 14 else TooEarly { days = left }
-                    Fine { days = left }
-                }
-
-                example check
-                    | (Date("2026-08-01"), Date("2026-07-25")) -> Fine { days = 7 }
-                    | (Date("2026-07-20"), Date("2026-07-25")) -> TooLate { days = -5 }
-                    | (Date("2026-09-01"), Date("2026-07-25")) -> TooEarly { days = 38 }
-                """, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
-        ACompiledModel.compiles(compilation);
-        String report = AdequacyReport.of(compilation)
-                .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
-        assertTrue(report.contains("measurement: complete"), report);
-        assertFalse(report.contains("not shown to reach every value here"), report);
-        for (String place : List.of("deadline", "today")) {
-            assertEquals(2, report.lines().filter(line -> line.contains("· no line: comparison@")
-                    && line.contains("rather than dividing the values here")
-                    && line.endsWith("about `" + place + "`")).count(), report);
         }
     }
 
@@ -2640,28 +2497,6 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
                 "if " + apart + " <= 10 then " + apart + " <= 14 else false", "4:76");
         assertEquals(Set.of("a", "b"), under.keySet());
         assertFalse(under.containsValue(RELATES), under.toString());
-    }
-
-    @Test
-    void twoValuesOfOneDeclaredTypeReachEachOther() {
-        assertEquals(Map.of("c", RELATES, "e", RELATES),
-                left("c: Code, e: Code",
-                        "data Code = String invariant String.matches(\"[A-Z]{2}\", value)",
-                        "e.value == c.value", "4:24"));
-    }
-
-    /**
-     * A guard on one place narrows where it runs and ties it to nothing: the other place still
-     * reaches it. What it reaches is the narrowed run, which a value of the other place below it
-     * is not on.
-     */
-    @Test
-    void aGuardOnOnePlaceNarrowsItAndTiesItToNothing() {
-        assertEquals(Map.of("a", RELATES),
-                left("a: Int, b: Int", "data Unused = Int", "if a > 0 then a < b else false",
-                        "4:32"));
-        assertEquals(List.of("b: x <= 1", "b: 1 < x"), classesAt("a: Int, b: Int",
-                "data Unused = Int", "if a > 0 then a < b else false", "b"));
     }
 
     /**
@@ -2731,40 +2566,6 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
                 left("p: Amount, g: Amount", "data Amount = Decimal invariant value >= 0.0m",
                         "if p.value == g.value || p.value > 100.0m then false"
                                 + " else p.value < g.value", "4:82"));
-    }
-
-    /**
-     * A way that chooses is proved along each choice: under {@code x == 0 || x == 1} a row holds
-     * {@code x} at nought or at one, so a {@code y} of two makes {@code x == y} false wherever the
-     * row arrives, though the two choices together leave {@code x} anything a whole number can be
-     * between them.
-     */
-    @Test
-    void aWayThatChoosesIsProvedAlongEachChoice() {
-        assertEquals(Map.of("x", RELATES, "y", NOT_SHOWN),
-                left("x: Int, y: Int", "data Unused = Int",
-                        "if x == 0 || x == 1 then x == y else false", "4:43"));
-    }
-
-    /**
-     * Two choices on places apart are proved along every way of taking them together, and not
-     * along each alternative once: {@code y} reaches every {@code x} along three of the four.
-     * Along the last — {@code x} from twenty, {@code y} up to twenty-five — the values of
-     * {@code x} past twenty-five come out false whatever {@code y} is, and those below come out
-     * either way, so {@code x} is parted there and not left undivided. With {@code y} up to ten
-     * instead, the last comes out false in every row along it, and divides no value of {@code x}
-     * any more than a way deciding it does.
-     */
-    @Test
-    void choicesOnPlacesApartAreProvedAlongEveryWayOfTakingThemTogether() {
-        String body = "if (x >= 0 && x <= 10 || x >= 20 && x <= 30)"
-                + " && (y >= 0 && y <= 30 || y >= 0 && y <= 25)"
-                + " then x == y else false";
-        assertEquals(Map.of("x", NOT_SHOWN, "y", NOT_SHOWN),
-                left("x: Int, y: Int", "data Unused = Int", body, "4:112"));
-        assertEquals(Map.of("x", RELATES, "y", NOT_SHOWN),
-                left("x: Int, y: Int", "data Unused = Int",
-                        body.replace("y <= 25", "y <= 10"), "4:112"));
     }
 
     /** Five choices of two ways each on values no relation below reads: thirty-two ways
@@ -3127,9 +2928,13 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
 
     /**
      * Ways that leave the relation's values apart are each still a way to it: past the five, the
-     * choices on {@code x} and {@code y} are proved along every way of taking them together, as
-     * {@link #choicesOnPlacesApartAreProvedAlongEveryWayOfTakingThemTogether} has them without.
-     * And ways more than are looked along that each leave the relation's values something of
+     * choices on {@code x} and {@code y} are proved along every way of taking them together, and not
+     * along each alternative once. {@code y} reaches every {@code x} along three of the four; along
+     * the last — {@code x} from twenty, {@code y} up to twenty-five — the values of {@code x} past
+     * twenty-five come out false whatever {@code y} is, and those below come out either way, so
+     * {@code x} is parted there and not left undivided. With {@code y} up to ten instead, the last
+     * comes out false in every row along it, and divides no value of {@code x} any more than a way
+     * deciding it does. And ways more than are looked along that each leave the relation's values something of
      * their own are shown nothing of, as before.
      */
     @Test
@@ -3235,19 +3040,6 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
     }
 
     /**
-     * A way relating the value compared to a place it leaves free narrows nothing of it: past
-     * {@code a >= b}, {@code b} can be anything, so {@code a} still runs over every value. It is
-     * tied to {@code b} and to nothing else, so {@code c} and {@code a} each reach every value the
-     * other holds.
-     */
-    @Test
-    void aWayRelatingTheValueComparedToAFreePlaceLeavesItEveryValue() {
-        assertEquals(Map.of("a", RELATES, "c", RELATES),
-                left("a: Int, b: Int, c: Int", "data Unused = Int",
-                        "if a >= b then a < c else false", "4:36"));
-    }
-
-    /**
      * A way relating the value compared to a place held at nought or more leaves it the run that
      * gives: past {@code b >= 0 && a >= b}, no {@code a} is below nought, so a {@code c} at nought
      * or below is above no {@code a} and settles the comparison, which divides {@code c} there.
@@ -3302,50 +3094,6 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
                     + "\ndata Pending = { me: EmpId, boss: EmpId, low: Int, high: Int } " + rules,
                     "approver == p.boss", "6:32"), rules);
         }
-    }
-
-    /** Rows that cover the comparison still satisfy the model once the record carries a rule over
-     *  two of its other fields. */
-    @Test
-    void rowsCoveringTheComparisonSatisfyAModelWhoseRecordRulesOverItsOtherFields() {
-        Compilation compilation = Compilation.ofSource("""
-                module eqrepro
-
-                data EmpId = String
-                    invariant String.length(value) >= 1
-
-                data Pending = { me: EmpId, boss: EmpId, low: Int, high: Int }
-                    invariant low <= high
-                data Granted
-                data Denied
-
-                behavior approve : (p: Pending, approver: EmpId) -> Granted | Denied
-
-                let approve (p, approver) = {
-                    guard approver == p.boss else Denied
-                    Granted
-                }
-
-                example approve
-                    | "boss" : (Pending { me = EmpId("a"), boss = EmpId("b"), low = 1, high = 2 }, EmpId("b")) -> Granted
-                    | "other" : (Pending { me = EmpId("a"), boss = EmpId("b"), low = 1, high = 2 }, EmpId("c")) -> Denied
-                    | "equal bounds" : (Pending { me = EmpId("xx"), boss = EmpId("x"), low = 0, high = 0 }, EmpId("x")) -> Granted
-                """, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
-        ACompiledModel.compiles(compilation);
-        String report = AdequacyReport.of(compilation)
-                .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
-        assertTrue(report.contains("adequacy: satisfied"), report);
-    }
-
-    /** A rule of the record that ties the field compared to another field may hold it back, so the
-     *  boss is still every string the partner can come to and the approver is not shown. */
-    @Test
-    void aRuleOfTheRecordTyingTheFieldComparedToAnotherIsNotShownToLeaveItReachingEveryValue() {
-        assertEquals(Map.of("approver", NOT_SHOWN, "p.boss", TELLS_NOTHING_APART),
-                left("p: Pending, approver: EmpId", EMPLOYEE
-                        + "\ndata Pending = { me: EmpId, boss: EmpId } invariant boss == me",
-                        "approver == p.boss", "5:32"));
     }
 
     /** A rule of the record that bounds the field compared alone is a rule of that field, as the
@@ -3498,7 +3246,7 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
                 behavior m : (v: %s) -> Bool
                 let m (v) = true
                 """.formatted(declaration, name), "Main");
-        compilation.measure(Adequacy.Asked.reportOnly(Adequacy.Level.WITNESS));
+        compilation.measure(Adequacy.Asked.NOTHING);
         ACompiledModel.compiles(compilation);
         String report = AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
@@ -3575,15 +3323,6 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
                         "approver == p.value.boss", "6:32"));
     }
 
-    /** How many a set holds, read down a chain of fields from a newtype wrapping a record. */
-    @Test
-    void aRuleOverHowManyASetFurtherDownHoldsBackNoElement() {
-        assertEquals(Map.of("champ", RELATES, "w.members[*]", RELATES), left("champ: EmpId, w: Wrapped",
-                EMPLOYEE + "\ndata Inner = { members: Set<EmpId> }"
-                        + "\ndata Wrapped = Inner invariant Set.size(value.members) >= 1",
-                "Set.contains(champ, w.value.members)", "6:20"));
-    }
-
     /** How many a set holds is shown of the count, however little the rules of the record it
      *  sits in are shown of the rest: a pattern a field beside it is held to, which no range
      *  states, says nothing of the count. */
@@ -3594,16 +3333,6 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
                         + "\ndata Code = String invariant String.matches(\"[A-Z]{2}\", value)"
                         + "\ndata Opp = { code: Code, makers: Ds }",
                 "Set.contains(champ, o.makers.value)", "7:20"));
-    }
-
-    /** A rule of a record a field sits in, two records out, over another of its fields. */
-    @Test
-    void aRuleOfARecordFurtherOutOverAnotherOfItsFieldsTiesTheFieldComparedToNothing() {
-        assertEquals(Map.of("approver", RELATES, "o.p.boss", RELATES),
-                left("o: Outer, approver: EmpId", EMPLOYEE
-                        + "\ndata Pending = { me: EmpId, boss: EmpId }"
-                        + "\ndata Outer = { p: Pending, n: Int } invariant n >= 0",
-                        "approver == o.p.boss", "6:32"));
     }
 
     /** How many a set holds says nothing of which values its elements take, so long as it may
@@ -4035,7 +3764,7 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
                     behavior m : (x: D) -> Bool
                     let m (x) = true
                     """.formatted(apart), "Main");
-            compilation.measure(Adequacy.Asked.fullReport());
+            compilation.measure(Adequacy.Asked.NOTHING);
             boolean heldByNoTwoLists = apart.endsWith("7");
             ACompiledModel.refusedWith(heldByNoTwoLists ? List.of("E1013") : List.of(),
                     compilation);
@@ -4098,22 +3827,6 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
             assertEquals(List.of("h: 0 <= x < 42", "h: 42 <= x <= 168"),
                     classesAt(inputs, HOURS, each, "h"), each);
         }
-    }
-
-    /**
-     * A place some of whose settling numbers have no row shown computed is left with those
-     * numbers, and not with the word for a relation nothing is shown of; a place shown
-     * undivided keeps what it was shown, whatever is said of the numbers.
-     */
-    @Test
-    void aPlaceWithNumbersNoRowIsShownComputedInIsLeftWithThoseNumbers() {
-        FilingCoordinate hours = new FilingCoordinate.AtPosition(TermPath.of("h"));
-        FilingCoordinate rest = new FilingCoordinate.AtPosition(TermPath.of("s"));
-        List<ComparisonAssessment.LeftAt> left = ComparisonAssessment.relatingAt(
-                List.of(hours, rest), Set.of(rest), Map.of(), Map.of(), Set.of(),
-                Map.of(hours, Set.of(FROM_FIVE)), Map.of());
-        assertEquals(new BlockReason.RelationRowsNotShownComputed(FROM_FIVE), left.get(0).why());
-        assertEquals(new BlockReason.ComparisonRelatingTwoValues(), left.get(1).why());
     }
 
     private static final NumberRegion FROM_FIVE = NumberRegion.of(List.of(

@@ -47,14 +47,8 @@ class WhichTypesHaveValuesThatCanBeWrittenOutTest {
                 ScopedDeclarations.kindsOf(symbols), ScopedDeclarations.sumsOf(symbols));
     }
 
-    @Test
-    void aBooleanIsTwoValues() {
-        assertEquals(List.of(Value.truth(false), Value.truth(true)),
-                ValueUniverse.of(Type.BOOL, NewtypeInners.NONE,
-                        DeclarationKinds.NONE, SumCases.NONE));
-    }
-
-    /** And a name wrapped round one is the same two: wearing a name is not being another type. */
+    /** A boolean is two values, and a name wrapped round one is the same two: wearing a name is not
+     *  being another type. */
     @Test
     void aNameWrappedRoundABooleanIsTheSameTwo() {
         assertEquals(List.of(Value.truth(false), Value.truth(true)), of("""

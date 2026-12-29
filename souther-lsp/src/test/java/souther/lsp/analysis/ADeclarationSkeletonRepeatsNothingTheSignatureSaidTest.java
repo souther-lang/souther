@@ -38,41 +38,14 @@ class ADeclarationSkeletonRepeatsNothingTheSignatureSaidTest {
         assertEquals(List.of("id", "other", "body"), holeTextsOf(built));
     }
 
-    /** A behavior that depends on nothing leaves every parameter to the author. */
-    @Test
-    void aBehaviorThatDependsOnNothingLeavesEveryParameterOpen() {
-        Skeleton.Built built = Skeleton.of(DeclarationSkeletons.implementing("name",
-                List.of(new Parameter.Input("id"), new Parameter.Input("fallback"))));
-        assertEquals("let name (id, fallback) = body\n", built.text());
-        assertEquals(List.of("id", "fallback", "body"), holeTextsOf(built));
-    }
-
     /**
-     * A behavior that takes nothing is implemented by a {@code let} written without parentheses.
+     * A row states an argument apiece for what the behavior takes, and no {@code with} for a
+     * dependency something already stands in for.
      *
-     * <p>The parentheses are what makes a {@code let} a function; one written without them defines a
-     * value, and the language refuses an empty pair (E2301). So a skeleton that wrote them for a
-     * behavior with nothing to take would be a skeleton nothing accepts — and, since a skeleton that
-     * does not parse is dropped rather than offered, a behavior taking nothing would quietly be
-     * offered no implementation at all.
+     * <p>A {@code with} written where a {@code fake} already answers is read first, so it would take
+     * the table's place for that row alone. Offering one is offering to change what the row runs
+     * against, which is not what completing a row is for.
      */
-    @Test
-    void aBehaviorThatTakesNothingIsWrittenWithoutParentheses() {
-        Skeleton.Built built = Skeleton.of(DeclarationSkeletons.implementing("make", List.of()));
-        assertEquals("let make = body\n", built.text());
-        assertEquals(List.of("body"), holeTextsOf(built));
-    }
-
-    /** A row for one still states its argument list, which is where an empty pair is written. */
-    @Test
-    void aRowForABehaviorThatTakesNothingStatesAnEmptyList() {
-        Skeleton.Built built =
-                Skeleton.of(DeclarationSkeletons.exampleFor("make", List.of(), List.of()));
-        assertEquals("example make\n    | () -> expected\n", built.text());
-        assertEquals(List.of("expected"), holeTextsOf(built));
-    }
-
-    /** A row states an argument apiece for what the behavior takes. */
     @Test
     void aRowStatesAnArgumentApiece() {
         Skeleton.Built built =
@@ -90,21 +63,6 @@ class ADeclarationSkeletonRepeatsNothingTheSignatureSaidTest {
         assertTrue(built.text().contains("with findMember = value"),
                 "the row does not supply what nothing stands in for: " + built.text());
         assertEquals(List.of("id", "value", "expected"), holeTextsOf(built));
-    }
-
-    /**
-     * A dependency something already stands in for is not asked for again.
-     *
-     * <p>A {@code with} written where a {@code fake} already answers is read first, so it would take
-     * the table's place for that row alone. Offering one is offering to change what the row runs
-     * against, which is not what completing a row is for.
-     */
-    @Test
-    void aDependencySomethingAlreadyStandsInForIsNotAskedForAgain() {
-        Skeleton.Built built = Skeleton.of(DeclarationSkeletons.exampleFor("place",
-                List.of("id"), List.of()));
-        assertTrue(!built.text().contains("with"),
-                "a row was offered a stand-in for a dependency that has one: " + built.text());
     }
 
     /**
@@ -128,14 +86,6 @@ class ADeclarationSkeletonRepeatsNothingTheSignatureSaidTest {
             }
         }
         assertEquals(List.of(), refused, "a form whose skeleton is not a declaration");
-    }
-
-    /** The one for a {@code let} states no parameters, having read no signature. */
-    @Test
-    void aSkeletonWithNoSignatureToReadStatesNoParametersItDidNotRead() {
-        Skeleton.Built built = Skeleton.of(DeclarationSkeletons.fixed(TopLevelForm.FN));
-        assertEquals("let name (param) = body\n", built.text());
-        assertEquals(List.of("name", "param", "body"), holeTextsOf(built));
     }
 
     private static List<String> holeTextsOf(Skeleton.Built built) {

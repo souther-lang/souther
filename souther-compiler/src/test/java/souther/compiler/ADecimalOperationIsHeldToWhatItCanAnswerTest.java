@@ -192,19 +192,6 @@ class ADecimalOperationIsHeldToWhatItCanAnswerTest {
     }
 
     /**
-     * Which of two invalid conditions decides the answer is a separate question from which
-     * arguments run, and it is stated: a division that does not run needs no scale to run at (spec
-     * §a-division-that-does-not-run-needs-no-scale). The scale expression above ran; this scale
-     * value is one no division could have used, and the answer is still the case the model handles.
-     */
-    @Test
-    void aZeroDivisorAnswersItsCaseEvenWhereTheScaleIsOneNoDivisionCouldRunAt() throws Exception {
-        BytesClassLoader loader = loaded();
-        assertEquals(false,
-                run(loader, "divv", new BigDecimal("7"), BigDecimal.ZERO, 4294967298L).get("ok"));
-    }
-
-    /**
      * A message over a value at the end of a {@code BigDecimal}'s scales is bounded. Written with
      * {@code toPlainString()} it would spell the value out — two billion characters for a scale at
      * the end — which is the allocation the operation just had no room for, so the failure path

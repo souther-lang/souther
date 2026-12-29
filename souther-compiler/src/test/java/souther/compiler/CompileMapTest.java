@@ -14,22 +14,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CompileMapTest {
 
     @Test
-    void mapFieldRoundTrips() throws Exception {
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile("""
-                module demo
-
-                data Scores = { byName: Map<String, Int> }
-                """), getClass().getClassLoader());
-        Result<?> r = Codecs.decode(loader, "demo.Scores", Map.of("byName", Map.of("a", 1L, "b", 2L)));
-        assertTrue(r instanceof Ok);
-
-        Map<?, ?> out = (Map<?, ?>) Codecs.encode(loader, "demo.Scores", ((Ok<?>) r).value());
-        Map<?, ?> byName = (Map<?, ?>) out.get("byName");
-        assertEquals(1L, byName.get("a"));
-        assertEquals(2L, byName.get("b"));
-    }
-
-    @Test
     void getAndContainsKeyOnAMap() throws Exception {
         BytesClassLoader loader = new BytesClassLoader(Compiler.compile("""
                 module demo

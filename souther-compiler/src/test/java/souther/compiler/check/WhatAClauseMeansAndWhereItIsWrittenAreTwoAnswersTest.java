@@ -96,13 +96,6 @@ class WhatAClauseMeansAndWhereItIsWrittenAreTwoAnswersTest {
                 "the clause states what it stated, so the judgment is the judgment it was");
     }
 
-    @Test
-    void andTheSameEditMovesWhereAReportIsSentToFindIt() {
-        assertEquals(4, clauseLine(DECLARING, 0), "the `invariant` line the declaration writes");
-        assertEquals(5, clauseLine(MOVED, 0),
-                "and the line it writes it on once a line is inserted above it");
-    }
-
     /**
      * A clause is asked about one at a time, so an edit that moves one of them leaves the others
      * where they were.

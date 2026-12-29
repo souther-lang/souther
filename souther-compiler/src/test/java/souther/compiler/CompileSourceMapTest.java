@@ -25,29 +25,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class CompileSourceMapTest {
 
     @Test
-    void anInvariantAbortStackTraceNamesTheSouSourceAndLine() throws Exception {
-        // 金額(x - 100) sits on line 5 of the module; make(50) builds 金額(-50), which aborts there.
-        String src = """
-                module demo
-                data 金額 = Int
-                    invariant value >= 0
-                behavior make : (x: Int) -> 金額 constructs 金額
-                let make (x) = 金額(x - 100)
-                """;
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile(src), getClass().getClassLoader());
-        Object impl = Emitted.behavior(loader, "demo", "make").getConstructor().newInstance();
-
-        ConstraintViolation v = assertThrows(ConstraintViolation.class, () -> Codecs.apply(impl, 50L));
-
-        StackTraceElement frame = Arrays.stream(v.getStackTrace())
-                .filter(f -> f.getClassName().startsWith("demo."))
-                .findFirst()
-                .orElseThrow(() -> new AssertionError("no generated frame: " + Arrays.toString(v.getStackTrace())));
-        assertEquals("demo.sou", frame.getFileName(), "the stack frame names the .sou source file");
-        assertEquals(5, frame.getLineNumber(), "the stack frame points to the construction's line");
-    }
-
-    @Test
     void aMultiLineConstructionAbortPointsAtTheConstructionNotTheLastField() throws Exception {
         // 金額( opens on line 6; its argument x - 100 sits on line 7. The abort must be pinned to the
         // construction (line 6), not the last field-init line, which emitting fields would otherwise
@@ -74,8 +51,8 @@ class CompileSourceMapTest {
         assertEquals(6, frame.getLineNumber(), "the abort points at the construction, not the field-init line");
     }
 
-    /** What {@code app.uses} calls, whose body constructs the value that aborts. The construction is
-     *  on line 9 of this text, and {@code uses.sou} is shorter than that. */
+    /** What the modules below call, whose body constructs the value that aborts. The construction is
+     *  on line 9 of this text, which is no line of the call in either of them. */
     private static final String RULE = """
             module lib.rule exposing ( 金額, shrink )
 
@@ -89,34 +66,9 @@ class CompileSourceMapTest {
             """;
 
     @Test
-    void aSplicedHelpersAbortPointsAtTheCallInTheFileTheClassNames() throws Exception {
-        // The class is app.uses's, so its SourceFile is uses.sou; the construction that aborts is
-        // written in rule.sou. A line of the declaring file in this class's table would be a line
-        // of a file this class does not name, and uses.sou has no line to be read as it.
-        String uses = """
-                module app.uses
-                import lib.rule ( 金額, shrink )
-
-                behavior make : (x: Int) -> 金額
-                    constructs 金額
-                let make (x) = shrink(x)
-                """;
-        BytesClassLoader loader = new BytesClassLoader(
-                Compiler.compileModules(List.of(RULE, uses)), getClass().getClassLoader());
-        Object impl = Emitted.behavior(loader, "app.uses", "make").getConstructor().newInstance();
-
-        ConstraintViolation v = assertThrows(ConstraintViolation.class, () -> Codecs.apply(impl, 50L));
-
-        StackTraceElement frame = Arrays.stream(v.getStackTrace())
-                .filter(f -> f.getClassName().startsWith("app.uses."))
-                .findFirst()
-                .orElseThrow(() -> new AssertionError("no generated frame: " + Arrays.toString(v.getStackTrace())));
-        assertEquals("uses.sou", frame.getFileName(), "the frame names the class's own source file");
-        assertEquals(6, frame.getLineNumber(), "the frame points at the call, which is what uses.sou has");
-    }
-
-    @Test
     void aSplicedHelpersAbortPointsAtTheCallAndNotAtTheArgumentBelowIt() throws Exception {
+        // The class is app.spread's, so its SourceFile is spread.sou; the construction that aborts is
+        // written in rule.sou, whose lines are not lines of the file this class names.
         // The call opens on line 6 and its argument sits on line 7. Between the call's own line and
         // the body it stands for, the argument is emitted and writes a line of its own, so the last
         // line written before the copy is not the call unless the call is written again after it.

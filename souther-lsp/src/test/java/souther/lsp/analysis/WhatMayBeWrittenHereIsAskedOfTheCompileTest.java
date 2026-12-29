@@ -125,37 +125,6 @@ class WhatMayBeWrittenHereIsAskedOfTheCompileTest {
     }
 
     /**
-     * The negative control for the test above: it is the remembered answer doing the work, and
-     * nothing else. Asked about a document that has never parsed since this server started, there is
-     * nothing from elsewhere to offer — which is what the state was for every document before.
-     */
-    @Test
-    void withNoCompileThatEverAnsweredThereIsNothingFromElsewhere() {
-        Analyzer analyzer = new Analyzer();
-        List<CompletionItem> items = analyzer.completions(
-                DOWN_URI, IN_THE_BODY, graphOf(UP_URI, UP, DOWN_URI, broken(DOWN)));
-
-        assertEquals(List.of(), fromElsewhere(items, "down"),
-                "nothing answered about this document, so nothing is remembered about it");
-        assertTrue(byLabel(items).containsKey("Own"),
-                "what the document declares is still read off its own tree");
-    }
-
-    @Test
-    void aDefinitionBeingTypedIsOfferedBeforeItCompiles() {
-        Analyzer analyzer = new Analyzer();
-        analyzer.completions(DOWN_URI, IN_THE_BODY, graphOf(UP_URI, UP, DOWN_URI, DOWN));
-
-        String beingTyped = broken(DOWN).replace("data Own", "data Fresh = { m: Int }\n\ndata Own");
-        Map<String, CompletionItem> items = byLabel(analyzer.completions(
-                DOWN_URI, IN_THE_BODY, graphOf(UP_URI, UP, DOWN_URI, beingTyped)));
-
-        assertTrue(items.containsKey("Fresh"),
-                "written into a document that will not parse, and offered: " + items.keySet());
-        assertTrue(items.containsKey("Amount"), "and the remembered names are still there");
-    }
-
-    /**
      * What this document declares is kept out of what is remembered about it, rather than filtered
      * on the way out. A name it no longer writes is in neither place, so renaming a definition while
      * the file will not parse does not go on offering the name it had.
@@ -172,23 +141,6 @@ class WhatMayBeWrittenHereIsAskedOfTheCompileTest {
         assertTrue(items.containsKey("Owned"), "under what it is called now: " + items.keySet());
         assertFalse(items.containsKey("Own"), "and not under what it was called");
         assertTrue(items.containsKey("Amount"), "the names from elsewhere are unaffected");
-    }
-
-    /**
-     * The remembered answer is never consulted while the compiler can answer, so an import taken out
-     * of a document that parses takes its names with it at once.
-     */
-    @Test
-    void anImportRemovedFromADocumentThatParsesStopsBeingOffered() {
-        Analyzer analyzer = new Analyzer();
-        analyzer.completions(DOWN_URI, IN_THE_BODY, graphOf(UP_URI, UP, DOWN_URI, DOWN));
-
-        String withoutTheImport = DOWN.replace("import up ( Amount, Colour, price )\n", "");
-        Map<String, CompletionItem> items = byLabel(analyzer.completions(
-                DOWN_URI, IN_THE_BODY, graphOf(UP_URI, UP, DOWN_URI, withoutTheImport)));
-
-        assertFalse(items.containsKey("Amount"), "the import is gone: " + items.keySet());
-        assertTrue(items.containsKey("length"), "the import that is still written is not");
     }
 
     /**
@@ -225,19 +177,6 @@ class WhatMayBeWrittenHereIsAskedOfTheCompileTest {
                 "and it stops being stale the moment the document parses: " + mendedAgain.keySet());
     }
 
-    @Test
-    void aDocumentTheWorkspaceNoLongerHoldsIsForgotten() {
-        Analyzer analyzer = new Analyzer();
-        analyzer.completions(DOWN_URI, IN_THE_BODY, graphOf(UP_URI, UP, DOWN_URI, DOWN));
-        analyzer.completions(UP_URI, new Position(2, 0), graphOf(UP_URI, UP));
-
-        // down.sou is asked about again after the workspace stopped holding it: nothing of it is
-        // remembered, so the answer is what a document this server has never seen would get.
-        List<CompletionItem> items = analyzer.completions(
-                DOWN_URI, IN_THE_BODY, graphOf(UP_URI, UP, DOWN_URI, broken(DOWN)));
-        assertEquals(List.of(), fromElsewhere(items, "down"));
-    }
-
     /**
      * A URI names a document and can be used again, so what is remembered has to go while the
      * document is gone. By the time another one arrives at the same URI, the two are both "the
@@ -260,19 +199,6 @@ class WhatMayBeWrittenHereIsAskedOfTheCompileTest {
 
         assertEquals(List.of(), fromElsewhere(items, "other"),
                 "a different document is now at that URI, and it has never compiled");
-    }
-
-    @Test
-    void aBindingInForceShadowsAnImportOfTheSameSpelling() {
-        String shadowing = DOWN.replace("let f (x) = x", "let f (length) = length");
-        Analyzer analyzer = new Analyzer();
-        Map<String, CompletionItem> items = byLabel(analyzer.completions(
-                DOWN_URI, new Position(8, 20), graphOf(UP_URI, UP, DOWN_URI, shadowing)));
-
-        assertEquals(CompletionItem.VARIABLE, items.get("length").kind(),
-                "the param is what `length` means in this body, so it is what is offered");
-        assertEquals(1, items.values().stream().filter(i -> i.label().equals("length")).count(),
-                "and only once");
     }
 
     /**

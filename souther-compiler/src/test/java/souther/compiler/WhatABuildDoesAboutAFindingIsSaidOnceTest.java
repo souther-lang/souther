@@ -257,53 +257,6 @@ class WhatABuildDoesAboutAFindingIsSaidOnceTest {
         }
     }
 
-    /**
-     * The three answers, on the two facts they come from.
-     *
-     * <p>Asked of the finding directly, because the middle answer is what a two-valued field would
-     * lose: a kind a build refuses over, from a measurement that did not come to an answer, is not a
-     * gap and is not a finding of a kind nobody gates on either. The report already says that one in
-     * words, and a document that called it `reported` would say the measure decided something it did
-     * not.
-     */
-    @Test
-    void aDispositionIsTheAccountAndTheMeasurementTogether() {
-        List<Adequacy.Finding> findings = report().findings();
-
-        // Two derivations of one distinction, and one answer: what the model owes a row at is what
-        // a build refuses over, whichever derivation states it.
-        assertEquals(Adequacy.Finding.Disposition.REFUSED,
-                of(findings, Adequacy.Kind.INPUT_CASE_UNSPECIFIED).disposition());
-        assertEquals(Adequacy.Finding.Disposition.REFUSED,
-                of(findings, Adequacy.Kind.AXIS_CLASS_UNCOVERED).disposition());
-        // The middle answer needs a measure that came to none, which this model does not have. It
-        // is held where the unfinished rows are, beside the warning that is not printed for it
-        // (`CompilePartialAdequacyTest#aGapFromAMeasureThatCameToNoAnswerIsUndecided`).
-    }
-
-    /**
-     * The one statement of what a build refuses over, with the older reading of it held to it.
-     *
-     * <p>Over findings a compile made rather than findings assembled here. A fixture would have to
-     * put something in each shape for the kind to come out, and what a measure found is not
-     * something a test about dispositions knows — the last version of this filled every subject
-     * with nothing, which the type now refuses.
-     */
-    @Test
-    void theGapAnswerIsTheDispositionAndNotASecondReading() {
-        for (Adequacy.Finding f : report().findings()) {
-            assertEquals(f.disposition() == Adequacy.Finding.Disposition.REFUSED,
-                    f.isAdequacyGap(), f.kind() + " at " + f.weakenedBy());
-        }
-    }
-
-    /** The one finding of a kind, which this model has at most one of. */
-    private static Adequacy.Finding of(List<Adequacy.Finding> findings, Adequacy.Kind kind) {
-        List<Adequacy.Finding> mine = findings.stream().filter(f -> f.kind() == kind).toList();
-        assertEquals(1, mine.size(), () -> "one " + kind + " in " + findings);
-        return mine.get(0);
-    }
-
     private static AdequacyReport report() {
         return AdequacyReport.of(ACompiledModel.measured(MODEL, Adequacy.Asked.fullReport()));
     }

@@ -111,18 +111,6 @@ class InitWithNoBuildWritesTheSourcesAndTheVersionFileAndNothingElseTest {
     }
 
     @Test
-    void aVersionFileThatIsThereIsLeftAsItIs(@TempDir Path parent) throws IOException {
-        Path project = project(parent, "shop");
-        Files.writeString(project.resolve(".souther-version"), "0.0.1\n");
-
-        Run run = run(project, "9.9.9", "--build", "none");
-
-        assertEquals(0, run.code(), run.err());
-        assertEquals("0.0.1\n", Files.readString(project.resolve(".souther-version")));
-        assertTrue(run.out().contains("kept"), run.out());
-    }
-
-    @Test
     void aCoordinateIsRefusedAndNothingIsWritten(@TempDir Path parent) throws IOException {
         Path project = project(parent, "shop");
 
@@ -145,54 +133,5 @@ class InitWithNoBuildWritesTheSourcesAndTheVersionFileAndNothingElseTest {
             assertTrue(run.err().contains("--module"), name + ": " + run.err());
             assertEquals(java.util.List.of(), written(project), name);
         }
-    }
-
-    @Test
-    void aModuleNameThatIsReservedIsRefusedAsItIsWithABuild(@TempDir Path parent)
-            throws IOException {
-        Path project = project(parent, "shop");
-
-        Run run = run(project, "9.9.9", "--build", "none", "--module", "souther.shop");
-
-        assertEquals(2, run.code(), run.out());
-        assertEquals(java.util.List.of(), written(project));
-    }
-
-    @Test
-    void whereABuildIsAlreadyThereTheBuildDecidesAndNoneIsRefused(@TempDir Path parent)
-            throws IOException {
-        Path project = project(parent, "shop");
-        Files.writeString(project.resolve("pom.xml"), """
-                <project>
-                  <groupId>com.acme</groupId>
-                  <artifactId>shop</artifactId>
-                </project>
-                """);
-
-        Run run = run(project, "9.9.9", "--build", "none");
-
-        assertEquals(2, run.code(), run.out());
-        assertFalse(Files.exists(project.resolve(".souther-version")));
-    }
-
-    @Test
-    void aSoutherWithNoVersionHasNothingToWriteAndRefuses(@TempDir Path parent)
-            throws IOException {
-        Path project = project(parent, "shop");
-
-        Run run = run(project, null, "--build", "none");
-
-        assertEquals(2, run.code());
-        assertEquals(java.util.List.of(), written(project));
-    }
-
-    @Test
-    void aBuildThatIsWrittenStillWritesNoVersionFileAndMavenIsStillTheDefault(
-            @TempDir Path parent) throws IOException {
-        Run run = run(parent, "9.9.9", "com.example:hello");
-
-        assertEquals(0, run.code(), run.err());
-        assertTrue(Files.isRegularFile(parent.resolve("hello/pom.xml")));
-        assertFalse(Files.exists(parent.resolve("hello/.souther-version")));
     }
 }

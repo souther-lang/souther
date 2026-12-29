@@ -55,12 +55,6 @@ class EveryNameTheSpecificationSendsAReaderToCanBeAskedForTest {
     }
 
     @Test
-    void aReferenceIsFoundAtAllSoTheScanIsNotLookingAtAnEmptyDocument() {
-        assertFalse(referencesIn(text()).isEmpty(),
-                "found no cross-reference at all — the scan missed the document");
-    }
-
-    @Test
     void whatAListingOrACommentWritesIsNotAReference() {
         assertEquals(Set.of("real"), referencesIn("""
                 A paragraph pointing at <<real>>.
@@ -190,26 +184,6 @@ class EveryNameTheSpecificationSendsAReaderToCanBeAskedForTest {
     @Test
     void importsIsASectionOfItsOwn() {
         assertEquals("imports", SpecDocument.bundled().section("imports").anchor());
-    }
-
-    @Test
-    void theBodyOfASectionStopsBeforeTheAttributesOfTheNextOne() {
-        SpecDocument spec = SpecDocument.of("""
-                = A specification
-
-                [#one]
-                == One
-
-                The body of one.
-
-                [#two]
-                [also-named="two-again"]
-                == Two
-
-                The body of two.
-                """);
-
-        assertEquals("The body of one.", spec.section("one").body());
     }
 
     @Test

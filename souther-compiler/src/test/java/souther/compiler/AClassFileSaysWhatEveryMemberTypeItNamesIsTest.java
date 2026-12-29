@@ -56,27 +56,6 @@ class AClassFileSaysWhatEveryMemberTypeItNamesIsTest {
             }
             """;
 
-    private static final String INVENTORY = """
-            module inv exposing ( Sku, Allocated, Shortage, allocate )
-            data Sku = String
-            data Allocated = { sku: Sku }
-            data Shortage = { sku: Sku }
-            behavior allocate : (sku: Sku) -> Allocated | Shortage
-                constructs Allocated, Shortage
-            let allocate (sku) =
-                if String.length(sku.value) > 0 then Allocated { sku = sku } else Shortage { sku = sku }
-            """;
-
-    private static final String SHIPPING = """
-            module ship exposing ( Shipped, allocateAndShip : Shipped | Shortage )
-            import inv ( Sku, Allocated, Shortage, allocate )
-            data Shipped = { sku: Sku }
-            behavior instruct : (a: Allocated) -> Shipped
-                constructs Shipped
-            let instruct (a) = Shipped { sku = a.sku }
-            behavior allocateAndShip = allocate >-> instruct
-            """;
-
     /** A behavior of two inputs that Java supplies and one Souther writes on it, each answering a
      *  union. */
     private static final String RATES = """
@@ -119,9 +98,12 @@ class AClassFileSaysWhatEveryMemberTypeItNamesIsTest {
         // The control: a class of `desk` does name member types `rates` declares, of both kinds.
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
         List<String> named = new ArrayList<>();
+        boolean namesTheRuntimes = false;
         for (Map.Entry<String, ClassFileImage> file : classes.entrySet()) {
             if (file.getKey().startsWith("desk.")) {
                 for (Class<?> each : namedBy(ClassFile.of().parse(file.getValue().bytes()), loader)) {
+                    namesTheRuntimes |= each.getDeclaringClass() != null
+                            && each.getName().startsWith("souther.runtime.");
                     if (each.getDeclaringClass() != null && each.getName().startsWith("rates.")) {
                         named.add(Modifier.toString(each.getModifiers()
                                         & (Modifier.classModifiers() | Modifier.INTERFACE))
@@ -137,34 +119,12 @@ class AClassFileSaysWhatEveryMemberTypeItNamesIsTest {
                         "public abstract static rates.$Behavior.Quoted",
                         "public abstract static interface rates.$Behavior.Settled"),
                 Set.copyOf(named));
+        assertTrue(namesTheRuntimes, "and one the runtime declares");
     }
 
     @Test
     void everyMemberTypeAModulesClassesNameIsSaidInTheFileThatNamesIt() throws Exception {
         assertEquals(List.of(), unsaid(Compiler.compile(ONE_MODULE)));
-    }
-
-    @Test
-    void andSoIsOneAnotherModuleDeclares() throws Exception {
-        assertEquals(List.of(), unsaid(Compiler.compileModules(List.of(INVENTORY, SHIPPING))));
-    }
-
-    /** The control: these models do name member types, of this compiler's and of the platform's. */
-    @Test
-    void andTheModelsNameMemberTypesOfEveryOrigin() throws Exception {
-        Map<String, Class<?>> named = new LinkedHashMap<>();
-        Map<String, ClassFileImage> classes = Compiler.compileModules(List.of(INVENTORY, SHIPPING));
-        BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        for (ClassFileImage image : classes.values()) {
-            for (Class<?> each : namedBy(ClassFile.of().parse(image.bytes()), loader)) {
-                if (each.getDeclaringClass() != null) {
-                    named.put(each.getName(), each);
-                }
-            }
-        }
-        assertTrue(named.keySet().stream().anyMatch(n -> n.startsWith("inv.")), named.keySet().toString());
-        assertTrue(named.keySet().stream().anyMatch(n -> n.startsWith("souther.runtime.")),
-                named.keySet().toString());
     }
 
     /** Each member type a class of {@code classes} names and does not say all of, as a line. */

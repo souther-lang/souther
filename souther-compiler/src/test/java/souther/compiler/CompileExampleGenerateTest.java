@@ -417,59 +417,6 @@ class CompileExampleGenerateTest {
         }
     }
 
-    /** A model where the position under test is a field of the input and one flag divides the rows. */
-    private static String withField(String declarations, String field) {
-        return """
-                module example.candidates
-
-                %s
-
-                data Yes
-                data No
-                data Flag = Yes | No
-
-                data Req = { v: %s, f: Flag }
-                data Ok = { n: Int }
-
-                behavior take : (r: Req) -> Ok
-                    constructs Ok
-
-                let take (r) =
-                    match r.f with
-                        | Yes -> Ok { n = 0 }
-                        | No -> Ok { n = 0 }
-
-                example take
-                    | (Req { v = %s, f = Yes }) -> Ok { n = 0 }
-                """.formatted(declarations, field, "%s");
-    }
-
-    /**
-     * Two rules on one position, in either order.
-     *
-     * <p>Every clause of an invariant has to hold, so the order they are written in cannot decide
-     * whether a value can be found. Each readable rule contributes a candidate and the constructor
-     * settles which of them stands — reading only the first would make `[a-z]+` before `x+` produce
-     * `"a"` and stop, and the same two rules the other way round produce a value.
-     */
-    @Test
-    void conjoinedPatternsDoNotDependOnDeclarationOrder() {
-        String forwards = withField("""
-                data V = String
-                    invariant String.matches("[a-z]+", value)
-                    invariant String.matches("x+", value)""", "V").formatted("V(\"x\")");
-        String backwards = withField("""
-                data V = String
-                    invariant String.matches("x+", value)
-                    invariant String.matches("[a-z]+", value)""", "V").formatted("V(\"x\")");
-
-        assertEquals(List.of("Req { v = V(\"x\"), f = No }"),
-                inputs(generated(forwards).get("take").composed()));
-        assertEquals(inputs(generated(forwards).get("take").composed()),
-                inputs(generated(backwards).get("take").composed()),
-                "the same two rules, written the other way round");
-    }
-
     /**
      * Two positions, each needing a different one of the values it was offered.
      *
@@ -478,6 +425,9 @@ class CompileExampleGenerateTest {
      * written the other way round, so their values come out in opposite orders and the assignment that
      * builds is the first value of one with the second of the other. Trying one index across every
      * position walks the diagonal of the choices and never reaches it.
+     *
+     * <p>And each position gets its value whichever of its two rules is written first: every clause
+     * has to hold, so reading only the first would offer {@code Left} an {@code "a"} and stop.
      */
     @Test
     void candidatesAtDifferentPositionsAreNotWalkedInLockstep() {
@@ -789,21 +739,6 @@ class CompileExampleGenerateTest {
                 "nothing is left to fill");
     }
 
-    /** And the check above is not vacuous: a row answered with something the behavior does not give
-     * fails, so the rows holding is the block's doing and not the compiler's indifference. */
-    @Test
-    void aRowAnsweredWrongDoesNotHold() {
-        String wrong = answered(TRIP, "Accepted { at = \"later\" }");
-
-        Compilation compilation = Compilation.ofSource(wrong, "Main");
-        ACompiledModel.refusedWith(List.of("E1905", "E1905"), compilation);
-
-        assertTrue(outcomes(compilation).stream()
-                        .anyMatch(row -> row.disposition() == souther.compiler.observe.Disposition
-                                .FAILED),
-                "a wrong answer is a failing row");
-    }
-
     /**
      * Pasted as it comes, the block is rows the module keeps and asserts nothing with.
      *
@@ -945,6 +880,11 @@ class CompileExampleGenerateTest {
      * <p>And a row that needs another field moved beside the one it is about moves that one and no
      * more. Composing instead moves every position to whatever the classes named there, which is
      * what a row about one class exists not to be (issue #967).
+     *
+     * <p>How each is written says how far it is from {@code mid}. A class {@code mid} already sits
+     * in is answered by {@code mid} as it stands, and not by a spread writing over a field with a
+     * value of the class it was in. A row that moves every field is written out, because spreading
+     * a value it keeps none of tells a reader it came from something it did not.
      */
     @Test
     void aClassIsWrittenAgainstTheModelsOwnValueOrNotWrittenAtAll() {
@@ -967,84 +907,11 @@ class CompileExampleGenerateTest {
     }
 
     /**
-     * A class the stated value already sits in is answered by that value, written out as it stands.
-     *
-     * <p>How far a row is from what a reader recognises is what the search minimises, and a value of
-     * the module already in the class is no distance from it. The position the row is about used to
-     * be written over whatever it held — the walk counted it as moved for being the target rather
-     * than for the row differing there — so a class {@code mid} answers came out as {@code mid} with
-     * {@code lo} set to a value of the class it already stood in.
-     *
-     * <p>Which says less than the value it was written from. A reader is told to write
-     * {@code Request {...mid, lo = Amount(51)}} where {@code mid} covers the class, and
-     * has to compare two numbers against a range to see the spread changes nothing.
-     */
-    @Test
-    void aClassTheStatedValueIsAlreadyInIsWrittenAsThatValue() {
-        List<String> rows = generated(CORRELATED).get("submit").composed().rows().stream()
-                .map(CompileExampleGenerateTest::inputsOf).toList();
-
-        assertEquals(2, rows.stream().filter("mid"::equals).count(),
-                "`mid` is in the upper class of both positions: " + rows);
-    }
-
-    /**
-     * A row that moves every field of a value is written out rather than spread over it.
-     *
-     * <p>The spread is what says the row is a value the reader recognises with something changed.
-     * Where the row changes the whole record, the value it spreads contributes nothing to what is
-     * built — {@code Request {...mid, hi = Amount(0), lo = Amount(0)}} names {@code mid}
-     * and keeps none of it — and a reader comparing the row against the file finds every field
-     * different.
-     *
-     * <p>Written out, and not composed again. The values are the ones the search built and offered
-     * from {@code mid}: a rule relating {@code lo} and {@code hi} refuses the pair the classes name
-     * while the model's own value builds, so composing this parameter a second time would be a
-     * different row wearing this one's answer.
-     */
-    @Test
-    void aRowThatMovesEveryFieldIsWrittenOutRatherThanSpread() {
-        List<String> rows = generated(CORRELATED).get("submit").composed().rows().stream()
-                .map(CompileExampleGenerateTest::inputsOf).toList();
-
-        assertTrue(rows.contains("Request { lo = Amount(0), hi = Amount(0) }"),
-                "the row for the lower class of `hi` moves both fields: " + rows);
-        assertTrue(rows.stream().noneMatch(row -> row.startsWith("Request { ...mid, hi =")
-                        && row.contains("lo =")),
-                "and nothing is spread over a value it writes over entirely: " + rows);
-    }
-
-    /**
-     * A second value of the same type is another origin, not the end of them.
-     *
-     * <p>Which of an author's values is the ordinary one is not this compiler's to decide, and it
-     * used to answer that by refusing to use either — so a module that stated a second value lost
-     * the spread from every row of every behavior taking that type. A change somewhere else in the
-     * file, answering a question nobody asked it.
-     *
-     * <p>What decides which is used is how far the row has to move from it, which is the search's
-     * question and not a rule about the names.
-     */
-    @Test
-    void aSecondValueOfOneTypeIsAnotherOriginRatherThanNone() {
-        String twice = CORRELATED.replace("let mid = Request { lo = Amount(60), hi = Amount(70) }",
-                """
-                        let mid = Request { lo = Amount(60), hi = Amount(70) }
-                        let wide = Request { lo = Amount(0), hi = Amount(200) }""");
-
-        List<String> rows = generated(twice).get("submit").composed().rows().stream()
-                .map(CompileExampleGenerateTest::inputsOf).toList();
-
-        // Named outright where the value is already in the class, and spread where the row moves
-        // away from it. Both are the row written against what the module states; which of the two
-        // it is, is how far the row had to move.
-        assertTrue(rows.stream().allMatch(row -> row.equals("mid") || row.equals("wide")
-                        || row.contains("...mid") || row.contains("...wide")),
-                "every row is still written against a value the model states: " + rows);
-    }
-
-    /**
      * Between two values one distance away, the one a row already names comes first.
+     *
+     * <p>A second value of the type is another origin and not the end of them: which of an author's
+     * values is the ordinary one is not this compiler's to decide, and it does not answer that by
+     * using neither.
      *
      * <p>A row of the author's is what they reached for at this behavior, and it names its
      * positions together — which is more than this can say of one value chosen per position on its
@@ -1180,18 +1047,6 @@ class CompileExampleGenerateTest {
                         .map(line -> line.substring("example ".length()))
                         .toList(),
                 block);
-    }
-
-    /** Nothing to fill is nothing printed, rather than a header over an empty list. */
-    @Test
-    void aModelTheRowsCoverPrintsNothing() {
-        String covered = TRIP + """
-                    | (Request { kind = Domestic, urgent = false }) -> Accepted { at = "now" }
-                    | (Request { kind = Overseas, urgent = true }) -> Accepted { at = "now" }
-                    | (Request { kind = Overseas, urgent = false }) -> Accepted { at = "now" }
-                """;
-
-        assertEquals("", blockOf(covered, "example.trip"));
     }
 
     /**

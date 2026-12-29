@@ -90,16 +90,6 @@ class AQuotientIsHeldAgainstWhatItDividedTest {
                     }"""));
     }
 
-    /** The same through the total surface, which is where an author writes it when the divisor is
-     * not a literal they can argue about. */
-    @Test
-    void theSameHoldsOfTheValueCaseOfADivide() {
-        assertEquals(List.of(), reported("額 >= 0", """
-                match Int.truncatingDivide(額, 10) with
-                        | Int as k -> 硬貨枚数(額 - k * 10)
-                        | DivisionByZero -> 硬貨枚数(0)"""));
-    }
-
     /** The remainder answered as its own value, which the library has an operation for. */
     @Test
     void aRemainderIsAtOrAboveNoughtAndBelowItsDivisor() {

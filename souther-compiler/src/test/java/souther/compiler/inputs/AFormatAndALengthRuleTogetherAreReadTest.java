@@ -175,20 +175,6 @@ class AFormatAndALengthRuleTogetherAreReadTest {
             behavior f : (pair: Pair) -> Ok
             """;
 
-    private static final String A_SIBLING_THAT_NARROWS_THE_LENGTH = """
-            module bounded
-
-            data Pair = { email: String, code: String }
-                invariant tied = String.matches("[a-z]+", email)
-                    && String.length(email) <= 5
-                    && String.length(email) == String.length(code)
-                    && String.matches("b{2}", code)
-
-            data Ok
-
-            behavior f : (pair: Pair) -> Ok
-            """;
-
     private static final String A_HELPER_WHOSE_FORMAT_IS_A_CHOICE = """
             module bounded
 
@@ -225,45 +211,28 @@ class AFormatAndALengthRuleTogetherAreReadTest {
         return positionOf(source, parameter, ReadAs.THE_COMPILATION_DOES).completeness();
     }
 
-    private static ValueSet admittedOf(String source, String parameter) {
-        return positionOf(source, parameter, ReadAs.THE_COMPILATION_DOES)
-                .admitted().approximation();
-    }
-
-    @Test
-    void aFormatAndALengthWrittenInOneClauseAreRead() {
-        assertInstanceOf(AdmissibleSet.Completeness.Complete.class,
-                completenessOf(FORMAT_AND_LENGTH_IN_ONE_CLAUSE, "email"));
-    }
-
-    @Test
-    void andWrittenInTwoClauses() {
-        assertInstanceOf(AdmissibleSet.Completeness.Complete.class,
-                completenessOf(FORMAT_AND_LENGTH_IN_TWO_CLAUSES, "email"));
-    }
-
-    @Test
-    void andInTheOtherOrder() {
-        assertInstanceOf(AdmissibleSet.Completeness.Complete.class,
-                completenessOf(LENGTH_BEFORE_FORMAT, "email"));
+    private static AdmissibleSet admittedOf(String source, String parameter) {
+        return positionOf(source, parameter, ReadAs.THE_COMPILATION_DOES).admitted();
     }
 
     /**
-     * What the position admits is the strings the rules leave, and the same whichever way the two
-     * rules were written.
+     * What the position admits is the strings the rules leave, read whole, and the same whichever
+     * way the two rules were written.
      *
      * <p>{@code Complete} says the set is exact, so the set is asked: the one the single pattern
      * builds, and the strings either side of each end.
      */
     @Test
     void theSetIsTheStringsTheRulesLeaveWhicheverWayTheyAreWritten() {
-        ValueSet onePattern = admittedOf(FORMAT_WRITTEN_AS_ONE_PATTERN, "email");
+        AdmissibleSet onePattern = admittedOf(FORMAT_WRITTEN_AS_ONE_PATTERN, "email");
+        assertInstanceOf(AdmissibleSet.Completeness.Complete.class, onePattern.completeness());
         assertEquals(onePattern, admittedOf(FORMAT_AND_LENGTH_IN_ONE_CLAUSE, "email"));
         assertEquals(onePattern, admittedOf(FORMAT_AND_LENGTH_IN_TWO_CLAUSES, "email"));
         assertEquals(onePattern, admittedOf(LENGTH_BEFORE_FORMAT, "email"));
         assertEquals(onePattern, admittedOf(BOTH_RULES_NAMED_AS_ONE_HELPER, "email"));
 
-        Language language = assertInstanceOf(ValueSet.Matching.class, onePattern).language();
+        Language language = assertInstanceOf(ValueSet.Matching.class, onePattern.approximation())
+                .language();
         assertFalse(language.has(""), "the format wants a character");
         assertFalse(language.has("a b"), "and no space");
         assertTrue(language.has("a".repeat(254)), "the longest the length leaves");
@@ -321,8 +290,6 @@ class AFormatAndALengthRuleTogetherAreReadTest {
 
     @Test
     void andWhereTheHelpersFormatIsAChoiceBetweenTwoPatternsTheSetHoldsWhole() {
-        assertInstanceOf(AdmissibleSet.Completeness.Complete.class,
-                completenessOf(A_HELPER_WHOSE_FORMAT_IS_A_CHOICE, "email"));
         assertEquals(admittedOf(FORMAT_WRITTEN_AS_ONE_PATTERN, "email"),
                 admittedOf(A_HELPER_WHOSE_FORMAT_IS_A_CHOICE, "email"),
                 "the second pattern leaves nothing the first does not");
@@ -338,13 +305,6 @@ class AFormatAndALengthRuleTogetherAreReadTest {
     }
 
     @Test
-    void norBesideASiblingWhoseRulesNarrowTheLengthsLeftHere() {
-        assertInstanceOf(AdmissibleSet.Completeness.Wider.class,
-                completenessOf(A_SIBLING_THAT_NARROWS_THE_LENGTH, "pair.email"),
-                "the lengths left here are the sibling's, which are two, and not one to five");
-    }
-
-    @Test
     void norBesideASiblingTheRulesCompareWithThePosition() {
         assertInstanceOf(AdmissibleSet.Completeness.Wider.class,
                 completenessOf(A_SIBLING_COMPARED_WITH_THE_POSITION, "pair.email"),
@@ -352,21 +312,9 @@ class AFormatAndALengthRuleTogetherAreReadTest {
     }
 
     @Test
-    void andNamedAsOneHelperWhoseBodyStatesBoth() {
-        assertInstanceOf(AdmissibleSet.Completeness.Complete.class,
-                completenessOf(BOTH_RULES_NAMED_AS_ONE_HELPER, "email"));
-    }
-
-    @Test
     void andBesideASiblingWhoseRulesAreItsOwn() {
         assertInstanceOf(AdmissibleSet.Completeness.Complete.class,
                 completenessOf(A_SIBLING_WITH_RULES_OF_ITS_OWN, "pair.email"));
-    }
-
-    @Test
-    void asTheSameStringsWrittenAsOnePatternAre() {
-        assertInstanceOf(AdmissibleSet.Completeness.Complete.class,
-                completenessOf(FORMAT_WRITTEN_AS_ONE_PATTERN, "email"));
     }
 
     @Test

@@ -7,12 +7,10 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import souther.compiler.check.BehaviorContract;
 import souther.compiler.check.Carrier;
 import souther.compiler.numeric.Count;
 import souther.compiler.numeric.Endpoint;
 import souther.compiler.numeric.NumericDomain;
-import souther.compiler.numeric.Towards;
 import souther.compiler.check.Clause;
 import souther.compiler.check.DeclaredLine;
 import souther.compiler.check.AStatementOfAConjunct;
@@ -78,62 +76,25 @@ class ABorderSaysWhichOfItsTwoPointsALineIsTest {
     }
 
     /**
-     * The two points of a closed border, named for what they are.
+     * The two points of an open border as the page writes them, each beside its value.
      *
-     * <p>100 satisfies {@code n <= 100} and so lies inside the partition the border bounds; 101 is
-     * the first value outside it.
-     */
-    @Test
-    void aClosedBorderIsAtItsOwnOnPoint() {
-        String report = report(CLOSED);
-
-        // The role is the point's and the value is the reading's, so the two are two lines and
-        // the pairing is what this test is about: read apart, `= 100` would answer for whichever
-        // role the report happened to print it under.
-        assertTrue(report.contains("""
-                the ON point (comparison@10:10)
-                          · read as sized/n: = 100"""), report);
-        assertTrue(report.contains("""
-                the OFF point (comparison@10:10)
-                          · read as sized/n: = 101"""), report);
-    }
-
-    /**
-     * The same border written {@code <}, where both answers move.
-     *
-     * <p>Not merely a different pair of numbers. 100 is still the value the rule names and is now the
-     * point outside, and the point inside is 99 — so a reader told only that a row is missing at 100
-     * is told the same thing about two rules that ask for opposite things.
+     * <p>100 is the value the rule names and is the point outside, and the point inside is 99 — so a
+     * reader told only that a row is missing at 100 is told the same thing about two rules that ask
+     * for opposite things.
      */
     @Test
     void anOpenBorderIsAtItsOwnOffPoint() {
         String report = report(OPENED);
 
+        // The role is the point's and the value is the reading's, so the two are two lines and
+        // the pairing is what this test is about: read apart, `= 100` would answer for whichever
+        // role the report happened to print it under.
         assertTrue(report.contains("""
                 the OFF point (comparison@10:10)
                           · read as sized/n: = 100"""), report);
         assertTrue(report.contains("""
                 the ON point (comparison@10:10)
                           · read as sized/n: = 99"""), report);
-    }
-
-    /**
-     * The value alone does not say it, which is what the pair is here to show.
-     *
-     * <p>Both models name 100. The role differs, so a report that printed the value and not the role
-     * would answer these two rules identically — and an assertion written against one of them alone
-     * would hold against a report that never derived the role at all.
-     */
-    @Test
-    void theSameValueIsTheOtherPointUnderTheOtherOperator() {
-        String closed = report(CLOSED);
-        assertTrue(closed.contains("""
-                the ON point (comparison@10:10)
-                          · read as sized/n: = 100"""), closed);
-        String opened = report(OPENED);
-        assertTrue(opened.contains("""
-                the OFF point (comparison@10:10)
-                          · read as sized/n: = 100"""), opened);
     }
 
     /**
@@ -151,23 +112,6 @@ class ABorderSaysWhichOfItsTwoPointsALineIsTest {
                 pointsAsked(CLOSED));
         assertEquals(List.of("on:= 99", "off:= 100", "in:in n < 99", "out:in 100 < n"),
                 pointsAsked(OPENED));
-    }
-
-    /**
-     * A bound's point comes from the end it was placed at.
-     *
-     * <p>A discrete carrier steps a strict bound onto the value it leaves, so {@code value > 5}
-     * bounds an {@code Int} at 6 — a value the type admits, and the {@code ON} point. The rule is
-     * written {@code >} and the answer is {@code ON}, which is the operator and the answer
-     * disagreeing: what settles it is where the end came to rest, and a bound read off its operator
-     * would call this the {@code OFF} point and send an author after a 5 the type refuses.
-     */
-    @Test
-    void aBoundsPointComesFromItsEndAndNotFromItsOperator() {
-        String report = report(bounded("Int", "> 5"));
-
-        assertTrue(report.contains("the ON point value = 6"), report);
-        assertFalse(report.contains("value = 5"), report);
     }
 
     /**
@@ -234,6 +178,8 @@ class ABorderSaysWhichOfItsTwoPointsALineIsTest {
                         souther.compiler.numeric.EndSide.LOWER, true));
         assertEquals("= 5", kept.demand(PointRole.ON).criterion().asked(kept.cut().of()),
                 "a bound that admits its own end is at that end's ON point");
+        assertEquals("in 5 < h.a", kept.demand(PointRole.IN).criterion().asked(kept.cut().of()),
+                "and the run the bound bounds, without the edge itself, is inside it");
 
         IllegalStateException refused = assertThrows(IllegalStateException.class,
                 () -> borderOf(new LineOrigin.InvariantOrigin(
@@ -252,52 +198,6 @@ class ABorderSaysWhichOfItsTwoPointsALineIsTest {
         boolean admits = origin instanceof LineOrigin.InvariantOrigin bound && bound.holdsAtTheValue();
         return Border.at(lineAt(new AxisId("take", "h.a"), carrier, Count.of(5)), origin,
                 new NumericDomain.Bounds(new Endpoint(Count.of(5), admits), null));
-    }
-
-    /**
-     * The two roles are defined at the cut and at the value beside it, and refused anywhere else.
-     *
-     * <p>Under {@code <= 100} the value below the cut is 99, which is inside the partition and not
-     * against its border — an {@code IN} point, and neither of the two words here. Answered by the
-     * arithmetic alone it comes back {@code OFF}, which would say a value well inside the range is
-     * outside it. What keeps the derivation honest is the domain rather than the formula, so a side
-     * no rule places a row on is refused.
-     *
-     * <p>An invariant places a row on no side at all, so every side but the cut is refused there.
-     */
-    @Test
-    void aSideNoRowIsOwedOnIsNamedRatherThanGivenTheNearerWord() {
-        // `<= 100`: the cut belongs to the passing side, so the row beside it is the one above, and
-        // the value below the cut is 99 — inside the partition and away from its border, which is
-        // the IN point and neither of the two words against the line.
-        Carrier carrier = new Carrier.Whole();
-        LineOrigin closed = new LineOrigin.EnsuresOrigin(
-                new WhichLine.OfAComparisonOfAPart(new ClauseStatementId(
-                        new souther.compiler.check.PartId<>(new RuleRef.Ensures(
-                                new BehaviorContract.RuleId(null, 0, 0, null), "cap"),
-                                THE_ONLY_CONJUNCT), 0)),
-                new LineFacts(new souther.compiler.check.ComparisonClaim.Cut(Towards.BELOW, true)));
-        Border border = Border.at(lineAt(new AxisId("cap", "n"), carrier, Count.of(100)), closed,
-                new NumericDomain.Bounds(null, null));
-
-        assertEquals("= 100", border.demand(PointRole.ON).criterion().asked(border.cut().of()));
-        assertEquals("= 101", border.demand(PointRole.OFF).criterion().asked(border.cut().of()));
-        assertEquals("in n < 100",
-                border.demand(PointRole.IN).criterion().asked(border.cut().of()),
-                "99 is inside the partition and away from the border, which is the IN point");
-        assertEquals("in 101 < n",
-                border.demand(PointRole.OUT).criterion().asked(border.cut().of()));
-
-        // A bound owes nothing outside itself, and says which of the three answers settled it.
-        Border bound = borderOf(new LineOrigin.InvariantOrigin(
-                        theOnlyStatement(),
-                        souther.compiler.numeric.EndSide.LOWER, true));
-        assertEquals(new Demand.NotOwed(NotOwedReason.NO_VALUE_CAN_STAND_THERE),
-                bound.demand(PointRole.OFF));
-        assertEquals(new Demand.NotOwed(NotOwedReason.NO_VALUE_CAN_STAND_THERE),
-                bound.demand(PointRole.OUT));
-        assertEquals("in 5 < h.a", bound.demand(PointRole.IN).criterion().asked(bound.cut().of()),
-                "and the run the bound bounds, without the edge itself, is inside it");
     }
 
     /** A line on one position's own values, at a place of its carrier. */
@@ -343,35 +243,6 @@ class ABorderSaysWhichOfItsTwoPointsALineIsTest {
                 example take
                     | "away from the bound" : (Holder { a = Above(%s) }) -> Ok
                 """.formatted(carrier, rule, "Int".equals(carrier) ? "30" : "30.0m");
-    }
-
-    /**
-     * The combination counts are not on the border's line, nor on the partition's.
-     *
-     * <p>Counting combinations across two positions is the neighbouring technique. Printed at the end
-     * of the partition line it sat beside the border counts, where the two read as parts of one
-     * total.
-     */
-    @Test
-    void combinationsAreCountedOnALineOfTheirOwn() {
-        String report = report(CLOSED);
-
-        for (String line : report.lines().toList()) {
-            if (line.contains("pairs ")) {
-                assertTrue(line.trim().startsWith("combination "), report);
-            }
-            assertFalse(line.contains("partition ") && line.contains("pairs "), report);
-        }
-    }
-
-    /** Held so a rename of the report's own words does not turn the assertions above into ones that
-     *  pass on a report saying nothing. */
-    @Test
-    void theReportStillNamesTheMeasuresTheseAssertionsRead() {
-        String report = report(CLOSED);
-
-        assertEquals(1, report.split("    border ", -1).length - 1, report);
-        assertEquals(1, report.split("    partition ", -1).length - 1, report);
     }
 
     /** Each item of the model's borders as {@code point:relation against}, in document order. */

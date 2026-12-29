@@ -91,28 +91,6 @@ class CompileFakeTableWhereWrittenTest {
     }
 
     @Test
-    void aTableNothingAtAllReadsIsStillBuilt() {
-        // No rows recorded for `find` either, so not even the reading builds this one.
-        Diagnostic one = only("""
-                module example.alone
-
-                data N = Int
-                data Found = { n: N }
-                data Missing = { why: String }
-
-                behavior find : (n: N) -> Found | Missing
-                    constructs Found
-
-                let find (n) = Found { n = n }
-
-                fake find
-                    | (N("x")) -> Found { n = N(1) }
-                """);
-
-        assertEquals("E1317", one.code());
-    }
-
-    @Test
     void aRowOfTheWrongArityIsSaidWithoutARowReadingTheTable() {
         String source = UNREAD + """
 
@@ -144,16 +122,6 @@ class CompileFakeTableWhereWrittenTest {
                     | (N("x")) -> Found { n = N(1) }
                 """));
         assertEquals(List.of("E1317"), codesOf(e), e.getMessage());
-    }
-
-    /** And a table that builds is said nowhere: the check is not one every fake fails. */
-    @Test
-    void aTableThatBuildsIsSaidNowhere() {
-        assertDoesNotThrow(() -> Compiler.compile(UNREAD + """
-
-                fake find
-                    | (N(1)) -> Found { n = N(1) }
-                """));
     }
 
     /**

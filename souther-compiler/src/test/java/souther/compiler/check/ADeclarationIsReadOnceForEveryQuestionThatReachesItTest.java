@@ -125,30 +125,6 @@ class ADeclarationIsReadOnceForEveryQuestionThatReachesItTest {
     }
 
     /**
-     * Two askers, one reading, and it is the same one. The count is what the claim rests on; that
-     * the second is handed the first is what the count means, and is worth saying once here because
-     * a count could be held down by reading less rather than by sharing.
-     */
-    @Test
-    void asecondAskerIsLentTheFirstsReading() {
-        Compilation compilation = compiled();
-        DeclarationReadings readings = compilation.db().readings();
-        RuleReadingSource source = RuleReadings.of(compilation, "demo");
-        ReadingPolicy policy = AS_THE_COMPILE_READS;
-        TypeSymbol.AtModule code = TypeSymbols.declared(new TypeKey("demo", "Code"));
-
-        InvariantChecker.Seeded first = InvariantChecker.seedFields(code,
-                RuleReadingContext.of(source, policy, readings, TestDay.TODAY));
-        long afterTheFirst = InvariantChecker.readingsMade();
-        InvariantChecker.Seeded second = InvariantChecker.seedFields(code,
-                RuleReadingContext.of(source, policy, readings, TestDay.TODAY));
-
-        assertSame(first, second, "the second asker is handed the reading the first was");
-        assertEquals(afterTheFirst, InvariantChecker.readingsMade(),
-                "and the declaration was not read for the second of them");
-    }
-
-    /**
      * The reading the store's answer for a declaration was made by is the one the next reader is
      * given, though that reader asks the compilation where to read for itself.
      *
@@ -247,7 +223,8 @@ class ADeclarationIsReadOnceForEveryQuestionThatReachesItTest {
         long afterTheFirst = InvariantChecker.readingsMade();
         InvariantChecker.seedFields(code,
                 RuleReadingContext.of(source, AS_THE_COMPILE_READS, readings, TestDay.TODAY));
-        assertEquals(afterTheFirst, InvariantChecker.readingsMade(), "lent, as above");
+        assertEquals(afterTheFirst, InvariantChecker.readingsMade(),
+                "a second asker under the same terms is lent the first's reading");
 
         InvariantChecker.seedFields(code, RuleReadingContext.of(source, OTHER_TERMS, readings,
                 TestDay.TODAY));

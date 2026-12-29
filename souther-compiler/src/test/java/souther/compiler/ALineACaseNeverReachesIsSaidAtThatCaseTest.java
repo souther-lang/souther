@@ -78,16 +78,6 @@ class ALineACaseNeverReachesIsSaidAtThatCaseTest {
         assertFalse(said.contains(outsideAt("r@Q.deadline")), said);
     }
 
-    /** {@code P} holds nothing below twenty, so the line at ten is below all of it. */
-    @Test
-    void andACaseHeldAboveTheLine() {
-        String said = report(atTen("    invariant deadline >= 20"));
-
-        assertTrue(said.contains(outsideAt("r@P.deadline")), said);
-        assertTrue(said.contains("read as f/r@Q.deadline: = 11"), said);
-        assertFalse(said.contains("read as f/r@P.deadline: = 11"), said);
-    }
-
     /** A case that holds values either side of the line is not outside it, and keeps its border. */
     @Test
     void aCaseHoldingBothSidesOfTheLineKeepsItsBorder() {

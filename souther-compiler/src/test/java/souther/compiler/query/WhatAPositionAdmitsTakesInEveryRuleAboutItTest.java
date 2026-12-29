@@ -24,12 +24,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class WhatAPositionAdmitsTakesInEveryRuleAboutItTest {
 
-    /** A rule on the length, and nothing on the strings. */
-    private static final String A_LENGTH = """
+    /** A rule on both ends of the length, and nothing on the strings. */
+    private static final String A_BAND = """
             module example.admits
 
             data Ticket = String
-                invariant String.length(value) >= 1
+                invariant String.length(value) >= 2 && String.length(value) <= 3
             data Seated = { ticket: Ticket }
 
             behavior seat : (t: Ticket) -> Seated
@@ -37,11 +37,6 @@ class WhatAPositionAdmitsTakesInEveryRuleAboutItTest {
 
             let seat (t) = Seated { ticket = t }
             """;
-
-    /** A rule on the length with both ends. */
-    private static final String A_BAND = A_LENGTH.replace(
-            "invariant String.length(value) >= 1",
-            "invariant String.length(value) >= 2 && String.length(value) <= 3");
 
     private static Position positionOf(String source) {
         Compilation compilation = Compilation.ofSource(source, "Main");
@@ -53,18 +48,8 @@ class WhatAPositionAdmitsTakesInEveryRuleAboutItTest {
                 .findFirst().orElseThrow();
     }
 
-    /** The strings a rule about the length refuses are not among what the position admits. */
-    @Test
-    void aRuleOnTheLengthNarrowsTheValues() {
-        Position at = positionOf(A_LENGTH);
-
-        assertFalse(at.admitted().approximation().has(new Value.Text("")),
-                "nothing of no length is a ticket, and what the position admits says so");
-        assertTrue(at.admitted().approximation().has(new Value.Text("x")));
-        assertTrue(at.admitted().approximation().has(new Value.Text("xyz")));
-    }
-
-    /** And both ends of such a rule, so it is the run and not the one end that is taken in. */
+    /** The strings a rule about the length refuses at either end are not among what the position
+     *  admits, and the ones between are. */
     @Test
     void aBandOnTheLengthLeavesTheStringsInsideIt() {
         Position at = positionOf(A_BAND);

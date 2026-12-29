@@ -102,9 +102,6 @@ public final class Placement {
      */
     sealed interface Text permits ASourceOfThisCompile, AnUnnamedText, WhatAModulePublished {
 
-        /** What this compilation files the text under, or none where it names none. */
-        SourceId sourceId();
-
         /** Where the code of this text is written, for a text that is not one a reader holds — or
          *  null where being in this text says nothing about where code came from. */
         SourceProvenance ofItsOwn();
@@ -115,11 +112,6 @@ public final class Placement {
 
         ASourceOfThisCompile {
             Objects.requireNonNull(source, "a file of this compile is named");
-        }
-
-        @Override
-        public SourceId sourceId() {
-            return source;
         }
 
         @Override
@@ -149,11 +141,6 @@ public final class Placement {
     record AnUnnamedText() implements Text {
 
         static final AnUnnamedText IT = new AnUnnamedText();
-
-        @Override
-        public SourceId sourceId() {
-            return null;
-        }
 
         @Override
         public SourceProvenance ofItsOwn() {
@@ -186,11 +173,6 @@ public final class Placement {
             // text carrying it would be two texts, and the same published module would stop being
             // the same text depending on which import found it.
             module = module.asDeclared();
-        }
-
-        @Override
-        public SourceId sourceId() {
-            return null;
         }
 
         @Override

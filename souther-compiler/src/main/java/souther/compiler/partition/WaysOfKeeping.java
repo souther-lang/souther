@@ -65,11 +65,6 @@ final class WaysOfKeeping {
         return kept;
     }
 
-    /** The occurrences and the truths that keep them, as they are told apart by. */
-    String spelled() {
-        return kept.spelled();
-    }
-
     int truthCount() {
         return truths.size();
     }

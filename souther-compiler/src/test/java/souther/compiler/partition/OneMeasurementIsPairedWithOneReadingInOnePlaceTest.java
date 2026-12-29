@@ -47,8 +47,10 @@ class OneMeasurementIsPairedWithOneReadingInOnePlaceTest {
 
         List<String> makes = new ArrayList<>();
         for (Path source : sources) {
-            String text = code(RepositoryJavaSources.forThisFork().mainText(source));
-            if (text.contains(MINTED)) {
+            String text = RepositoryJavaSources.forThisFork().mainText(source);
+            // Taking a comment out leaves a space, which the call has none of, so a source that does
+            // not hold the call with its comments does not hold it without them.
+            if (text.contains(MINTED) && code(text).contains(MINTED)) {
                 makes.add(TheCompilersSources.nameOf(source));
             }
         }

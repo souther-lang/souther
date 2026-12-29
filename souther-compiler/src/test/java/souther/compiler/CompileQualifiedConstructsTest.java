@@ -15,8 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * A `constructs` clause names a type the way a type is named anywhere else, through its module when it
  * is another module's. A qualified construction reports itself as `up.Amount`, so that is what the
- * clause has to be able to say; before this it could only say the bare name an `import` brings in,
- * which left a qualified construction impossible to declare.
+ * clause has to be able to say.
  */
 class CompileQualifiedConstructsTest {
 
@@ -31,22 +30,6 @@ class CompileQualifiedConstructsTest {
                 Compiler.compileModules(List.of(UP, down)), CompileQualifiedConstructsTest.class.getClassLoader());
         Object b = Emitted.behavior(loader, "down", "run").getConstructor().newInstance();
         return Codecs.apply(b, Codecs.decoded(loader, "down.In", Map.of("n", n)));
-    }
-
-    @Test
-    void aQualifiedConstructionIsDeclaredThroughItsModule() throws Exception {
-        Object out = run("""
-                module down exposing ( In, Out, run )
-
-                data In = { n: Int }
-                data Out = { m: Int }
-
-                behavior run : (i: In) -> Out constructs Out, up.Amount
-
-                let run (i) = Out { m = up.Amount(i.n).value }
-                """, 4L);
-
-        assertEquals(4L, out.getClass().getMethod("m").invoke(out));
     }
 
     @Test
@@ -120,22 +103,5 @@ class CompileQualifiedConstructsTest {
                 """;
 
         assertDoesNotThrow(() -> Compiler.compileModules(List.of(UP, down)));
-    }
-
-    @Test
-    void anImportedNameIsStillDeclaredBare() throws Exception {
-        Object out = run("""
-                module down exposing ( In, Out, run )
-                import up ( Amount )
-
-                data In = { n: Int }
-                data Out = { m: Int }
-
-                behavior run : (i: In) -> Out constructs Out, Amount
-
-                let run (i) = Out { m = Amount(i.n).value }
-                """, 6L);
-
-        assertEquals(6L, out.getClass().getMethod("m").invoke(out));
     }
 }

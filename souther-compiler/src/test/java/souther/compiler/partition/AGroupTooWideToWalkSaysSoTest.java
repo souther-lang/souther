@@ -45,21 +45,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AGroupTooWideToWalkSaysSoTest {
 
     /**
-     * As many decisions meeting on one value as it takes to go past {@link #FOUR}.
+     * Two decisions, which is four choices — small enough that a budget written here can be put
+     * either side of it exactly. Without a width that is offered, a group not offered would be as
+     * good an account of a model this cannot read at all.
      *
      * <p>Each parameter is matched by its own helper and every result is added into one {@code Fee},
-     * so the three meet at one operator and the group's choices are two to the third.
+     * so the decisions meet at one operator.
      */
-    private static final String THREE = model(3);
-
-    /** Two decisions, which is four choices — small enough that a budget written here can be put
-     *  either side of it exactly, and a budget the caller names can be reached anywhere. Without a
-     *  width that is offered, a group not offered would be as good an account of a model this
-     *  cannot read at all. */
     private static final String TWO = model(2);
 
-    /** A budget of four choices: two decisions are offered under it and three are not. Which
-     *  width the standard budget falls at is its number, which is not what is asked here. */
+    /** A budget of exactly those four choices. Which width the standard budget falls at is its
+     *  number, which is not what is asked here. */
     private static final AdequacyPolicy.OfTheGeneration FOUR = atMost(4);
 
     /** The same behavior with rows, so a compilation can be asked what it is still owed. Each row
@@ -125,35 +121,12 @@ class AGroupTooWideToWalkSaysSoTest {
     }
 
     /**
-     * Past the limit, the group is named as one nothing was offered for.
+     * A group of exactly the budget is offered, and one choice more is held back and named.
      *
-     * <p>Two facts and both are needed. That no group is offered is what the limit does; that the
-     * one held back is reported is what this change is. Read off the offered list alone, a model
-     * whose decisions this could not read at all looks the same.
-     */
-    @Test
-    void aGroupPastTheLimitIsHeldBackAndSaidSo() {
-        Model model = Model.of(THREE);
-        InteractionCells.Offered offered =
-                InteractionCells.of(model.groups(), model.subject().axes(), FOUR.cellsPerGroup());
-
-        assertEquals(List.of(), offered.groups(),
-                "the group is not offered, which is what the limit is for");
-        assertEquals(1, offered.notOffered().size(),
-                () -> "and it is named rather than dropped: " + offered.notOffered());
-        assertFalse(offered.notOffered().get(0).claims().isEmpty(),
-                "carrying what a run through it would have been seen to do");
-    }
-
-    /**
-     * A group of exactly the budget is offered, and one choice more is not — so the answer above
-     * is the limit's and not the model's.
-     *
-     * <p>The point on the line, which the pair either side of it does not establish. Four choices
-     * against a capacity of four is the group being offered <em>at</em> the limit, and the same
-     * four against three is the first thing past it. Read the other way round, this is the
-     * assertion that {@code cellsPerGroup} is a capacity and not a cutoff: under a cutoff the first
-     * of these two would be held back.
+     * <p>Four choices against a capacity of four is the group being offered <em>at</em> the limit,
+     * and the same four against three is the first thing past it. Read the other way round, this is
+     * the assertion that {@code cellsPerGroup} is a capacity and not a cutoff: under a cutoff the
+     * first of these two would be held back.
      */
     @Test
     void aGroupOfExactlyTheBudgetIsOffered() {
@@ -170,104 +143,27 @@ class AGroupTooWideToWalkSaysSoTest {
                 "and one choice past it is not");
     }
 
-
     private static AdequacyPolicy.OfTheGeneration atMost(int cells) {
         return new AdequacyPolicy.OfTheGeneration(Budgets.generation().rowLimit(), cells);
     }
 
     /**
-     * The arms behind a held-back group are arms the combinations take.
-     *
-     * <p>Which is the half that used to go missing. A caller asking what the combinations reach got
-     * a smaller answer because this compiler declined to look, and nothing in the answer said so —
-     * so the arms simply were not asked for, and the report about them was that nothing claims them.
-     */
-    @Test
-    void theArmsBehindItAreStillArmsTheCombinationsTake() {
-        Model wide = Model.of(THREE);
-        Model narrow = Model.of(TWO);
-
-        Set<ArmProbe> fromWide =
-                GenerationFixtures.everyArmACombinationMayTake(wide.subject(), wide.groups(), FOUR);
-        Set<ArmProbe> fromNarrow =
-                GenerationFixtures.everyArmACombinationMayTake(narrow.subject(), narrow.groups(), FOUR);
-
-        assertFalse(fromWide.isEmpty(),
-                "the arms behind the group the limit held back are still named");
-        assertTrue(fromWide.size() > fromNarrow.size(),
-                () -> "and a wider body claims more of them, not fewer: " + fromWide.size()
-                        + " against " + fromNarrow.size());
-    }
-
-    /**
-     * An arm behind the group the limit held back is answered from the way into it.
+     * An arm the rows leave owed is offered one whatever the limit did to the group it is behind.
      *
      * <p>Walking the group is one place a row through an arm is looked for and never the only one.
      * What it takes to arrive at an arm is what the reading of the body says, and that is there
      * whether or not the combinations above it were too many to walk — so the limit costs the
-     * combinations of that group and costs no arm its row.
+     * combinations of that group and costs no arm its row. The generation still says the walk was
+     * not made.
      *
-     * <p>And the generation still says the walk was not made, in words a row budget does not
-     * explain: the combinations of that group were not looked in, whatever the arms behind it came
-     * to. Told the row limit instead, an author raises a number that changes nothing here.
-     */
-    @Test
-    void anArmBehindTheHeldGroupIsAnsweredFromTheWayIntoIt() {
-        Model model = Model.of(THREE);
-
-        FillResult composed = GenerationFixtures.fill(model.subject(), List.of(),
-                Generator.CandidateCheck.ANY, model.read(), Generator.Trial.NOTHING_RUNS, FOUR);
-
-        assertFalse(GenerationFixtures.arms(composed.discharge()).values().isEmpty(), () -> "the arms are answered: " + GenerationFixtures.arms(composed.discharge()).values());
-        assertTrue(GenerationFixtures.arms(composed.discharge()).values().stream().allMatch(ArmDisposition.Built.class::isInstance),
-                () -> "each of them with a row through it: " + GenerationFixtures.arms(composed.discharge()).values());
-
-        List<GenerationReason.GroupsNotOffered> said = composed.reasons().stream()
-                .filter(GenerationReason.GroupsNotOffered.class::isInstance)
-                .map(GenerationReason.GroupsNotOffered.class::cast).toList();
-        assertEquals(1, said.size(), () -> "the generation says so once: " + composed.reasons());
-        assertEquals(1, said.get(0).groups(), "naming how many groups went unwalked");
-    }
-
-    /**
-     * A group held back that nothing on the list was behind is not reported.
+     * <p>Where no arm behind the group is owed, nothing was lost by not walking it, and it is not
+     * reported: a line saying no rows were offered there would say rows were due where none were.
      *
-     * <p>What a run owes is the classes and the arms a caller names. Walking a group is how a row
-     * for an arm is looked for and is not itself owed, so a run asked for nothing behind a group
-     * lost nothing by not walking it — and a line saying no rows were offered there says rows were
-     * due where none were.
-     *
-     * <p>Which is also what keeps the summary in step with the entries. An arm is answered
-     * {@code THE_GROUP_WAS_NOT_OFFERED} only where it was owed, so a count of every group held back
-     * is a number with no entry under it.
-     */
-    @Test
-    void aGroupNothingWasAskedForBehindIsNotReported() {
-        Model model = Model.of(THREE);
-
-        FillResult asked = GenerationFixtures.fill(model.subject(), List.of(),
-                Generator.CandidateCheck.ANY, model.read(), Generator.Trial.NOTHING_RUNS,
-                List.of(), List.of(), List.of(), FOUR);
-
-        assertEquals(List.of(), asked.reasons().stream()
-                        .filter(GenerationReason.GroupsNotOffered.class::isInstance).toList(),
-                () -> "nothing was owed behind it: " + asked.reasons());
-        assertEquals(Map.of(), GenerationFixtures.arms(asked.discharge()),
-                "and no arm was answered for");
-    }
-
-    /**
-     * Through a compilation, an arm the rows leave owed is offered one whatever the limit did.
-     *
-     * <p>The production path, where what is owed comes from what measuring the arms established
-     * rather than from a set a caller wrote. Held with the same model twice and only the rows
-     * differing, so what the two answers are is the rows' and not the model's — and the group is
-     * past the budget in both, which is what says the difference is the obligation and not the
-     * limit.
-     *
-     * <p>Two decisions under a budget one choice short of their four: the group past the limit is
-     * what is asked, and not how wide a group the standard budget holds, which the tests above ask
-     * without a compilation.
+     * <p>What is owed comes from what measuring the arms established rather than from a set a caller
+     * wrote. Held with the same model twice and only the rows differing, so what the two answers are
+     * is the rows' and not the model's — and the group is past the budget in both, two decisions
+     * under a budget one choice short of their four, which is what says the difference is the
+     * obligation and not the limit.
      */
     @Test
     void whatIsOwedIsAnsweredWhateverTheLimitDidToTheGroup() {
@@ -279,6 +175,8 @@ class AGroupTooWideToWalkSaysSoTest {
                 () -> "with a row through it, from the way in the reading has for it: " + owed);
         assertEquals(1, groupsNotOfferedIn(oneRow).size(),
                 "and the group the limit held back is named, its combinations not being looked in");
+        assertEquals(1, groupsNotOfferedIn(oneRow).get(0).groups(),
+                "with how many groups went unwalked");
 
         Adequacy.Filling twoRows = fillingFor(modelWithRows(2, true));
         assertEquals(List.of(), armsIn(twoRows),

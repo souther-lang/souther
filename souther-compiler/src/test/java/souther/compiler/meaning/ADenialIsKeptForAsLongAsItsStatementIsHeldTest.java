@@ -67,15 +67,22 @@ class ADenialIsKeptForAsLongAsItsStatementIsHeldTest {
 
     /**
      * Held by the statement and by nobody else, the denial outlives a collection, and the one
-     * asked for afterwards is that one.
+     * asked for afterwards is that one. One of every kind is made before the collection, which is
+     * asked for once: what one costs is the size of the heap, whatever it is asked about.
      */
     @Test
     void whileTheStatementIsHeldItsDenialIsTheOneMadeFirst() {
+        Map<Class<?>, Proposition> held = new LinkedHashMap<>();
+        Map<Class<?>, WeakReference<Proposition>> denials = new LinkedHashMap<>();
         kinds().forEach((kind, made) -> {
             Proposition stated = made.apply("held " + kind.getSimpleName());
-            WeakReference<Proposition> denial = deniedAndDropped(stated);
-            assumeTrue(aCollectionRan(), "no collection let anything go in this run");
+            held.put(kind, stated);
+            denials.put(kind, deniedAndDropped(stated));
+        });
+        assumeTrue(aCollectionRan(), "no collection let anything go in this run");
 
+        held.forEach((kind, stated) -> {
+            WeakReference<Proposition> denial = denials.get(kind);
             assertNotNull(denial.get(), kind.getSimpleName());
             assertSame(denial.get(), stated.denied(), kind.getSimpleName());
         });
@@ -83,18 +90,20 @@ class ADenialIsKeptForAsLongAsItsStatementIsHeldTest {
 
     /**
      * Held by nobody, a statement and its denial are both let go, though each holds the other
-     * where the denial of the denial is the statement.
+     * where the denial of the denial is the statement. Every kind is made before the first
+     * collection, and another is asked for only while something is still there.
      */
     @Test
     void heldByNobodyTheStatementAndItsDenialAreLetGo() {
-        kinds().forEach((kind, made) -> {
-            List<WeakReference<Proposition>> both = madeAndDropped(made, kind);
-            for (int tries = 0; tries < 50 && both.stream().anyMatch(it -> it.get() != null);
-                 tries++) {
-                System.gc();
-            }
-            assumeTrue(aCollectionRan(), "no collection let anything go in this run");
+        Map<Class<?>, List<WeakReference<Proposition>>> dropped = new LinkedHashMap<>();
+        kinds().forEach((kind, made) -> dropped.put(kind, madeAndDropped(made, kind)));
+        assumeTrue(aCollectionRan(), "no collection let anything go in this run");
+        for (int tries = 0; tries < 50 && dropped.values().stream().flatMap(List::stream)
+                .anyMatch(it -> it.get() != null); tries++) {
+            System.gc();
+        }
 
+        dropped.forEach((kind, both) -> {
             assertNull(both.get(0).get(), kind.getSimpleName() + ": the statement");
             assertNull(both.get(1).get(), kind.getSimpleName() + ": its denial");
         });

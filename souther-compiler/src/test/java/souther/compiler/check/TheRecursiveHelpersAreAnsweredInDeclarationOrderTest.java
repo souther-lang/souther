@@ -66,11 +66,6 @@ class TheRecursiveHelpersAreAnsweredInDeclarationOrderTest {
     }
 
     @Test
-    void theGraphAnswersTheCycleInTheOrderItWasWritten() {
-        assertEquals(AS_WRITTEN, declaredHere(HelperGraph.of(tableOf(SIX_ON_ONE_CYCLE)).recursive()));
-    }
-
-    @Test
     void theInlinerCarriesTheGraphsOrderRatherThanRebuildingIt() {
         HelperTable table = tableOf(SIX_ON_ONE_CYCLE);
         HelperGraph graph = HelperGraph.of(table);
@@ -78,8 +73,8 @@ class TheRecursiveHelpersAreAnsweredInDeclarationOrderTest {
         assertEquals(declaredHere(graph.recursive()), carried);
     }
 
-    /** Declared the other way round, they are answered the other way round: the order is the file's
-     * and not a property of the names. */
+    /** Declared from the last name to the first, they are answered that way round: the order is the
+     * file's and not a property of the names. */
     @Test
     void theOrderIsTheFilesAndNotTheNames() {
         List<String> reversed = new ArrayList<>(AS_WRITTEN);

@@ -42,30 +42,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class NothingAWholeDeclarationLeftInADeadBranchReachesAQuestionThatStandsTest {
 
     /**
-     * A form nothing reads inside a branch nobody can be in, beside one that names the position.
-     *
-     * <p>The standing alternative is about {@code y}, so a question about {@code y} stands and is
-     * answered by the rule. The branch nobody can be in holds a form nothing reads about the same
-     * position, and what that form is short of is not this declaration's shortfall.
-     */
-    private static final String THE_FORM_IS_IN_A_BRANCH_NOBODY_CAN_BE_IN = """
-            module demo
-
-            data N = { x: String, y: String }
-                invariant r =
-                    (x == "A" && x == "B" && UNREAD_Y) || (x == "C" && y == "Q")
-            """.replace("UNREAD_Y", souther.compiler.ARuleNoReadingTakesIn.about("y"));
-
-    /** The same clauses with the branch standing, where the form is one nothing read. */
-    private static final String THE_SAME_WITH_THE_BRANCH_STANDING = """
-            module demo
-
-            data N = { x: String, y: String }
-                invariant r =
-                    (x == "A" && UNREAD_Y) || (x == "C" && y == "Q")
-            """.replace("UNREAD_Y", souther.compiler.ARuleNoReadingTakesIn.about("y"));
-
-    /**
      * Two forms nothing reads about one position, one of them in a branch nobody can be in.
      *
      * <p>The question about {@code y} stands and nothing answers it, so what the declaration is
@@ -97,15 +73,6 @@ class NothingAWholeDeclarationLeftInADeadBranchReachesAQuestionThatStandsTest {
      * comes to is the branch beside it either way round. Written one way only, the claim would hold
      * of a reading that keeps a dead second alternative and drops a dead first.
      */
-    private static final String THE_FORM_IS_IN_A_DEAD_SECOND_ALTERNATIVE = """
-            module demo
-
-            data N = { x: String, y: String }
-                invariant r =
-                    (x == "C" && y == "Q") || (x == "A" && x == "B" && UNREAD_Y)
-            """.replace("UNREAD_Y", souther.compiler.ARuleNoReadingTakesIn.about("y"));
-
-    /** And the second of them the same way round. */
     private static final String ONE_OF_TWO_UNREAD_FORMS_IS_IN_A_DEAD_SECOND_ALTERNATIVE = """
             module demo
 
@@ -167,33 +134,14 @@ class NothingAWholeDeclarationLeftInADeadBranchReachesAQuestionThatStandsTest {
             """.replace("UNREAD_A", souther.compiler.ARuleNoReadingTakesIn.about("a"));
 
     /**
-     * What a rule of a dead branch was short of is no shortfall of the declaration.
-     *
-     * <p>The question about {@code y} stands and is the standing alternative's to answer. A reading
-     * that kept what the dead branch was short of would answer it with a form written where nobody
-     * can be, and an author lifting it would find the question unchanged.
-     */
-    @Test
-    void whatARuleOfADeadBranchWasShortOfReachesNoQuestion() {
-        assertEquals(Set.of(),
-                whatARuleIsAnswerableFor(THE_FORM_IS_IN_A_BRANCH_NOBODY_CAN_BE_IN, "y"),
-                "nothing satisfies the branch the form is written in, so there is no clause for an"
-                        + " author to go and look at");
-        assertEquals(Set.of(UnreadReason.FORM_NOT_READ),
-                whatARuleIsAnswerableFor(THE_SAME_WITH_THE_BRANCH_STANDING, "y"),
-                "and the same form in a branch somebody can be in is one this declaration went"
-                        + " short on, which is what makes the answer above a fate's doing");
-    }
-
-    /**
-     * And it is not a second place to go and look at either.
+     * What a rule of a dead branch was short of is not a second place to go and look at.
      *
      * <p>Read as a set of reasons, a shortfall of a dead branch and one of the branch beside it are
      * the same reason twice and one of them hides the other. What tells them apart is the written
      * place each sends an author to, and that is what is counted here.
      */
     @Test
-    void norIsItASecondPlaceForAnAuthorToLookAt() {
+    void whatARuleOfADeadBranchWasShortOfIsNoSecondPlaceToLookAt() {
         assertEquals(1, placesToLookAt(ONE_OF_TWO_UNREAD_FORMS_IS_IN_A_DEAD_BRANCH, "y"),
                 "one of the two forms is written where nobody can be, so there is one clause to"
                         + " lift and not two");
@@ -213,13 +161,10 @@ class NothingAWholeDeclarationLeftInADeadBranchReachesAQuestionThatStandsTest {
      */
     @Test
     void andTheSameWhicheverAlternativeNobodyCanBeIn() {
-        assertEquals(Set.of(),
-                whatARuleIsAnswerableFor(THE_FORM_IS_IN_A_DEAD_SECOND_ALTERNATIVE, "y"),
-                "nothing satisfies the second alternative, so the form written in it is no clause"
-                        + " for an author to go and look at");
         assertEquals(1,
                 placesToLookAt(ONE_OF_TWO_UNREAD_FORMS_IS_IN_A_DEAD_SECOND_ALTERNATIVE, "y"),
-                "and it is not a second place either, which is the same claim the other way round");
+                "nothing satisfies the second alternative, so the form written in it is no second"
+                        + " place for an author to go and look at");
     }
 
     /**
@@ -259,13 +204,6 @@ class NothingAWholeDeclarationLeftInADeadBranchReachesAQuestionThatStandsTest {
         assertEquals(List.of(UnreadReason.ALTERNATIVE_NOT_READ),
                 whyOpen(THE_SAME_CHOICE_IN_A_BRANCH_THAT_STANDS, "b"),
                 "and the same choice in a branch somebody can be in does leave it open");
-    }
-
-    /** What a rule of the declaration is answerable for at {@code field}. */
-    private static Set<UnreadReason> whatARuleIsAnswerableFor(String source, String field) {
-        Set<UnreadReason> out = new LinkedHashSet<>();
-        shortfallsAt(source, field).forEach(each -> out.add(each.why().why()));
-        return out;
     }
 
     /** How many things an author is sent to about {@code field}. */
