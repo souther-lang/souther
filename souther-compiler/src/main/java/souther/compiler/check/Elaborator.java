@@ -419,11 +419,16 @@ public final class Elaborator {
                 .build());
     }
 
+    /** {@code e} typed where it stands, or before what it stands in where that is too deep. */
+    private static Core elaborating(Hir.Expr e, Scope env, CheckContext ctx, Type expected) {
+        return ReadFromLessDeep.of(e, env, ctx, expected, () -> readingOf(e, env, ctx, expected));
+    }
+
     /** {@code e} typed as the form it is. Each form that reads what stands in it does so in a method
      *  of its own: this stands on the call stack once for every expression around the one being read,
      *  and what one form works with would be room taken by all of them. */
-    private static Core elaborating(Hir.Expr e, Scope env, CheckContext ctx,
-                                    Type expected) {
+    private static Core readingOf(Hir.Expr e, Scope env, CheckContext ctx,
+                                  Type expected) {
         return switch (e) {
             case Hir.IntLit x -> new Core.Int(x.value(), Type.INT, x.pos());
             case Hir.DecimalLit x -> new Core.Decimal(x.value(), Type.DECIMAL, x.pos());

@@ -17,15 +17,15 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
  * Putting an application off changes when it is read and nothing of what it is read as, so a body
- * comes to the same classes however shallow the applications in it are to be read. A reading that is
+ * comes to the same classes however shallow the expressions in it are to be read. A reading that is
  * abandoned leaves what it was in the middle of trying, and one that did not go on from there would
  * be come to otherwise than it was read, over and over.
  */
 @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-class ABodyIsReadAsTheSameWhereverAnApplicationInItIsPutOffTest {
+class ABodyIsReadAsTheSameWhereverAnExpressionInItIsPutOffTest {
 
     /** Folds inside folds whose accumulators begin as one case and are answered another, so that
-     *  what each accumulates is tried at a sum with applications still to be read in it. */
+     *  what each accumulates is tried at a sum with expressions still to be read in it. */
     private static final String TRIED_AT_A_SUM = """
             module m
             data A
@@ -48,11 +48,11 @@ class ABodyIsReadAsTheSameWhereverAnApplicationInItIsPutOffTest {
             """;
 
     private static Map<String, ClassFileImage> read(String source, int noDeeperThan) {
-        ApplicationsRead.COUNTING = new ApplicationsRead.Counting(noDeeperThan);
+        ReadFromLessDeep.COUNTING = new ReadFromLessDeep.Counting(noDeeperThan);
         try {
             return Compiler.compile(source);
         } finally {
-            ApplicationsRead.COUNTING = null;
+            ReadFromLessDeep.COUNTING = null;
         }
     }
 

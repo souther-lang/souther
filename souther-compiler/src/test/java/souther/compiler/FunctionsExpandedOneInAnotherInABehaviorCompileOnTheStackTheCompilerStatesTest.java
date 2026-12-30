@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
  *
  * <p>Deferred for what it costs, which is in how deep the expanded body is and so in the claim. That
  * the typing is no deeper than a definition may be is
- * {@link souther.compiler.check.ApplicationsAreReadNoDeeperThanADefinitionMayBeTest}'s, on every
+ * {@link souther.compiler.check.ExpressionsAreReadNoDeeperThanADefinitionMayBeTest}'s, on every
  * change.
  */
 @Nightly

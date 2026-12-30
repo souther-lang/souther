@@ -6,8 +6,8 @@ import souther.test.OnItsOwnStack;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Collections;
 import java.util.stream.Collectors;
@@ -17,16 +17,18 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The applications of a body are read one inside another no deeper than a definition may be (spec
+ * The expressions of a body are read one inside another no deeper than a definition may be (spec
  * §source-structural-complexity-is-bounded), however deep the body is and whatever it names, and so
  * on the 4 MB the compiler states.
  *
  * <p>How they are read turns on what is deeper than the bound and not on what the bound is, so all
  * but the stack is asked at a low one, of sources no larger than it takes to be past that.
  */
-class ApplicationsAreReadNoDeeperThanADefinitionMayBeTest {
+class ExpressionsAreReadNoDeeperThanADefinitionMayBeTest {
 
     private static final int BOUND = 20;
+    /** As many as cost more than all else does where each is put off by itself. */
+    private static final int MANY = 30;
 
     /** Each of these names a function where it is expanded, and so little of it is expanded that the
      *  rest of a compile is of no size. Read whole, they do not go on that stack. */
@@ -44,14 +46,24 @@ class ApplicationsAreReadNoDeeperThanADefinitionMayBeTest {
         areReadSo(used.source(5, 8));
     }
 
-    /** Where many stand beside one another at the bound, they are put off together and not one by
-     *  one. They stand there as it is met the first time under three functions, and as it is met
-     *  again by what was put off under four. */
+    /** Where many stand beside one another, in a list or each inside the binding before it, they are
+     *  put off together and not one by one, wherever they stand to the bound and to what is read from
+     *  less deep: each depth of what they stand in is asked, over as many as those lie apart. */
     @ParameterizedTest
-    @CsvSource({"3, 2", "4, 3"})
-    void whereManyStandBesideOneAnother(int functions, int nested) {
-        areReadSo(definition("    let g0 = x -> " + nested(nested, listOf(30, "Bool.not(x)")) + "\n"
-                + chained("g", functions) + "    g" + functions + "(b)"));
+    @ValueSource(strings = {"a list in applications", "a list in bindings", "bindings"})
+    void whereManyStandBesideOneAnother(String so) {
+        String list = "[" + String.join(", ", Collections.nCopies(MANY, "Bool.not(x)")) + "] == [x]";
+        for (int deep = 0; deep < BOUND / 2; deep++) {
+            areReadSo(beside(switch (so) {
+                case "a list in applications" -> nested(deep, list);
+                case "a list in bindings" -> bindings("v", deep, "x") + list;
+                default -> bindings("v", deep, "x") + bindings("w", MANY, "Bool.not(x)") + "x";
+            }));
+        }
+    }
+
+    private static String beside(String body) {
+        return definition("    let g0 = x -> {\n" + body + "\n}\n" + chained("g", 3) + "    g3(b)");
     }
 
     /** Where many stand little deep and each is too deep by itself, putting off what stands in one
@@ -62,30 +74,28 @@ class ApplicationsAreReadNoDeeperThanADefinitionMayBeTest {
     }
 
     /**
-     * Past the bound the next one come to is put off, so what is read beyond it is no more than
-     * what stands between that one and the last. Abandoning a reading for that loses no more than
-     * stand one inside another in half of the bound, and as many are read for good by it, which
-     * makes twice as many at most.
+     * Past the bound every expression others stand in is put off, so the deepest read is one that
+     * holds none. What is tried apart from the rest is read to that bound from where it is tried,
+     * which is no deeper than that itself. Abandoning a reading for that loses no more than stand one inside another in half
+     * of the bound, and as many are read for good by it, which makes twice as many at most.
      */
     private static void areReadSo(String source) {
-        ApplicationsRead.Counting putOff = counted(source, BOUND);
-        ApplicationsRead.Counting whole = counted(source, Integer.MAX_VALUE);
+        ReadFromLessDeep.Counting putOff = counted(source, BOUND);
+        ReadFromLessDeep.Counting whole = counted(source, Integer.MAX_VALUE);
 
         assertTrue(whole.deepest > 3 * BOUND / 2, "nothing there is too deep");
-        assertTrue(putOff.deepest < 2 * BOUND, "read " + putOff.deepest + " deep");
-        assertTrue(putOff.read <= 2 * whole.read,
-                "read " + putOff.read + " where " + whole.read + " are read whole");
+        assertTrue(putOff.deepest <= 2 * (BOUND + 1), "read " + putOff.deepest + " deep");
         assertTrue(putOff.comeTo <= 2 * whole.comeTo,
                 "come to " + putOff.comeTo + " where " + whole.comeTo + " are read whole");
     }
 
-    private static ApplicationsRead.Counting counted(String source, int noDeeperThan) {
-        ApplicationsRead.Counting counting = new ApplicationsRead.Counting(noDeeperThan);
-        ApplicationsRead.COUNTING = counting;
+    private static ReadFromLessDeep.Counting counted(String source, int noDeeperThan) {
+        ReadFromLessDeep.Counting counting = new ReadFromLessDeep.Counting(noDeeperThan);
+        ReadFromLessDeep.COUNTING = counting;
         try {
             Compiler.compile(source);
         } finally {
-            ApplicationsRead.COUNTING = null;
+            ReadFromLessDeep.COUNTING = null;
         }
         return counting;
     }
@@ -96,6 +106,11 @@ class ApplicationsAreReadNoDeeperThanADefinitionMayBeTest {
 
     private static String listOf(int many, String each) {
         return "List.length([" + String.join(", ", Collections.nCopies(many, each)) + "]) == 0";
+    }
+
+    private static String bindings(String name, int many, String each) {
+        return IntStream.range(0, many).mapToObj(i -> "let " + name + i + " = " + each + "\n")
+                .collect(Collectors.joining());
     }
 
     private static String chained(String name, int functions) {

@@ -51,7 +51,7 @@ final class WrittenOver {
      * What {@code reading} answers, all it wrote being put back by {@code takenBack} whether it
      * answers or is refused.
      *
-     * <p>Not where it is abandoned for an application in it to be read first. That one is read as it
+     * <p>Not where it is abandoned for an expression in it to be read first. That one is read as it
      * was come to, which is with what was written here, and whoever reads it puts all of it back.
      */
     static <T> T tried(Runnable takenBack, Supplier<T> reading) {
