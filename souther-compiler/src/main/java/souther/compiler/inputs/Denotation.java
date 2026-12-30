@@ -26,4 +26,10 @@ public record Denotation(Core value, InputReads at) {
         java.util.Objects.requireNonNull(value, "a name stands for a value");
         java.util.Objects.requireNonNull(at, "and the value is read in something");
     }
+
+    /** Asked wherever the names a value is read in are a key, so it does not walk the value. */
+    @Override
+    public int hashCode() {
+        return 31 * Core.hashWithoutWalking(value) + at.hashCode();
+    }
 }
