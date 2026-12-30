@@ -213,6 +213,17 @@ final class AStatementAtARow {
     private static boolean askableHere(Proposition stated, boolean besideItsRelations,
                                        boolean besideItsStops, StatementReading<Boolean> again) {
         return switch (stated) {
+            case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
+                 Proposition.SoManyHold _, Proposition.OfTheWays _, Proposition.Some _ ->
+                    stated.everyPart(again);
+            default -> askableAlone(stated, besideItsRelations, besideItsStops);
+        };
+    }
+
+    /** {@link #askable} of a statement that is not asked as its parts are. */
+    private static boolean askableAlone(Proposition stated, boolean besideItsRelations,
+                                        boolean besideItsStops) {
+        return switch (stated) {
             case Proposition.Unread _ when besideItsStops -> true;
             case Proposition.Always _ -> true;
             case Proposition.Truth(DecisionSubject.AnInput _, boolean _, Spelling _),
@@ -239,7 +250,7 @@ final class AStatementAtARow {
             case Proposition.LastToHold _ -> true;
             case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
                  Proposition.SoManyHold _, Proposition.OfTheWays _, Proposition.Some _ ->
-                    stated.everyPart(again);
+                    throw new IllegalArgumentException("a join is asked as its parts are");
             case Proposition.Compared compared -> besideItsRelations
                     || switch (compared.relation()) {
                 case Relation.Affine affine ->
@@ -628,6 +639,18 @@ final class AStatementAtARow {
             case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
                  Proposition.SoManyHold _, Proposition.OfTheWays _, Proposition.Some _ ->
                     stated.eachPart(again);
+            default -> gatherNumbersAlone(stated, into, again);
+        }
+        return true;
+    }
+
+    /** {@link #gatherNumbers} of a statement that is not read as its parts are. */
+    private static void gatherNumbersAlone(Proposition stated, Set<NumericTerm> into,
+                                           StatementReading<Boolean> again) {
+        switch (stated) {
+            case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
+                 Proposition.SoManyHold _, Proposition.OfTheWays _, Proposition.Some _ ->
+                    throw new IllegalArgumentException("a join is read as its parts are");
             case Proposition.Compared compared
                     when compared.relation() instanceof Relation.Affine affine
                     && countIn(affine) instanceof Quantity count ->
@@ -668,7 +691,6 @@ final class AStatementAtARow {
                  Proposition.SomeReachable _, Proposition.Unread _,
                  Proposition.OnAnApplication _ -> { }
         }
-        return true;
     }
 
     /** What some element of a container meeting a statement is read as, whichever way it holds. */
@@ -1576,6 +1598,16 @@ final class AStatementAtARow {
 
     private static boolean readsOfAt(Proposition stated, Set<TermPath> about, Set<TermPath> read,
                                      StatementReading<Boolean> again) {
+        return switch (stated) {
+            case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
+                 Proposition.SoManyHold _, Proposition.OfTheWays _ -> stated.everyPart(again);
+            default -> readsOfAlone(stated, about, read, again);
+        };
+    }
+
+    /** {@link #readsOf} of a statement that is not read as its parts are. */
+    private static boolean readsOfAlone(Proposition stated, Set<TermPath> about,
+                                        Set<TermPath> read, StatementReading<Boolean> again) {
         List<TermPath> asked = positionsAskedBy(stated);
         if (asked != null) {
             read.addAll(asked);
@@ -1583,7 +1615,8 @@ final class AStatementAtARow {
         }
         return switch (stated) {
             case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
-                 Proposition.SoManyHold _, Proposition.OfTheWays _ -> stated.everyPart(again);
+                 Proposition.SoManyHold _, Proposition.OfTheWays _ ->
+                    throw new IllegalArgumentException("a join is read as its parts are");
             case Proposition.Some some -> overElementsOf(some.container().inputPosition(), about,
                     read) && again.read(some.ofTheElement());
             case Proposition.Compared compared

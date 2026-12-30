@@ -8,7 +8,6 @@ import souther.compiler.numeric.Rel;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -39,32 +38,23 @@ public final class OnOneElement {
      */
     public static Optional<Quantity.OfABinding> theElementOf(Proposition stated) {
         Set<Quantity.OfABinding> found = new LinkedHashSet<>();
-        elementsIn(stated, found, Collections.newSetFromMap(new IdentityHashMap<>()));
+        StatementReading.<Boolean>over((each, again) -> elementsAt(each, found, again))
+                .read(stated);
         return found.size() == 1 ? Optional.of(found.iterator().next()) : Optional.empty();
     }
 
-    /** The elements {@code stated} weighs, put in {@code into}; a part met before, as a
-     *  statement shares its parts, is walked once ({@code walked}). */
-    private static void elementsIn(Proposition stated, Set<Quantity.OfABinding> into,
-                                   Set<Proposition> walked) {
-        if (!walked.add(stated)) {
-            return;
-        }
+    /** The elements {@code stated} weighs, put in {@code into}. */
+    private static boolean elementsAt(Proposition stated, Set<Quantity.OfABinding> into,
+                                      StatementReading<Boolean> again) {
         switch (stated) {
-            case Proposition.All(var parts, var _, var _) ->
-                    parts.forEach(each -> elementsIn(each, into, walked));
-            case Proposition.Any(var parts, var _, var _) ->
-                    parts.forEach(each -> elementsIn(each, into, walked));
-            case Proposition.WhereItAnswers(var answers, var states, var _) -> {
-                elementsIn(answers, into, walked);
-                elementsIn(states, into, walked);
-            }
-            case Proposition.Some(var _, var ofTheElement, var _, var _) ->
-                    elementsIn(ofTheElement, into, walked);
-            case Proposition.Compared(Relation.Affine affine, var _, var _, var _) ->
+            case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
+                 Proposition.Some _ -> stated.eachPart(again);
+            case Proposition.Compared compared
+                    when compared.relation() instanceof Relation.Affine affine ->
                     elementsIn(affine.form(), into);
             default -> { }
         }
+        return true;
     }
 
     private static void elementsIn(LinearForm<Quantity> form, Set<Quantity.OfABinding> into) {

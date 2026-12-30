@@ -464,6 +464,21 @@ public sealed interface Proposition {
     private boolean mayTurnOnAnElementOfAt(DecisionSubject container,
                                            StatementReading<Boolean> again) {
         return switch (this) {
+            case All _, Any _, OnAnApplication _, SoManyHold _, WhereItAnswers _, OfTheWays _ ->
+                    anyPart(again);
+            case Some some -> isAnElementOf(some.container(), container) || anyPart(again);
+            // What it is written over is not what it is about, so it is taken to turn on an element
+            // wherever it might, as a part nothing sees into is.
+            case SomeReachable reached ->
+                    isAnElementOf(new DecisionSubject.AnInput(reached.at()), container)
+                            || anyPart(again);
+            default -> mayTurnOnAnElementOfAlone(container);
+        };
+    }
+
+    /** {@link #mayTurnOnAnElementOf}, of a statement that holds none. */
+    private boolean mayTurnOnAnElementOfAlone(DecisionSubject container) {
+        return switch (this) {
             case Always _, Carried _ -> false;
             case Unread unread -> !unread.fixed();
             case Compared compared -> switch (compared.relation()) {
@@ -486,15 +501,9 @@ public sealed interface Proposition {
             case StringInside inside -> mayBeAnElementOf(inside.inner(), container)
                     || mayBeAnElementOf(inside.outer(), container);
             case LastToHold last -> isAnElementOf(last.position(), container);
-            case All _, Any _, OnAnApplication _, SoManyHold _, WhereItAnswers _ ->
-                    anyPart(again);
-            case OfTheWays ways -> again.read(ways.written());
-            case Some some -> isAnElementOf(some.container(), container) || anyPart(again);
-            // What it is written over is not what it is about, so it is taken to turn on an element
-            // wherever it might, as a part nothing sees into is.
-            case SomeReachable reached ->
-                    isAnElementOf(new DecisionSubject.AnInput(reached.at()), container)
-                            || anyPart(again);
+            case All _, Any _, OnAnApplication _, SoManyHold _, WhereItAnswers _, OfTheWays _,
+                 Some _, SomeReachable _ ->
+                    throw new IllegalStateException("a join is asked of its parts");
         };
     }
 

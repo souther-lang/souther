@@ -1938,8 +1938,8 @@ public final class WhereEachLineDecides {
         return switch (stated) {
             case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
                  Proposition.Some _, Proposition.SoManyHold _ -> stated.withEachPart(again);
-            case Proposition.InCases cases when cases.of().equals(value) -> new Proposition.Always(
-                    atoms.stream().anyMatch(cases.cases().atoms()::contains) == cases.holds());
+            case Proposition.InCases cases when cases.of().equals(value) ->
+                    comeOutAmong(cases, atoms);
             case Proposition.OfTheWays ways -> again.read(ways.written());
             case Proposition.InCases _, Proposition.Always _, Proposition.Compared _,
                  Proposition.Truth _, Proposition.Present _, Proposition.InTheStrings _,
@@ -1947,6 +1947,12 @@ public final class WhereEachLineDecides {
                  Proposition.SomeReachable _, Proposition.Unread _,
                  Proposition.OnAnApplication _ -> stated;
         };
+    }
+
+    /** What {@code cases} comes to where the value it asks of is one of {@code atoms}. */
+    private static Proposition comeOutAmong(Proposition.InCases cases, List<Refinement> atoms) {
+        return new Proposition.Always(
+                atoms.stream().anyMatch(cases.cases().atoms()::contains) == cases.holds());
     }
 
     /**

@@ -142,59 +142,70 @@ public final class CountsWrittenOut {
     private final Map<Proposition, Done> done = new IdentityHashMap<>();
     private final Map<Proposition, Done> doneLeavingCounts = new IdentityHashMap<>();
 
-    private Handed writtenOutAfresh(Proposition stated) {
+    /** {@code stated}, which is not written out as its parts are where it stands, written out. */
+    private Handed writtenAlone(Proposition stated) {
         return switch (stated) {
+            case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
+                 Proposition.OnAnApplication _ ->
+                    throw new IllegalArgumentException("a join is written out as its parts are");
             case Proposition.SoManyHold counted when leavingCounts && leaves(counted) ->
                     new Written(counted);
-            case Proposition.SoManyHold counted -> {
-                WhichOfThemHold.Written written = counted.writtenForAReader();
-                if (written.choices() == null) {
-                    yield new PastAFigure(written.stoppedAt());
-                }
-                if (written.parts() > partsLeft) {
-                    yield new PastAFigure(PARTS.reached());
-                }
-                partsLeft -= written.parts();
-                yield eachPart.read(written.choices());
-            }
-            // The cases it is written out as are walked by whoever it is handed to, so they are
-            // held to what a reader is handed in all, as the choices of a count are: by the parts
-            // they come to, which is what a reader walks and not how many ways there were.
-            case Proposition.OfTheWays ways -> {
-                Proposition cases = ways.written();
-                long parts = Conclusion.countingTo(PARTS).partsWrittenOut(cases);
-                if (parts > partsLeft) {
-                    yield new PastAFigure(PARTS.reached());
-                }
-                partsLeft -= parts;
-                yield eachPart.read(cases);
-            }
-            case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
-                 Proposition.OnAnApplication _, Proposition.Some _,
-                 Proposition.SomeReachable _ -> {
+            case Proposition.SoManyHold counted -> choicesOf(counted);
+            case Proposition.OfTheWays ways -> casesOf(ways);
+            // Every count in a statement an element of a container meets is met by each element
+            // apart.
+            case Proposition.Some _, Proposition.SomeReachable _ -> {
                 boolean leaving = leavingCounts;
-                // Every count in a statement an element of a container meets is met by each
-                // element apart.
-                leavingCounts = leaving && !(stated instanceof Proposition.Some
-                        || stated instanceof Proposition.SomeReachable);
-                Proposition.OfOtherParts made = new Proposition.OfOtherParts(stated);
-                for (Handed part : stated.overParts(eachPart)) {
-                    switch (part) {
-                        case Written(Proposition written) -> made.put(written);
-                        case PastAFigure past -> {
-                            leavingCounts = leaving;
-                            yield past;
-                        }
-                    }
-                }
+                leavingCounts = false;
+                Handed handed = ofItsParts(stated);
                 leavingCounts = leaving;
-                yield new Written(made.statement());
+                yield handed;
             }
             case Proposition.Always _, Proposition.Compared _, Proposition.Truth _,
                  Proposition.InCases _, Proposition.Present _, Proposition.InTheStrings _,
                  Proposition.SameValue _, Proposition.StringInside _, Proposition.LastToHold _,
                  Proposition.Carried _, Proposition.Unread _ -> new Written(stated);
         };
+    }
+
+    /** {@code stated} with each of its parts written out, or the figure the first of them to stop
+     *  was stopped at. */
+    private Handed ofItsParts(Proposition stated) {
+        Proposition.OfOtherParts made = new Proposition.OfOtherParts(stated);
+        for (Handed part : stated.overParts(eachPart)) {
+            if (!(part instanceof Written(Proposition written))) {
+                return part;
+            }
+            made.put(written);
+        }
+        return new Written(made.statement());
+    }
+
+    private Handed choicesOf(Proposition.SoManyHold counted) {
+        WhichOfThemHold.Written written = counted.writtenForAReader();
+        if (written.choices() == null) {
+            return new PastAFigure(written.stoppedAt());
+        }
+        if (written.parts() > partsLeft) {
+            return new PastAFigure(PARTS.reached());
+        }
+        partsLeft -= written.parts();
+        return eachPart.read(written.choices());
+    }
+
+    /**
+     * The cases {@code ways} is written out as. They are walked by whoever it is handed to, so they
+     * are held to what a reader is handed in all, as the choices of a count are: by the parts they
+     * come to, which is what a reader walks and not how many ways there were.
+     */
+    private Handed casesOf(Proposition.OfTheWays ways) {
+        Proposition cases = ways.written();
+        long parts = Conclusion.countingTo(PARTS).partsWrittenOut(cases);
+        if (parts > partsLeft) {
+            return new PastAFigure(PARTS.reached());
+        }
+        partsLeft -= parts;
+        return eachPart.read(cases);
     }
 
     /** Whether no count stands inside an element of a container in the statements of
@@ -236,7 +247,11 @@ public final class CountsWrittenOut {
                 return known.written();
             }
             long before = partsLeft;
-            Handed handed = writtenOutAfresh(stated);
+            Handed handed = switch (stated) {
+                case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
+                     Proposition.OnAnApplication _ -> ofItsParts(stated);
+                default -> writtenAlone(stated);
+            };
             if (handed instanceof Written written) {
                 kept.put(stated, new Done(written, before - partsLeft));
             }

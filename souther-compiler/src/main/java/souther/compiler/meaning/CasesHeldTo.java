@@ -67,38 +67,61 @@ public final class CasesHeldTo {
     private static Optional<Map<TermPath, Held>> heldTo(
             Proposition stated, StatementReading<Optional<Map<TermPath, Held>>> again) {
         return switch (stated) {
-            case Proposition.Always(boolean holds) ->
-                    holds ? Optional.of(new LinkedHashMap<>()) : Optional.empty();
             case Proposition.WhereItAnswers where -> heldTo(
                     Proposition.all(List.of(where.answers(), where.states())), again);
             case Proposition.OfTheWays ways -> again.read(ways.written());
-            case Proposition.All _ -> {
-                Map<TermPath, Held> out = new LinkedHashMap<>();
-                for (Optional<Map<TermPath, Held>> each : stated.overParts(again)) {
-                    if (each.isEmpty()) {
-                        yield Optional.empty();
-                    }
-                    for (Map.Entry<TermPath, Held> one : each.get().entrySet()) {
-                        Held before = out.get(one.getKey());
-                        Held both = before == null ? one.getValue() : both(before, one.getValue());
-                        if (both == null) {
-                            yield Optional.empty();
-                        }
-                        out.put(one.getKey(), both);
-                    }
-                }
-                yield Optional.of(out);
+            case Proposition.All _ -> heldToByEvery(stated, again);
+            case Proposition.Any _ -> heldToByAny(stated, again);
+            default -> heldToAlone(stated);
+        };
+    }
+
+    /** What the parts of {@code stated}, which holds where all of them do, hold a value to. */
+    private static Optional<Map<TermPath, Held>> heldToByEvery(
+            Proposition stated, StatementReading<Optional<Map<TermPath, Held>>> again) {
+        Map<TermPath, Held> out = new LinkedHashMap<>();
+        for (Optional<Map<TermPath, Held>> each : stated.overParts(again)) {
+            if (each.isEmpty() || !holdBoth(out, each.get())) {
+                return Optional.empty();
             }
-            case Proposition.Any _ -> {
-                Map<TermPath, Held> out = null;
-                for (Optional<Map<TermPath, Held>> each : stated.overParts(again)) {
-                    if (each.isEmpty()) {
-                        continue;
-                    }
-                    out = out == null ? each.get() : either(out, each.get());
-                }
-                yield Optional.ofNullable(out);
+        }
+        return Optional.of(out);
+    }
+
+    /** Holds the values of {@code out} to {@code also} too, or answers false where one of them can
+     *  be neither. */
+    private static boolean holdBoth(Map<TermPath, Held> out, Map<TermPath, Held> also) {
+        for (Map.Entry<TermPath, Held> one : also.entrySet()) {
+            Held before = out.get(one.getKey());
+            Held both = before == null ? one.getValue() : both(before, one.getValue());
+            if (both == null) {
+                return false;
             }
+            out.put(one.getKey(), both);
+        }
+        return true;
+    }
+
+    /** What the parts of {@code stated}, which holds where one of them does, hold a value to. */
+    private static Optional<Map<TermPath, Held>> heldToByAny(
+            Proposition stated, StatementReading<Optional<Map<TermPath, Held>>> again) {
+        Map<TermPath, Held> out = null;
+        for (Optional<Map<TermPath, Held>> each : stated.overParts(again)) {
+            if (each.isPresent()) {
+                out = out == null ? each.get() : either(out, each.get());
+            }
+        }
+        return Optional.ofNullable(out);
+    }
+
+    /** What a statement that is not read as its parts are holds a value to. */
+    private static Optional<Map<TermPath, Held>> heldToAlone(Proposition stated) {
+        return switch (stated) {
+            case Proposition.WhereItAnswers _, Proposition.OfTheWays _, Proposition.All _,
+                 Proposition.Any _ ->
+                    throw new IllegalArgumentException("a join is read as its parts are");
+            case Proposition.Always(boolean holds) ->
+                    holds ? Optional.of(new LinkedHashMap<>()) : Optional.empty();
             case Proposition.InCases(DecisionSubject.AnInput(TermPath of, var _), CasesLeft cases,
                     boolean holds, var _) -> Optional.of(one(of, holds ? new Held.OneOf(cases)
                     : new Held.NoneOf(cases)));
