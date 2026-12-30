@@ -260,20 +260,11 @@ final class WorkedOutToReachIt {
      * the walk that answers whether a run ends and by no other: an expression whose own stop
      * something above it told is not one.
      *
-     * <p>Ending no run is one of two: every run that works the value out gets past it, or no run
-     * gets to it ({@link #NO_RUN_ARRIVES}), and then none gets to anything beside it on the same
-     * arms either.
-     *
      * @param at the expression, or null where working the value out ends no run
      */
-    private record WhereItMayEnd(Denotation at, boolean aRunArrives) {
+    private record WhereItMayEnd(Denotation at) {
 
-        static final WhereItMayEnd NOWHERE = new WhereItMayEnd(null, true);
-        static final WhereItMayEnd NO_RUN_ARRIVES = new WhereItMayEnd(null, false);
-
-        WhereItMayEnd(Denotation at) {
-            this(at, true);
-        }
+        static final WhereItMayEnd NOWHERE = new WhereItMayEnd(null);
 
         boolean endsNone() {
             return at == null;
@@ -374,6 +365,13 @@ final class WorkedOutToReachIt {
          *  enters every one of them, and nothing past them is worked out on any run. */
         boolean leaveNoRun(InputReading read) {
             return !isEmpty() && left(read).holdsNoRow();
+        }
+
+        /** The same where what these leave has been read, and false where it has not: for a reader
+         *  that goes no further where no run does, and would read no condition to find out. */
+        boolean areReadToLeaveNoRun(InputReading read) {
+            RegionLeft known = last == null ? root : leftOf == read ? left : null;
+            return known != null && known.holdsNoRow();
         }
 
         /** What these leave under {@code read}: the one the reading keeps for no arm, or what the
@@ -553,7 +551,7 @@ final class WorkedOutToReachIt {
     /** The same, of {@code part} of {@code written} read at {@code at}: on its arm where it is
      *  one ({@link #onTheArm}), and as this where it is not. */
     WorkedOutToReachIt onThe(Core written, Part part, InputReads at) {
-        return part.arm() < 0 ? this : onTheArm(written, part.arm(), at);
+        return part instanceof Part.AnArm(int index, _) ? onTheArm(written, index, at) : this;
     }
 
     /**
@@ -754,14 +752,8 @@ final class WorkedOutToReachIt {
      */
     private WhereItMayEnd worksOutWithoutEndingARun(Denotation value, Question question) {
         WhereItMayEnd itself = worksOutOfItselfWithoutEndingARun(value, question);
-        if (itself.endsNone()) {
-            return itself;
-        }
-        if (question.arms.leaveNoRun(read)) {
-            return WhereItMayEnd.NO_RUN_ARRIVES;
-        }
-        return (toldElsewhere.test(value) || question.tells(value)) ? WhereItMayEnd.NOWHERE
-                : itself;
+        return (itself.endsNone() || question.arms.leaveNoRun(read) || toldElsewhere.test(value)
+                || question.tells(value)) ? WhereItMayEnd.NOWHERE : itself;
     }
 
     private WhereItMayEnd worksOutOfItselfWithoutEndingARun(Denotation value,
@@ -773,7 +765,7 @@ final class WorkedOutToReachIt {
         }
         if (written instanceof Core.LetIn let) {
             WhereItMayEnd given = whereItMayEnd(new Denotation(let.value(), value.at()), question);
-            if (!given.endsNone() || !given.aRunArrives()) {
+            if (!given.endsNone() || question.arms.areReadToLeaveNoRun(read)) {
                 return given;
             }
             boolean entered = question.inTo(let.binder());
@@ -2111,19 +2103,21 @@ final class WorkedOutToReachIt {
     private WhereItMayEnd whereThePartsAndNamesMayEnd(Denotation value, Question question) {
         Core written = Core.withoutStanding(value.value());
         for (Part part : partsOf(written)) {
-            Question asked = part.arm() >= 0
-                    ? question.enteringArm(written, part.arm(), value.at())
-                    : Evaluated.runsWhenever(written, part.expression()) ? question
-                    : question.notOnEveryRun();
-            // The fields an attempt builds of come before its arms, and only an arm reads the name.
-            Core.Binder built = part.arm() >= 0 && written instanceof Core.IfConstructed attempt
-                    ? attempt.binder() : null;
+            Question asked = switch (part) {
+                case Part.AStep(Evaluated.Step.Always _) -> question;
+                case Part.AStep(Evaluated.Step.OnlyWhere _) -> question.notOnEveryRun();
+                case Part.AnArm(int index, _) -> question.enteringArm(written, index, value.at());
+            };
+            // The fields an attempt builds of come before its arms, and only the arm it was built
+            // on reads the name.
+            Core.Binder built = part instanceof Part.AnArm(_, Choice.Arm(_,
+                    Choice.Decides.ItWasBuilt(Core.IfConstructed attempt))) ? attempt.binder()
+                    : null;
             boolean entered = question.inTo(built);
             WhereItMayEnd there = whereItMayEnd(new Denotation(part.expression(), value.at()),
                     asked);
             question.outOf(built, entered);
-            // That no run enters an arm says nothing of the runs before it, unless none got there.
-            if (!there.endsNone() || (!there.aRunArrives() && question.arms.leaveNoRun(read))) {
+            if (!there.endsNone() || question.arms.areReadToLeaveNoRun(read)) {
                 return there;
             }
         }
@@ -2145,17 +2139,35 @@ final class WorkedOutToReachIt {
         return value.at().boundTo(value.value(), read.rules().symbols(), read.rules().newtypes());
     }
 
-    /**
-     * A part of what a run works out to reach a value, and which arm of the value it is, as
-     * {@link Choice} numbers them; {@code arm} is below nought where it is no arm.
-     */
-    record Part(Core expression, int arm) {}
+    /** A part of what a run works out to reach a value, with what decides that a run works it
+     *  out, as the owner of that says it. */
+    sealed interface Part {
+
+        Core expression();
+
+        /** What is evaluated in reaching the value. */
+        record AStep(Evaluated.Step step) implements Part {
+
+            @Override
+            public Core expression() {
+                return step.expression();
+            }
+        }
+
+        /** An arm of the value, which {@link Choice} numbers {@code index}. */
+        record AnArm(int index, Choice.Arm arm) implements Part {
+
+            @Override
+            public Core expression() {
+                return arm.answers();
+            }
+        }
+    }
 
     /**
      * The parts of {@code written} whose ending a run is the ending of a run of it: what
      * {@link Evaluated#inOrder} says is evaluated, and every branch and arm, which are not
-     * evaluated by reaching the node but one of which is, so that all of them are asked. Each
-     * arm comes with its number.
+     * evaluated by reaching the node but one of which is, so that all of them are asked.
      *
      * <p>A function value is made and not run where it is written, so its body is not a part. The
      * construction an {@code if} tests for is a part by its fields alone: a refusal of its
@@ -2167,13 +2179,13 @@ final class WorkedOutToReachIt {
         // Of an attempt, what the construction is built of: the building is the attempt's
         // deciding, and no step of it ({@link Evaluated#inOrder}).
         for (Evaluated.Step step : Evaluated.inOrder(written)) {
-            parts.add(new Part(step.expression(), -1));
+            parts.add(new Part.AStep(step));
         }
         if (fork instanceof Core.If || fork instanceof Core.Match
                 || fork instanceof Core.IfConstructed) {
             List<Choice.Arm> arms = Choice.of(fork).arms();
             for (int arm = 0; arm < arms.size(); arm++) {
-                parts.add(new Part(arms.get(arm).answers(), arm));
+                parts.add(new Part.AnArm(arm, arms.get(arm)));
             }
         }
         return parts;
