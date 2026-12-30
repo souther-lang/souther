@@ -2322,7 +2322,7 @@ public final class Elaborator {
 
     /** The type the callee declares for its result, or null where it declares none. A union is one
      * type here as it is on a binding: the body is read against it and the call answers it. */
-    private static Type declaredResult(Hir.Expansion ex) {
+    static Type declaredResult(Hir.Expansion ex) {
         return ex.declaredReturn() == null ? null : TypeOps.successType(ex.declaredReturn());
     }
 

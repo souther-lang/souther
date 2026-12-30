@@ -186,6 +186,47 @@ class CompileTypeVariableTest {
         assertDoesNotThrow(() -> compileCore(core), "the lambda decides what `y` is");
     }
 
+    /** One signature each written twice: a body every call expands, and one every call leaves
+     *  standing. Neither body says anything of how its parameters are related. */
+    private static final String EITHER_WAY = """
+            let beside (a: 'a, b: Option<'a>): Int = 1
+            partial let besideStanding (a: 'a, b: Option<'a>): Int = besideStanding(a, b)
+            let through (f: ('acc, 'a) -> 'acc, seed: 'acc, x: 'a): Int = 1
+            partial let throughStanding (f: ('acc, 'a) -> 'acc, seed: 'acc, x: 'a): Int =
+                throughStanding(f, seed, x)
+            let answered (f: (Int) -> 'a, x: 'a): Int = 1
+            partial let answeredStanding (f: (Int) -> 'a, x: 'a): Int = answeredStanding(f, x)
+            let sized (f: ('a) -> Int, xs: List<'a>): Int = 1
+            partial let sizedStanding (f: ('a) -> Int, xs: List<'a>): Int = sizedStanding(f, xs)
+            """;
+
+    /**
+     * What a call asks of a parameter follows from the signature and what stands at its other
+     * positions: a value, what a function given is handed at what the values say, what it answers,
+     * and what it is handed where it reads the parameter as well. Which way the call is read is no
+     * part of that, and neither is what the callee's body does.
+     */
+    @Test
+    void aCallAsksTheSameOfItsArgumentsWhetherItIsExpandedOrStands() {
+        for (String way : List.of("", "Standing")) {
+            String uses = """
+                    partial let value (o) = beside%1$s(0, o)
+                    partial let step (x) = through%1$s((acc, v) -> List.append(acc, [v]), [0], x)
+                    partial let answer (x) = answered%1$s(n -> n + 1, x)
+                    partial let reads (xs) = sized%1$s(v -> v * 2 + List.length(xs), xs)
+                    """.formatted(way);
+            assertDoesNotThrow(() -> compileCore(SEVERAL + EITHER_WAY + uses + """
+                    partial let fits (o: Option<Int>): Int =
+                        value(o) + step(1) + answer(1) + reads([1])
+                    """), way);
+            eachRefused(EITHER_WAY + uses, List.of(
+                    "partial let wrong (o: Option<String>): Int = value(o)",
+                    "partial let wrong (s: String): Int = step(s)",
+                    "partial let wrong (s: String): Int = answer(s)",
+                    "partial let wrong (s: List<String>): Int = reads(s)"));
+        }
+    }
+
     /** Signatures writing one variable at several parameters, and what is given to them. */
     private static final String SEVERAL = """
             module souther.gen
@@ -244,6 +285,44 @@ class CompileTypeVariableTest {
                 let chosen (c: Bool): S = firstOf((if c then takesS else takesS), makesS)
                 let kept (s: S): S = keep(s, makesA)
                 """));
+    }
+
+    /**
+     * A value given says what a variable is no narrower than, and a parameter beside it is not held
+     * to that: it is what everything that is handed the variable takes, which is a function given or
+     * the position the call stands in, and otherwise what another use of the parameter takes. Where
+     * nothing takes it, it is what the value is.
+     */
+    @Test
+    void aParameterIsAsWideAsWhatTakesItAndNotAsNarrowAsTheValueBesideIt() {
+        String uses = """
+                let toA (s: S): A = A
+                let byAFunction (y) = both(A, v -> takesS(v), y)
+                let byThePosition (y): S = last(y, y, A)
+                let byWhatItRewrites (m) = Map.updateOrInsert(1, A, v -> toA(v), m)
+                let byTheValue (o) = Option.withDefault(A, o)
+                let takesAny (o: Option<S>): Bool = true
+                let byALaterUse (o) = {
+                    let d = Option.withDefault(A, o)
+                    let t = takesAny(o)
+                    (d, t)
+                }
+                let united (m: Map<Int, S>): Bool = true
+                let byAUseAfterAClosure (o) = {
+                    let u = Map.union(Map.singleton(1, A), o)
+                    let t = united(o)
+                    (u, t)
+                }
+                """;
+        assertDoesNotThrow(() -> compileCore(SEVERAL + uses + """
+                let function (n: Int): Bool = byAFunction(B)
+                let position (n: Int): S = byThePosition(B)
+                let rewrites (m: Map<Int, S>): Map<Int, S> = byWhatItRewrites(m)
+                let value (o: Option<A>): A = byTheValue(o)
+                let later (o: Option<S>): (S, Bool) = byALaterUse(o)
+                let after (m: Map<Int, S>): (Map<Int, S>, Bool) = byAUseAfterAClosure(m)
+                """));
+        eachRefused(uses, List.of("let wrong (o: Option<B>): S = byTheValue(o)"));
     }
 
     /** What a step answers grows what it accumulates in every call its function is handed through,

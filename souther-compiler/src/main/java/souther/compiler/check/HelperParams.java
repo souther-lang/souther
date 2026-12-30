@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -446,6 +447,13 @@ final class HelperParams {
          * inside a closure, which reads calls of the same body. */
         private final Freshening freshening;
         private Type pinned;
+        /** Whether a call asks for what the values given beside the parameter come to. A value says
+         *  how narrow a variable may not be and nothing says how wide, so a use further down that
+         *  does say is heard first ({@link #demanded}). */
+        private boolean byValues;
+        /** Whether that is ever asked for. A closure is read for what it takes, and one read before
+         *  the values are heard says nothing that only they say. */
+        private final boolean mayGoByValues;
         /** Whether the position now being read is a field read off its child. */
         private boolean readingAField;
         /** What every other parameter of this helper is known to be, for {@link #saysWhatAnotherHolds}. */
@@ -465,14 +473,16 @@ final class HelperParams {
         private final Map<BindingId, Unread> leftOut;
 
         BodyTyping(CheckContext ctx) {
-            this(ctx, new Freshening(), new HashMap<>());
+            this(ctx, new Freshening(), new HashMap<>(), true);
         }
 
         /** The walk one step inside a closure reads the calls of the same body, so what those calls
          * decided is the same decision. Deciding again would name two applications alike — the count
          * a name carries starts over with the reader — and unifying them would say the two hold one
          * thing. */
-        BodyTyping(CheckContext ctx, Freshening freshening, Map<BindingId, Unread> leftOut) {
+        BodyTyping(CheckContext ctx, Freshening freshening, Map<BindingId, Unread> leftOut,
+                   boolean mayGoByValues) {
+            this.mayGoByValues = mayGoByValues;
             this.freshening = freshening;
             this.leftOut = leftOut;
             this.symbols = ctx.symbols();
@@ -509,6 +519,12 @@ final class HelperParams {
             // to type `x`. Its signature is in `env`, and every inner scope is derived from that one
             // (spec §fn-declaration). What is bound wins over it, as it does everywhere else.
             visit(body, env, target.id(), answers);
+            if (pinned == null && mayGoByValues) {
+                // Nothing the parameter is handed to says what it is, so what it stands beside does.
+                byValues = true;
+                visit(body, env, target.id(), answers);
+                byValues = false;
+            }
             // What the readings settle is asked for once, here: a reading that says what a variable
             // is may arrive after the readings that used it, so nothing before this is the answer.
             return pinned != null ? pinned : readings.answer();
@@ -812,13 +828,9 @@ final class HelperParams {
          * the body against it settles the parameter by a type the call site never asked for.
          */
         private void visitExpansion(Hir.Expansion ex, Scope env, BindingId target, Type expected) {
-            Substitution decided = fromGiven(ex, env);
-            List<Type> demands = new ArrayList<>();
-            for (Hir.Bound b : ex.bound()) {
-                demands.add(b.declaredType() == null ? null
-                        : decided.zonk(TypeOps.resolveParamType(b.declaredType())));
-            }
-            Type answers = expected;
+            Unread outside = besides;
+            besides = Unread.NOTHING;
+            List<Type> demands = demanded(ex, env, target, expected);
             for (int i = 0; i < ex.bound().size(); i++) {
                 Hir.Bound b = ex.bound().get(i);
                 if (isParam(b.value(), target)) {
@@ -830,7 +842,7 @@ final class HelperParams {
                     leftOut.put(b.binder().id(), new Unread(null, Set.of(target)));
                     // the binding stands for the parameter, so it is what the body is read for — and
                     // it is left out of the scope, or its uses would be answered by its own type
-                    visit(ex.body(), inForce(ex, demands, env, i), b.binder().id(), answers);
+                    visit(ex.body(), inForce(ex, demands, env, i), b.binder().id(), expected);
                     openUse = use;   // its uses are the binding's, not the parameter's
                     if (pinned != null) {
                         return;
@@ -841,82 +853,141 @@ final class HelperParams {
                     return;
                 }
             }
-            visit(ex.body(), inForce(ex, demands, env, -1), target, answers);
-            if (pinned != null) {
-                return;
+            visit(ex.body(), inForce(ex, demands, env, -1), target, expected);
+            besides = outside;
+        }
+
+        /** What an expansion asks of each value it binds, in the order it binds them. */
+        private List<Type> demanded(Hir.Expansion ex, Scope env, BindingId target, Type expected) {
+            List<Argument> arguments = new ArrayList<>();
+            Set<Integer> held = new HashSet<>();
+            for (Hir.Bound b : ex.bound()) {
+                arguments.add(Argument.of(b.declaredType(), b.value()));
+                held.add(b.argument());
             }
-            // An argument that could not be read would have said what the variables of its own
-            // declaration are, to every argument declared by the same ones.
-            for (int i = 0; i < demands.size(); i++) {
-                for (int j = 0; j < demands.size(); j++) {
-                    if (mentions(ex.bound().get(i).value(), target)
-                            && !mentions(ex.bound().get(j).value(), target)
-                            && shareAVariable(demands.get(i), demands.get(j))) {
-                        why = why.and(leftOut.getOrDefault(ex.bound().get(j).binder().id(),
-                                Unread.NOTHING));
-                    }
+            for (Hir.Given g : ex.given()) {
+                // A function the body still names is bound as well, and is one argument.
+                if (!held.contains(g.argument())) {
+                    arguments.add(Argument.of(g.declaredType(), g.value()));
                 }
             }
+            return demanded(new Substitution(ex.application(), env.decisions()),
+                    Elaborator.declaredResult(ex), arguments, env, target, expected)
+                    .subList(0, ex.bound().size());
         }
+
+        /** An argument of a call: what the callee declares there, null being nothing, in the
+         *  variables of that one application, and what stands there. */
+        private record Argument(Type declared, Hir.Expr value) {
+
+            static Argument of(Hir.RetType declared, Hir.Expr value) {
+                return new Argument(
+                        declared == null ? null : TypeOps.resolveParamType(declared), value);
+            }
+
+            /** The lambda standing there and what it is declared as, or null where none does. */
+            Closure closure() {
+                return declared instanceof Type.FnOf step && value instanceof Hir.Block lambda
+                        && lambda.params().size() == step.params().size()
+                        ? new Closure(step, lambda) : null;
+            }
+        }
+
+        private record Closure(Type.FnOf step, Hir.Block lambda) {}
 
         /**
-         * What the functions this call was given decide about the callee's variables.
+         * What a call asks of each of its arguments, whichever way the call is read: left standing,
+         * or expanded into its callee's body.
          *
-         * <p>A signature relates a function parameter to a value parameter — {@code witness (f: ('a)
-         * -> Bool, x: 'a)} says {@code x} is what {@code f} takes — and a function argument leaves no
-         * binding for that to survive on. Where the callee applies it, the relation is reproduced by
-         * that application and this finds nothing new. Where it does not, this is the only reader
-         * that has both the lambda and what the signature said about it (issue #320).
+         * <p>A signature relates its positions by the variables it writes at them, so what is asked
+         * at one follows from what stands at the others. A value given says that a variable is no
+         * narrower than the value. A place that takes the variable says that it is no wider than
+         * what is taken there, and there are two kinds of those: a function given, which is handed
+         * it, and the position the call stands in, which is handed the result. What is asked is the
+         * widest that all of those take ({@link Substitution#whatTakes}), and what the values come
+         * to where nothing takes it and no other use in the body says what the parameter is
+         * ({@link Substitution#widest}).
          *
-         * <p>The lambda is read the way a helper's own parameters are: its body says what its
-         * parameters are, one step in. What it decides is recorded through the same
-         * {@link Substitution} the check uses, asked in its inference-only form — this walk works
-         * out what a type is and reports nothing, and a disagreement it meets is the caller's error,
-         * reported where the check reports one.
+         * <p>Each is read once what it needs is known: a function at what the values and the
+         * position say it is handed, and what it answers at what the functions together take. What
+         * does not go with what was said before it says nothing. Nothing is reported here: a call
+         * that does not fit is refused by the check.
+         *
+         * @param decided  what this one application decides, of which nothing is said yet
+         * @param result   what the callee declares it answers, or null where it declares nothing
+         * @param expected what the position the call stands in asks for, or null
          */
-        private Substitution fromGiven(Hir.Expansion ex, Scope env) {
-            Substitution decided = new Substitution();
-            List<Hir.Block> lambdas = new ArrayList<>();
-            List<Type.FnOf> steps = new ArrayList<>();
+        private List<Type> demanded(Substitution decided, Type result, List<Argument> arguments,
+                                    Scope env, BindingId target, Type expected) {
+            if (arguments.stream().noneMatch(each -> isOpen(each.declared()))) {
+                return arguments.stream().map(Argument::declared).toList();
+            }
             List<Type> declared = new ArrayList<>();
-            List<Type> read = new ArrayList<>();
-            try {
-                for (Hir.Given g : ex.given()) {
-                    if (g.declaredType() != null
-                            && TypeOps.resolveParamType(g.declaredType()) instanceof Type.FnOf step
-                            && g.value() instanceof Hir.Block lambda
-                            && lambda.params().size() == step.params().size()) {
-                        lambdas.add(lambda);
-                        steps.add(step);
-                        readClosure(lambda, step, step, env, declared, read);
-                    }
+            List<Type> said = new ArrayList<>();
+            for (Argument each : arguments) {
+                // One holding the parameter is the question being worked out.
+                if (!isOpen(each.declared()) || each.declared() instanceof Type.FnOf
+                        || mentions(each.value(), target)) {
+                    continue;
                 }
-                if (!goTogether(decided, declared, read)) {
-                    return new Substitution();
+                Neighbour is = read(each.value(), env);
+                Unread left = is.type() == null ? is.why() : whyOpen(each.value(), env);
+                besides = besides.and(left);
+                if (saysOfTheParameter(each.declared(), arguments, target)) {
+                    why = why.and(left);
                 }
-                // What it answers is a position of the signature too. `(f: (Int) -> 'a, x: 'a)`
-                // relates the argument to what the function answers, and reading only what it
-                // takes would carry one of those and drop the other. Read once what every one of
-                // them takes is known, since that may be what another says.
-                declared.clear();
-                read.clear();
-                for (int i = 0; i < lambdas.size(); i++) {
-                    Type answers = typed(lambdas.get(i).body(), walking(env, lambdas.get(i),
-                            (Type.FnOf) decided.zonk(steps.get(i))));
-                    if (answers != null) {
-                        declared.add(steps.get(i).result());
-                        read.add(answers);
-                    }
+                if (is.type() != null) {
+                    declared.add(each.declared());
+                    said.add(is.type());
                 }
-                return goTogether(decided, declared, read) ? decided : new Substitution();
-            } catch (CompileException _) {
-                return new Substitution();   // one could not be typed; settle nothing from any
+            }
+            say(decided, declared, said);
+            if (result != null && determinesOuterType(expected)) {
+                say(decided, List.of(taking(result)), List.of(taking(expected)));
+            }
+            List<Closure> closures = arguments.stream().map(Argument::closure)
+                    .filter(Objects::nonNull).toList();
+            // An application inside a closure is told apart from this one by standing in it.
+            Scope inside = env.deciding(decided);
+            declared.clear();
+            said.clear();
+            for (Closure each : closures) {
+                readClosure(each, (Type.FnOf) asked(decided, each.step()), inside, declared, said);
+            }
+            say(decided, declared, said);
+            declared.clear();
+            said.clear();
+            for (Closure each : closures) {
+                Type answers = typed(each.lambda().body(), walking(inside, each.lambda(),
+                        (Type.FnOf) asked(decided, each.step())));
+                if (answers != null) {
+                    declared.add(each.step().result());
+                    said.add(answers);
+                }
+            }
+            say(decided, declared, said);
+            return arguments.stream().map(each -> each.declared() == null ? null
+                    : asked(decided, each.declared())).toList();
+        }
+
+        /** What {@code decided} asks of a value given where {@code declared} is written. */
+        private Type asked(Substitution decided, Type declared) {
+            return byValues ? decided.widest(declared, kinds, sums)
+                    : decided.whatTakes(declared, kinds, sums);
+        }
+
+        /** Has {@code decided} be told all of {@code said} together, or none of it where that does
+         *  not go together with what was said before. */
+        private void say(Substitution decided, List<Type> declared, List<Type> said) {
+            Runnable unsaid = decided.mark();
+            if (!decided.decideTogether(declared, said, kinds, sums).stream()
+                    .allMatch(Fit.Fits.class::isInstance)) {
+                unsaid.run();
             }
         }
 
-        private boolean goTogether(Substitution decided, List<Type> declared, List<Type> read) {
-            return decided.decideTogether(declared, read, kinds, sums).stream()
-                    .allMatch(Fit.Fits.class::isInstance);
+        private static boolean isOpen(Type t) {
+            return t != null && Type.mentions(t, x -> x instanceof Type.Open);
         }
 
         /** {@code env} with every binding of the expansion in force but the one at {@code except}. */
@@ -1044,7 +1115,7 @@ final class HelperParams {
             Unread outside = besides;
             besides = Unread.NOTHING;
             List<Type> params = sig == null || sig.params().size() != call.args().size()
-                    ? null : solved(call, sig, env, target, expected);
+                    ? null : demanded(call, sig, env, target, expected);
             if (sig != null && params == null) {
                 refusedFor(new Refusal.Mistake(
                         AnotherNumberOfArguments.ofWhatIsDeclared(call, sig.params().size())));
@@ -1071,26 +1142,23 @@ final class HelperParams {
          * place of what is declared in {@code taking}; nothing is settled here, so that what several
          * closures say is settled together.
          */
-        private void readClosure(Hir.Expr arg, Type.FnOf step, Type.FnOf known, Scope env,
+        private void readClosure(Closure closure, Type.FnOf known, Scope env,
                                  List<Type> taking, List<Type> takes) {
-            if (!(arg instanceof Hir.Block lambda)
-                    || lambda.params().size() != step.params().size()) {
-                return;
-            }
-            // `known` is `step` with what the arguments beside it have settled, as the closure sees
+            Hir.Block lambda = closure.lambda();
+            // `known` is its step with what the arguments beside it have settled, as the closure sees
             // it: its parameters are in force over its body at those types, and its result is what
             // the body is asked for.
             // `List.find((v) -> v, xs)` says the body answers a Bool, which is what settles `v` —
             // and `v` is the element, so it settles what `xs` holds.
             Scope inner = walking(env, lambda, known);
             for (int i = 0; i < lambda.params().size(); i++) {
-                BodyTyping within = new BodyTyping(ctx, freshening, leftOut);
+                BodyTyping within = new BodyTyping(ctx, freshening, leftOut, byValues);
                 Type t = within.typeOf(lambda.params().get(i), lambda.body(), inner, known.result());
                 if (t == null) {
                     besides = besides.and(within.why);
                 } else {
                     // only a position the closure's body settled
-                    taking.add(taking(step.params().get(i)));
+                    taking.add(taking(closure.step().params().get(i)));
                     takes.add(taking(t));
                 }
             }
@@ -1127,90 +1195,32 @@ final class HelperParams {
          * the ones it does not settle minted as this parameter's own ({@link Freshening}) — the
          * declaration wrote them, so they are the declaration's rather than anything this body links.
          */
-        private List<Type> solved(Hir.Apply call, Type.FnOf sig, Scope env, BindingId target,
-                                  Type expected) {
-            if (!Type.mentions(sig, x -> x instanceof Type.Open)) {
-                return sig.params();
-            }
+        private List<Type> demanded(Hir.Apply call, Type.FnOf sig, Scope env, BindingId target,
+                                    Type expected) {
             EnclosingSums none = EnclosingSums.none(kinds, sums);
             ValueName callee = call.answered().denotes();
             SignatureApplication applied = callee instanceof ValueName.Local
                     ? SignatureApplication.ofHeld(callee, sig, env, none)
                     : SignatureApplication.ofDeclaration(callee, sig, env.decisions(), none);
-            List<Type> params = applied.signature().params();
-            try {
-                if (determinesOuterType(expected)) {
-                    // tolerantly: a result that does not fit leaves what the arguments settled
-                    // standing, as it does where a call is typed for real. An expectation that
-                    // carries a variable this walk minted says as much as a stated one: the variable
-                    // is this parameter's, so solving the callee's against it is what links the two
-                    // positions the body read together.
-                    applied.expect(expected);
-                }
-                // The stages `CallElaborator.applySignature` types a call in, in that order and
-                // for its reason: an argument that is not a closure binds the variables, and the
-                // closure is read against what they turned out to be — `List.fold((acc, x) -> acc + x,
-                // 0, xs)` reads its step knowing the seed said `acc` is an Int.
-                List<Type> values = new ArrayList<>();
-                List<Type> stated = new ArrayList<>();
-                for (int i = 0; i < call.args().size(); i++) {
-                    Hir.Expr arg = call.args().get(i);
-                    // a closure waits for the stage below; and an argument holding the parameter is
-                    // the one being typed, and typing it is the question being worked out
-                    if (params.get(i) instanceof Type.FnOf || mentions(arg, target)) {
-                        continue;
-                    }
-                    Neighbour is = read(arg, env);
-                    besides = besides.and(is.type() == null ? is.why()
-                            : whyOpen(arg, env));
-                    if (is.type() != null) {
-                        values.add(params.get(i));
-                        stated.add(is.type());
-                    } else if (saysOfTheParameter(params.get(i), call, params, target)) {
-                        why = why.and(is.why());
-                    }
-                }
-                List<Fit> fits = applied.decide(values, stated);
-                for (int i = 0; i < stated.size(); i++) {
-                    if (fits.get(i) instanceof Fit.Disagrees || !TypeOps.admits(
-                            applied.at(values.get(i)), stated.get(i), kinds, sums)) {
-                        return sig.params();   // the call does not fit; the check reports it
-                    }
-                }
-                List<Type> taking = new ArrayList<>();
-                List<Type> takes = new ArrayList<>();
-                // An application inside a closure is told apart from this one by standing in it.
-                Scope inside = env.deciding(applied.decided());
-                for (int i = 0; i < call.args().size(); i++) {
-                    Hir.Expr arg = call.args().get(i);
-                    if (params.get(i) instanceof Type.FnOf step && !mentions(arg, target)) {
-                        readClosure(arg, step, (Type.FnOf) applied.at(step), inside, taking, takes);
-                    }
-                }
-                if (!applied.decide(taking, takes).stream()
-                        .allMatch(Fit.Fits.class::isInstance)) {
-                    return sig.params();   // the call does not fit; the check reports it
-                }
-            } catch (CompileException _) {
-                return sig.params();   // an argument could not be typed; the check reports it
+            List<Argument> arguments = new ArrayList<>();
+            for (int i = 0; i < call.args().size(); i++) {
+                arguments.add(new Argument(applied.signature().params().get(i),
+                        call.args().get(i)));
             }
             // What this call decided for the variables it left open, and over it what this walk
             // solved. The decision belongs to the call, so every parameter reading it reads the same
             // one, and what the call solved outright wins over what it only named.
-            Map<String, Type> decided = freshening.of(call, sig.params());
-            return params.stream().map(param -> applied.leaving(param, decided)).toList();
+            Map<String, Type> open = freshening.of(call, sig.params());
+            return demanded(applied.decided(), applied.signature().result(), arguments, env, target,
+                    expected).stream().map(each -> applied.leaving(each, open)).toList();
         }
 
-        /** Whether what an argument declared {@code declared} is would say something of an argument
-         *  of {@code call} that holds {@code target}. */
-        private static boolean saysOfTheParameter(Type declared, Hir.Apply call, List<Type> params,
+        /** Whether what an argument declared {@code declared} is would say something of one of
+         *  {@code arguments} that holds {@code target}. */
+        private static boolean saysOfTheParameter(Type declared, List<Argument> arguments,
                                                   BindingId target) {
-            for (int i = 0; i < params.size(); i++) {
-                if (mentions(call.args().get(i), target) && shareAVariable(declared, params.get(i))) {
-                    return true;
-                }
-            }
-            return false;
+            return arguments.stream().anyMatch(each -> mentions(each.value(), target)
+                    && shareAVariable(declared, each.declared()));
         }
 
         /** Each field of a construction, asked for the type that field holds. */

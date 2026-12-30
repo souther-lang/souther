@@ -320,6 +320,68 @@ class CompileHelperBodyTypingTest {
                 "the set argument settles `'a`, which types `v` as Int");
     }
 
+    /** Helpers whose parameter only the other arguments of a library call determine, the library's
+     *  definition being one the call is expanded into. */
+    private static final String BESIDE_THE_REST = """
+            module demo
+            let orZero (x) = Option.withDefault(0, x)
+            let piped (sku: String, o) = Map.get(sku, o) |> Option.withDefault(0)
+            let bound (d: Int, o) = {
+                let v = Option.withDefault(d, o)
+                v
+            }
+            let inALambda (d: Int, o, xs: List<Int>) = List.map(x -> x + Option.withDefault(d, o), xs)
+            let declared (d: Int, o): Int = Option.withDefault(d, o)
+            let gotten (d: Int, k: Int, o) = Option.withDefault(d, List.get(k, o))
+            let largest (d: Int, o) = Option.withDefault(d, List.max(o))
+            let united (d: Map<Int, Int>, o) = Map.union(d, o)
+            let shared (d: Map<Int, Int>, o) = Map.intersection(d, o)
+            let sharedFirst (d: Map<Int, Int>, o) = Map.intersection(o, d)
+            let apart (d: Map<Int, Int>, o) = Map.difference(d, o)
+            let apartFirst (d: Map<Int, Int>, o) = Map.difference(o, d)
+            let fromTheRight (d: List<Int>, o) =
+                List.foldRight((x, acc) -> List.append([x], acc), d, o)
+            let gathered (d: List<Int>, o) = Map.fold((acc, k, x) -> List.append(acc, [x]), d, o)
+            let gatheredKeys (d: List<Int>, o) = Map.fold((acc, k, x) -> List.append(acc, [k]), d, o)
+            let glue (xs, ys) = List.append(List.reverse(xs), List.reverse(ys))
+            """;
+
+    @Test
+    void theOtherArgumentsOfAnExpandedCallSettleTheParameter() {
+        ACompiledModel.compiles(Compilation.ofSource(BESIDE_THE_REST + """
+                let uses (o: Option<Int>, xs: List<Int>, m: Map<Int, Int>, s: Map<String, Int>) =
+                    ([ orZero(o), piped("a", s), bound(1, o), declared(1, o), gotten(1, 0, xs),
+                       largest(1, xs) ],
+                     inALambda(1, o, xs),
+                     [ united(m, m), shared(m, m), sharedFirst(m, m), apart(m, m), apartFirst(m, m) ],
+                     fromTheRight(xs, xs))
+                let open (xs: List<Int>, a: Map<String, Int>, b: Map<Int, Int>, c: Map<Int, String>) =
+                    (gathered(xs, a), gathered(xs, b), gatheredKeys(xs, c), gatheredKeys(xs, b))
+                let glued (xs: List<Int>, ys: List<String>) = (glue(xs, xs), glue(ys, ys))
+                """, "demo"));
+    }
+
+    @Test
+    void whatTheOtherArgumentsSettleIsHeldToAtEachCall() {
+        ACompiledModel.refusedWith(List.of("E1317", "E1317", "E1317", "E1317", "E1317"),
+                Compilation.ofSource(BESIDE_THE_REST + """
+                let a (o: Option<String>) = orZero(o)
+                let b (xs: List<Int>, m: Map<String, Bool>) = gathered(xs, m)
+                let c (xs: List<Int>, m: Map<String, Int>) = gatheredKeys(xs, m)
+                let d (m: Map<Int, Int>, o: Map<Int, String>) = united(m, o)
+                let e (xs: List<Int>, ys: List<String>) = glue(xs, ys)
+                """, "demo"));
+    }
+
+    @Test
+    void aParameterNoOtherArgumentDeterminesIsStillAnnotated() {
+        // The step hands back what it is handed, so nothing says what it accumulates.
+        ACompiledModel.refusedWith(List.of("E1811"), Compilation.ofSource("""
+                module demo
+                let kept (d, o) = Map.fold((acc, k, x) -> acc, d, o)
+                """, "demo"));
+    }
+
     @Test
     void aFieldOfALambdaParameterTypesWhatItIsComparedTo() {
         String src = """

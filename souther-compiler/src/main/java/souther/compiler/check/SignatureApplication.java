@@ -193,13 +193,14 @@ final class SignatureApplication {
         return written.isEmpty() ? at : TypeOps.substituteMetas(at, written);
     }
 
-    /** {@code declared} as it leaves the application, each variable left open standing as what
-     *  {@code as} has for its spelling. */
-    Type leaving(Type declared, Map<String, Type> as) {
-        Type at = asWritten(declared);
+    /** {@code asked}, which the application asks of an argument, as it leaves the application: each
+     *  variable of it standing there as what {@code as} has for its spelling, whether or not
+     *  anything is decided of it. One of another application is that one's, however it is spelled. */
+    Type leaving(Type asked, Map<String, Type> as) {
+        Type at = written.isEmpty() ? asked : TypeOps.substituteMetas(asked, written);
         Map<Type.MetaVar, Type> open = new HashMap<>();
         Type.mentions(at, t -> {
-            if (t instanceof Type.MetaVar m && as.containsKey(m.spelling())) {
+            if (t instanceof Type.MetaVar m && decided.isOf(m) && as.containsKey(m.spelling())) {
                 open.put(m, as.get(m.spelling()));
             }
             return false;   // a collector, not a test: every position is visited

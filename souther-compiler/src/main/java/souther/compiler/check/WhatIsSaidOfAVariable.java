@@ -4,7 +4,9 @@ import souther.compiler.types.Type;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
@@ -155,6 +157,15 @@ record WhatIsSaidOfAVariable(List<OneTypeForAVariable.Reading> said, TypesSaid e
     /** This with something bound at what the variable is so far, which no later reading moves. */
     WhatIsSaidOfAVariable standing() {
         return new WhatIsSaidOfAVariable(said, expected, named, TypesSaid.only(type), type);
+    }
+
+    /** What every place that takes the variable takes, or null where none does or there is nothing
+     *  they all take. */
+    Type takenAs(DeclarationKinds kinds, SumCases sums) {
+        Set<Type> taken = new LinkedHashSet<>();
+        said.stream().filter(OneTypeForAVariable.Reading::taken)
+                .forEach(reading -> taken.add(reading.type()));
+        return TypesSaid.of(taken, true, kinds, sums).type();
     }
 
     /** What was said before, and those of {@code now} that were not said then. */
