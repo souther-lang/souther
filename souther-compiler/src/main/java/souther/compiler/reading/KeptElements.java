@@ -159,7 +159,8 @@ final class KeptElements {
                 valueMatters, !valueMatters && compared,
                 naming::settled,
                 truth -> truth.at().madeOfWhatIsWritten(truth.value(), symbols, newtypes),
-                value -> ValueChoices.of(value, names, newtypes, naming::settled))) {
+                value -> ValueChoices.of(value, names, newtypes, naming::settled),
+                naming::evaluates)) {
             case ElementEvaluations.Result.NothingToJoin _ -> null;
             case ElementEvaluations.Result.NotJoined(var why) -> new Read.NotJoined(why);
             case ElementEvaluations.Result.Matched(var joined) ->

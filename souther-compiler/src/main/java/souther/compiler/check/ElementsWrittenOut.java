@@ -205,22 +205,12 @@ public final class ElementsWrittenOut {
         /** The last of {@code within}, each of which is inside those before it or beside them, whose
          *  step writes {@code expression}, or null where none does. */
         public static Application evaluating(Core expression, List<Application> within) {
-            Core written = Core.withoutStanding(expression);
             for (Application each : within.reversed()) {
-                if (writes(each.body(), written)) {
+                if (Core.writes(each.body(), expression)) {
                     return each;
                 }
             }
             return null;
-        }
-
-        private static boolean writes(Core body, Core expression) {
-            if (Core.withoutStanding(body) == expression) {
-                return true;
-            }
-            boolean[] found = {false};
-            Core.forEachChild(body, child -> found[0] = found[0] || writes(child, expression));
-            return found[0];
         }
 
         /** The same application of the same step, whatever is known of it. */

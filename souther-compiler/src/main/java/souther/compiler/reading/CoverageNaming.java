@@ -5,6 +5,7 @@ import souther.compiler.check.DeclarationNewtypes;
 import souther.compiler.check.ScopeStep;
 import souther.compiler.check.Symbols;
 import souther.compiler.core.Core;
+import souther.compiler.core.Evaluated;
 import souther.compiler.coverage.ControlClaim;
 import souther.compiler.coverage.ControlPlace;
 import souther.compiler.coverage.CoverageSites;
@@ -168,6 +169,49 @@ final class CoverageNaming implements Naming<Outcome> {
         }
         return WhatTheDeclarationsLeave.whetherRuledOut(states, false, numbers.reading())
                 instanceof AWayThrough.RuledOut ? Optional.of(true) : Optional.empty();
+    }
+
+    /**
+     * Whether working out {@code from} evaluates {@code part}, which is written in it: on every
+     * run, on none, or empty where that turns on the run or on what this does not read.
+     *
+     * <p>What a node evaluates is {@link Evaluated#inOrder}'s answer, and which arm of a fork a run
+     * enters is {@link #settled}'s. A value bound by a {@code let} is worked out whether or not an
+     * arm that reads it is entered.
+     */
+    Optional<Boolean> evaluates(Denotation from, Core part) {
+        Core here = Core.withoutStanding(from.value());
+        if (Evaluated.runsWhenever(here, part)) {
+            return Optional.of(true);
+        }
+        for (Evaluated.Step step : Evaluated.inOrder(here)) {
+            if (Core.writes(step.expression(), part)) {
+                Denotation inside = new Denotation(step.expression(), from.at());
+                return step instanceof Evaluated.Step.OnlyWhere(Core asked, boolean comesOut, _)
+                        ? evaluatesWhere(new Denotation(asked, from.at()), comesOut, inside, part)
+                        : evaluates(inside, part);
+            }
+        }
+        if (here instanceof Core.LetIn let) {
+            return evaluates(new Denotation(let.body(), from.at().entering(
+                    new ScopeStep.Let(let), symbols, newtypes)), part);
+        }
+        if (here instanceof Core.If fork) {
+            boolean held = Core.writes(fork.then(), part);
+            return evaluatesWhere(new Denotation(fork.cond(), from.at()), held,
+                    new Denotation(held ? fork.then() : fork.els(), from.at().entering(
+                            new ScopeStep.Chosen(Choice.Decides.ofCondition(fork, held)),
+                            symbols, newtypes)), part);
+        }
+        return Optional.empty();
+    }
+
+    /** The same of {@code inside}, which is worked out where {@code asked} comes out
+     *  {@code comesOut}. */
+    private Optional<Boolean> evaluatesWhere(Denotation asked, boolean comesOut, Denotation inside,
+                                             Core part) {
+        return settled(asked).flatMap(out ->
+                out == comesOut ? evaluates(inside, part) : Optional.of(false));
     }
 
     /**

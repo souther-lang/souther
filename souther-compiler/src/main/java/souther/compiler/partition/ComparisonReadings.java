@@ -1454,7 +1454,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         List<ConstructionAsk> asks = new ArrayList<>();
         for (Core part : parts) {
             boolean ofTheRelationItself = part == comparison || ofTheRelation.contains(part);
-            boolean holdsIt = part != comparison && standsIn(comparison, part);
+            boolean holdsIt = part != comparison && Core.writes(part, comparison);
             Pullback.OperatorsAnswer operators = holdsIt
                     ? in.conditions().whereItsOperatorsAnswerLeavingOut(part, comparison, made,
                             reads, in.read())
@@ -1676,16 +1676,6 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
             }
         }
         return read;
-    }
-
-    /** Whether {@code node} is {@code e} or under it, by the node it is. */
-    private static boolean standsIn(Core node, Core e) {
-        if (e == node) {
-            return true;
-        }
-        boolean[] found = {false};
-        Core.forEachChild(e, child -> found[0] = found[0] || standsIn(node, child));
-        return found[0];
     }
 
     /**
@@ -2366,7 +2356,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                     : leftAnswered.denied());
         }
         if (e instanceof Core.Block) {
-            return holds(e, target) ? Way.NOT_READ : null;
+            return Core.writes(e, target) ? Way.NOT_READ : null;
         }
         Way[] found = {null};
         ScopeStep.forEachChild(e, (child, step) -> {
@@ -2403,16 +2393,6 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
             }
         }
         return null;
-    }
-
-    /** Whether {@code target} stands in {@code e}. */
-    private static boolean holds(Core e, Core target) {
-        if (e == target) {
-            return true;
-        }
-        boolean[] found = {false};
-        Core.forEachChild(e, child -> found[0] = found[0] || holds(child, target));
-        return found[0];
     }
 
     /** Whether {@code e} builds a value anywhere in it. */

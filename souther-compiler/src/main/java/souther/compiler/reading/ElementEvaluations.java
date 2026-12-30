@@ -9,6 +9,7 @@ import souther.compiler.inputs.ReadMeaning;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -18,6 +19,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -43,8 +45,9 @@ import java.util.function.Predicate;
  * ({@link souther.compiler.semantics.HowAClosureIsApplied#TO_EVERY_ELEMENT}), and the walk numbers
  * its applications in that order, going on from one evaluation of the operation applying it to the
  * next where that is itself written in a closure. So where no element was dropped before the
- * closure was handed it, the {@code i}th application is the {@code i}th evaluation a run makes of
- * its comparison. A run
+ * closure was handed it, the evaluation a run makes on an application is numbered by the
+ * applications before it that evaluate the comparison: every one of them where nothing in the
+ * closure decides whether it is reached, and otherwise those that reach it. A run
  * that stops before getting to an element makes no later evaluation, which leaves a claim about it
  * unmet and says nothing wrong.
  *
@@ -74,8 +77,8 @@ final class ElementEvaluations {
      * occurrence it decides to be what it is: kept, for a filter's, and either way for the choice of
      * a value.
      *
-     * @param evaluation which application of its closure this is, where that is also the run's own
-     *                   count; empty where this has no number to say
+     * @param evaluation which evaluation of the comparison this is, as a run counts them; empty
+     *                   where this has no number to say
      */
     record Decision(Core.Binary comparison, OptionalInt evaluation, Denotation truth,
                     boolean holds) {
@@ -170,13 +173,16 @@ final class ElementEvaluations {
      *                     which a count of them says ({@link Joined#fixed}) and a join of what else
      *                     keeps that occurrence declines
      * @param choicesOf    what decides the value of an occurrence
+     * @param evaluates    whether working a value out evaluates an expression written in it, on
+     *                     every run or on none, or empty where that is not known
      */
     static Result of(List<ReadMeaning.Occurrence> occurrences,
                      Predicate<ReadMeaning.Occurrence> contributes, boolean valueMatters,
                      boolean statementsCountIt,
                      Function<Denotation, Optional<Boolean>> settled,
                      Predicate<Denotation> sameOnEveryRun,
-                     Function<Denotation, ValueChoices.Of> choicesOf) {
+                     Function<Denotation, ValueChoices.Of> choicesOf,
+                     BiFunction<Denotation, Core, Optional<Boolean>> evaluates) {
         List<Deciding> deciding = new ArrayList<>();
         // How many are kept whatever a row chooses, as the base of a count; not known where an
         // occurrence may or may not be there.
@@ -213,6 +219,7 @@ final class ElementEvaluations {
         Core.Binary valuing = null;
         WhyNotJoined failed = null;
         Map<Decision, Integer> weights = new IdentityHashMap<>();
+        Map<Core.Binary, Map<Integer, OptionalInt>> visits = new IdentityHashMap<>();
         for (Deciding one : deciding) {
             ReadMeaning.Occurrence occurrence = one.occurrence();
             List<ReadMeaning.Occurrence.Kept> keptBy = one.keptBy();
@@ -253,13 +260,16 @@ final class ElementEvaluations {
                         failed = failed == null ? WhyNotJoined.A_VALUE_CHOICE_NOT_READ : failed;
                     case ValueChoices.Of.OneComparison(Core.Binary comparison, var at,
                                                        boolean viaNames, boolean _) -> {
-                        // The number the walk gave the application is this comparison's only
-                        // where the comparison is the closure's own. Found beneath a name it was
-                        // evaluated where the name was written, which is another closure's
-                        // application or none; and an element no closure made was written where
-                        // it stands and has none.
-                        OptionalInt number = viaNames ? OptionalInt.empty()
-                                : occurrence.answered();
+                        // An application says which evaluation this is only where the comparison
+                        // is the closure's own. Found beneath a name it was evaluated where the
+                        // name was written, which is another closure's application or none; and an
+                        // element no closure made was written where it stands and has none.
+                        OptionalInt number = viaNames || occurrence.answered().isEmpty()
+                                ? OptionalInt.empty()
+                                : visits.computeIfAbsent(comparison, _ -> visitsTo(comparison,
+                                                occurrence, occurrences, evaluates))
+                                        .getOrDefault(occurrence.answered().getAsInt(),
+                                                OptionalInt.empty());
                         // Two comparisons that are closures' own are two closures, which is not
                         // one application of each. One that has no number says nothing of which
                         // closure it is in.
@@ -287,6 +297,39 @@ final class ElementEvaluations {
                 : new Result.Matched(new Joined(decisions,
                         decisions.stream().map(each -> weights.getOrDefault(each, 0)).toList(),
                         fixedKnown ? OptionalInt.of(fixed) : OptionalInt.empty()));
+    }
+
+    /**
+     * Which evaluation of {@code comparison} is made on each application of the closure that made
+     * {@code made}, by the application: the number of applications before it that evaluate the
+     * comparison. An application that does not evaluate it has none.
+     *
+     * <p>Asked of every application and not of those that decide the answer: one that makes an
+     * element worth nothing to it, or one kept out of it, evaluates the comparison no less. Past an
+     * application of which it is not known, no evaluation has a number.
+     */
+    private static Map<Integer, OptionalInt> visitsTo(
+            Core.Binary comparison, ReadMeaning.Occurrence made,
+            List<ReadMeaning.Occurrence> occurrences,
+            BiFunction<Denotation, Core, Optional<Boolean>> evaluates) {
+        Map<Integer, Denotation> applications = new HashMap<>();
+        for (ReadMeaning.Occurrence each : occurrences) {
+            if (each.answered().isPresent() && each.value().value() == made.value().value()) {
+                applications.putIfAbsent(each.answered().getAsInt(), each.value());
+            }
+        }
+        Map<Integer, OptionalInt> visits = new HashMap<>();
+        for (int application = 0; applications.containsKey(application); application++) {
+            Optional<Boolean> reached =
+                    evaluates.apply(applications.get(application), comparison);
+            if (reached.isEmpty()) {
+                break;
+            }
+            if (reached.get()) {
+                visits.put(application, OptionalInt.of(visits.size()));
+            }
+        }
+        return visits;
     }
 
     /** An occurrence that something varies: what keeps it, once what is settled is set aside, and

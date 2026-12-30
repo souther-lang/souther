@@ -183,6 +183,26 @@ class ATotalOverChoicesIsAMeetingOfThemTest {
                 """.formatted(again.formatted("step")), "t")));
     }
 
+    /**
+     * An evaluation is numbered among the evaluations of its comparison and not among the
+     * applications of the closure: one that takes the other arm evaluates nothing, and one that
+     * works the comparison out in a {@code let} it goes on not to read evaluates it all the same.
+     */
+    @Test
+    void anApplicationThatDoesNotReachTheComparisonIsNoEvaluationOfIt() {
+        String over = """
+                module m
+                behavior t : (p: Int) -> Int
+                let t (p) = List.sum(List.map(x -> %s, [ 1, -1, 2 ]))
+                """;
+
+        assertEquals(Set.of(0, 1), visits(read(
+                over.formatted("if x > 0 then (if p > x then 1 else 2) else 0"), "t")));
+        assertEquals(Set.of(0, 2), visits(read(
+                over.formatted("{ let w = if p > x then 1 else 2 if x > 0 then w else 0 }"),
+                "t")));
+    }
+
     /** A list bound outside a closure is put together once, however many applications of the
      *  closure answer it: the evaluations that made it are the ones they were. */
     @Test
