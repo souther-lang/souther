@@ -4,16 +4,18 @@ import souther.compiler.types.BindingId;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * Which names a tree reads, asked of the tree that runs.
@@ -28,12 +30,8 @@ public final class WhatABodyReads {
 
     /** Whether {@code e} reads the binding {@code binding} anywhere inside it. */
     public static boolean binding(Core e, BindingId binding) {
-        if (e instanceof Core.Read read && read.binding().equals(binding)) {
-            return true;
-        }
-        boolean[] found = {false};
-        Core.forEachChild(e, child -> found[0] = found[0] || binding(child, binding));
-        return found[0];
+        return Core.anyNode(e, node -> node instanceof Core.Read read
+                && read.binding().equals(binding));
     }
 
     /**
@@ -41,56 +39,71 @@ public final class WhatABodyReads {
      * down: every name whose value goes into what {@code read} answers. Nothing where it is null.
      */
     public static Set<BindingId> namesReadBy(Core e, Core read) {
-        Set<BindingId> out = new HashSet<>();
+        Map<BindingId, List<Core>> values = valuesBoundIn(e);
+        return namesReadThrough(read, WhatABodyReads::namesReadIn,
+                name -> values.getOrDefault(name, List.of()));
+    }
+
+    /**
+     * The names {@code read} reads, and those read by each expression {@code behind} says a name
+     * stands for, on down: each name followed once. None where {@code read} is null.
+     *
+     * @param namesIn the names one expression reads ({@link #namesReadIn}), as whoever asks holds
+     *                them
+     */
+    public static Set<BindingId> namesReadThrough(Core read,
+                                                  Function<Core, Set<BindingId>> namesIn,
+                                                  Function<BindingId, List<Core>> behind) {
         if (read == null) {
-            return out;
+            return Set.of();
         }
-        Map<BindingId, Core> values = new HashMap<>();
-        boundIn(e, values);
-        Deque<Core> left = new ArrayDeque<>(List.of(read));
+        Set<BindingId> out = new LinkedHashSet<>(namesIn.apply(read));
+        Deque<BindingId> left = new ArrayDeque<>(out);
         while (!left.isEmpty()) {
-            readsIn(left.pop(), name -> {
-                if (out.add(name) && values.containsKey(name)) {
-                    left.push(values.get(name));
+            for (Core each : behind.apply(left.pop())) {
+                for (BindingId name : namesIn.apply(each)) {
+                    if (out.add(name)) {
+                        left.push(name);
+                    }
                 }
-            });
+            }
         }
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
-    private static void boundIn(Core e, Map<BindingId, Core> values) {
-        if (e instanceof Core.LetIn let && let.binder() != null
-                && let.binder().binding() != null) {
-            values.put(let.binder().binding(), let.value());
-        }
-        Core.forEachChild(e, child -> boundIn(child, values));
+    /** The values {@code e} binds each name to by a {@code let}. */
+    public static Map<BindingId, List<Core>> valuesBoundIn(Core e) {
+        Map<BindingId, List<Core>> values = new HashMap<>();
+        Core.forEachDistinctNode(e, node -> {
+            if (node instanceof Core.LetIn let && let.binder() != null
+                    && let.binder().binding() != null) {
+                values.computeIfAbsent(let.binder().binding(), _ -> new ArrayList<>())
+                        .add(let.value());
+            }
+        });
+        return Collections.unmodifiableMap(values);
     }
 
-    private static void readsIn(Core e, Consumer<BindingId> each) {
-        if (e instanceof Core.Read read) {
-            each.accept(read.binding());
-        }
-        Core.forEachChild(e, child -> readsIn(child, each));
+    /** The names read anywhere inside {@code e}, bound there or not. */
+    public static Set<BindingId> namesReadIn(Core e) {
+        Set<BindingId> out = new LinkedHashSet<>();
+        Core.forEachDistinctNode(e, node -> {
+            if (node instanceof Core.Read read) {
+                out.add(read.binding());
+            }
+        });
+        return Collections.unmodifiableSet(out);
     }
 
     /** Whether {@code read}, the one node, is {@code e} or anywhere inside it. */
     public static boolean holds(Core e, Core.Read read) {
-        if (e == read) {
-            return true;
-        }
-        boolean[] found = {false};
-        Core.forEachChild(e, child -> found[0] = found[0] || holds(child, read));
-        return found[0];
+        return Core.anyNode(e, node -> node == read);
     }
 
     /** Whether {@code e} reads any of {@code bindings} anywhere inside it. */
     public static boolean anyOf(Core e, Set<BindingId> bindings) {
-        if (e instanceof Core.Read read && bindings.contains(read.binding())) {
-            return true;
-        }
-        boolean[] found = {false};
-        Core.forEachChild(e, child -> found[0] = found[0] || anyOf(child, bindings));
-        return found[0];
+        return Core.anyNode(e, node -> node instanceof Core.Read read
+                && bindings.contains(read.binding()));
     }
 
     /**
@@ -104,32 +117,37 @@ public final class WhatABodyReads {
      */
     public static Set<BindingId> namesMadeOf(Core e, Set<BindingId> from) {
         Set<BindingId> out = new HashSet<>(from);
-        madeOf(e, out);
+        madeOf(e, out, Collections.newSetFromMap(new IdentityHashMap<>()));
         return out;
     }
 
-    private static void madeOf(Core e, Set<BindingId> out) {
+    /** {@code met} are the nodes gone into: what one held in many places reads is bound around it,
+     *  and is told of by the first. */
+    private static void madeOf(Core e, Set<BindingId> out, Set<Core> met) {
+        if (!met.add(e)) {
+            return;
+        }
         if (e instanceof Core.LetIn let) {
-            madeOf(let.value(), out);
+            madeOf(let.value(), out, met);
             if (let.binder() != null && let.binder().binding() != null
                     && anyOf(let.value(), out)) {
                 out.add(let.binder().binding());
             }
-            madeOf(let.body(), out);
+            madeOf(let.body(), out, met);
             return;
         }
         if (e instanceof Core.Match match) {
-            madeOf(match.scrutinee(), out);
+            madeOf(match.scrutinee(), out, met);
             boolean ofIt = anyOf(match.scrutinee(), out);
             for (Core.Case arm : match.cases()) {
                 if (ofIt && arm.binder() != null && arm.binder().binding() != null) {
                     out.add(arm.binder().binding());
                 }
-                madeOf(arm.body(), out);
+                madeOf(arm.body(), out, met);
             }
             return;
         }
-        Core.forEachChild(e, child -> madeOf(child, out));
+        Core.forEachChild(e, child -> madeOf(child, out, met));
     }
 
     /**
@@ -151,18 +169,20 @@ public final class WhatABodyReads {
         return free;
     }
 
-    /** Every read inside {@code e}, and the bindings its binders make, as {@link #freeIn} takes
-     *  them. */
+    /** Every read inside {@code e}, each node once, and the bindings its binders make, as
+     *  {@link #freeIn} takes them. */
     public static void namesIn(Core e, Set<BindingId> made, List<Core.Read> reads) {
-        switch (e) {
-            case Core.Read r -> reads.add(r);
-            case Core.LetIn let -> madeBy(let.binder(), made);
-            case Core.Block block -> block.params().forEach(each -> madeBy(each, made));
-            case Core.Match match -> match.cases().forEach(arm -> madeBy(arm.binder(), made));
-            case Core.IfConstructed fork -> madeBy(fork.binder(), made);
-            default -> { }
-        }
-        Core.forEachChild(e, child -> namesIn(child, made, reads));
+        Core.forEachDistinctNode(e, node -> {
+            switch (node) {
+                case Core.Read r -> reads.add(r);
+                case Core.LetIn let -> madeBy(let.binder(), made);
+                case Core.Block block -> block.params().forEach(each -> madeBy(each, made));
+                case Core.Match match ->
+                        match.cases().forEach(arm -> madeBy(arm.binder(), made));
+                case Core.IfConstructed fork -> madeBy(fork.binder(), made);
+                default -> { }
+            }
+        });
     }
 
     private static void madeBy(Core.Binder binder, Set<BindingId> made) {
@@ -174,12 +194,7 @@ public final class WhatABodyReads {
     /** Whether {@code e} reads any binding anywhere inside it: a value that reads none is made of
      *  what is written in it alone. */
     public static boolean anyBinding(Core e) {
-        if (e instanceof Core.Read) {
-            return true;
-        }
-        boolean[] found = {false};
-        Core.forEachChild(e, child -> found[0] = found[0] || anyBinding(child));
-        return found[0];
+        return Core.anyNode(e, node -> node instanceof Core.Read);
     }
 
     /**

@@ -46,8 +46,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
  * </ul>
  *
  * <p>The population is every method that goes down a tree through the walks the language keeps
- * ({@code Core.forEachChild}, {@code Core.forEachDistinctNode}, {@code ScopeStep.forEachChild},
- * {@code Core.mapAll}, {@code Core.mapChildren}) or by hand through a field access's target. A method the table does not
+ * ({@code Core.forEachChild}, {@code Core.forEachDistinctNode}, {@code Core.anyNode},
+ * {@code ScopeStep.forEachChild}, {@code Core.mapAll}, {@code Core.mapChildren}) or by hand through a field access's target. A method the table does not
  * name is red, and so is a row naming a method that no longer is one. A row of the second kind is
  * red where the method does not ask through {@code Core.subexpressionsAt}; one of the third where it
  * does not ask through {@code Terms.heldAt}, or names every subexpression besides; one of the fourth
@@ -226,8 +226,8 @@ class AProjectionIsReadAsTheAccessesItStandsForTest {
     /** Whether calling {@code name} of {@code owner} is going down a tree. */
     private static boolean goesDown(String owner, String name) {
         return (owner.equals(CORE)
-                && Set.of("forEachChild", "forEachDistinctNode", "mapAll", "mapChildren")
-                        .contains(name))
+                && Set.of("forEachChild", "forEachDistinctNode", "anyNode", "mapAll",
+                        "mapChildren").contains(name))
                 || (owner.equals(SCOPE_STEP) && name.equals("forEachChild"))
                 || (owner.equals(CORE + "$FieldAccess") && name.equals("target"));
     }
@@ -353,7 +353,8 @@ class AProjectionIsReadAsTheAccessesItStandsForTest {
                         + " to the reader of what evaluating them works out: a projection ends no"
                         + " run and is never gone down");
         row(out, c + "partition/ComparisonReadings", "readsWhole",
-                "(L" + c + "types/BindingId;" + core + "Ljava/util/Set;)Z", Reading.STRUCTURE,
+                "(L" + c + "types/BindingId;" + core + "Ljava/util/Set;Ljava/util/Set;)Z",
+                Reading.STRUCTURE,
                 "asks which fields of a name an expression reads, and whether it reads the name"
                         + " itself: a projection's base is the one child there is to go down to, and"
                         + " a name read there is read whole, the answer that says more");
@@ -375,8 +376,10 @@ class AProjectionIsReadAsTheAccessesItStandsForTest {
                 "asks whether a value is a parameter or a run of fields read off one, which the"
                         + " base answers");
         row(out, c + "partition/WayToAStep$Standing", "place",
-                "(" + core + ")V", Reading.STRUCTURE,
+                "(L" + c + "partition/WayToAStep;)V", Reading.STRUCTURE,
                 "finds the way down to one node by identity, which a projection's base is on");
+        row(out, c + "reading/CoverageNaming$Evaluates", "byAnyWay",
+                "(" + core + reads + ")Ljava/util/Optional;", Reading.STRUCTURE, EVALUATION);
         row(out, c + "partition/WhatARunWorksOutBeforeACount$Within", "letsThrough",
                 "(" + core + ")Z", Reading.EACH_SUBEXPRESSION, ASKS_EACH);
         row(out, c + "partition/ConstructionStopAssessment", "getsPast",
@@ -546,14 +549,14 @@ class AProjectionIsReadAsTheAccessesItStandsForTest {
                 Reading.THE_TREE_THAT_RUNS, RUNS);
         row(out, c + "core/WhatABodyReads", "anyOf", "(" + core + "Ljava/util/Set;)Z",
                 Reading.THE_TREE_THAT_RUNS, RUNS);
-        row(out, c + "core/WhatABodyReads", "madeOf", "(" + core + "Ljava/util/Set;)V",
-                Reading.THE_TREE_THAT_RUNS, RUNS);
+        row(out, c + "core/WhatABodyReads", "madeOf",
+                "(" + core + "Ljava/util/Set;Ljava/util/Set;)V", Reading.THE_TREE_THAT_RUNS, RUNS);
         row(out, c + "core/WhatABodyReads", "holds", "(" + core + "L" + c + "core/Core$Read;)Z",
                 Reading.THE_TREE_THAT_RUNS, RUNS);
-        row(out, c + "core/WhatABodyReads", "boundIn", "(" + core + "Ljava/util/Map;)V",
+        row(out, c + "core/WhatABodyReads", "valuesBoundIn", "(" + core + ")Ljava/util/Map;",
                 Reading.THE_TREE_THAT_RUNS, RUNS);
-        row(out, c + "core/WhatABodyReads", "readsIn",
-                "(" + core + "Ljava/util/function/Consumer;)V", Reading.THE_TREE_THAT_RUNS, RUNS);
+        row(out, c + "core/WhatABodyReads", "namesReadIn", "(" + core + ")Ljava/util/Set;",
+                Reading.THE_TREE_THAT_RUNS, RUNS);
         row(out, c + "core/GrowingFold", "adds", "(" + core + ")I",
                 Reading.THE_TREE_THAT_RUNS, RUNS);
         row(out, c + "core/GrowingFold", "count", "(" + core + "Ljava/util/function/Predicate;[I)V",
@@ -706,10 +709,8 @@ class AProjectionIsReadAsTheAccessesItStandsForTest {
         row(out, c + "partition/ComparisonReadings", "collectWritten", "(" + core + "L" + c
                 + "partition/ComparisonReadings$Body;Ljava/util/Set;)V", Reading.STRUCTURE,
                 "which comparisons of the model are written in a condition, which no name read is");
-        row(out, c + "partition/ComparisonReadings", "bindingsIn",
-                "(" + core + "Ljava/util/Map;)V", Reading.STRUCTURE, BINDINGS);
-        row(out, c + "partition/ComparisonReadings", "boundTo",
-                "(" + core + "Ljava/util/Set;Ljava/util/Set;)V", Reading.STRUCTURE, BINDINGS);
+        row(out, c + "partition/WhatABodyBinds", "<init>",
+                "(" + core + ")V", Reading.STRUCTURE, BINDINGS);
         row(out, c + "check/ContainerSizesUnderAWitness", "names",
                 "(" + core + "Ljava/util/List;)V", Reading.STRUCTURE, BINDINGS);
         row(out, c + "check/ContainerSizesUnderAWitness", "reads",

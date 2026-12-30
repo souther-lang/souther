@@ -20,7 +20,6 @@ import souther.compiler.check.Symbols;
 import souther.compiler.check.ValueTemplates;
 import souther.compiler.check.WhatARunMayEndFor;
 import souther.compiler.core.Core;
-import souther.compiler.core.WhatABodyReads;
 import souther.compiler.coverage.Arrivals;
 import souther.compiler.types.ApplicationsReadOn;
 import souther.compiler.types.BindingId;
@@ -46,10 +45,8 @@ import souther.compiler.semantics.ConditionJoin;
 import souther.compiler.semantics.HowAClosureIsApplied;
 import souther.compiler.semantics.OperationLaw;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -1391,8 +1388,10 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
      *
      */
     private static Past gotPast(Core comparison, Body in, InputReads reads) {
-        Set<Core> ofTheRelation = valuesTheComparisonReads(in.root(), comparison);
-        Set<Core> made = callsMakingWhatTheComparisonReads(in.root(), comparison);
+        WhatABodyBinds binds = WhatABodyBinds.in(in.root(), in.read());
+        Set<BindingId> names = binds.namesGoingInto(comparison);
+        Set<Core> ofTheRelation = valuesBoundTo(names, binds);
+        Set<Core> made = callsMakingWhatTheComparisonReads(comparison, names, binds);
         made.addAll(ofTheRelation);
         WayToAStep toIt = WayToAStep.to(in.root(), comparison, in.read());
         WhatARunWorksOutBeforeACount.FirstApplication first =
@@ -1488,21 +1487,24 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
     }
 
     /**
-     * The values {@code root} binds to the names {@code comparison} reads, by way of others or
-     * not: the terms of what it relates, so the arithmetic in them is its relation's as the
-     * arithmetic written in it is — the same relation, whether a term is written there or under a
-     * name.
+     * The values a body binds to {@code names}, those a comparison reads by way of others or not
+     * ({@link WhatABodyBinds#namesGoingInto}): the terms of what it relates, so the arithmetic in
+     * them is its relation's as the arithmetic written in it is — the same relation, whether a term
+     * is written there or under a name.
      *
      * <p>By way of a name an arm binds to part of what it matches, and of one a closure binds to
      * what the call applying it walks, as much as of one a {@code let} binds: each holds a value
      * made of those, which the comparison then reads.
      */
-    private static Set<Core> valuesTheComparisonReads(Core root, Core comparison) {
+    private static Set<Core> valuesBoundTo(Set<BindingId> names, WhatABodyBinds binds) {
         Set<Core> out = Collections.newSetFromMap(new IdentityHashMap<>());
-        if (root != null) {
-            boundTo(root, namesTheComparisonReads(root, comparison, madeOfIn(root)), out);
+        for (BindingId name : names) {
+            for (Core value : binds.values(name)) {
+                out.add(value);
+                out.add(Core.withoutStanding(value));
+            }
         }
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     /**
@@ -1512,16 +1514,13 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
      * arithmetic in it is the relation's as the arithmetic written in the comparison is. What is
      * made of the elements by accumulating, or kept by a test, is no term of the comparison.
      */
-    private static Set<Core> callsMakingWhatTheComparisonReads(Core root, Core comparison) {
+    private static Set<Core> callsMakingWhatTheComparisonReads(Core comparison,
+                                                              Set<BindingId> names,
+                                                              WhatABodyBinds binds) {
         Set<Core> out = Collections.newSetFromMap(new IdentityHashMap<>());
-        if (root == null) {
-            return out;
-        }
-        Map<BindingId, List<Core>> madeOf = madeOfIn(root);
-        Set<BindingId> names = namesTheComparisonReads(root, comparison, madeOf);
-        ReadOnTheWay way = ReadOnTheWay.of(root, comparison, names, madeOf);
+        ReadOnTheWay way = ReadOnTheWay.of(comparison, names, binds);
         for (BindingId name : names) {
-            for (Core source : madeOf.getOrDefault(name, List.of())) {
+            for (Core source : binds.madeOf(name)) {
                 if (Core.withoutStanding(source) instanceof Core.PreservedCall call) {
                     BoundOperationFacts.Assembled assembled = DefaultBoundOperationFacts.get()
                             .assembles(call.declared().operation());
@@ -1530,8 +1529,8 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                             && Core.withoutStanding(CallArguments.of(assembled.closure(), call))
                                     instanceof Core.Block closure) {
                         out.add(call);
-                        answerTheComparisonReads(closure.body(), way.fieldsReadOf(name), root,
-                                out);
+                        answerTheComparisonReads(closure.body(), way.fieldsReadOf(name),
+                                binds, out);
                     }
                 }
             }
@@ -1541,9 +1540,9 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
 
     /**
      * What the comparison reads on its way: the comparison, and what each name it reads is made
-     * of or bound to ({@link #namesTheComparisonReads}). The fields it reads of a name are those
-     * read there, and nowhere else in the body: a field another comparison reads is none of this
-     * one's.
+     * of or bound to ({@link WhatABodyBinds#namesGoingInto}). The fields it reads of a name are
+     * those read there, and nowhere else in the body: a field another comparison reads is none of
+     * this one's.
      *
      * @param path    the comparison, and what each name it reads is made of or bound to
      * @param aliases the names made of the whole of another, each by the read of that other they
@@ -1551,15 +1550,12 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
      */
     private record ReadOnTheWay(List<Core> path, Map<Core, List<BindingId>> aliases) {
 
-        static ReadOnTheWay of(Core root, Core comparison, Set<BindingId> names,
-                               Map<BindingId, List<Core>> madeOf) {
+        static ReadOnTheWay of(Core comparison, Set<BindingId> names, WhatABodyBinds binds) {
             List<Core> path = new ArrayList<>(List.of(comparison));
             Map<Core, List<BindingId>> aliases = new IdentityHashMap<>();
             for (BindingId name : names) {
-                Set<Core> bound = Collections.newSetFromMap(new IdentityHashMap<>());
-                boundTo(root, Set.of(name), bound);
-                List<Core> sources = new ArrayList<>(madeOf.getOrDefault(name, List.of()));
-                sources.addAll(bound);
+                List<Core> sources = new ArrayList<>(binds.madeOf(name));
+                sources.addAll(binds.values(name));
                 for (Core source : sources) {
                     path.add(source);
                     if (Core.withoutStanding(source) instanceof Core.Read whole) {
@@ -1576,6 +1572,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
          */
         Set<String> fieldsReadOf(BindingId name) {
             Set<String> fields = new HashSet<>();
+            Set<Core> met = Collections.newSetFromMap(new IdentityHashMap<>());
             for (Core node : path) {
                 Core here = Core.withoutStanding(node);
                 if (here instanceof Core.Read read && name.equals(read.binding())
@@ -1589,7 +1586,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                     }
                     continue;
                 }
-                if (readsWhole(name, here, fields)) {
+                if (readsWhole(name, here, fields, met)) {
                     return null;
                 }
             }
@@ -1603,8 +1600,8 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
      * {@code fields} — all of them where that is null — and the values the {@code let}s on the way
      * to it bind that those read.
      */
-    private static void answerTheComparisonReads(Core body, Set<String> fields, Core root,
-                                                 Set<Core> out) {
+    private static void answerTheComparisonReads(Core body, Set<String> fields,
+                                                 WhatABodyBinds binds, Set<Core> out) {
         List<Core.LetIn> lets = new ArrayList<>();
         Core answer = body;
         while (Core.withoutStanding(answer) instanceof Core.LetIn let) {
@@ -1627,13 +1624,13 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         for (Core each : read) {
             out.add(each);
             out.add(Core.withoutStanding(each));
-            names.addAll(WhatABodyReads.namesReadBy(root, each));
+            names.addAll(binds.namesReadBy(each));
         }
         for (Core.LetIn let : lets.reversed()) {
             if (let.binder() != null && names.contains(let.binder().binding())) {
                 out.add(let.value());
                 out.add(Core.withoutStanding(let.value()));
-                names.addAll(WhatABodyReads.namesReadBy(root, let.value()));
+                names.addAll(binds.namesReadBy(let.value()));
             }
         }
     }
@@ -1643,9 +1640,12 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
     }
 
     /** Whether {@code e} reads {@code name} as a whole, the fields it reads of it added to
-     *  {@code fields}. */
-    private static boolean readsWhole(BindingId name, Core e, Set<String> fields) {
+     *  {@code fields}. One of {@code met} was asked already, and did not. */
+    private static boolean readsWhole(BindingId name, Core e, Set<String> fields, Set<Core> met) {
         Core node = Core.withoutStanding(e);
+        if (!met.add(node)) {
+            return false;
+        }
         if (node instanceof Core.FieldAccess access
                 && Core.withoutStanding(access.target()) instanceof Core.Read read
                 && name.equals(read.binding())) {
@@ -1656,73 +1656,9 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
             return name.equals(read.binding());
         }
         boolean[] whole = {false};
-        Core.forEachChild(node, child -> whole[0] = whole[0] || readsWhole(name, child, fields));
+        Core.forEachChild(node, child -> whole[0] = whole[0]
+                || readsWhole(name, child, fields, met));
         return whole[0];
-    }
-
-    private static Map<BindingId, List<Core>> madeOfIn(Core root) {
-        Map<BindingId, List<Core>> madeOf = new HashMap<>();
-        bindingsIn(root, madeOf);
-        return madeOf;
-    }
-
-    /** The names {@code comparison} reads, and those read by what each is made of. */
-    private static Set<BindingId> namesTheComparisonReads(Core root, Core comparison,
-                                                         Map<BindingId, List<Core>> madeOf) {
-        Set<BindingId> read = new HashSet<>(WhatABodyReads.namesReadBy(root, comparison));
-        Deque<BindingId> left = new ArrayDeque<>(read);
-        while (!left.isEmpty()) {
-            for (Core source : madeOf.getOrDefault(left.pop(), List.of())) {
-                for (BindingId more : WhatABodyReads.namesReadBy(root, source)) {
-                    if (read.add(more)) {
-                        left.push(more);
-                    }
-                }
-            }
-        }
-        return read;
-    }
-
-    /**
-     * What each name {@code e} binds is made of: an arm's binding, of what the arm matches; a
-     * closure's parameter, of what else the call applying the closure is handed.
-     */
-    private static void bindingsIn(Core e, Map<BindingId, List<Core>> madeOf) {
-        Core node = Core.withoutStanding(e);
-        if (node instanceof Core.Match match) {
-            for (Core.Case arm : match.cases()) {
-                if (arm.binding().binder() != null) {
-                    madeOf.computeIfAbsent(arm.binding().binder().binding(),
-                            _ -> new ArrayList<>()).add(match.scrutinee());
-                }
-            }
-        }
-        AnOperationApplied applied = AnOperationApplied.of(node);
-        if (applied != null) {
-            for (Core arg : applied.args()) {
-                if (Core.withoutStanding(arg) instanceof Core.Block closure) {
-                    for (Core.Binder param : closure.params()) {
-                        for (Core other : applied.args()) {
-                            if (other != arg) {
-                                madeOf.computeIfAbsent(param.binding(), _ -> new ArrayList<>())
-                                        .add(other);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Core.forEachChild(node, child -> bindingsIn(child, madeOf));
-    }
-
-    private static void boundTo(Core e, Set<BindingId> names, Set<Core> out) {
-        Core node = Core.withoutStanding(e);
-        if (node instanceof Core.LetIn li && li.binder() != null
-                && names.contains(li.binder().binding())) {
-            out.add(li.value());
-            out.add(Core.withoutStanding(li.value()));
-        }
-        Core.forEachChild(node, child -> boundTo(child, names, out));
     }
 
     /**

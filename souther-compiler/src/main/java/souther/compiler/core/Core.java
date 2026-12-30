@@ -33,6 +33,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * The Core IR (ADR-0021): a checked executable expression, which is what every backend emits from.
@@ -2377,7 +2378,12 @@ public sealed interface Core {
 
     /** Adds to {@code out} the names {@code e} binds anywhere inside it. */
     static void bindersIn(Core e, Set<BindingId> out) {
-        switch (e) {
+        forEachDistinctNode(e, node -> binderOf(node, out));
+    }
+
+    /** Adds to {@code out} the names {@code node} itself binds. */
+    private static void binderOf(Core node, Set<BindingId> out) {
+        switch (node) {
             case Block block -> block.params().forEach(each -> out.add(each.binding()));
             case LetIn let -> out.add(let.binder().binding());
             case IfConstructed attempt -> {
@@ -2392,19 +2398,13 @@ public sealed interface Core {
             });
             default -> { }
         }
-        forEachChild(e, child -> bindersIn(child, out));
     }
 
     /** Whether {@code part} is {@code e} or stands somewhere in it: that node, by identity, and
      *  not one written alike. */
     static boolean writes(Core e, Core part) {
         Core sought = withoutStanding(part);
-        if (withoutStanding(e) == sought) {
-            return true;
-        }
-        boolean[] found = {false};
-        forEachChild(e, child -> found[0] = found[0] || writes(child, sought));
-        return found[0];
+        return anyNode(e, node -> node == sought);
     }
 
     /**
@@ -2427,8 +2427,8 @@ public sealed interface Core {
     }
 
     /**
-     * Applies {@code visit} once to each node reachable from {@code root}, {@code root} included,
-     * in no particular order.
+     * Applies {@code visit} once to each node reachable from {@code root}, {@code root} included:
+     * a node before what is in it, in the order they are first come to.
      *
      * <p>Nodes are told apart by identity. A value named twice is one node held in two slots, so
      * the expression is a graph, and a walk through {@link #forEachChild} that recurses meets a
@@ -2440,16 +2440,32 @@ public sealed interface Core {
      * same node each see all of it.
      */
     static void forEachDistinctNode(Core root, Consumer<Core> visit) {
+        anyNode(root, node -> {
+            visit.accept(node);
+            return false;
+        });
+    }
+
+    /** Whether {@code asked} holds of {@code root} or of some node in it, each asked once as
+     *  {@link #forEachDistinctNode} comes to it, and none after one it holds of. */
+    static boolean anyNode(Core root, Predicate<Core> asked) {
         Set<Core> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         Deque<Core> pending = new ArrayDeque<>();
+        List<Core> inside = new ArrayList<>();
         pending.push(root);
         while (!pending.isEmpty()) {
             Core node = pending.pop();
             if (seen.add(node)) {
-                visit.accept(node);
-                forEachChild(node, pending::push);
+                if (asked.test(node)) {
+                    return true;
+                }
+                // The last first, so that the first is the one come to next.
+                forEachChild(node, inside::add);
+                inside.reversed().forEach(pending::push);
+                inside.clear();
             }
         }
+        return false;
     }
 
 }

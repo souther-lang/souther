@@ -189,6 +189,10 @@ final class Tallied {
             return held == null || held.isEmpty();
         }
 
+        int size() {
+            return held == null ? 0 : held.size();
+        }
+
         void clear() {
             if (!isEmpty()) {
                 held.clear();

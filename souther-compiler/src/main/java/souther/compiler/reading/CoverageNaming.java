@@ -32,11 +32,13 @@ import souther.compiler.partition.WhatTheDeclarationsLeave;
 import souther.compiler.types.TypeSymbol;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 
 /**
  * The conditions along a path, said of the input positions they are about and of the places a run
@@ -178,54 +180,110 @@ final class CoverageNaming implements Naming<Outcome> {
      *
      * <p>What a node evaluates is {@link Evaluated#inOrder}'s answer, and which arm of a fork a run
      * enters is {@link #settled}'s. A value bound by a {@code let} is worked out whether or not an
-     * arm that reads it is entered.
+     * arm that reads it is entered. A part written in several places is evaluated where any of them
+     * is, and on no run where none of them is.
      */
     Optional<Boolean> evaluates(Denotation from, Core part) {
-        WayToAStep way = WayToAStep.to(from.value(), Core.withoutStanding(part),
-                numbers.reading());
-        return way.isThere() ? evaluates(way.nodes(), from.at()) : Optional.empty();
+        Core sought = Core.withoutStanding(part);
+        Set<Core> over = WayToAStep.over(from.value(), sought, numbers.reading());
+        return over.isEmpty() ? Optional.empty()
+                : new Evaluates(sought, over).in(from.value(), from.at());
     }
 
-    /** Whether working out the first node of {@code way}, read in {@code at}, evaluates the last
-     *  of them, each being a part of the one before it. */
-    private Optional<Boolean> evaluates(List<Core> way, InputReads at) {
-        Core here = way.getFirst();
-        if (way.size() == 1) {
-            return Optional.of(true);
-        }
-        List<Core> below = way.subList(1, way.size());
-        // What a construction an attempt tests is built of is worked out by the attempt.
-        List<Core> into = Core.withoutStanding(here) instanceof Core.IfConstructed attempt
-                && below.getFirst() == attempt.construct() && below.size() > 1
-                ? below.subList(1, below.size()) : below;
-        for (Evaluated.Step step : Evaluated.inOrder(here)) {
-            if (step.expression() == into.getFirst()) {
-                return step instanceof Evaluated.Step.OnlyWhere(Core asked, boolean comesOut, _)
-                        ? evaluatesWhere(new Denotation(asked, at), comesOut, into, at)
-                        : evaluates(into, at);
-            }
-        }
-        return switch (here) {
-            // What stands as a wider type is worked out as what it is, a step taken above.
-            case Core.Widen _ -> Optional.empty();
-            case Core.LetIn let -> evaluates(below,
-                    at.entering(new ScopeStep.Let(let), symbols, newtypes));
-            case Core.If fork -> {
-                boolean held = below.getFirst() == fork.then();
-                yield evaluatesWhere(new Denotation(fork.cond(), at), held, below, at.entering(
-                        new ScopeStep.Chosen(Choice.Decides.ofCondition(fork, held)), symbols,
-                        newtypes));
-            }
-            default -> Optional.empty();
-        };
-    }
+    /** Whether working a node out evaluates {@code part}, asked of the nodes it is in,
+     *  {@code over}. */
+    private final class Evaluates {
 
-    /** The same, of a first node which is worked out where {@code asked} comes out
-     *  {@code comesOut}. */
-    private Optional<Boolean> evaluatesWhere(Denotation asked, boolean comesOut, List<Core> way,
-                                             InputReads at) {
-        return settled(asked).flatMap(out ->
-                out == comesOut ? evaluates(way, at) : Optional.of(false));
+        private final Core part;
+        private final Set<Core> over;
+        /** What was said of a node read in one place, which one held twice there is not asked
+         *  again. */
+        private final Map<Core, Map<InputReads, Optional<Boolean>>> said = new IdentityHashMap<>();
+
+        Evaluates(Core part, Set<Core> over) {
+            this.part = part;
+            this.over = over;
+        }
+
+        /** Whether working out {@code here}, one of {@link #over} read in {@code at}, evaluates
+         *  the part. */
+        Optional<Boolean> in(Core here, InputReads at) {
+            if (here == part) {
+                return Optional.of(true);
+            }
+            Map<InputReads, Optional<Boolean>> readIn =
+                    said.computeIfAbsent(here, _ -> new IdentityHashMap<>());
+            Optional<Boolean> known = readIn.get(at);
+            if (known == null) {
+                known = byAnyWay(here, at);
+                readIn.put(at, known);
+            }
+            return known;
+        }
+
+        private Optional<Boolean> byAnyWay(Core here, InputReads at) {
+            Set<Core> steps = Collections.newSetFromMap(new IdentityHashMap<>());
+            boolean unsaid = false;
+            for (Evaluated.Step step : Evaluated.inOrder(here)) {
+                steps.add(step.expression());
+                if (!over.contains(step.expression())) {
+                    continue;
+                }
+                Optional<Boolean> there =
+                        step instanceof Evaluated.Step.OnlyWhere(Core asked, boolean comesOut, _)
+                                ? where(new Denotation(asked, at), comesOut, step.expression(), at)
+                                : in(step.expression(), at);
+                if (there.equals(Optional.of(true))) {
+                    return there;
+                }
+                unsaid |= there.isEmpty();
+            }
+            // What is entered and is no step of the node: a body, a branch, an arm.
+            List<Core> entered = new ArrayList<>();
+            Core.forEachChild(here, child -> {
+                if (over.contains(child) && !steps.contains(child)) {
+                    entered.add(child);
+                }
+            });
+            for (Core child : entered) {
+                Optional<Boolean> there = entering(here, child, at);
+                if (there.equals(Optional.of(true))) {
+                    return there;
+                }
+                unsaid |= there.isEmpty();
+            }
+            return unsaid ? Optional.empty() : Optional.of(false);
+        }
+
+        private Optional<Boolean> entering(Core here, Core child, InputReads at) {
+            return switch (here) {
+                // What stands as a wider type is worked out as what it is, a step of it.
+                case Core.Widen _ -> Optional.empty();
+                case Core.LetIn let -> in(child,
+                        at.entering(new ScopeStep.Let(let), symbols, newtypes));
+                // One node both branches are is worked out whichever is taken.
+                case Core.If fork when fork.then() == fork.els() -> in(child, at);
+                case Core.If fork -> {
+                    boolean held = child == fork.then();
+                    yield where(new Denotation(fork.cond(), at), held, child, at.entering(
+                            new ScopeStep.Chosen(Choice.Decides.ofCondition(fork, held)), symbols,
+                            newtypes));
+                }
+                // What a construction an attempt tests is built of is worked out by the attempt,
+                // and is among its steps.
+                case Core.IfConstructed attempt when child == attempt.construct()
+                        && child != part -> Optional.of(false);
+                default -> Optional.empty();
+            };
+        }
+
+        /** The same of {@code there}, which is worked out where {@code asked} comes out
+         *  {@code comesOut}. */
+        private Optional<Boolean> where(Denotation asked, boolean comesOut, Core there,
+                                        InputReads at) {
+            return settled(asked).flatMap(out -> out == comesOut ? in(there, at)
+                    : Optional.of(false));
+        }
     }
 
     /**

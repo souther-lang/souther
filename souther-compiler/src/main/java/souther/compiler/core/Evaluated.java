@@ -154,11 +154,14 @@ public final class Evaluated {
 
     private static void runningWhenever(Core root, Set<Core> into) {
         Core bare = Core.withoutStanding(root);
-        into.add(bare);
+        // A node held in many places runs the same nodes at each, so it is gone down once.
+        if (!into.add(bare)) {
+            return;
+        }
         if (bare instanceof Core.LetIn let) {
             runningWhenever(let.body(), into);
         }
-        for (Step each : inOrder(root)) {
+        for (Step each : inOrder(bare)) {
             if (each instanceof Step.Always(Core expression)) {
                 runningWhenever(expression, into);
             }

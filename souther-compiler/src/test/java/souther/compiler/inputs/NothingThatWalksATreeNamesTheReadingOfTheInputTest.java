@@ -151,6 +151,7 @@ class NothingThatWalksATreeNamesTheReadingOfTheInputTest {
                         "souther/compiler/partition/DecisionNaming",
                         "souther/compiler/partition/WhatNamesStandFor$In",
                         "souther/compiler/reading/CoverageNaming",
+                        "souther/compiler/reading/CoverageNaming$Evaluates",
                         "souther/compiler/reading/KeptElements",
                         "souther/compiler/reading/NumberWays"),
                 moves.stream().sorted().toList());

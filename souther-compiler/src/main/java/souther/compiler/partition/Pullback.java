@@ -60,6 +60,7 @@ import souther.compiler.check.ContainerSizesUnderAWitness;
 import souther.compiler.check.WhatARunMayEndFor;
 import souther.compiler.check.WholeRounding;
 import souther.compiler.check.WholeUnitsBetween;
+import souther.compiler.collect.EachOnce;
 import souther.compiler.core.ACopyOfAnApplication;
 import souther.compiler.core.Core;
 import souther.compiler.core.Evaluated;
@@ -878,7 +879,8 @@ final class Pullback {
         try (Restore _ = underTrial.pushing(said)) {
             how = reading.get();
         }
-        List<Met> parts = List.copyOf(met);
+        // Kept once each: whoever is handed this meets them again and keeps them in turn.
+        List<Met> parts = EachOnce.of(met);
         return new AReading(how, parts, itself, triedAndConcluded.get(how), said,
                 Collections.unmodifiableMap(new LinkedHashMap<>(readOff)), this,
                 new Once<>(() -> pulled(how, parts)));
@@ -892,6 +894,9 @@ final class Pullback {
     private Derivation handed(AReading made, Denotation there) {
         if (made.how() == null) {
             return null;
+        }
+        if (HANDED_ON != null) {
+            HANDED_ON[0] += made.met().size();
         }
         for (Met each : made.met()) {
             ReadOff off = each.off().standingAt(made.itself(), there);
@@ -1324,8 +1329,8 @@ final class Pullback {
         Denotation itself = made.reading().itself();
         Trial theRule = made.reading().rule();
         Derivation whole = underTheEntriesLookedUp(made.reading().how(), comparison, reads);
-        List<Met> parts = met.stream().flatMap(each -> each.off().askedByNobodyAt(itself)
-                .map(off -> new Met(each.step(), off)).stream()).toList();
+        List<Met> parts = EachOnce.of(met).stream().flatMap(each -> each.off()
+                .askedByNobodyAt(itself).map(off -> new Met(each.step(), off)).stream()).toList();
         Pulled stated = pulled(whole, parts);
         Once<AffineReading.WorkedOut> worksOut = new Once<>(() -> worksOut(theRule, arithmetic));
         return new OnTheInput(stated, arithmetic, () -> worksOut.get().toGetPast(),
@@ -1512,11 +1517,7 @@ final class Pullback {
     private Pulled pulledAs(Conclusion conclusion, Derivation whole, List<Met> parts) {
         Meaning meaning = conclusion.meaningOf(whole);
         List<Leaf> leaves = new ArrayList<>();
-        Set<Met> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (Met each : parts) {
-            if (!seen.add(each)) {
-                continue;
-            }
+        for (Met each : EachOnce.of(parts)) {
             Proposition part = conclusion.concludedAt(each.step());
             if (part == null) {
                 continue;
@@ -1940,7 +1941,7 @@ final class Pullback {
     private OperatorsAnswer whereItsOperatorsAnswerApartFrom(Core body, InputReads reads,
                                                             Core.Read apart, Core leftOut) {
         Set<BindingId> ofTheRelation = apart == null ? Set.of()
-                : WhatABodyReads.namesReadBy(body, comparisonHolding(body, apart));
+                : WhatABodyBinds.in(body, read).namesReadBy(comparisonHolding(body, apart));
         Operators[] told = new Operators[1];
         List<ConstructionAsk> asked = new ArrayList<>();
         List<Derivation> atTheEnds = new ArrayList<>();
@@ -3578,7 +3579,7 @@ final class Pullback {
                 said.sequence();
         /** What a run taking an arm of a choice works out there, by each comparison the written
          *  one was read as with the choice standing as that arm ({@link Pullback#readOnAnArm}). */
-        private final Tallied.Table<ArmRead, Tallied.Sequence<OnThisArm>> onTheArms =
+        private final Tallied.Table<ArmRead, Tallied.Group<OnThisArm>> onTheArms =
                 said.table(LinkedHashMap::new);
         /** The comparisons over a total read once for every way of keeping its elements
          *  ({@link Derivation.WaysWrittenWhenAsked}), each by its very step, with what a run taking
@@ -3681,14 +3682,14 @@ final class Pullback {
         }
 
         void readOnAnArm(ArmRead read, OnThisArm arm) {
-            onTheArms.computeIfAbsent(read, _ -> said.sequence()).add(arm);
+            onTheArms.computeIfAbsent(read, _ -> said.group(EachOnce::new)).add(arm);
         }
 
         /** What runs taking the arms {@code read} was read on work out there; none where it was
          *  read on no arm. */
         List<OnThisArm> onTheArms(ArmRead read) {
-            Tallied.Sequence<OnThisArm> arms = onTheArms.get(read);
-            return arms == null ? List.of() : arms.view();
+            Tallied.Group<OnThisArm> arms = onTheArms.get(read);
+            return arms == null ? List.of() : List.copyOf(arms.view());
         }
 
         /** Whether {@code step} is what the answer of an arm of a choice this candidate read was
@@ -3781,8 +3782,12 @@ final class Pullback {
          *  this one. */
         void absorb(Trial kept) {
             kept.relations.view().forEach(this::tell);
-            kept.onTheArms.view().forEach((read, arms) -> arms.view().forEach(each ->
-                    readOnAnArm(read, each)));
+            kept.onTheArms.view().forEach((read, arms) -> {
+                if (HANDED_ON != null) {
+                    HANDED_ON[0] += arms.size();
+                }
+                arms.view().forEach(each -> readOnAnArm(read, each));
+            });
             kept.onTheWays.view().forEach(onTheWays::put);
             // That a total's stop is said on its ways goes with what says it on each way.
             kept.saidOnItsWays.view().forEach(this::saysOnItsWays);
@@ -12617,6 +12622,10 @@ final class Pullback {
      *  #rulesFor}), and null everywhere else, as {@link #READINGS_MADE} is. */
     static long[] COMPARISONS_READ;
 
+    /** Where a test counts the parts and the arms one reading hands to another ({@link #handed}),
+     *  and null everywhere else, as {@link #READINGS_MADE} is. */
+    static long[] HANDED_ON;
+
     /** What the remainders read so far in the reading of one remainder told the candidate, where
      *  one is being read ({@link #remainderKept}). Whether there is one, which a remainder taken
      *  tells again, and not what it holds, is what a reading may ask after. */
@@ -16089,7 +16098,7 @@ final class Pullback {
                         && told.remaindersRead().equals(withTold(remainders, mine))))) {
             before.add(new ReadingTaken<>(result, at, setting, List.copyOf(mine), footprint, inputs,
                     said, ReadingState.without(consultedHere, telling),
-                    List.copyOf(met.subList(metFrom, met.size())), handed));
+                    EachOnce.of(met.subList(metFrom, met.size())), handed));
         }
         return result;
     }
