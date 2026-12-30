@@ -24,6 +24,7 @@ import java.util.Optional;
 import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 /**
  * Whether the classes a module is generated as keep to one class each.
@@ -188,18 +189,19 @@ public final class JvmClassNames {
      * entry of the path for every type. So a package of Java's on the class path, and a module
      * there this compilation reads nothing of, are not seen.
      *
-     * @param packages  every name that is a package for the modules this compile knows of
-     *                  ({@link #packagesOf}), the one checked among them or not
+     * @param packages  a package that makes a name one for the modules this compile knows of
+     *                  ({@link #packagesOf}), the one checked among them or not, and null where
+     *                  the name is no package
      * @param onThePath whether the class path holds a class of that binary name
      * @return the first class and package of one name, in the order the module declares its
      *         types and then from the outermost package in, or empty where there is none
      */
     public static Optional<NamedAsAPackage> aClassNamedAsAPackage(Hir.Module module,
-                                                                  Map<String, String> packages,
+                                                                  UnaryOperator<String> packages,
                                                                   Predicate<String> onThePath) {
         for (Hir.Def d : module.defs()) {
             String cls = SoutherJvmAbi.nameOf(new GeneratedClass.Value(d.declares())).binaryName();
-            String named = packages.get(cls);
+            String named = packages.apply(cls);
             if (named != null) {
                 return Optional.of(new NamedAsAPackage.AType(d.name(), cls,
                         SoutherJvmAbi.moduleIn(named)));

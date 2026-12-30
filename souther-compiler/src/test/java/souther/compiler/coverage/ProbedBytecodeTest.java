@@ -57,8 +57,12 @@ class ProbedBytecodeTest {
             }
             """;
 
+    /** One, since every test here reads its classes and none changes it. */
+    private static final Compilation COMPILED =
+            ACompiledModel.checks(Compilation.ofSource(MODEL, "Main"));
+
     private static Compilation compiled() {
-        return ACompiledModel.answered(MODEL);
+        return COMPILED;
     }
 
     /** The numbering of the bodies the classes below were generated from, asked of the check the

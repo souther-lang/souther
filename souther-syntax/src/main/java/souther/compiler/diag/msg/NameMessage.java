@@ -54,6 +54,9 @@ public sealed interface NameMessage extends Message {
 
     record ItIsExposedByAnotherModule(String module, String name) implements NameMessage, Supporting {}
 
+    record AnImportOfAnotherModuleBringsItIn(String module, String name)
+            implements NameMessage, Supporting {}
+
     @Code(DiagnosticCode.E1023)
     record NoTypeOfThatName(String name) implements NameMessage, Reported {}
 

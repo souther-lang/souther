@@ -182,7 +182,7 @@ public final class StdlibLoader {
             identities.put(def.name(), declared);
         }
         String module = source.declared().moduleName();
-        return SyntaxSymbols.overTheseLibraryNames(module,
+        return SyntaxSymbols.overTheseLibraryNames(source.module(),
                 Registry.ofRead(Map.of(module, new Registry.Declared<>(
                         source.indexed().declarations(), source.indexed().asDeclared(),
                         source.module().published()))),

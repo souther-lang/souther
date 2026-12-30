@@ -74,6 +74,11 @@ public interface DeclarationReads {
             }
 
             @Override
+            public boolean hasModule(String moduleName) {
+                return registry.hasModule(moduleName);
+            }
+
+            @Override
             public Set<String> moduleNames() {
                 return registry.moduleNames();
             }

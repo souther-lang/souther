@@ -268,7 +268,7 @@ final class PlanComposer {
         // off to find them. A row at a `data SlotN = Slot` carries `SlotN(Slot { ... })`, and a value
         // composed without them is of a type the parameter does not declare.
         // A name this module cannot write leaves no value to write.
-        if (!(ruleSource.symbols().scope().reach(built.of())
+        if (!(ruleSource.symbols().scope().reachAsAType(built.of())
                 instanceof TypeReachName.Written written)) {
             return Proposals.NONE.meeting(chosen.met());
         }

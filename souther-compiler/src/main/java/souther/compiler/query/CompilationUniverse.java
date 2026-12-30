@@ -45,11 +45,11 @@ public record CompilationUniverse(Db db) implements ModuleUniverse {
      * the module being scoped and about no other: read of every module named, an edit to a library
      * import line anywhere would be a reason to assemble every importing module's scope again.
      */
-    public static Scoping.Subject subject(Db db, String name) {
+    public static Scoping.Subject subject(Db db, String name, ModuleReading reading) {
         // The module itself, which only the module being scoped is read from. A neighbour is what
         // was settled about it, asked one name at a time; a universe that handed its text over
         // would let every walk work the same facts out again.
-        Ast.Module m = db.ask(new Front.Available(name)).value();
+        Ast.Module m = db.ask(new Front.Available(name, reading)).value();
         if (m == null) {
             return null;
         }
@@ -57,11 +57,12 @@ public record CompilationUniverse(Db db) implements ModuleUniverse {
         if (declared == null) {
             return null;
         }
-        List<Scoping.Claim> library = db.ask(new Front.LibraryClaims(name)).value();
+        List<Scoping.Claim> library = db.ask(new Front.LibraryClaims(name, reading)).value();
         // The three are one reading. A module whose table this compilation cannot answer is not one
         // a scope can be assembled for: answered emptily instead, every bare name its import lines
         // brought in would denote nothing.
-        return library == null ? null : new Scoping.Subject(m, declared, library);
+        return library == null ? null : new Scoping.Subject(m, declared, library,
+                db.ask(new Front.DeclaredForTheRows(name)).value());
     }
 
     /**
@@ -91,6 +92,22 @@ public record CompilationUniverse(Db db) implements ModuleUniverse {
 
     @Override
     public InSight module(String name) {
+        return db.ask(new Names.InSight(name)).value();
+    }
+
+    /** A source held back because it will not parse is one of them: what it is called stays taken
+     *  while it is being edited. */
+    @Override
+    public boolean compiledTogether(String one, String other) {
+        if (!Front.declaredHere(db, one)) {
+            return false;
+        }
+        Set<String> broken = db.ask(new Front.Broken()).value();
+        return Front.declaredHere(db, other) || (broken != null && broken.contains(other));
+    }
+
+    /** What {@link Names.InSight} answers of {@code name}. */
+    static InSight inSight(Db db, String name) {
         Ast.Module m = db.ask(new Front.Available(name)).value();
         if (m != null) {
             // What this compilation has under that name, asked of the questions that answer it —
@@ -113,7 +130,6 @@ public record CompilationUniverse(Db db) implements ModuleUniverse {
         // Knowing a name and having a module to give under it are two questions. A module the path
         // holds and this compilation refuses is one an author named wrongly, not one nobody has
         // heard of, and told both they are left with two reports that cannot both be true.
-        Set<String> known = db.ask(new Front.ModuleNames()).value();
-        return known != null && known.contains(name) ? InSight.UNREADABLE : InSight.UNKNOWN;
+        return db.ask(new Front.HasModule(name)).value() ? InSight.UNREADABLE : InSight.UNKNOWN;
     }
 }

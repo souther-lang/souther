@@ -6485,7 +6485,7 @@ public final class Generator {
         private FixtureTemplate fieldsOver(MeasuredInput subject, Type type, FixtureTemplate base) {
             if (fields.isEmpty()
                     || !(type instanceof Type.Ref(TypeSymbol built))
-                    || !(subject.symbols().scope().reach(built)
+                    || !(subject.symbols().scope().reachAsAType(built)
                             instanceof TypeReachName.Written written)) {
                 return null;
             }

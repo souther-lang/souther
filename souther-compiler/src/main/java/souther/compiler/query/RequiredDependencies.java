@@ -51,7 +51,8 @@ public record RequiredDependencies(List<Required> inOrder) {
     public static RequiredDependencies of(Db db, String module, String behavior) {
         Map<String, List<BehaviorRequirement>> required =
                 db.ask(new Bodies.Requirements(module)).value();
-        Map<ValueName.Behavior, Sig> reachable = db.ask(new Bodies.Reachable(module)).value();
+        Map<ValueName.Behavior, Sig> reachable =
+                db.ask(new Bodies.Reachable(module, ModuleReading.WITH_ITS_ROWS)).value();
         if (required == null || reachable == null) {
             return null;
         }

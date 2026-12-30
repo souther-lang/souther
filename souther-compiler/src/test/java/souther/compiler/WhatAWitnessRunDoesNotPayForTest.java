@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
+import souther.compiler.query.ModuleReading;
 import souther.compiler.query.Output;
 import souther.compiler.report.AdequacyReport;
 
@@ -59,7 +60,8 @@ class WhatAWitnessRunDoesNotPayForTest {
                         new Output.EvaluationLinked("example.trip", ArmObservation.RECORD)),
                 "witness asked for the instrumented classes");
         assertFalse(compilation.db().isComputed(
-                        new Output.Evaluated("example.trip", ArmObservation.RECORD)),
+                        new Output.Evaluated("example.trip", ArmObservation.RECORD,
+                                ModuleReading.WITH_ITS_ROWS)),
                 "witness ran the rows against them");
     }
 
@@ -71,7 +73,7 @@ class WhatAWitnessRunDoesNotPayForTest {
         ACompiledModel.compiles(compilation);
         AdequacyReport.of(compilation).humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
 
-        assertTrue(compilation.db().isComputed(
-                new Output.Evaluated("example.trip", ArmObservation.RECORD)));
+        assertTrue(compilation.db().isComputed(new Output.Evaluated("example.trip",
+                ArmObservation.RECORD, ModuleReading.WITH_ITS_ROWS)));
     }
 }

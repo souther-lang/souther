@@ -1,13 +1,11 @@
 package souther.compiler.query;
 
 import souther.compiler.cst.SourceLayout;
-import souther.compiler.copied.CopyRecord;
 import souther.compiler.copied.CopyTarget;
 import souther.compiler.Reserved;
 import souther.compiler.source.SourceId;
 
 import souther.compiler.ast.Ast;
-import souther.compiler.ast.WrittenName;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.TypeSymbols;
@@ -21,16 +19,14 @@ import souther.compiler.diag.msg.ExampleMessage;
 import souther.compiler.diag.msg.ImportMessage;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.check.Exposing;
-import souther.compiler.check.BehaviorImplementation;
+import souther.compiler.check.NamedModules;
 import souther.compiler.check.Scoping;
+import souther.compiler.check.WrittenModules;
 import souther.compiler.frontend.CstFrontend;
-import souther.compiler.jvm.LinkageRecord;
 import souther.compiler.jvm.LinkageTarget;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.observe.RowIdentity;
-import souther.compiler.meta.PublishedClasses;
 import souther.compiler.meta.ModuleReadback;
-import souther.compiler.check.Preserved;
 import souther.compiler.meta.ReadableModule;
 import souther.compiler.meta.Readback;
 import souther.compiler.meta.ReadbackReasons;
@@ -40,7 +36,6 @@ import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -356,16 +351,22 @@ public final class Front {
      * namespace.
      *
      * <p>Both halves from one reading. What a bare name means is decided against the table, and the
-     * module the table is about is the one the rows of every {@code examples for} file naming it
-     * have joined — a value an attached file declares collides with an import of that spelling the
-     * same way one in the model file does. Read a second time from the model file alone, the table
-     * would answer for a module nothing else in this compilation holds.
+     * table is about the module it came out with: read with its rows, a value an attached file
+     * declares collides with an import of that spelling the same way one in the model file does.
      *
-     * <p>The rows themselves join here for the same reason: a module's examples are its examples
-     * wherever they were written. Which file a row came from is {@link Names.Examples}' business,
-     * not this one's.
+     * <p>This is where a module is read with its rows or without ({@link ModuleReading}). A module's
+     * examples are its examples wherever they were written, so the rows of every {@code examples for}
+     * file naming it join the ones its own source writes, and neither is in the module read without
+     * them. Every question below is asked of one of the two modules this answers, and none of them
+     * tells the rows' part from the model's.
      */
-    public record Checked(String name) implements Key<Exposing.Checked> {
+    public record Checked(String name, ModuleReading reading) implements Key<Exposing.Checked> {
+
+        /** Of the module without its rows. */
+        public Checked(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -397,9 +398,12 @@ public final class Front {
             // name in the model file does, so an import of that spelling collides with it the same
             // way. They bring no imports of their own — an attached file writes none — so what is
             // read here is still the model file's lines.
-            Ast.Module joined = withAttachedRows(db, raw, layout.exampleFilesOf()
-                    .getOrDefault(name, List.of()));
-            Exposing.Checked checked = Exposing.check(joined,
+            Ast.Module read = switch (reading) {
+                case THE_MODEL -> with(raw, raw.fns(), List.of(), List.of());
+                case WITH_ITS_ROWS -> withAttachedRows(db, raw, layout.exampleFilesOf()
+                        .getOrDefault(name, List.of()));
+            };
+            Exposing.Checked checked = Exposing.check(read,
                     db.ask(new Library()).value().names());
             if (checked.refused().isEmpty()) {
                 return Answer.of(checked);
@@ -451,9 +455,42 @@ public final class Front {
             // An attached file writes rows and the definitions they name, which are declarations of
             // the target module. What that module takes on to emit is worked out further down and is
             // nothing an attached file adds to.
+            return with(m, fns, examples, fakes);
+        }
+
+        private static Ast.Module with(Ast.Module m, List<Ast.FnDef> fns,
+                                       List<Ast.Example> examples, List<Ast.Fake> fakes) {
             return new Ast.Module(m.name(), m.exposing(), m.exposedOutputs(), m.imports(), m.defs(),
                     m.behaviors(), fns, m.takenOn(), examples, fakes, m.exampleFileTarget(),
                     m.pos());
+        }
+    }
+
+    /**
+     * The names the files attached to one module declare for its rows.
+     *
+     * <p>What a model naming one is told by, and nothing the model is read as: with the name in no
+     * file at all it names nothing just the same, and only the sentence differs. The names and not
+     * the definitions, so what a fixture is written as reaches no reading of the model.
+     */
+    record DeclaredForTheRows(String name) implements Key<Set<String>> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<Set<String>> compute(Db db) {
+            Set<String> declared = new LinkedHashSet<>();
+            Ast.Module m = db.ask(new Exposed(name, ModuleReading.WITH_ITS_ROWS)).value();
+            if (m != null) {
+                for (Ast.FnDef fn : m.fns()) {
+                    if (!fn.role().isTheModels()) {
+                        declared.add(fn.name());
+                    }
+                }
+            }
+            return Answer.of(Ordered.set(declared));
         }
     }
 
@@ -533,7 +570,13 @@ public final class Front {
      * kept the reports to itself would say a module with a refused import line was read cleanly.
      * The reports are the same reports, so a compilation collecting them sees one of each.
      */
-    public record Exposed(String name) implements Key<Ast.Module> {
+    public record Exposed(String name, ModuleReading reading) implements Key<Ast.Module> {
+
+        /** Of the module without its rows. */
+        public Exposed(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -541,7 +584,7 @@ public final class Front {
 
         @Override
         public Answer<Ast.Module> compute(Db db) {
-            Answer<Exposing.Checked> checked = db.ask(new Checked(name));
+            Answer<Exposing.Checked> checked = db.ask(new Checked(name, reading));
             return checked.present()
                     ? Answer.of(checked.value().module(), checked.reports())
                     : Answer.absent(checked.reports());
@@ -549,111 +592,152 @@ public final class Front {
     }
 
     /**
-     * The modules this compilation reaches that no source declares, read off the path. A module
-     * found there brings its own reaches with it, so a dependency of a dependency arrives too.
+     * Where one module a source declares names others ({@link NamedModules}). Nothing where the
+     * module did not come out.
      *
-     * <p>Where each of its behaviors gets its body comes with it: no {@code let} is published, so
-     * that cannot be read off a module here the way it is read off a source.
+     * <p>Its own question because what reads it reads it of every module there is: which modules
+     * the path is read for, and which close a cycle. An edit walks the module it is in again and no
+     * other, and one that names what was named before leaves both of those as they were.
+     */
+    public record ModulesNamed(String name, ModuleReading reading)
+            implements Key<List<NamedModules.Reference>> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<List<NamedModules.Reference>> compute(Db db) {
+            Ast.Module m = db.ask(new Exposed(name, reading)).value();
+            return Answer.of(m == null ? List.of() : NamedModules.by(m, asWritten(db)));
+        }
+    }
+
+    /** The modules of this compilation as each is written, each question of them asked of the
+     *  store apart. */
+    public static WrittenModules asWritten(Db db) {
+        return new AsWritten(db);
+    }
+
+    private record AsWritten(Db db) implements WrittenModules {
+        @Override
+        public boolean has(String module) {
+            return db.ask(new HasModule(module)).value();
+        }
+
+        @Override
+        public Set<String> types(String module) {
+            return db.ask(new PublishedTypes(module)).value();
+        }
+
+        @Override
+        public Fields fieldsOf(TypeKey record) {
+            return db.ask(new WrittenFields(record)).value();
+        }
+    }
+
+    /** What one module writes of its types, which the two below are each one part of. */
+    public record Writes(String name) implements Key<WrittenModules.Written> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<WrittenModules.Written> compute(Db db) {
+            return Answer.of(WrittenModules.Written.of(db.ask(new Available(name)).value()));
+        }
+    }
+
+    /** The types one module publishes ({@link WrittenModules#types}). */
+    public record PublishedTypes(String name) implements Key<Set<String>> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<Set<String>> compute(Db db) {
+            return Answer.of(db.ask(new Writes(name)).value().types());
+        }
+    }
+
+    /** What one record writes ({@link WrittenModules#fieldsOf}). */
+    public record WrittenFields(TypeKey named) implements Key<WrittenModules.Fields> {
+        @Override
+        public String module() {
+            return named.module();
+        }
+
+        @Override
+        public Answer<WrittenModules.Fields> compute(Db db) {
+            return Answer.of(db.ask(new Writes(named.module())).value().fieldsOf(named));
+        }
+    }
+
+    /**
+     * What reading one module off the path came to, whoever names it.
+     *
+     * <p>Apart from {@link FromPath}, which says where a module is reached from. What a module says
+     * does not depend on who reaches it, so a reader of the module is not behind the places it is
+     * named at, nor behind which other modules are read.
+     */
+    public record ReadBack(String name) implements Key<Readback<ReadableModule>> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<Readback<ReadableModule>> compute(Db db) {
+            ModulePath path = db.ask(new Path()).value();
+            return Answer.of(path == null ? new Readback.NotReady.SaysNothing<>(name)
+                    : ModuleReadback.read(name, path.declarations(),
+                            db.ask(new Library()).value().names()));
+        }
+    }
+
+    /**
+     * Whether this compilation has a module of that name: declared by a source, or carried by the
+     * path whether or not it may be used.
+     *
+     * <p>Knowing a name and being able to read what it declares are two questions, and this is the
+     * first. An import of a module the path holds and this compilation refuses is a mistake about
+     * what that module is called itself, not about whether there is any such thing; told the second
+     * as well, an author is left with two reports that cannot both be true.
+     */
+    public record HasModule(String name) implements Key<Boolean> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<Boolean> compute(Db db) {
+            return Answer.of(declaredHere(db, name)
+                    || !(db.ask(new ReadBack(name)).value()
+                            instanceof Readback.NotReady.SaysNothing<ReadableModule>));
+        }
+    }
+
+    /**
+     * Which modules no source declares this compilation reaches, and where from. A module found on
+     * the path brings its own reaches with it, so a dependency of a dependency arrives too. What
+     * each of them says is {@link #onThePath}.
      */
     public record FromPath() implements Key<FromPath.Of> {
 
         /**
-         * One module off the path, and everything about it this compilation cannot work out again
-         * from the module alone.
+         * The modules this compilation reaches on the path, and the ones it can see are there and
+         * will not read.
          *
-         * <p>One record and not a map apiece. Each of these is a fact about the module that was lost
-         * on the way in — where each behavior's body comes from because no {@code let} was
-         * published, the library
-         * names because the lines that carried them are dropped once read, where it was reached
-         * because a source of this compile is the only place a reader can be sent. A second map is a
-         * second place to remember to fill, and the one that was not filled is what left an
-         * invariant's bare names denoting nothing.
-         *
-         * @param reachedFrom every nearest place in a source of this compilation on the way to
-         *        this module: each {@code import} line that names it, or that names whichever
-         *        module off the path led here. Every one of them and not the first, because a
-         *        dependency two files import is reached by both and a report about it is one an
-         *        author editing either has to be told — an editor marking one file leaves the other
-         *        looking clean while the build fails. Empty only where nothing this compile can
-         *        quote reached it.
-         * @param reaches the modules it reaches ({@link #reaches(ReadableModule)}), as the path was
-         *        walked by them. Worked out from the module alone, and kept all the same: the walk
-         *        has to have it, and every question after the walk that wants it would otherwise
-         *        walk the module's declarations again.
-         */
-        public record OnThePath(ReadableModule read, List<SourcePos> reachedFrom,
-                                List<String> reaches) {
-
-            /** Copied, for the reason {@link ReadableModule} is: this is remembered, and what is
-             *  remembered is a value. */
-            public OnThePath {
-                reachedFrom = List.copyOf(reachedFrom);
-                reaches = List.copyOf(reaches);
-            }
-
-            public Ast.Module module() {
-                return read.module();
-            }
-
-            /** What it declares, indexed where it was read back. */
-            public Map<String, Ast.Def> declarations() {
-                return read.declarations();
-            }
-
-            /** The names of those, in the order the module writes them. */
-            public List<String> asDeclared() {
-                return read.asDeclared();
-            }
-
-            /** Where each of its behaviors gets its body, as the module that declared it decided. */
-            public Map<String, BehaviorImplementation> behaviorImplementations() {
-                return read.behaviorImplementations();
-            }
-
-            /** What constructing each of its behaviors requires injected, as the module that
-             *  declared it worked out. */
-            public Map<String, List<ValueName.Behavior>> behaviorRequirements() {
-                return read.behaviorRequirements();
-            }
-
-            /** What each of its declarations offers another module's classes, as its classes
-             *  offered it where they were built. */
-            public Map<LinkageTarget, LinkageRecord> provides() {
-                return read.provides();
-            }
-
-            /** What its classes assumed about each declaration of another module they link
-             *  against. */
-            public Map<LinkageTarget, LinkageRecord> requires() {
-                return read.requires();
-            }
-
-            /** What each of its declarations offers another module to copy, as its classes offered
-             *  it where they were built. */
-            public Map<CopyTarget, CopyRecord> providedCopies() {
-                return read.providedCopies();
-            }
-
-            /** What its classes copied of each declaration of another module. */
-            public Map<CopyTarget, CopyRecord> requiredCopies() {
-                return read.requiredCopies();
-            }
-
-            public List<Scoping.Claim> libraryClaims() {
-                return read.libraryClaims();
-            }
-
-            /** What each value it declares was settled as, as the module's own check answered. */
-            public Preserved.SettledValues valueAnswers() {
-                return read.valueAnswers();
-            }
-        }
-
-        /**
-         * The modules this compilation can see, and the ones it can see are there and will not
-         * read.
-         *
-         * @param modules the ones this compilation may read declarations from
+         * @param modules the ones this compilation reads declarations from, each with every nearest
+         *        place in a source of this compilation on the way to it: each place that names it,
+         *        or that names whichever module off the path led here. Every one of them and not the
+         *        first, because a dependency two files import is reached by both and a report about
+         *        it is one an author editing either has to be told — an editor marking one file
+         *        leaves the other looking clean while the build fails. Empty only where nothing this
+         *        compile can quote reached it
          * @param refused the ones it will not, and knows are there all the same — a module that
          *        took a name no module may take, and one this compiler cannot read what it
          *        published. Which of those two a name is settles two different questions, and
@@ -661,13 +745,12 @@ public final class Front {
          *        one nobody has heard of: the author was told both that it took a reserved name and
          *        that there is no such module.
          */
-        public record Of(Map<String, OnThePath> modules, Set<String> refused) {}
+        public record Of(Map<String, List<SourcePos>> modules, Set<String> refused) {}
 
         @Override
         public Answer<FromPath.Of> compute(Db db) {
             Layout.Of layout = db.ask(new Layout()).value();
-            ModulePath path = db.ask(new Path()).value();
-            if (layout == null || path == null) {
+            if (layout == null) {
                 return Answer.of(new FromPath.Of(Map.of(), Set.of()));
             }
             // Read the graph, work out where each of its modules is reached from, and only then say
@@ -675,8 +758,6 @@ public final class Front {
             // and a route to it may turn up long after, so a place written down as it was read is
             // the places it had by then — with two dependencies of a project both reaching a third,
             // which of them was read first decided whether the second's importer was told anything.
-            PublishedClasses classes = path.declarations();
-            Map<String, ReadableModule> read = new LinkedHashMap<>();
             List<Report> reports = new ArrayList<>();
             // Where a source of this compile names each module it reaches, and which modules each
             // module off the path reaches in turn.
@@ -690,15 +771,19 @@ public final class Front {
             Map<String, Readback.Failure> unreadable = new LinkedHashMap<>();
             Deque<String> pending = new ArrayDeque<>();
             for (String declared : layout.idOfModule().keySet()) {
-                Ast.Module m = db.ask(new Exposed(declared)).value();
-                if (m != null) {
-                    reaches(m).forEach((reach, where) -> {
-                        if (where != null) {
-                            named.computeIfAbsent(reach, k -> new ArrayList<>()).add(where);
-                        }
-                        pending.add(reach);
-                    });
+                // What the rows name as well: they are run by the compile this is. The first place
+                // in the module is where a reader is sent.
+                Map<String, SourcePos> first = new LinkedHashMap<>();
+                for (NamedModules.Reference each : db.ask(
+                        new ModulesNamed(declared, ModuleReading.WITH_ITS_ROWS)).value()) {
+                    first.putIfAbsent(each.module(), each.pos());
                 }
+                first.forEach((reach, where) -> {
+                    if (where != null) {
+                        named.computeIfAbsent(reach, k -> new ArrayList<>()).add(where);
+                    }
+                    pending.add(reach);
+                });
             }
             Set<String> tried = new HashSet<>();
             while (!pending.isEmpty()) {
@@ -706,8 +791,7 @@ public final class Front {
                 if (layout.idOfModule().containsKey(name) || !tried.add(name)) {
                     continue;
                 }
-                Readback<ReadableModule> readback = ModuleReadback.read(name, classes,
-                        db.ask(new Library()).value().names());
+                Readback<ReadableModule> readback = db.ask(new ReadBack(name)).value();
                 if (readback instanceof Readback.NotReady.SaysNothing<ReadableModule>) {
                     continue;   // absent; which of its importers minds is worked out below
                 }
@@ -733,17 +817,14 @@ public final class Front {
                 if (reserved != null) {
                     continue;   // readable, and still not a name this compilation will take
                 }
-                ReadableModule module = ((Readback.Ready<ReadableModule>) readback).value();
-                read.put(name, module);
-                SequencedSet<String> reaches = reaches(module);
-                edges.put(name, List.copyOf(reaches));
+                List<String> reaches = db.ask(new Linkages.Named(name)).value();
+                edges.put(name, reaches);
                 pending.addAll(reaches);
             }
             Map<String, List<SourcePos>> reachedFrom = reachedFrom(named, edges);
-            Map<String, OnThePath> found = new LinkedHashMap<>();
-            read.forEach((name, module) -> found.put(name,
-                    new OnThePath(module, reachedFrom.getOrDefault(name, List.of()),
-                            edges.get(name))));
+            Map<String, List<SourcePos>> found = new LinkedHashMap<>();
+            edges.keySet().forEach(name -> found.put(name,
+                    List.copyOf(reachedFrom.getOrDefault(name, List.of()))));
             for (Map.Entry<String, Diagnostic> taken : refused.entrySet()) {
                 reports.add(saidAbout(taken.getKey(), taken.getValue(), reachedFrom));
             }
@@ -760,7 +841,7 @@ public final class Front {
                 for (String needed : reaching.getValue()) {
                     // Refused is not absent: a module that took a name no module may take, or one
                     // this compiler will not read, is on the path and has been told so.
-                    if (read.containsKey(needed) || refused.containsKey(needed)
+                    if (edges.containsKey(needed) || refused.containsKey(needed)
                             || unreadable.containsKey(needed)
                             || layout.idOfModule().containsKey(needed)
                             || Reserved.isQualifier(needed)) {
@@ -785,7 +866,13 @@ public final class Front {
      * assembled ({@link souther.compiler.check.Scoping#importsOf}), so nothing between a module
      * being read and being answered here rewrites what it says.
      */
-    public record Available(String name) implements Key<Ast.Module> {
+    public record Available(String name, ModuleReading reading) implements Key<Ast.Module> {
+
+        /** Of the module without its rows. */
+        public Available(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -793,38 +880,12 @@ public final class Front {
 
         @Override
         public Answer<Ast.Module> compute(Db db) {
-            Answer<Ast.Module> exposed = db.ask(new Exposed(name));
+            Answer<Ast.Module> exposed = db.ask(new Exposed(name, reading));
             if (exposed.present()) {
                 return Answer.of(exposed.value());
             }
-            FromPath.OnThePath fromPath = onThePath(db, name);
+            ReadableModule fromPath = onThePath(db, name);
             return fromPath == null ? Answer.absent() : Answer.of(fromPath.module());
-        }
-    }
-
-    /**
-     * The modules a module imports, named once each, in the order it names them.
-     *
-     * <p>Its own question for the same reason {@link PublishedNames} is: what reads this wants the shape of
-     * the workspace around a module, and that shape survives almost every edit to the module itself.
-     * Reading the module here would put every body on the far side of an answer about its header.
-     */
-    public record ImportedModules(String name) implements Key<List<String>> {
-        @Override
-        public String module() {
-            return name;
-        }
-
-        @Override
-        public Answer<List<String>> compute(Db db) {
-            if (db.ask(new Available(name)).value() == null) {
-                return Answer.of(List.of());
-            }
-            Set<String> imported = new LinkedHashSet<>();
-            for (Ast.Import imp : Names.importsOf(db, name)) {
-                imported.add(imp.module());
-            }
-            return Answer.of(List.copyOf(imported));
         }
     }
 
@@ -836,7 +897,14 @@ public final class Front {
      * carried; a module off the path carries it the same way, and answering an empty table there
      * left every bare name in a published invariant denoting nothing.
      */
-    public record LibraryClaims(String name) implements Key<List<Scoping.Claim>> {
+    public record LibraryClaims(String name, ModuleReading reading)
+            implements Key<List<Scoping.Claim>> {
+
+        /** Of the module without its rows. */
+        public LibraryClaims(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -844,11 +912,11 @@ public final class Front {
 
         @Override
         public Answer<List<Scoping.Claim>> compute(Db db) {
-            Answer<Exposing.Checked> checked = db.ask(new Checked(name));
+            Answer<Exposing.Checked> checked = db.ask(new Checked(name, reading));
             if (checked.present()) {
                 return Answer.of(List.copyOf(checked.value().claims()));
             }
-            FromPath.OnThePath onThePath = onThePath(db, name);
+            ReadableModule onThePath = onThePath(db, name);
             return onThePath == null ? Answer.absent()
                     : Answer.of(List.copyOf(onThePath.libraryClaims()));
         }
@@ -996,10 +1064,16 @@ public final class Front {
                 .build();
     }
 
-    /** What the path carries for {@code name}, or null when no module of that name came off it. */
-    static FromPath.OnThePath onThePath(Db db, String name) {
-        FromPath.Of path = db.ask(new FromPath()).value();
-        return path == null ? null : path.modules().get(name);
+    /**
+     * The module of that name this compilation takes from the path, or null where it takes none: a
+     * source declares it, the path has none to read, or the name is one no module may take.
+     */
+    static ReadableModule onThePath(Db db, String name) {
+        if (declaredHere(db, name) || reservedNamespaceTaken(name) != null) {
+            return null;
+        }
+        return db.ask(new ReadBack(name)).value()
+                instanceof Readback.Ready<ReadableModule>(ReadableModule read) ? read : null;
     }
 
     /**
@@ -1040,7 +1114,7 @@ public final class Front {
         public Answer<Set<String>> compute(Db db) {
             Ast.Module m = db.ask(new Exposed(name)).value();
             if (m == null) {
-                FromPath.OnThePath fromPath = onThePath(db, name);
+                ReadableModule fromPath = onThePath(db, name);
                 m = fromPath == null ? null : fromPath.module();
             }
             return m == null ? Answer.absent() : Answer.of(Scoping.behaviorNames(m));
@@ -1074,7 +1148,7 @@ public final class Front {
         public Answer<List<TypeSymbol.AtModule>> compute(Db db) {
             Ast.Module m = db.ask(new Exposed(name)).value();
             if (m == null) {
-                FromPath.OnThePath fromPath = onThePath(db, name);
+                ReadableModule fromPath = onThePath(db, name);
                 m = fromPath == null ? null : fromPath.module();
             }
             if (m == null) {
@@ -1118,7 +1192,7 @@ public final class Front {
             Answer<CstFrontend.Parsed> parsed = db.ask(new Parsed(id));
             return parsed.present() && writesADeclarationOf(parsed.value().module(), named);
         }
-        FromPath.OnThePath fromPath = onThePath(db, named.module());
+        ReadableModule fromPath = onThePath(db, named.module());
         return fromPath != null && writesADeclarationOf(fromPath.module(), named);
     }
 
@@ -1407,8 +1481,8 @@ public final class Front {
      * name the check resolves to a module compiled here is one the running module never finds.
      *
      * <p>What it reaches is {@link Linkages.Named}, which for a module on the path is
-     * {@link #reaches(ReadableModule)}, so what its bodies link against counts as much as what its
-     * declarations name; asked there so the module is walked once whichever question wants it. Only
+     * {@link #reaches}, so what its bodies link against counts as
+     * much as what its declarations name; asked there so the module is walked once whichever question wants it. Only
      * what it reaches itself: a module beyond it that reaches one compiled here is said about that
      * module.
      */
@@ -1442,13 +1516,8 @@ public final class Front {
     }
 
     /**
-     * Every module name this compilation knows — declared by a source, or read off the path whether
-     * or not it may be used.
-     *
-     * <p>Knowing a name and being able to read what it declares are two questions, and this is the
-     * first. An import of a module the path holds and this compilation refuses is a mistake about
-     * what that module is called itself, not about whether there is any such thing; told the second
-     * as well, an author is left with two reports that cannot both be true.
+     * Every module this compilation declares or reaches on the path, whether or not it may be used:
+     * the ones a report may offer. Whether there is one of a given name is {@link HasModule}.
      */
     public record ModuleNames() implements Key<Set<String>> {
         @Override
@@ -1505,61 +1574,8 @@ public final class Front {
     }
 
     /**
-     * Every module name {@code m} names: the ones it imports, the qualifier of every type it writes
-     * with one, and the qualifier of every behavior it names that way. Neither kind of qualified
-     * reference needs an import line, so reading only the import lines would leave a module it
-     * reaches unread.
-     *
-     * <p>Public because a second set of published classes is read the same way
-     * ({@link souther.compiler.meta.PublishedUniverse}): which modules a module's declarations name
-     * is one question, and a reader that answered it a second time would answer it differently the
-     * day a new way of naming one arrives.
-     */
-    public static Map<String, SourcePos> reaches(Ast.Module m) {
-        Map<String, SourcePos> names = new LinkedHashMap<>();
-        Map<String, String> aliases = new HashMap<>();
-        for (Ast.Import imp : m.imports()) {
-            names.putIfAbsent(imp.module(), imp.pos());
-            if (imp.alias() != null) {
-                aliases.put(imp.alias(), imp.module());
-            }
-        }
-        // A type reference a pass wrote before resolution names nothing written anywhere, and has
-        // no name to read a qualifier off. A `>->` stage and a `depends on` have one whatever wrote
-        // them: `Ast.Var`'s constructor reads its name, so there is no such thing as one without —
-        // the two are asked differently because the two answer differently, not by oversight.
-        List<WrittenName> written = new ArrayList<>();
-        for (Ast.TypeRef ref : Names.typeRefs(m)) {
-            if (ref.written() != null) {
-                written.add(ref.written());
-            }
-        }
-        for (Ast.BehaviorDef b : m.behaviors()) {
-            List<Ast.Var> named = switch (b) {
-                case Ast.PipeBehavior pipe -> switch (pipe.composition()) {
-                    case Ast.Composition.Stages stages -> stages.stages();
-                    case Ast.Composition.Elsewhere _ -> List.of();
-                };
-                case Ast.SpecBehavior spec -> spec.dependsOn();
-            };
-            for (Ast.Var ref : named) {
-                written.add(ref.written());
-            }
-        }
-        for (WrittenName ref : written) {
-            int dot = ref.canonical().lastIndexOf('.');
-            if (dot > 0) {
-                String qualifier = ref.canonical().substring(0, dot);
-                names.putIfAbsent(aliases.getOrDefault(qualifier, qualifier), ref.pos());
-            }
-        }
-        names.remove(m.name());
-        return names;
-    }
-
-    /**
      * Every module a module read off the path reaches: what its declarations name
-     * ({@link #reaches(Ast.Module)}), every module a dependency one of its behaviors is constructed
+     * ({@link NamedModules}), every module a dependency one of its behaviors is constructed
      * with is declared in, and every module a declaration its classes link against is declared in.
      *
      * <p>The last two are not in the text, and are carried beside it. A composition's stages are not
@@ -1567,14 +1583,14 @@ public final class Front {
      * carries mentions — and so may anything its bodies link against, since the bodies are not
      * published either and the import that named it goes with them. A reader building the
      * composition is handed that dependency and types it from its module; a reader holding the module
-     * to what its classes were built against asks each of those modules what it offers; a reader
-     * comparing two builds follows it there. One answer for both sets of published classes, for the
-     * reason the one above is one.
+     * to what its classes were built against asks each of those modules what it offers.
      */
-    public static SequencedSet<String> reaches(ReadableModule read) {
+    static SequencedSet<String> reaches(Db db, ReadableModule read) {
         String own = read.module().name();
-        SequencedSet<String> names = new LinkedHashSet<>(reaches(read.module()).keySet());
+        SequencedSet<String> names = new LinkedHashSet<>();
         List<String> named = new ArrayList<>();
+        NamedModules.by(read.module(), asWritten(db))
+                .forEach(each -> named.add(each.module()));
         for (List<ValueName.Behavior> required : read.behaviorRequirements().values()) {
             for (ValueName.Behavior each : required) {
                 named.add(each.module());

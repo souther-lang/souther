@@ -7,6 +7,7 @@ import souther.compiler.check.DerivedSymbols;
 import souther.compiler.check.HelperInliner;
 import souther.compiler.check.InliningPolicy;
 import souther.compiler.check.InvariantSettled;
+import souther.compiler.check.Lower;
 import souther.compiler.check.TypeOps;
 import souther.compiler.check.ValueAtAReference;
 import souther.compiler.copied.CopiedIdentity;
@@ -14,6 +15,7 @@ import souther.compiler.copied.CopyContract;
 import souther.compiler.copied.CopyRecord;
 import souther.compiler.copied.CopyTarget;
 import souther.compiler.meta.PublishedCopies;
+import souther.compiler.meta.ReadableModule;
 import souther.compiler.types.ReachName;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
@@ -146,7 +148,7 @@ public final class Copies {
 
         @Override
         public Answer<Of> compute(Db db) {
-            Front.FromPath.OnThePath onThePath = Front.onThePath(db, name);
+            ReadableModule onThePath = Front.onThePath(db, name);
             if (onThePath != null && !db.ask(new Linkages.Held(name)).present()) {
                 return Answer.absent();
             }
@@ -259,7 +261,7 @@ public final class Copies {
      * each was copied as.
      *
      * <p>Gathered from where each copy was made: the expansions of every method the module ships
-     * ({@link Bodies.ShippedMethods}), the expansion of its clauses ({@link
+     * ({@link Bodies.Lowering}), the expansion of its clauses ({@link
      * InvariantSettled#copiedFromElsewhere}), and the declarations of other modules its types
      * include, whose clauses its constructions check. Then what each of those holds of further
      * declarations ({@link Absorbed}), and so on, since what a copy holds the classes carry as much
@@ -275,7 +277,7 @@ public final class Copies {
 
         @Override
         public Answer<SortedMap<CopyTarget, CopyRecord>> compute(Db db) {
-            Answer<Bodies.ShippedMethods.Shipped> shipped = db.ask(new Bodies.ShippedMethods(name));
+            Answer<Lower.Lowered> shipped = db.ask(new Bodies.Lowering(name));
             Answer<InvariantSettled> settling = db.ask(new Shapes.Settling(name));
             Answer<Hir.Module> settled = db.ask(new Bodies.Settled(name));
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, name);
@@ -378,7 +380,7 @@ public final class Copies {
     /** What {@code module} offers to be copied as its classes record it — or null where the path
      *  does not carry it. */
     static Map<CopyTarget, CopyRecord> offeredOnThePath(Db db, String module) {
-        Front.FromPath.OnThePath onThePath = Front.onThePath(db, module);
+        ReadableModule onThePath = Front.onThePath(db, module);
         return onThePath == null ? null : onThePath.providedCopies();
     }
 

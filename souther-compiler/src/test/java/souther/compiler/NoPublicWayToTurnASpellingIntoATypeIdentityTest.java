@@ -227,6 +227,8 @@ class NoPublicWayToTurnASpellingIntoATypeIdentityTest {
                         "check/Declarations.java: address",
                         "stdlib/Stdlib.java: address",
                         "check/TypeOps.java: address",
+                        // A record its module was found to write, and the fields it writes there.
+                        "check/TypeOps.java: each.record()",
                         // The declaration a store question is keyed by, which the reading that asked
                         // it had already resolved: the question reads that declaration and no other.
                         "query/Machines.java: named",

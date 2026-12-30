@@ -316,16 +316,17 @@ final class ObservedFixtures {
         return reading.source().symbols().scope().reach(made)
                 instanceof TypeReachName.Written name
                 ? new Writing.Written<>(FixtureTemplate.unitCase(name))
-                : new Writing.NotWritable<>(WornNames.noSpellingFor(made));
+                : new Writing.NotWritable<>(WornNames.noSpellingFor(made, reading.source()));
     }
 
     /** A record, field by field in the order its declaration writes them. */
     private static Writing<FixtureTemplate> record(ObservedValue.Constructed made,
                                                    Shape.Product product,
                                                    RuleReadingContext reading) {
-        if (!(reading.source().symbols().scope().reach(made.type())
+        if (!(reading.source().symbols().scope().reachAsAType(made.type())
                 instanceof TypeReachName.Written name)) {
-            return new Writing.NotWritable<>(WornNames.noSpellingFor(made.type()));
+            return new Writing.NotWritable<>(
+                    WornNames.noSpellingFor(made.type(), reading.source()));
         }
         // The fields the declaration writes and no others: a field the value holds and the
         // declaration does not is a value of something else, and writing the declaration's would

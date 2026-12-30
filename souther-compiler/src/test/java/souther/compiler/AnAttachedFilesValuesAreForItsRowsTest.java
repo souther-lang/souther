@@ -2,12 +2,13 @@ package souther.compiler;
 
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.msg.ExampleMessage;
+import souther.compiler.meta.ModulePath;
+import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -33,9 +34,6 @@ class AnAttachedFilesValuesAreForItsRowsTest {
             examples for beside.rows
 
             let floor = 0
-
-            example echo
-                | "unchanged" : (Amount { n = 1 }) -> Amount { n = 1 }
             """;
 
     private static CompileException refused(String model) {
@@ -45,6 +43,11 @@ class AnAttachedFilesValuesAreForItsRowsTest {
         assertInstanceOf(ExampleMessage.TheModelNamesAValueAnAttachedFileDeclares.class,
                 e.diagnostic().said());
         return e;
+    }
+
+    /** Which names may be written is answered when they are resolved, so no row is run. */
+    private static void resolves(List<String> sources) {
+        ACompiledModel.resolves(Compilation.ofSources(sources, ModulePath.EMPTY));
     }
 
     @Test
@@ -84,7 +87,7 @@ class AnAttachedFilesValuesAreForItsRowsTest {
      */
     @Test
     void aRowInTheModelSourceNamesOne() {
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of("""
+        resolves(List.of("""
                 module beside.rows exposing ( Amount, echo )
 
                 data Amount = { n: Int }
@@ -98,13 +101,35 @@ class AnAttachedFilesValuesAreForItsRowsTest {
                 examples for beside.rows
 
                 let one = Amount { n = 1 }
-                """)));
+                """));
+    }
+
+    /**
+     * To another module there is no such name: it is told what it is told of a name nobody declares,
+     * and not that the module keeps this one to itself.
+     */
+    @Test
+    void anotherModuleIsToldThereIsNoneOfThatName() {
+        CompileException e = assertThrows(CompileException.class,
+                () -> Compiler.compileModules(List.of("""
+                        module beside.rows exposing ( Amount, echo )
+
+                        data Amount = { n: Int }
+
+                        behavior echo : (x: Amount) -> Amount
+                        let echo (x) = x
+                        """, COMPANION, """
+                        module reads
+
+                        import beside.rows ( floor )
+                        """)));
+        assertEquals("E1506", e.diagnostic().code());
     }
 
     /** A fake is what the rows run against, so it names one as a row does. */
     @Test
     void aFakeNamesOne() {
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of("""
+        resolves(List.of("""
                 module beside.rows exposing ( Amount, echo )
 
                 data Amount = { n: Int }
@@ -124,13 +149,13 @@ class AnAttachedFilesValuesAreForItsRowsTest {
 
                 example echo
                     | "named" : (one) -> one
-                """)));
+                """));
     }
 
     /** One attached value names another: both are the rows', and neither is the model. */
     @Test
     void oneAttachedValueNamesAnother() {
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of("""
+        resolves(List.of("""
                 module beside.rows exposing ( Amount, echo )
 
                 data Amount = { n: Int }
@@ -145,14 +170,14 @@ class AnAttachedFilesValuesAreForItsRowsTest {
 
                 example echo
                     | "named" : (one) -> one
-                """)));
+                """));
     }
 
     /** The other direction is not the one refused: an attached value naming a model helper is a
      *  fixture reading the model, which is what a fixture is for. */
     @Test
     void anAttachedValueNamesAModelHelper() {
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of("""
+        resolves(List.of("""
                 module beside.rows exposing ( Amount, echo )
 
                 data Amount = { n: Int }
@@ -168,6 +193,6 @@ class AnAttachedFilesValuesAreForItsRowsTest {
 
                 example echo
                     | "named" : (one) -> one
-                """)));
+                """));
     }
 }

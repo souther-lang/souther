@@ -4,6 +4,7 @@ import souther.compiler.ACompiledModel;
 import souther.compiler.ast.DefinitionRole;
 import souther.compiler.ast.Hir;
 import souther.compiler.query.Compilation;
+import souther.compiler.query.ModuleReading;
 import souther.compiler.query.Shapes;
 import souther.compiler.types.ValueName;
 
@@ -118,7 +119,8 @@ class AFixtureEntryIsMintedOnlyWhereNoPublishedOneAlreadyAnswersTest {
 
     private static CheckSurface surfaceOf(String source) {
         Compilation compilation = ACompiledModel.answered(source);
-        CheckSurface surface = compilation.db().ask(new Shapes.CheckSurface("m")).value();
+        CheckSurface surface = compilation.db()
+                .ask(new Shapes.CheckSurface("m", ModuleReading.WITH_ITS_ROWS)).value();
         assertNotNull(surface, "the source under test does not get as far as being assembled");
         return surface;
     }

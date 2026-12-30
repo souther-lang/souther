@@ -8,7 +8,6 @@ import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.StandingSignature;
 import souther.compiler.ast.Ast;
 import souther.compiler.ast.DefinitionName;
-import souther.compiler.ast.DefinitionRole;
 import souther.compiler.ast.Hir;
 import souther.compiler.check.ARecursion;
 import souther.compiler.check.AnalysisBody;
@@ -87,6 +86,7 @@ import souther.compiler.diag.msg.ModuleMessage;
 import souther.compiler.diag.msg.Reported;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.meta.ModuleReadback;
+import souther.compiler.meta.ReadableModule;
 import souther.compiler.claims.ClaimDiagnostics;
 import souther.compiler.claims.Claims;
 import souther.compiler.claims.UnreachableClaims;
@@ -157,7 +157,7 @@ public final class Bodies {
 
         @Override
         public Answer<BehaviorBodies> compute(Db db) {
-            Front.FromPath.OnThePath onThePath = Front.onThePath(db, name);
+            ReadableModule onThePath = Front.onThePath(db, name);
             if (onThePath != null) {
                 // A module off the path published where each of its behaviors gets its body,
                 // because the fn that decides is not published with it.
@@ -316,8 +316,11 @@ public final class Bodies {
      * meant; keyed by the spelling, the second to arrive stood for both. What a bare name written
      * here reaches is settled where the lines are, and one spelling two lines both claim is refused
      * there — which is a question about what is written, not about what is declared.
+     *
+     * <p>The lines are the model's in either reading, and a reference is not: a stand-in names the
+     * behavior it answers for through its module, and no line has to.
      */
-    private static Set<ValueName.Behavior> borrowed(Db db, String module) {
+    private static Set<ValueName.Behavior> borrowed(Db db, String module, ModuleReading reading) {
         Set<ValueName.Behavior> out = new LinkedHashSet<>();
         Answer<Scoping.Scoped> scoped = db.ask(new Names.ModuleScope(module));
         if (scoped.present()) {
@@ -326,7 +329,7 @@ public final class Bodies {
         // And the ones a qualified reference reaches, which claim no bare spelling and so were
         // settled by no contest. They are borrowed all the same: naming a behavior through its
         // module reaches it, and the signature and the injected field come with it.
-        for (Resolve.QualifiedUse each : reachedByAQualifier(db, module)) {
+        for (Resolve.QualifiedUse each : reachedByAQualifier(db, module, reading)) {
             out.add(each.named());
         }
         return out;
@@ -350,7 +353,7 @@ public final class Bodies {
             return Answer.of(Set.of());
         }
         Set<ValueName.Behavior> out = new LinkedHashSet<>();
-        for (ValueName.Behavior each : borrowed(db, module)) {
+        for (ValueName.Behavior each : borrowed(db, module, ModuleReading.THE_MODEL)) {
             Set<String> there = db.ask(asks.apply(each.module())).value();
             if (there != null && there.contains(each.name())) {
                 out.add(each);
@@ -372,9 +375,10 @@ public final class Bodies {
      * <p>Each occurrence, and not one per module. An import stands where the first reference to
      * that module is written, so a second one elsewhere was reported at the first one's line.
      */
-    private static List<Resolve.QualifiedUse> reachedByAQualifier(Db db, String module) {
+    private static List<Resolve.QualifiedUse> reachedByAQualifier(Db db, String module,
+                                                                  ModuleReading reading) {
         Answer<List<Resolve.QualifiedUse>> reached =
-                db.ask(new Names.QualifiedBehaviors(module));
+                db.ask(new Names.QualifiedBehaviors(module, reading));
         return reached.present() ? reached.value() : List.of();
     }
 
@@ -470,7 +474,13 @@ public final class Bodies {
      * under the names written here answers one entry for both, and which one it is falls to
      * whichever was written into it last.
      */
-    public record Reachable(String name) implements Key<Map<ValueName.Behavior, Sig>> {
+    public record Reachable(String name, ModuleReading reading)
+            implements Key<Map<ValueName.Behavior, Sig>> {
+
+        public Reachable(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -481,7 +491,7 @@ public final class Bodies {
             Answer<InvariantSettled> settling = db.ask(new Shapes.Settling(name));
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, name);
             Answer<Map<String, DeclaredSig>> declared = db.ask(new DeclaredSignatures(name));
-            Answer<Map<ValueName.Behavior, Sig>> imported = db.ask(new Imported(name));
+            Answer<Map<ValueName.Behavior, Sig>> imported = db.ask(new Imported(name, reading));
             if (!settling.present() || !scope.present() || !declared.present()
                     || !imported.present()) {
                 return Answer.absent();
@@ -594,7 +604,7 @@ public final class Bodies {
      * emitter and its report read, and widening that answer would hand every reader of it clauses
      * belonging to somewhere else.
      */
-    public record ReachableContracts(String name)
+    public record ReachableContracts(String name, ModuleReading reading)
             implements Key<Map<ValueName.Behavior, CheckedEnsures>> {
         @Override
         public String module() {
@@ -610,7 +620,7 @@ public final class Bodies {
             Map<ValueName.Behavior, CheckedEnsures> out = new LinkedHashMap<>();
             own.value().forEach((behavior, ensures) ->
                     out.put(new ValueName.Behavior(name, behavior), ensures));
-            for (ValueName.Behavior each : borrowed(db, name)) {
+            for (ValueName.Behavior each : borrowed(db, name, reading)) {
                 Map<String, CheckedEnsures> there = db.ask(new Contracts(each.module())).value();
                 CheckedEnsures ensures = there == null ? null : there.get(each.name());
                 if (ensures != null) {
@@ -1046,7 +1056,13 @@ public final class Bodies {
      * is a question about what this module writes, and is settled where the lines are; a behavior
      * reached through its module claims no spelling, and is not in that contest.
      */
-    public record Imported(String name) implements Key<Map<ValueName.Behavior, Sig>> {
+    public record Imported(String name, ModuleReading reading)
+            implements Key<Map<ValueName.Behavior, Sig>> {
+
+        public Imported(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -1064,7 +1080,7 @@ public final class Bodies {
                 return Answer.absent();
             }
             Map<ValueName.Behavior, Sig> result = new LinkedHashMap<>();
-            for (ValueName.Behavior each : borrowed(db, name)) {
+            for (ValueName.Behavior each : borrowed(db, name, reading)) {
                 Map<String, Sig> sigs = db.ask(new Signatures(each.module())).value();
                 Sig sig = sigs == null ? null : sigs.get(each.name());
                 if (sig != null) {
@@ -1165,7 +1181,7 @@ public final class Bodies {
 
         @Override
         public Answer<Map<String, List<BehaviorRequirement>>> compute(Db db) {
-            Front.FromPath.OnThePath onThePath = Front.onThePath(db, name);
+            ReadableModule onThePath = Front.onThePath(db, name);
             if (onThePath != null) {
                 // What a module built against another version of its dependencies says it requires
                 // is not taken in. Why is said where the module is held to them (BuiltAgainst).
@@ -1195,7 +1211,7 @@ public final class Bodies {
      * published once the module has been held to what it was built against ({@link BuiltAgainst}).
      */
     private static Answer<Map<String, List<BehaviorRequirement>>> published(
-            Front.FromPath.OnThePath onThePath) {
+            ReadableModule onThePath) {
         Map<String, List<BehaviorRequirement>> published = new LinkedHashMap<>();
         onThePath.behaviorRequirements().forEach((behavior, dependencies) -> {
             List<BehaviorRequirement> each = new ArrayList<>();
@@ -1230,7 +1246,7 @@ public final class Bodies {
 
         @Override
         public Answer<Boolean> compute(Db db) {
-            Front.FromPath.OnThePath onThePath = Front.onThePath(db, name);
+            ReadableModule onThePath = Front.onThePath(db, name);
             if (onThePath == null) {
                 return Answer.of(Boolean.TRUE);
             }
@@ -1240,7 +1256,7 @@ public final class Bodies {
                     // A module nothing in this compilation has is said where the path is read, and one
                     // compiled here is not one the module's classes find at all
                     // (Front.NeedsThisCompilation).
-                    Front.FromPath.OnThePath there = Front.onThePath(db, dependency.module());
+                    ReadableModule there = Front.onThePath(db, dependency.module());
                     if (there != null && !declaresBehavior(there.module(), dependency.name())) {
                         reports.add(Report.raised(builtAgainstAnother(
                                 new ModuleMessage.ItWasBuiltRequiringWhatTheModuleDoesNotDeclare(
@@ -1621,8 +1637,8 @@ public final class Bodies {
 
         @Override
         public Answer<Map<String, StandingSignature>> compute(Db db) {
-            Answer<Map<String, StandingSignature>> sigs =
-                    db.ask(new RecursiveCallSigs(module, InliningPolicy.FULL));
+            Answer<Map<String, StandingSignature>> sigs = db.ask(new RecursiveCallSigs(module,
+                    InliningPolicy.FULL, readingHolding(db.ask(new SettledFn(module, behavior)))));
             Answer<Set<ReachName.Declaration>> reached =
                     db.ask(new StandingRecursionsOfBody(module, behavior, InliningPolicy.FULL));
             if (!sigs.present() || !reached.present()) {
@@ -1724,7 +1740,12 @@ public final class Bodies {
     /** A module with every helper parameter the author left unwritten carrying the type its body
      * gives it, and every function a body binds the type its uses do — the surface tree the check
      * reads its declarations from. */
-    public record Settled(String name) implements Key<Hir.Module> {
+    public record Settled(String name, ModuleReading reading) implements Key<Hir.Module> {
+
+        public Settled(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -1732,14 +1753,14 @@ public final class Bodies {
 
         @Override
         public Answer<Hir.Module> compute(Db db) {
-            Answer<FunctionTypes.Written> written = db.ask(new WrittenTypes(name));
+            Answer<FunctionTypes.Written> written = db.ask(new WrittenTypes(name, reading));
             return written.present() ? Answer.of(written.value().module()) : Answer.absent();
         }
     }
 
     /** {@link Settled}, with what each definition binding a function is refused for where it does not
      *  hold as it is written. The check of that definition is what reports it. */
-    record WrittenTypes(String name) implements Key<FunctionTypes.Written> {
+    record WrittenTypes(String name, ModuleReading reading) implements Key<FunctionTypes.Written> {
         @Override
         public String module() {
             return name;
@@ -1747,7 +1768,7 @@ public final class Bodies {
 
         @Override
         public Answer<FunctionTypes.Written> compute(Db db) {
-            Answer<SettledFunctions> settled = db.ask(new FunctionsSettled(name));
+            Answer<SettledFunctions> settled = db.ask(new FunctionsSettled(name, reading));
             return settled.present() ? Answer.of(settled.value().written()) : Answer.absent();
         }
     }
@@ -1767,7 +1788,7 @@ public final class Bodies {
      * What an author is told changes where the definitions are still read as the same, and a body
      * asking this would be checked again for it.
      */
-    record FunctionsSettled(String name) implements Key<SettledFunctions> {
+    record FunctionsSettled(String name, ModuleReading reading) implements Key<SettledFunctions> {
         @Override
         public String module() {
             return name;
@@ -1779,7 +1800,7 @@ public final class Bodies {
             // types across a tree, which says nothing about whether every declaration came out —
             // and a module where one did not is still read for what its other definitions say.
             try {
-                FunctionTypes.Settling settling = settling(db, name);
+                FunctionTypes.Settling settling = settling(db, name, reading);
                 if (settling == null) {
                     return Answer.absent();
                 }
@@ -1793,8 +1814,8 @@ public final class Bodies {
     }
 
     /** What settling {@code module} comes to, or null where what it is read off is not there. */
-    private static FunctionTypes.Settling settling(Db db, String module) {
-        Answer<CheckSurface> surface = db.ask(new Shapes.CheckSurface(module));
+    private static FunctionTypes.Settling settling(Db db, String module, ModuleReading reading) {
+        Answer<CheckSurface> surface = db.ask(new Shapes.CheckSurface(module, reading));
         Answer<DerivedSymbols> scope = Names.derivedSymbols(db, module);
         Answer<Map<ValueName.Behavior, ReqSig>> reqSigs = db.ask(new ReqSigs(module));
         Answer<Map<ValueName.Behavior, ReqSig>> calleeSigs = db.ask(new CalleeSigs(module));
@@ -1817,7 +1838,8 @@ public final class Bodies {
 
         @Override
         public Answer<Optional<FunctionTypes.Refused>> compute(Db db) {
-            Answer<FunctionTypes.Written> written = db.ask(new WrittenTypes(module));
+            Answer<FunctionTypes.Written> written = db.ask(new WrittenTypes(module,
+                    readingHolding(db.ask(new SettledFn(module, fn)))));
             return written.present()
                     ? Answer.of(Optional.ofNullable(written.value().refused().get(fn)))
                     : Answer.absent();
@@ -1834,7 +1856,8 @@ public final class Bodies {
 
         @Override
         public Answer<Boolean> compute(Db db) {
-            Answer<SettledFunctions> settled = db.ask(new FunctionsSettled(module));
+            Answer<SettledFunctions> settled = db.ask(new FunctionsSettled(module,
+                    readingHolding(db.ask(new SettledFn(module, fn)))));
             List<Report> why = settled.present() ? settled.value().why().get(fn) : null;
             return why == null ? Answer.of(Boolean.TRUE) : Answer.absent(why);
         }
@@ -1877,7 +1900,13 @@ public final class Bodies {
      * was edited to, so a body that reads this is left alone. An inliner cannot do that job — nothing
      * says when two of them are the same, so every reader of one would run again whatever changed.
      */
-    public record ModuleDefinitions(String name) implements Key<Map<String, Hir.FnDef>> {
+    public record ModuleDefinitions(String name, ModuleReading reading)
+            implements Key<Map<String, Hir.FnDef>> {
+
+        public ModuleDefinitions(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -1885,7 +1914,7 @@ public final class Bodies {
 
         @Override
         public Answer<Map<String, Hir.FnDef>> compute(Db db) {
-            Answer<Hir.Module> settled = db.ask(new Settled(name));
+            Answer<Hir.Module> settled = db.ask(new Settled(name, reading));
             if (!settled.present()) {
                 return Answer.absent();
             }
@@ -1927,17 +1956,45 @@ public final class Bodies {
         Map<String, List<PublishedHelper>> byModule = new LinkedHashMap<>();
         leaves(db, module).values().forEach(leave -> byModule
                 .computeIfAbsent(leave.module(), k -> new ArrayList<>()).add(leave));
+        return handedOver(db, policy, byModule, Map.of());
+    }
+
+    /**
+     * The definitions of other modules named by {@code published} and {@code standing}, each closed
+     * where it was written, and what they carry. Both are by the module that declares them: what it
+     * gives leave to read, and what a clause of its left a call to.
+     */
+    private static ClosedImports handedOver(Db db, InliningPolicy policy,
+                                            Map<String, List<PublishedHelper>> published,
+                                            Map<String, Set<String>> standing) {
+        Set<String> modules = new LinkedHashSet<>(published.keySet());
+        modules.addAll(standing.keySet());
         Map<String, Hir.FnDef> out = new LinkedHashMap<>();
         Set<String> unread = new HashSet<>();
-        for (Map.Entry<String, List<PublishedHelper>> declaring : byModule.entrySet()) {
-            Answer<Hir.Module> from = db.ask(new Settled(declaring.getKey()));
-            Answer<Expanding.Of> against = db.ask(new Expanding(declaring.getKey(), policy));
+        for (String module : modules) {
+            Answer<Hir.Module> from = db.ask(new Settled(module));
+            // Closed against the table that module's own bodies are expanded against, which is
+            // everything it can name and not only what it declares: a published body may call a
+            // helper that module imported in turn, and a chain of three is where a table of its
+            // own definitions leaves the middle one unexpanded.
+            //
+            // Its table and not a map of the same entries. A map says which declarations are
+            // there and nothing about which relation each is in, so handing one over is handing
+            // over the question of what it means — and the answer taken here would be this
+            // module's guess about another module's declarations.
+            Answer<Expanding.Of> against = db.ask(new Expanding(module, policy));
             if (!from.present() || !against.present()) {
-                unread.add(declaring.getKey());
+                unread.add(module);
                 continue;
             }
-            carriedClosure(from.value(), bodiesOf(from.value(), declaring.getValue()),
-                    against.value()).forEach(out::putIfAbsent);
+            List<Hir.FnDef> roots = new ArrayList<>(
+                    bodiesOf(from.value(), published.getOrDefault(module, List.of())));
+            roots.addAll(standingBodies(from.value(),
+                    standing.getOrDefault(module, Set.of()), roots));
+            // Two imports reaching one definition reach one definition: the name it is keyed by
+            // is the module that declares it and its own name, so the second arrival is the same
+            // entry rather than a second copy of the method.
+            carriedClosure(from.value(), roots, against.value()).forEach(out::putIfAbsent);
         }
         return new ClosedImports(policy, out, unread);
     }
@@ -2043,36 +2100,7 @@ public final class Bodies {
                     }
                 }
             }
-            Set<String> modules = new LinkedHashSet<>(byModule.keySet());
-            modules.addAll(standingIn.keySet());
-            Map<String, Hir.FnDef> out = new LinkedHashMap<>();
-            Set<String> unread = new HashSet<>();
-            for (String module : modules) {
-                Answer<Hir.Module> from = db.ask(new Settled(module));
-                // Closed against the table that module's own bodies are expanded against, which is
-                // everything it can name and not only what it declares: a published body may call a
-                // helper that module imported in turn, and a chain of three is where a table of its
-                // own definitions leaves the middle one unexpanded.
-                //
-                // Its table and not a map of the same entries. A map says which declarations are
-                // there and nothing about which relation each is in, so handing one over is handing
-                // over the question of what it means — and the answer taken here would be this
-                // module's guess about another module's declarations.
-                Answer<Expanding.Of> against = db.ask(new Expanding(module, policy));
-                if (!from.present() || !against.present()) {
-                    unread.add(module);
-                    continue;
-                }
-                List<Hir.FnDef> roots = new ArrayList<>(
-                        bodiesOf(from.value(), byModule.getOrDefault(module, List.of())));
-                roots.addAll(standingBodies(from.value(),
-                        standingIn.getOrDefault(module, Set.of()), roots));
-                // Two imports reaching one definition reach one definition: the name it is keyed by
-                // is the module that declares it and its own name, so the second arrival is the same
-                // entry rather than a second copy of the method.
-                carriedClosure(from.value(), roots, against.value()).forEach(out::putIfAbsent);
-            }
-            return Answer.of(new ClosedImports(policy, out, unread));
+            return Answer.of(handedOver(db, policy, byModule, standingIn));
         }
     }
 
@@ -2310,7 +2338,12 @@ public final class Bodies {
      * that {@code List.map} is into the tree the discharge rules read. What the imports publish is
      * asked under the same policy for the same reason: a published body arrives already expanded.
      */
-    public record Expanding(String name, InliningPolicy policy) implements Key<Expanding.Of> {
+    public record Expanding(String name, InliningPolicy policy, ModuleReading reading)
+            implements Key<Expanding.Of> {
+
+        public Expanding(String name, InliningPolicy policy) {
+            this(name, policy, ModuleReading.THE_MODEL);
+        }
 
         /** The helpers a module offers an expansion, read.
          *
@@ -2325,7 +2358,7 @@ public final class Bodies {
 
         @Override
         public Answer<Expanding.Of> compute(Db db) {
-            Answer<Hir.Module> settled = db.ask(new Settled(name));
+            Answer<Hir.Module> settled = db.ask(new Settled(name, reading));
             Answer<ClosedImports> imported = db.ask(new ImportedDefinitions(name, policy));
             if (!settled.present() || !imported.present()) {
                 return Answer.absent();
@@ -2342,51 +2375,32 @@ public final class Bodies {
     }
 
     /**
-     * What a body of the model of {@code module} is expanded against: {@link Expanding} without what
-     * an attached file declares.
-     *
-     * <p>Its own question, so that a definition written for the rows is no part of what the model's
-     * bodies are read against. The model names none of them, and read out of the whole every body of
-     * the model would be expanded and checked again whenever a fixture was edited.
+     * The reading {@code def}, a definition its module holds, is read against. Whose the definition
+     * is decides it: the model's name the model's, and what is made for the rows names both.
      */
-    public record ExpandingTheModel(String name, InliningPolicy policy)
-            implements Key<Expanding.Of> {
-
-        @Override
-        public String module() {
-            return name;
-        }
-
-        @Override
-        public Answer<Expanding.Of> compute(Db db) {
-            Answer<Expanding.Of> whole = db.ask(new Expanding(name, policy));
-            if (!whole.present()) {
-                return Answer.absent();
-            }
-            HelperTable model = whole.value().table().ofTheModel();
-            return Answer.of(model == whole.value().table() ? whole.value()
-                    : new Expanding.Of(model, whole.value().graph().over(model)));
-        }
+    private static ModuleReading readingHolding(Answer<Hir.FnDef> def) {
+        return def.present() ? ModuleReading.holding(def.value().role()) : ModuleReading.THE_MODEL;
     }
 
-    /** What {@code def}, a definition {@code module} holds, is expanded against. Whose the definition
-     *  is decides it: the model's reach the model's, and what is made for the rows reaches both. */
+    /** What {@code def}, a definition {@code module} holds, is expanded against. */
     private static Answer<Expanding.Of> expandingFor(Db db, String module, Answer<Hir.FnDef> def,
                                                      InliningPolicy policy) {
-        return def.present() && def.value().role().isTheModels()
-                ? db.ask(new ExpandingTheModel(module, policy))
-                : db.ask(new Expanding(module, policy));
+        return db.ask(new Expanding(module, policy, readingHolding(def)));
     }
 
     /**
-     * What each value the model of {@code module} can name was settled as, by the check of the
-     * module that declares it.
+     * What each value a module can name was settled as, by the check of the module that declares it.
      *
-     * <p>The part of what {@link ModuleCheck} settled that a body of the model is read against. The
-     * whole holds what the rows' operands and an attached file's values came to as well, so a body
-     * that read it would be checked again whenever a row was edited.
+     * <p>Read out of {@link ModuleCheck} by its own question, because the rest of what that check
+     * came to is no part of what a body is read against: a body that read the whole would be
+     * checked again whenever a definition beside it was.
      */
-    public record ValuesTheModelNames(String name) implements Key<Preserved.SettledValues> {
+    public record ValuesNamed(String name, ModuleReading reading)
+            implements Key<Preserved.SettledValues> {
+
+        public ValuesNamed(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
 
         @Override
         public String module() {
@@ -2395,31 +2409,15 @@ public final class Bodies {
 
         @Override
         public Answer<Preserved.SettledValues> compute(Db db) {
-            Answer<ModuleCheck.Of> checked = db.ask(new ModuleCheck(name));
-            Answer<Expanding.Of> model = db.ask(new ExpandingTheModel(name, InliningPolicy.FULL));
-            if (!checked.present() || !model.present()) {
-                return Answer.absent();
-            }
-            Map<ValueName, CompleteSignature> out =
-                    new LinkedHashMap<>(checked.value().settledValues().signatures());
-            Set<ValueName> own = new HashSet<>();
-            for (HelperEntry entry : model.value().table().declarations().values()) {
-                own.add(entry.reachedAs().denotes());
-            }
-            out.keySet().removeIf(value -> value instanceof ValueName.Helper helper
-                    && helper.module().equals(name) && !own.contains(helper));
-            return Answer.of(new Preserved.SettledValues(out));
+            Answer<ModuleCheck.Of> checked = db.ask(new ModuleCheck(name, reading));
+            return checked.present() ? Answer.of(checked.value().settledValues()) : Answer.absent();
         }
     }
 
     /** What the values {@code def}, a definition {@code module} holds, can name were settled as. */
     private static Answer<Preserved.SettledValues> settledValuesFor(Db db, String module,
                                                                     Answer<Hir.FnDef> def) {
-        if (def.present() && def.value().role().isTheModels()) {
-            return db.ask(new ValuesTheModelNames(module));
-        }
-        Answer<ModuleCheck.Of> checked = db.ask(new ModuleCheck(module));
-        return checked.present() ? Answer.of(checked.value().settledValues()) : Answer.absent();
+        return db.ask(new ValuesNamed(module, readingHolding(def)));
     }
 
     /**
@@ -2560,7 +2558,13 @@ public final class Bodies {
      * ({@link CheckSurface#operandMethods}) — a second reading would be a second numbering, and a
      * row would run the operand beside the one it wrote.
      */
-    public record MintedDefs(String name) implements Key<Map<String, Hir.FnDef>> {
+    public record MintedDefs(String name, ModuleReading reading)
+            implements Key<Map<String, Hir.FnDef>> {
+
+        public MintedDefs(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -2568,7 +2572,7 @@ public final class Bodies {
 
         @Override
         public Answer<Map<String, Hir.FnDef>> compute(Db db) {
-            Answer<CheckSurface> surface = db.ask(new Shapes.CheckSurface(name));
+            Answer<CheckSurface> surface = db.ask(new Shapes.CheckSurface(name, reading));
             if (!surface.present()) {
                 return Answer.absent();
             }
@@ -2586,11 +2590,12 @@ public final class Bodies {
      * <p>Read once for the module, because {@link SettledFn} is asked once for each of its fns and
      * a module's fns are a list.
      */
-    public record SettledByName(String module) implements Key<Map<String, Hir.FnDef>> {
+    public record SettledByName(String module, ModuleReading reading)
+            implements Key<Map<String, Hir.FnDef>> {
 
         @Override
         public Answer<Map<String, Hir.FnDef>> compute(Db db) {
-            Answer<Hir.Module> settled = db.ask(new Settled(module));
+            Answer<Hir.Module> settled = db.ask(new Settled(module, reading));
             if (!settled.present()) {
                 return Answer.absent();
             }
@@ -2610,12 +2615,23 @@ public final class Bodies {
      * difference matters because it is what a reader depends on that decides how far an edit
      * travels, not what the work was. Settling per definition, if it is ever worth it, goes behind
      * this without any reader noticing.
+     *
+     * <p>Keyed by the name alone. The model's definitions are the same ones in either reading, so a
+     * definition is looked for among them first and beside them only where it is none of theirs —
+     * which leaves everything asked of a definition of the model asked once. The name of a behavior
+     * is the model's whether or not anything implements it, and no file of rows may define it.
      */
     public record SettledFn(String module, String fn) implements Key<Hir.FnDef> {
 
         @Override
         public Answer<Hir.FnDef> compute(Db db) {
-            Answer<Map<String, Hir.FnDef>> settled = db.ask(new SettledByName(module));
+            Answer<Hir.FnDef> ofTheModel = in(db, ModuleReading.THE_MODEL);
+            return ofTheModel.present() || db.ask(new Spec(module, fn)).present()
+                    ? ofTheModel : in(db, ModuleReading.WITH_ITS_ROWS);
+        }
+
+        private Answer<Hir.FnDef> in(Db db, ModuleReading reading) {
+            Answer<Map<String, Hir.FnDef>> settled = db.ask(new SettledByName(module, reading));
             if (!settled.present()) {
                 return Answer.absent();
             }
@@ -2625,7 +2641,7 @@ public final class Bodies {
                 return Answer.of(written);
             }
             // A definition this compilation minted, which is no declaration and is in no table.
-            Answer<Map<String, Hir.FnDef>> minted = db.ask(new MintedDefs(module));
+            Answer<Map<String, Hir.FnDef>> minted = db.ask(new MintedDefs(module, reading));
             if (minted.present() && minted.value().containsKey(fn)) {
                 return Answer.of(minted.value().get(fn));
             }
@@ -2634,7 +2650,8 @@ public final class Bodies {
             // the name this module reaches it by and the name a method is emitted under. Read from
             // the table rather than from a component, so asking for a body does not depend on the
             // module having already been told it needs one.
-            Answer<Expanding.Of> against = db.ask(new Expanding(module, InliningPolicy.FULL));
+            Answer<Expanding.Of> against =
+                    db.ask(new Expanding(module, InliningPolicy.FULL, reading));
             if (!against.present()) {
                 return Answer.absent();
             }
@@ -2924,7 +2941,12 @@ public final class Bodies {
      * backend — a behavior's implementation and a recursive helper — which is a fact about the module
      * rather than about any one of them.
      */
-    public record Lowering(String name) implements Key<Lower.Lowered> {
+    public record Lowering(String name, ModuleReading reading) implements Key<Lower.Lowered> {
+
+        public Lowering(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -2932,8 +2954,9 @@ public final class Bodies {
 
         @Override
         public Answer<Lower.Lowered> compute(Db db) {
-            Answer<Hir.Module> settled = db.ask(new Settled(name));
-            Answer<List<ReachName.Declaration>> recursive = db.ask(new RequiredRecursiveDefs(name));
+            Answer<Hir.Module> settled = db.ask(new Settled(name, reading));
+            Answer<List<ReachName.Declaration>> recursive =
+                    db.ask(new RequiredRecursiveDefs(name, reading));
             if (!settled.present() || !recursive.present()) {
                 return Answer.absent();
             }
@@ -2974,7 +2997,7 @@ public final class Bodies {
             // What this compilation minted for the module — a row's operand, the entry of a value —
             // is emitted beside these for the same reason: nothing inlines it, because nothing in
             // this module calls it.
-            Answer<Map<String, Hir.FnDef>> minted = db.ask(new MintedDefs(name));
+            Answer<Map<String, Hir.FnDef>> minted = db.ask(new MintedDefs(name, reading));
             if (!minted.present()) {
                 return Answer.absent();
             }
@@ -3008,6 +3031,7 @@ public final class Bodies {
             // Both, and each stays where it was: what becomes a method is one question and what this
             // module declared is another, and the backend reads the first while every rule about the
             // declaring module reads the second.
+            Set<CopyTarget> copied = new LinkedHashSet<>();
             for (List<Hir.FnDef> component : List.of(settled.value().fns(), beyond)) {
                 List<Hir.FnDef> fns = new ArrayList<>();
                 for (Hir.FnDef fn : component) {
@@ -3036,101 +3060,20 @@ public final class Bodies {
                     }
                     fns.add(body.value().value().definition());
                     carried.putAll(body.value().value().carried());
+                    copied.addAll(body.value().copied());
+                    if (roles.get(fn.name()) instanceof LoweringRole.Helper helper) {
+                        ValueName.Helper takenOn =
+                                CopyTarget.declaredElsewhere(helper.declaration(), name);
+                        if (takenOn != null) {
+                            copied.add(new CopyTarget.Helper(takenOn));
+                        }
+                    }
                 }
                 lowered.add(fns);
             }
             return Answer.of(new Lower.Lowered(settled.value(),
                     Lower.lowered(settled.value(), lowered.get(0), lowered.get(1)), carried,
-                    roles));
-        }
-    }
-
-    /**
-     * The methods of a module its classes ship, and what those carry of other modules'
-     * declarations.
-     *
-     * <p>Fewer than {@link Lowering} carries. What a row is run by is emitted beside the module's
-     * own — the definitions minted for the rows and the fakes, what an attached file declares for
-     * them, and every recursion only one of those reaches — and none of it is the model. A module
-     * is the same module with its rows and without (spec §example-placement), so what ships is
-     * what the model itself needs a method for, worked out from the model alone: subtracting the
-     * rows' own methods from the whole would leave the recursions they brought in.
-     */
-    public record ShippedMethods(String name) implements Key<ShippedMethods.Shipped> {
-
-        /**
-         * The methods that ship, and what they copied.
-         *
-         * @param names  the name each method is emitted under
-         * @param copied every declaration of another module one of them carries a copy of, in the
-         *               order of the targets: what the expansions of those methods copied, and each
-         *               method that is itself another module's recursive helper taken on here
-         */
-        public record Shipped(Set<String> names, Set<CopyTarget> copied) {
-
-            public Shipped {
-                names = Collections.unmodifiableSet(new LinkedHashSet<>(names));
-                copied = Collections.unmodifiableSet(new TreeSet<>(copied));
-            }
-        }
-
-        @Override
-        public String module() {
-            return name;
-        }
-
-        @Override
-        public Answer<Shipped> compute(Db db) {
-            Answer<Hir.Module> settled = db.ask(new Settled(name));
-            Answer<Map<String, Hir.FnDef>> minted = db.ask(new MintedDefs(name));
-            Answer<Expanding.Of> against = db.ask(new Expanding(name, InliningPolicy.FULL));
-            if (!settled.present() || !minted.present() || !against.present()) {
-                return Answer.absent();
-            }
-            // Where everything ships, what the shipped part requires is what the module requires,
-            // which is worked out already.
-            boolean allShips = minted.value().values().stream()
-                    .allMatch(def -> def.role().isShipped())
-                    && against.value().table().declarations().values().stream()
-                    .allMatch(declared -> declared.definition().role().isShipped());
-            List<ReachName.Declaration> recursive = allShips
-                    ? db.ask(new RequiredRecursiveDefs(name)).value()
-                    : RequiredRecursiveDefs.of(db, name, DefinitionRole::isShipped);
-            if (recursive == null) {
-                return Answer.absent();
-            }
-            Set<String> behaviors = Names.behaviorNames(settled.value());
-            Set<String> names = new LinkedHashSet<>(behaviors);
-            names.retainAll(settled.value().fns().stream().map(Hir.FnDef::name).toList());
-            recursive.forEach(each -> names.add(DefinitionName.of(each).text()));
-            for (Hir.FnDef def : minted.value().values()) {
-                if (def.role().isShipped()) {
-                    names.add(def.name());
-                }
-            }
-            Set<CopyTarget> copied = new LinkedHashSet<>();
-            for (String method : names) {
-                Answer<Expansion<LoweredDefinition>> body =
-                        db.ask(new LoweredBody(name, new DefinitionName(method)));
-                Answer<LoweringRole> role = db.ask(new LoweringRoleOf(name, method));
-                if (!body.present() || !role.present()) {
-                    // Why is the body's to say, and a behavior whose body did not come out leaves
-                    // the others to be read, as it leaves them to be lowered.
-                    if (behaviors.contains(method)) {
-                        continue;
-                    }
-                    return Answer.absent();
-                }
-                copied.addAll(body.value().copied());
-                if (role.value() instanceof LoweringRole.Helper helper) {
-                    ValueName.Helper takenOn =
-                            CopyTarget.declaredElsewhere(helper.declaration(), name);
-                    if (takenOn != null) {
-                        copied.add(new CopyTarget.Helper(takenOn));
-                    }
-                }
-            }
-            return Answer.of(new Shipped(names, copied));
+                    roles, copied));
         }
     }
 
@@ -3155,8 +3098,13 @@ public final class Bodies {
      * language's own operations standing rather than expanding them into the fold they become, so its
      * table holds none of the library and its recursive set is not the emitted representation's.
      */
-    public record RecursiveCallSigs(String name, InliningPolicy policy)
+    public record RecursiveCallSigs(String name, InliningPolicy policy, ModuleReading reading)
             implements Key<Map<String, StandingSignature>> {
+
+        public RecursiveCallSigs(String name, InliningPolicy policy) {
+            this(name, policy, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -3164,7 +3112,7 @@ public final class Bodies {
 
         @Override
         public Answer<Map<String, StandingSignature>> compute(Db db) {
-            Answer<Expanding.Of> against = db.ask(new Expanding(name, policy));
+            Answer<Expanding.Of> against = db.ask(new Expanding(name, policy, reading));
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, name);
             if (!against.present() || !scope.present()) {
                 return Answer.absent();
@@ -3214,7 +3162,13 @@ public final class Bodies {
      * this module's to check and to publish, which is not a question about use. Only what it did not
      * declare is decided by use.
      */
-    public record RequiredRecursiveDefs(String name) implements Key<List<ReachName.Declaration>> {
+    public record RequiredRecursiveDefs(String name, ModuleReading reading)
+            implements Key<List<ReachName.Declaration>> {
+
+        public RequiredRecursiveDefs(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -3222,28 +3176,15 @@ public final class Bodies {
 
         @Override
         public Answer<List<ReachName.Declaration>> compute(Db db) {
-            List<ReachName.Declaration> required = of(db, name, _ -> true);
-            return required == null ? Answer.absent() : Answer.of(required);
-        }
-
-        /**
-         * Those required by the definitions {@code counted} admits and by the module's clauses, or
-         * null where something they are read from did not come out.
-         *
-         * <p>One walk for everything the module emits and for the part of it that ships. The
-         * second is not the first less the definitions left out of it: what only those reach would
-         * still be there.
-         */
-        static List<ReachName.Declaration> of(Db db, String name,
-                                              Predicate<DefinitionRole> counted) {
-            Answer<Expanding.Of> against = db.ask(new Expanding(name, InliningPolicy.FULL));
-            Answer<Hir.Module> settled = db.ask(new Settled(name));
+            Answer<Expanding.Of> against =
+                    db.ask(new Expanding(name, InliningPolicy.FULL, reading));
+            Answer<Hir.Module> settled = db.ask(new Settled(name, reading));
             Answer<InvariantSettled> settling = db.ask(new Shapes.Settling(name));
             Answer<Map<TypeSymbol.AtModule, List<GoverningInvariant>>> governing =
                     db.ask(new Shapes.SettledInvariantsGoverning(name));
             if (!against.present() || !settled.present() || !settling.present()
                     || !governing.present()) {
-                return null;
+                return Answer.absent();
             }
             HelperGraph graph = against.value().graph();
             HelperTable table = against.value().table();
@@ -3255,8 +3196,7 @@ public final class Bodies {
             // its source is this module's to check and to publish, which is not a question about
             // use. Its body still goes through the walk below — being required is not being read.
             for (HelperEntry declared : against.value().table().declarations().values()) {
-                if (counted.test(declared.definition().role())
-                        && graph.recurses(declared.reachedAs())) {
+                if (graph.recurses(declared.reachedAs())) {
                     require(db, name, graph, required, pending, declared.reachedAs());
                 }
             }
@@ -3286,15 +3226,11 @@ public final class Bodies {
             // the row, and the entry of a value published for other modules to read from outside
             // this one. So what each leaves standing is required whether or not anything here names
             // it.
-            Answer<Map<String, Hir.FnDef>> minted = db.ask(new MintedDefs(name));
+            Answer<Map<String, Hir.FnDef>> minted = db.ask(new MintedDefs(name, reading));
             if (!minted.present()) {
-                return null;
+                return Answer.absent();
             }
-            minted.value().forEach((method, def) -> {
-                if (counted.test(def.role())) {
-                    roots.add(method);
-                }
-            });
+            roots.addAll(minted.value().keySet());
             for (Hir.FnDef fn : settled.value().fns()) {
                 if (behaviors.contains(fn.name())) {
                     roots.add(fn.name());
@@ -3309,7 +3245,7 @@ public final class Bodies {
                     if (behaviors.contains(root)) {
                         continue;
                     }
-                    return null;
+                    return Answer.absent();
                 }
                 for (ReachName.Declaration standing :body.value().standing()) {
                     require(db, name, graph, required, pending, standing);
@@ -3332,7 +3268,7 @@ public final class Bodies {
                 Answer<Expansion<LoweredDefinition>> body =
                         db.ask(new LoweredBody(name, DefinitionName.of(next)));
                 if (!body.present()) {
-                    return null;
+                    return Answer.absent();
                 }
                 for (ReachName.Declaration standing :body.value().standing()) {
                     require(db, name, graph, required, pending, standing);
@@ -3355,7 +3291,7 @@ public final class Bodies {
                     ordered.add(reachable);
                 }
             }
-            return List.copyOf(ordered);
+            return Answer.of(List.copyOf(ordered));
         }
 
         /** Takes {@code standing} on, and queues its body to be expanded the first time. */
@@ -3854,19 +3790,20 @@ public final class Bodies {
                 // One answer wherever the module came from: what its own check settled, read off
                 // that check where this compilation holds the module's source and off what it
                 // published where it does not.
-                Front.FromPath.OnThePath onThePath = Front.onThePath(db, declared);
+                ReadableModule onThePath = Front.onThePath(db, declared);
                 Preserved.SettledValues settled;
                 if (onThePath != null) {
                     settled = onThePath.valueAnswers();
                 } else {
-                    Answer<ModuleCheck.Of> checked = db.ask(new ModuleCheck(declared));
+                    Answer<Preserved.SettledValues> checked =
+                            db.ask(new ValuesNamed(declared));
                     if (!checked.present()) {
                         continue;
                     }
-                    settled = checked.value().settledValues();
+                    settled = checked.value();
                 }
-                // What the module publishes and nothing it settled for its own purposes: the
-                // definitions minted for its rows and entries are not values a reader can name.
+                // What the module publishes and nothing it settled for its own purposes: a value it
+                // keeps to itself is not one a reader can name.
                 Answer<Hir.Module> declarer = db.ask(new Settled(declared));
                 if (!declarer.present()) {
                     continue;
@@ -3921,13 +3858,22 @@ public final class Bodies {
     }
 
     /**
+     * The package that makes {@code name} one ({@link PackagesOfTheModulesKnown}), or none.
+     *
+     * <p>Asked of one name, so that a module added to the compilation is a reason to ask again
+     * only of a module with a type called what a package of the new one is.
+     */
+    public record PackageNamed(String name) implements Key<Optional<String>> {
+        @Override
+        public Answer<Optional<String>> compute(Db db) {
+            return Answer.of(Optional.ofNullable(
+                    db.ask(new PackagesOfTheModulesKnown()).value().get(name)));
+        }
+    }
+
+    /**
      * The class of {@code name} that is called what a package is called, or none. The names
      * alone, which the check of the module says as a report at the place they stand.
-     *
-     * <p>A question of its own and not a step of the module's check, because it reads every
-     * module's name: a module added to the compilation moves what this is answered from and, for
-     * every module but one that clashes with it, not the answer. The check reads the answer, and
-     * so is not run again for a module the new one says nothing about.
      */
     public record AClassNamedAsAPackage(String name)
             implements Key<Optional<JvmClassNames.NamedAsAPackage>> {
@@ -3944,7 +3890,7 @@ public final class Bodies {
             }
             ModulePath path = db.ask(new Front.Path()).value();
             return Answer.of(JvmClassNames.aClassNamedAsAPackage(lowering.value().settled(),
-                    db.ask(new PackagesOfTheModulesKnown()).value(),
+                    named -> db.ask(new PackageNamed(named)).value().orElse(null),
                     cls -> path != null && path.bytes(cls) != null));
         }
     }
@@ -3956,7 +3902,11 @@ public final class Bodies {
      * <p>It answers whatever it found, because what it found is the answer. Whether there is a module
      * to emit is {@link Checked}'s to say, from this and every body together.
      */
-    public record ModuleCheck(String name) implements Key<ModuleCheck.Of> {
+    public record ModuleCheck(String name, ModuleReading reading) implements Key<ModuleCheck.Of> {
+
+        public ModuleCheck(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
 
         /**
          * What checking one module came to.
@@ -3978,7 +3928,7 @@ public final class Bodies {
 
         @Override
         public Answer<ModuleCheck.Of> compute(Db db) {
-            Answer<Lower.Lowered> lowering = db.ask(new Lowering(name));
+            Answer<Lower.Lowered> lowering = db.ask(new Lowering(name, reading));
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, name);
             // The signatures the check reads are the ones every other reader reads. Asked for here
             // rather than built here: a second construction would answer the boundary's question a
@@ -3992,7 +3942,8 @@ public final class Bodies {
             Answer<BehaviorBodies> bodies = db.ask(new Implementation(name));
             Answer<Set<ValueName.Behavior>> unwritten = db.ask(new ImportedUnwritten(name));
             Answer<Map<ValueName.Behavior, ReqSig>> reqSigs = db.ask(new ReqSigs(name));
-            Answer<Map<String, StandingSignature>> sigs = db.ask(new RecursiveCallSigs(name, InliningPolicy.FULL));
+            Answer<Map<String, StandingSignature>> sigs =
+                    db.ask(new RecursiveCallSigs(name, InliningPolicy.FULL, reading));
             Answer<Map<ValueName.Behavior, ReqSig>> calleeSigs = db.ask(new CalleeSigs(name));
             Answer<ClosedImports> published =
                     db.ask(new ImportedDefinitions(name, InliningPolicy.FULL));
@@ -4003,7 +3954,7 @@ public final class Bodies {
             // beside a declaration that cannot change it.
             Answer<UninhabitableTypes.WithNoValue> withNoValue =
                     db.ask(new Shapes.TypesWithNoValue(name));
-            Answer<FunctionTypes.Written> asWritten = db.ask(new WrittenTypes(name));
+            Answer<FunctionTypes.Written> asWritten = db.ask(new WrittenTypes(name, reading));
             // Before anything this may stop at. What reads a definition giving a function two types
             // has nothing to say of it, and leaves saying it to here.
             boolean eachFunctionIsOfOneType = true;
@@ -4045,7 +3996,8 @@ public final class Bodies {
                         withNoValue.value(), Shapes.declarationLocations(db),
                         db.ask(new Front.Reading()).value(),
                         signatures.present() ? signatures.value() : null,
-                        bodies.value(), unwritten.value(), lowering.value().lowered(),
+                        bodies.value(), db.ask(new Front.DeclaredForTheRows(name)).value(),
+                        unwritten.value(), lowering.value().lowered(),
                         lowering.value().carried(), lowering.value().roles(), reqSigs.value(),
                         calleeSigs.value(), sigs.value(), published.value(),
                         settled, shapes.present() ? shapes.value() : Map.of(),
@@ -4529,7 +4481,7 @@ public final class Bodies {
             // answers is what may be run, and a reader that had to remember to ask this as well
             // would be one place the two could come apart — which is how a caller came to be
             // runnable against a module that emits no class at all.
-            if (!emittable(db, name, settled.value(), module.value())) {
+            if (!emittable(db, name, ModuleReading.THE_MODEL, settled.value(), module.value())) {
                 return Answer.of(new Implementations(owned, Set.of()));
             }
             // Written out, because this package declares a `Composition` of its own and an import
@@ -4681,7 +4633,12 @@ public final class Bodies {
      * found. What is left here is the decision they and the module's own check come to together:
      * whether there is a module to emit.
      */
-    public record Checked(String name) implements Key<Elaborated> {
+    public record Checked(String name, ModuleReading reading) implements Key<Elaborated> {
+
+        public Checked(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -4689,11 +4646,11 @@ public final class Bodies {
 
         @Override
         public Answer<Elaborated> compute(Db db) {
-            Answer<Hir.Module> settled = db.ask(new Settled(name));
+            Answer<Hir.Module> settled = db.ask(new Settled(name, reading));
             // Asked before any body, so a module told about its own mistakes is told about them
             // first: an author reads the file from the top, and the check of a body it declares
             // cannot come before the declaration it rests on.
-            Answer<ModuleCheck.Of> module = db.ask(new ModuleCheck(name));
+            Answer<ModuleCheck.Of> module = db.ask(new ModuleCheck(name, reading));
             if (!settled.present() || !module.present()) {
                 return Answer.absent();
             }
@@ -4707,14 +4664,14 @@ public final class Bodies {
                     bodiesCheck = false;
                 }
             }
-            if (!bodiesCheck || !emittable(db, name, settled.value(), module.value())) {
+            if (!bodiesCheck || !emittable(db, name, reading, settled.value(), module.value())) {
                 return Answer.absent();
             }
             // Every implementation the module owns, because this is the answer for a module that
             // came out whole: what may be emitted from it is what it wrote. Read from the
             // declarations and not from the closure over them, which is a question about what may
             // be run and is asked of an evaluation rather than of a check.
-            Elaborated whole = elaborationOf(db, name, settled.value(), module.value(),
+            Elaborated whole = elaborationOf(db, name, reading, settled.value(), module.value(),
                     implemented, implementationsOwnedBy(db, name));
             return Answer.of(whole, contradicted(db, name, whole.claims()));
         }
@@ -4757,7 +4714,11 @@ public final class Bodies {
      * be this compile refusing a model for the first time while answering what may be observed
      * about it.
      */
-    public record Observable(String name) implements Key<Elaborated> {
+    public record Observable(String name, ModuleReading reading) implements Key<Elaborated> {
+
+        public Observable(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
 
         @Override
         public String module() {
@@ -4766,10 +4727,10 @@ public final class Bodies {
 
         @Override
         public Answer<Elaborated> compute(Db db) {
-            Answer<Hir.Module> settled = db.ask(new Settled(name));
-            Answer<ModuleCheck.Of> module = db.ask(new ModuleCheck(name));
+            Answer<Hir.Module> settled = db.ask(new Settled(name, reading));
+            Answer<ModuleCheck.Of> module = db.ask(new ModuleCheck(name, reading));
             if (!settled.present() || !module.present()
-                    || !emittable(db, name, settled.value(), module.value())) {
+                    || !emittable(db, name, reading, settled.value(), module.value())) {
                 return Answer.absent();
             }
             Implementations runs = db.ask(new RunnableImplementations(name)).value();
@@ -4781,7 +4742,7 @@ public final class Bodies {
             // calls, so this module comes out whole while an implementation it reaches in another
             // module was never made. Shortcut on the check, the classes an evaluation loads would
             // hold a caller of a class nothing emitted.
-            Answer<Elaborated> whole = db.ask(new Checked(name));
+            Answer<Elaborated> whole = db.ask(new Checked(name, reading));
             if (whole.present() && runs.everyOneRunnable()) {
                 return Answer.of(whole.value());
             }
@@ -4798,7 +4759,7 @@ public final class Bodies {
                     elaborating.add(behavior);
                 }
             }
-            return Answer.of(elaborationOf(db, name, settled.value(), module.value(),
+            return Answer.of(elaborationOf(db, name, reading, settled.value(), module.value(),
                     elaborating, runs.runnable()));
         }
     }
@@ -4851,8 +4812,9 @@ public final class Bodies {
      * nothing reported here at all — an import of a module that is here and unusable leaves a hole,
      * and what is wrong was reported on that module.
      */
-    private static boolean emittable(Db db, String name, Hir.Module settled, ModuleCheck.Of module) {
-        return Boolean.TRUE.equals(db.ask(new Names.Sound(name)).value())
+    private static boolean emittable(Db db, String name, ModuleReading reading, Hir.Module settled,
+                                     ModuleCheck.Of module) {
+        return Boolean.TRUE.equals(db.ask(new Names.Sound(name, reading)).value())
                 && module.sound()
                 && !TypeOps.holdsAnErroneousType(settled);
     }
@@ -4874,9 +4836,9 @@ public final class Bodies {
      * for, which is wider than {@code elaborating}: a {@code >->} composition is an implementation
      * with no body, so it is in the first and in neither the bodies nor any number made from them.
      */
-    private static Elaborated elaborationOf(Db db, String name, Hir.Module settled,
-                                            ModuleCheck.Of module, List<String> elaborating,
-                                            Set<String> emits) {
+    private static Elaborated elaborationOf(Db db, String name, ModuleReading reading,
+                                            Hir.Module settled, ModuleCheck.Of module,
+                                            List<String> elaborating, Set<String> emits) {
         java.util.SequencedMap<String, Core> bodies = new LinkedHashMap<>();
         Map<String, AnalysisBody> analysed = new LinkedHashMap<>();
         Map<String, ElementBindings> elements = new LinkedHashMap<>();
@@ -4940,7 +4902,8 @@ public final class Bodies {
         // module declares: the table holds its values, so a module with no behavior that names one
         // still has each fork answered for.
         if (!methods.isEmpty()) {
-            Answer<Expanding.Of> against = db.ask(new Expanding(name, InliningPolicy.FULL));
+            Answer<Expanding.Of> against =
+                    db.ask(new Expanding(name, InliningPolicy.FULL, reading));
             if (!against.present()) {
                 throw new IllegalStateException("`" + name + "` has value methods and no table its"
                         + " declarations are read against");

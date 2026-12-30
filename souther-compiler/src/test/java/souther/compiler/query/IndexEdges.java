@@ -348,6 +348,9 @@ final class IndexEdges {
      * round, that question stops being about one definition, its reads of an index leave the census,
      * and nothing says so.
      *
+     * <p>A {@link ModuleReading} says which module of one name is asked about wherever it is held,
+     * so its type is the whole of the reading.
+     *
      * <p>What is left to the text is the component nobody wrote down, and one thing only: holding
      * the name the key says it is about is being that module. Any other text is not thereby a name
      * — it could as well say how to read what is asked for — so it is {@link
@@ -359,6 +362,9 @@ final class IndexEdges {
                 new Part(key.getClass(), part.getName()));
         if (said != null) {
             return said;
+        }
+        if (part.getType() == ModuleReading.class) {
+            return WhatAComponentHolds.HOW_TO_READ_IT;
         }
         return part.getType() == String.class && held(key, part) instanceof String named
                 && named.equals(key.module())
@@ -417,7 +423,6 @@ final class IndexEdges {
     static Map<Part, WhatAComponentHolds> whatEachComponentHolds() {
         Map<Part, WhatAComponentHolds> out = new LinkedHashMap<>();
         holds(out, Bodies.Expanding.class, "policy", WhatAComponentHolds.HOW_TO_READ_IT);
-        holds(out, Bodies.ExpandingTheModel.class, "policy", WhatAComponentHolds.HOW_TO_READ_IT);
         holds(out, Bodies.ImportedDefinitions.class, "policy", WhatAComponentHolds.HOW_TO_READ_IT);
         holds(out, Bodies.RecursiveCallSigs.class, "policy", WhatAComponentHolds.HOW_TO_READ_IT);
         holds(out, Bodies.WrittenIntoBody.class, "policy", WhatAComponentHolds.HOW_TO_READ_IT);
@@ -429,6 +434,7 @@ final class IndexEdges {
         holds(out, Output.EvaluationLinked.class, "arms", WhatAComponentHolds.HOW_TO_READ_IT);
         holds(out, Output.Examples.class, "sourceId", WhatAComponentHolds.HOW_TO_READ_IT);
         holds(out, Adequacy.Obligations.class, "scope", WhatAComponentHolds.HOW_TO_READ_IT);
+        holds(out, Bodies.PackageNamed.class, "name", WhatAComponentHolds.HOW_TO_READ_IT);
         holds(out, Front.AttachedTo.class, "id", WhatAComponentHolds.HOW_TO_READ_IT);
         holds(out, Front.Declares.class, "id", WhatAComponentHolds.HOW_TO_READ_IT);
         holds(out, Front.LayoutOf.class, "id", WhatAComponentHolds.HOW_TO_READ_IT);
@@ -461,6 +467,7 @@ final class IndexEdges {
         names(out, ToBeChangedFirst.class, "behavior");
         names(out, Adequacy.ConditionsReadToAStop.class, "behavior");
         names(out, Bodies.WrittenIntoBody.class, "fn");
+        names(out, Front.WrittenFields.class, "named");
         names(out, Machines.OfDeclaration.class, "named");
         names(out, Names.CasesListedBy.class, "named");
         names(out, Names.CompilationDeclares.class, "named");

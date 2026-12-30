@@ -6,8 +6,11 @@ import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.msg.DeclarationMessage;
 import souther.compiler.diag.msg.BehaviorMessage;
+import souther.compiler.diag.msg.TypeMessage;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.types.Type;
+import souther.compiler.types.TypeReachName;
+import souther.compiler.types.TypeSpelling;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 
@@ -218,7 +221,7 @@ public final class PipelineSigs {
                             : new Composition.Routing.Always()));
             mainline = route(mainline, g, retired, kinds, sums, pipe.pos());
         }
-        return new Composition(walked, withRetired(mainline, retired));
+        return new Composition(walked, withRetired(pipe, mainline, retired));
     }
 
     private static Sig pipeSig(Hir.PipeBehavior pipe, Hir.Composition.Stages written,
@@ -228,55 +231,75 @@ public final class PipelineSigs {
                                Map<ValueName.Behavior, List<Hir.Var>> pipeStages) {
         Composition composed = composition(pipe, written, sigs, kinds, sums, pipeStages);
         Type out = composed.answers();
-        // an optional declared output must match the inferred one exactly (spec
-        // §declared-composition-output): neither a missing case (too narrow) nor an extra one (too wide) is
-        // accepted.
         if (written.declaredOut() != null) {
-            // What was written is read first, and whether it can be compared with what is produced
-            // is asked of the reading. A member no arm can name is a mistake in the declaration
-            // itself, and it is the author's whether or not something beside it went unresolved.
-            Type declaredOut = TypeOps.successType(written.declaredOut());
-            if (TypeOps.restsOnAnUnresolvedName(written.declaredOut())) {
-                throw new Unanswerable(written.declaredOut().pos());
-            }
-            Set<TypeSymbol> inferred =
-                    new LinkedHashSet<>(AtomSpace.subjectAtoms(out, kinds, sums));
-            Set<TypeSymbol> declared =
-                    new LinkedHashSet<>(AtomSpace.subjectAtoms(declaredOut, kinds, sums));
-            if (!inferred.equals(declared)) {
-                throw CompileException.of(Diagnostic.at(pipe.pos())
-
-                                .hint(new DeclarationMessage.UpdateTheOutputOrHandleTheCase())
-                                .say(new DeclarationMessage.TheDeclaredOutputIsNotWhatThePipelineProduces(pipe.name(), caseList(declared), caseList(inferred))).build());
-            }
+            checkDeclaredOutput(pipe, out, written.declaredOut(), kinds, sums);
         }
-        // The pipeline takes whatever its first stage takes (spec §sequential-composition), which arrived admitted with
-        // that stage's own signature and is not asked again. What it answers is a type nobody wrote
-        // — the last stage's answer, merged with the cases that left the main line — so that is
-        // where the boundary is asked, once, about a composition.
+        // The pipeline takes whatever its first stage takes (spec §sequential-composition).
         Sig first = sigs.get(composed.stages().get(0).behavior());
-        return new Sig(first.ins(),
-                SignatureBoundary.composedOutput(pipe.name(), pipe.pos(), out, symbols, kinds,
-                        sums));
+        return SignatureBoundary.composed(pipe, first.ins(), out, symbols, kinds, sums);
     }
 
-    /** Formats a set of case names as {@code A | B} (sorted, for a stable diagnostic). */
-    static String caseList(Set<TypeSymbol> cases) {
-        java.util.TreeSet<String> names = new java.util.TreeSet<>();
-        for (TypeSymbol c : cases) {
-            names.add(c.name());
+    /**
+     * Holds the output written for a composition against the one its stages come to, wherever it was
+     * written: neither a missing case nor an extra one is accepted (spec
+     * §declared-composition-output). An output of cases is the cases it comes to, however they are
+     * written, and any other is the type it is.
+     */
+    static void checkDeclaredOutput(Hir.PipeBehavior pipe, Type out, Hir.RetType written,
+                                    DeclarationKinds kinds, SumCases sums) {
+        // What was written is read first, and whether it can be compared with what is produced is
+        // asked of the reading. A member no arm can name is a mistake in the declaration itself,
+        // and it is the author's whether or not something beside it went unresolved.
+        Type read = TypeOps.successType(written);
+        if (TypeOps.restsOnAnUnresolvedName(written)) {
+            throw new Unanswerable(written.pos());
         }
-        return String.join(" | ", names);
+        Type declared = TypeOps.byItsCases(read, kinds, sums);
+        Type produced = TypeOps.byItsCases(out, kinds, sums);
+        if (!produced.equals(declared)) {
+            throw CompileException.of(Diagnostic.at(pipe.pos())
+                    .hint(new DeclarationMessage.UpdateTheOutputOrHandleTheCase())
+                    .say(new DeclarationMessage.TheDeclaredOutputIsNotWhatThePipelineProduces(
+                            pipe.name(), Type.show(declared, produced),
+                            Type.show(produced, declared))).build());
+        }
     }
 
-    /** The pipeline's output: what the last stage yields, plus everything that left the main line. */
-    private static Type withRetired(Type mainline, Set<TypeSymbol> retired) {
+    /**
+     * The output to declare for a composition that answers with {@code out}, as its module writes it.
+     *
+     * <p>Its cases, so that one more of them is an error at the declaration. Where the module has no
+     * name for one of them, the type itself, which a composition's signature is only made with where
+     * its module can write it.
+     */
+    static String outputToDeclare(Hir.PipeBehavior pipe, Type out, Symbols symbols,
+                                  DeclarationKinds kinds, SumCases sums) {
+        TypeReachName.Naming naming = symbols.scope()::reachAsAType;
+        if (TypeSpelling.of(TypeOps.byItsCases(out, kinds, sums), naming)
+                instanceof TypeSpelling.Spelled(String cases)) {
+            return cases;
+        }
+        return switch (TypeSpelling.of(out, naming)) {
+            case TypeSpelling.Spelled(String type) -> type;
+            case TypeSpelling.Unnameable(TypeSymbol denotes) -> throw new IllegalStateException(
+                    "`" + pipe.name() + "` has a signature with `" + denotes
+                            + "`, which has no name in its module");
+        };
+    }
+
+    /** The pipeline's output: what the last stage yields, plus everything that left the main line.
+     *  With something to add the two are a union, so what the last stage yields has to be what a
+     *  union may hold, as it would where the union was written. */
+    private static Type withRetired(Hir.PipeBehavior pipe, Type mainline, Set<TypeSymbol> retired) {
         if (retired.isEmpty()) {
             return mainline;
         }
         Set<TypeSymbol> all = new LinkedHashSet<>(TypeOps.namesOf(mainline));
         if (all.isEmpty()) {
-            throw new IllegalStateException("cannot merge non-data stage output with retired cases");
+            throw CompileException.of(Diagnostic.at(pipe.pos())
+                    .hint(new BehaviorMessage.WhatLeftACompositionIsAnsweredBesideIt(
+                            pipe.name(), Type.show(TypeOps.caseSetType(retired))))
+                    .say(new TypeMessage.NotAUnionMember(Type.show(mainline))).build());
         }
         all.addAll(retired);
         return TypeOps.caseSetType(all);

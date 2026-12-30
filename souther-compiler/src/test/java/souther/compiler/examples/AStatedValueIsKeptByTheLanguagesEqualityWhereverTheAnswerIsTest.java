@@ -12,6 +12,7 @@ import souther.compiler.program.CheckedProgram;
 import souther.compiler.program.CheckedRow;
 import souther.compiler.ACompiledModel;
 import souther.compiler.query.Compilation;
+import souther.compiler.query.ModuleReading;
 import souther.compiler.query.Output;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
@@ -151,8 +152,8 @@ class AStatedValueIsKeptByTheLanguagesEqualityWhereverTheAnswerIsTest {
     private static Decided decide() {
         String source = module();
         Compilation compilation = ACompiledModel.answered(source);
-        EvaluationArtifact runs =
-                compilation.db().ask(new Output.Evaluated("demo", ArmObservation.OMIT)).value();
+        EvaluationArtifact runs = compilation.db().ask(new Output.Evaluated("demo",
+                ArmObservation.OMIT, ModuleReading.WITH_ITS_ROWS)).value();
         OperandRunner operands = new OperandRunner("demo",
                 new MemoryClassLoader(runs.classes(),
                         AStatedValueIsKeptByTheLanguagesEqualityWhereverTheAnswerIsTest.class

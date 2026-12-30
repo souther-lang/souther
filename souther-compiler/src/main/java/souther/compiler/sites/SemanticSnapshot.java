@@ -20,6 +20,7 @@ import souther.compiler.observe.FieldTypes;
 import souther.compiler.query.Answer;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Db;
+import souther.compiler.query.ModuleReading;
 import souther.compiler.query.Names;
 import souther.compiler.query.Sites;
 import souther.compiler.source.SourceId;
@@ -114,7 +115,7 @@ public final class SemanticSnapshot {
      * something to type that does not compile.
      */
     public Optional<String> spellingOf(Type type) {
-        return TypeSpelling.of(type, symbols.scope()::reach)
+        return TypeSpelling.of(type, symbols.scope()::reachAsAType)
                 instanceof TypeSpelling.Spelled(String rendered)
                 ? Optional.of(rendered) : Optional.empty();
     }
@@ -412,8 +413,10 @@ public final class SemanticSnapshot {
      *  module's signatures or definitions are not answerable, which is one fact being absent rather
      *  than this reading being. */
     private Type declaredTypeOf(Hir.Expr e) {
-        Answer<Map<String, Hir.FnDef>> values = db.ask(new Bodies.ModuleDefinitions(module));
-        Answer<Map<ValueName.Behavior, Sig>> reachable = db.ask(new Bodies.Reachable(module));
+        Answer<Map<String, Hir.FnDef>> values =
+                db.ask(new Bodies.ModuleDefinitions(module, ModuleReading.WITH_ITS_ROWS));
+        Answer<Map<ValueName.Behavior, Sig>> reachable =
+                db.ask(new Bodies.Reachable(module, ModuleReading.WITH_ITS_ROWS));
         // All the parameters of the module at once and not the ones the cursor is inside. A binding
         // tells itself from every other, so a parameter of one behavior cannot be reached by a name
         // in another, and working out which body a position is in would be a scope this does not

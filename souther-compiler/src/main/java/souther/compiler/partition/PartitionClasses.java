@@ -8,6 +8,7 @@ import souther.compiler.check.RuleReadingContext;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.Shape;
 import souther.compiler.check.TypeOps;
+import souther.compiler.check.TypeScope;
 import souther.compiler.check.TypeView;
 import souther.compiler.inputs.Case;
 import souther.compiler.inputs.Distinctions;
@@ -277,24 +278,27 @@ final class PartitionClasses {
         // is at one of these places, and the class holding it is asked with the place.
         Recognition is = Recognition.Under.of(worn, new Recognition.OfCase(leaf,
                 ValueClasses.placeOf(new ObservedValue.Unit(leaf), of, ruleSource.declarations())));
-        // A case whose module does not expose it: a value of the position all the same, and one no
-        // author here can write down. Said as that, rather than offered under a spelling that
-        // resolves to nothing wherever the row is pasted (issue #696).
-        if (!(ruleSource.symbols().scope().reach(leaf) instanceof TypeReachName.Written names)) {
-            return PartitionClass.ungeneratable(idOfCase(leaf), leaf.name(), is,
-                    WornNames.noSpellingFor(leaf));
-        }
+        // What writes a value of the case comes first, and whether the case has a spelling is asked
+        // of that: a name that is an expression and one before the braces of a record are read
+        // differently, so a case can have the one and not the other. A case with none is a value
+        // of the position all the same, and is said to be one no row here can write.
+        //
         // A case of a primitive-headed union is a primitive or one of the language's own, which
         // no module declares and nothing composes field by field: naming it builds it, the same as
         // a unit data. So the two are told apart here, where the declaration is asked for.
         if (!(leaf instanceof TypeSymbol.AtModule declared)) {
-            return namingItBuildsIt(leaf, is, writes, names);
+            return namingItBuildsIt(leaf, is, writes, ruleSource);
         }
         boolean wrapped = TypeOps.outermost(Type.ref(declared), ruleSource.inners()) != null;
         if (!wrapped && !(TypeView.shapeOf(Type.ref(declared), ruleSource.inners(),
                 ruleSource.symbols(), ruleSource.kinds(), ruleSource.sums())
                 instanceof Shape.Product)) {
-            return namingItBuildsIt(leaf, is, writes, names);
+            return namingItBuildsIt(leaf, is, writes, ruleSource);
+        }
+        TypeScope scope = ruleSource.symbols().scope();
+        if (!((wrapped ? scope.reach(leaf) : scope.reachAsAType(leaf))
+                instanceof TypeReachName.Written)) {
+            return noSpellingFor(leaf, is, ruleSource);
         }
         if (wrapped) {
             // Values of the case, which is a position of its own: it is read like any other, and
@@ -328,10 +332,19 @@ final class PartitionClasses {
      */
     private static PartitionClass namingItBuildsIt(TypeSymbol leaf, Recognition is,
                                                    List<TypeReachName.Written> writes,
-                                                   TypeReachName.Written names) {
-        return PartitionClass.of(idOfCase(leaf), leaf.name(), is,
-                RepresentativeSource.under(writes,
-                        RepresentativeSource.of(FixtureTemplate.unitCase(names))));
+                                                   RuleReadingSource ruleSource) {
+        return ruleSource.symbols().scope().reach(leaf) instanceof TypeReachName.Written names
+                ? PartitionClass.of(idOfCase(leaf), leaf.name(), is,
+                        RepresentativeSource.under(writes,
+                                RepresentativeSource.of(FixtureTemplate.unitCase(names))))
+                : noSpellingFor(leaf, is, ruleSource);
+    }
+
+    /** The class of a case whose name cannot be written here where a value of it would have it. */
+    private static PartitionClass noSpellingFor(TypeSymbol leaf, Recognition is,
+                                                RuleReadingSource ruleSource) {
+        return PartitionClass.ungeneratable(idOfCase(leaf), leaf.name(), is,
+                WornNames.noSpellingFor(leaf, ruleSource));
     }
 
     private PartitionClasses() {}

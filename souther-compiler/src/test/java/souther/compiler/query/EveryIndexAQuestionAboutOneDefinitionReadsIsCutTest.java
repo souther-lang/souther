@@ -154,7 +154,8 @@ class EveryIndexAQuestionAboutOneDefinitionReadsIsCutTest {
                 data Colour = Red | Green
                 """),
 
-        /** What the values a body may name were settled as. */
+        /** What the values a body may name were settled as, and, since this one is published, the
+         *  entries another module reads the module's values through. */
         A_VALUE_DECLARED_BESIDE("""
 
                 let spare = 3
@@ -201,7 +202,8 @@ class EveryIndexAQuestionAboutOneDefinitionReadsIsCutTest {
         }
 
         String source() {
-            return MODULE + added;
+            return (this == A_VALUE_DECLARED_BESIDE
+                    ? MODULE.replace("totalOf )", "totalOf, spare )") : MODULE) + added;
         }
 
         /**
@@ -395,7 +397,11 @@ class EveryIndexAQuestionAboutOneDefinitionReadsIsCutTest {
         metEitherWay(out,Bodies.RecursiveHelperConstructsForBody.class,
                 Bodies.RecursiveHelperConstructs.class, Edit.A_RECURSIVE_HELPER_BESIDE);
         projection(out, Bodies.SettledFn.class, Bodies.MintedDefs.class,
-                Edit.A_ROW_WRITTEN_BESIDE);
+                Edit.A_ROW_WRITTEN_BESIDE, Edit.A_VALUE_DECLARED_BESIDE);
+        // A definition made for a row is looked for among the model's first, and is none of them.
+        out.get(new IndexEdges.Edge(Bodies.SettledFn.class, Bodies.MintedDefs.class)).addAll(
+                witnesses(IndexEdges.WhyItHeld.AN_ANSWER_EQUAL_UNDER_A_SIBLING_EDIT,
+                        Edit.A_VALUE_DECLARED_BESIDE));
         metEitherWay(out, Bodies.SettledFn.class, Bodies.SettledByName.class,
                 Edit.A_BEHAVIOR_BESIDE_STATING_A_RULE,
                 Edit.A_BEHAVIOR_BESIDE_TAKING_A_REQUIREMENT, Edit.A_BEHAVIOR_DECLARED_BESIDE,
@@ -403,6 +409,8 @@ class EveryIndexAQuestionAboutOneDefinitionReadsIsCutTest {
                 Edit.A_ROW_WRITTEN_BESIDE);
         metEitherWay(out,Bodies.Stated.class, Bodies.StatedContracts.class,
                 Edit.A_BEHAVIOR_BESIDE_STATING_A_RULE);
+        projection(out, Front.WrittenFields.class, Front.Writes.class,
+                Edit.A_DATA_DECLARED_BESIDE, Edit.A_DECLARATION_BESIDE_THAT_CANNOT_BE_BUILT);
         projection(out, Names.Declaration.class, Names.Declarations.class,
                 Edit.A_DATA_DECLARED_BESIDE, Edit.A_DECLARATION_BESIDE_THAT_CANNOT_BE_BUILT);
         projection(out, Names.ResolvedDeclaration.class, Names.ResolvedDeclarations.class,
@@ -424,7 +432,7 @@ class EveryIndexAQuestionAboutOneDefinitionReadsIsCutTest {
                 Edit.A_BEHAVIOR_BESIDE_STATING_A_RULE);
         equalUnderASiblingEdit(out, Bodies.CheckedBehavior.class, Bodies.ReqSigs.class,
                 Edit.A_BEHAVIOR_BESIDE_TAKING_A_REQUIREMENT);
-        equalUnderASiblingEdit(out, Bodies.CheckedBehavior.class, Bodies.ValuesTheModelNames.class,
+        equalUnderASiblingEdit(out, Bodies.CheckedBehavior.class, Bodies.ValuesNamed.class,
                 Edit.A_VALUE_DECLARED_BESIDE);
         equalUnderASiblingEdit(out, Names.Definition.class, Names.Unbuilt.class,
                 Edit.A_DECLARATION_BESIDE_THAT_CANNOT_BE_BUILT);

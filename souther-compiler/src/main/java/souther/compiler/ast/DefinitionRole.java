@@ -20,33 +20,27 @@ import souther.compiler.RecordOfTheBuilding;
  * the value to be of its type — asks the position rather than a set of names kept beside the tree.
  *
  * <p>A role answers which rules apply to a definition. Some definitions are the model's — one the
- * module wrote, and one another module declared and this one emits — and others are made by this
- * compilation for its own purposes: a value a row writes at a position, a definition an attached
- * file declares for its rows, and the entry a module publishes for a value another module calls.
- * {@link #isTheModels} is what a rule about declarations asks, and a rule that differs between
- * the compilation's own definitions asks which of them it is. A definition another module declared
- * says which module wrote it in the one place that answers that ({@link Hir.FnDef#declaredIn}).
+ * module wrote, one another module declared and this one emits, and the entry a module publishes
+ * for a value another module calls — and others are there for the rows: a value a row writes at a
+ * position, a definition an attached file declares, and the entry a fixture reads a value through.
+ * {@link #isTheModels} tells the two apart, and a rule that differs between the definitions of one
+ * side asks which of them it is. A definition another module declared says which module wrote it in
+ * the one place that answers that ({@link Hir.FnDef#declaredIn}).
  */
 public sealed interface DefinitionRole extends RecordOfTheBuilding {
 
     /**
-     * Whether the definition is the model's: what the module's own source declares, what a jar of
-     * the module carries, and what another declaration of the model may name.
+     * Whether the definition is the model's: there whether or not the module has rows, and carried
+     * by the module's classes where it needs a method.
      *
-     * <p>Answered by each case rather than by a test against one of them, so a case added later is
-     * one somebody had to answer for. Read as "not a row's value" it would put every new case on
-     * the model's side by default, which is the side that publishes and the side the model may
-     * reach.
-     */
-    boolean isTheModels();
-
-    /**
-     * Whether the module's classes carry a method for the definition where it needs one.
+     * <p>What the module's own source declares, what it takes on of another module's, and the entry
+     * another module reads one of its values through. What the rows and the fakes are run by is
+     * made for running them, and stays out of what ships.
      *
-     * <p>What the model is, and the entry another module reads one of its values through. What the
-     * rows and the fakes are run by is emitted for running them and stays out of what ships.
+     * <p>Answered for each case rather than by a test against one of them, so a case added later is
+     * one somebody had to answer for.
      */
-    default boolean isShipped() {
+    default boolean isTheModels() {
         return switch (this) {
             case Ordinary _, TakenOn _, PublishedValueEntry _ -> true;
             case AttachedDefinition _, RowValue _, FixtureValueEntry _ -> false;
@@ -59,11 +53,6 @@ public sealed interface DefinitionRole extends RecordOfTheBuilding {
         /** The one of these there is. A role holds nothing here, so a second instance would be a
          *  second name for one answer. */
         public static final Ordinary INSTANCE = new Ordinary();
-
-        @Override
-        public boolean isTheModels() {
-            return true;
-        }
     }
 
     /**
@@ -86,11 +75,6 @@ public sealed interface DefinitionRole extends RecordOfTheBuilding {
 
         /** The one of these there is, for the same reason {@link Ordinary#INSTANCE} is. */
         public static final AttachedDefinition INSTANCE = new AttachedDefinition();
-
-        @Override
-        public boolean isTheModels() {
-            return false;
-        }
     }
 
     /**
@@ -107,11 +91,6 @@ public sealed interface DefinitionRole extends RecordOfTheBuilding {
             if (position == null) {
                 throw new IllegalArgumentException("a row's value stands at a position");
             }
-        }
-
-        @Override
-        public boolean isTheModels() {
-            return false;
         }
     }
 
@@ -134,11 +113,6 @@ public sealed interface DefinitionRole extends RecordOfTheBuilding {
                 throw new IllegalArgumentException("an entry is for a value");
             }
         }
-
-        @Override
-        public boolean isTheModels() {
-            return false;
-        }
     }
 
     /**
@@ -160,11 +134,6 @@ public sealed interface DefinitionRole extends RecordOfTheBuilding {
             if (of == null) {
                 throw new IllegalArgumentException("an entry is for a value");
             }
-        }
-
-        @Override
-        public boolean isTheModels() {
-            return false;
         }
     }
 
@@ -189,11 +158,6 @@ public sealed interface DefinitionRole extends RecordOfTheBuilding {
                 throw new IllegalArgumentException(
                         "a definition emitted for a call is emitted for the reference that reached it");
             }
-        }
-
-        @Override
-        public boolean isTheModels() {
-            return true;
         }
     }
 }

@@ -39,7 +39,8 @@ public record HelperRows(String helper, List<HelperRowOutcome> rows) {
      *  written. */
     public static List<HelperRows> of(Db db, String module) {
         SequencedSet<SourceId> sources = db.ask(new Front.ExampleSources(module)).value();
-        Prepared prepared = db.ask(new Shapes.Prepared(module)).value();
+        Prepared prepared =
+                db.ask(new Shapes.Prepared(module, ModuleReading.WITH_ITS_ROWS)).value();
         if (sources == null || prepared == null) {
             return List.of();
         }

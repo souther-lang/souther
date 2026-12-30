@@ -198,10 +198,9 @@ public final class ModuleMetadata {
      * module has neither. This is what {@link TypeReachName.Naming} exists to be asked, and this is
      * a writer of a reference it did not read.
      *
-     * <p>A type this module cannot name at all does not reach here. What a computed signature is
-     * made of is what its stages were declared with, and a declared signature carries neither the
-     * language's own vocabulary (E1325) nor a type its module keeps to itself (E1611) — so by the
-     * time a composition has one, every type in it is one the module has a word for. That is a
+     * <p>A type this module cannot name at all does not reach here. A composition that takes or
+     * answers with one is refused where its signature is made (E1629), so every type in one that
+     * was made is one the module has a word for. One arriving is a
      * compilation this compiler failed to refuse rather than a program anyone can write, so it is
      * said as one: no code, no position, nothing for an author to do about it.
      */

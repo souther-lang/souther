@@ -2440,7 +2440,7 @@ final class TermRealizations {
                 || !(TypeView.shapeOf(sourceType, ruleSource.inners(), ruleSource.symbols(),
                         ruleSource.kinds(), ruleSource.sums())
                         instanceof Shape.Product(TypeSymbol _, SequencedMap<String, Type> fields))
-                || !(ruleSource.symbols().scope().reach(record)
+                || !(ruleSource.symbols().scope().reachAsAType(record)
                         instanceof TypeReachName.Written written)) {
             return linesNotWritten(new SearchMessage.TheNodeIsNotARecordHoldingTheValue());
         }

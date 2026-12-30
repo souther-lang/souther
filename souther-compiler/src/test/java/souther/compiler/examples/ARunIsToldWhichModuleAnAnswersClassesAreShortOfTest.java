@@ -217,7 +217,7 @@ class ARunIsToldWhichModuleAnAnswersClassesAreShortOfTest {
                         .map(d -> String.valueOf(d.diagnostic().code())).toList(),
                 "the model whose rows are run compiles");
         return ExampleVerifier.check(
-                c.db().ask(new Shapes.Prepared(name)).value().forExamples(),
+                c.module(name).forExamples(),
                 Scopes.derived(c.db(), name).value(),
                 Shapes.sumCases(c.db()),
                 Shapes.declarationKinds(c.db()),

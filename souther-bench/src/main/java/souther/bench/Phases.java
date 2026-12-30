@@ -6,6 +6,7 @@ import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.Front;
+import souther.compiler.query.ModuleReading;
 import souther.compiler.query.Names;
 import souther.compiler.query.Output;
 
@@ -100,17 +101,23 @@ final class Phases {
 
         List<String> modules = new ArrayList<>(compilation.modules());
         for (String module : modules) {
-            compilation.db().ask(new Names.Resolution(module));
+            for (ModuleReading reading : ModuleReading.values()) {
+                compilation.db().ask(new Names.Resolution(module, reading));
+            }
         }
         mark = charge(micros, "resolve names", mark);
 
         for (String module : modules) {
-            compilation.db().ask(new Bodies.Settled(module));
+            for (ModuleReading reading : ModuleReading.values()) {
+                compilation.db().ask(new Bodies.Settled(module, reading));
+            }
         }
         mark = charge(micros, "settle bodies", mark);
 
         for (String module : modules) {
-            compilation.db().ask(new Bodies.Checked(module));
+            for (ModuleReading reading : ModuleReading.values()) {
+                compilation.db().ask(new Bodies.Checked(module, reading));
+            }
         }
         mark = charge(micros, "typecheck", mark);
 
@@ -118,7 +125,9 @@ final class Phases {
         mark = charge(micros, "codegen", mark);
 
         for (String module : modules) {
-            compilation.db().ask(new Output.ConstConstructions(module));
+            for (ModuleReading reading : ModuleReading.values()) {
+                compilation.db().ask(new Output.ConstConstructions(module, reading));
+            }
         }
         mark = charge(micros, "const construction", mark);
 

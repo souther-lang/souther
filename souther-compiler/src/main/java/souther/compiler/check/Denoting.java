@@ -43,6 +43,16 @@ public interface Denoting {
     /** Every alias written here. */
     Set<String> aliases();
 
+    /**
+     * Whether {@code spelling} is a value to the rows of this module, so that a row reads what
+     * follows it as fields and not as the types of a module (spec
+     * §a-chain-rooted-at-a-value-reads-its-fields).
+     *
+     * <p>The one question here about the value namespace, for whoever writes a type into a row. It
+     * is about the rows and not the model, which reads nothing of them.
+     */
+    boolean isAValueToTheRows(String spelling);
+
     /** Nothing is written here: the meanings of a module no compilation has, and of a signature
      * written over primitives and type variables alone. */
     Denoting NONE = of(Map.of(), Map.of());
@@ -55,6 +65,8 @@ public interface Denoting {
      * that is the answer for a spelling with no entry, so an entry holding it would be a spelling
      * written here that is also not, and {@link #of} could not say which — which is the one way the
      * table and the operations could come apart.
+     *
+     * <p>No values are among them, so nothing is one to the rows.
      */
     static Denoting of(Map<String, Denotation> denotations, Map<String, String> aliases) {
         Map<String, Denotation> names =
@@ -87,6 +99,11 @@ public interface Denoting {
             @Override
             public Set<String> aliases() {
                 return reached.keySet();
+            }
+
+            @Override
+            public boolean isAValueToTheRows(String spelling) {
+                return false;
             }
         };
     }

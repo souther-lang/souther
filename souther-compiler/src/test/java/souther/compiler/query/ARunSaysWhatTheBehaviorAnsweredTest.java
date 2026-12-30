@@ -295,7 +295,7 @@ class ARunSaysWhatTheBehaviorAnsweredTest {
     /** The written row {@code name} of {@code behavior}, as a composed row is handed to a run. */
     private static RowToRun rowOf(Compilation compilation, String behavior, String name) {
         String module = compilation.modules().get(0);
-        Prepared prepared = compilation.db().ask(new Shapes.Prepared(module)).value();
+        Prepared prepared = compilation.module(module);
         ValueName.Behavior target = new ValueName.Behavior(module, behavior);
         Hir.ExampleRow row = prepared.examples().stream()
                 .filter(block -> block.isOf(target))

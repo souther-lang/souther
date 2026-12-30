@@ -196,7 +196,7 @@ final class CallExampleSeeds {
         Set<List<String>> alreadyWritten = writtenByTheCaller(
                 ranOf.apply(subject.behavior()), sigs.get(subject.behavior()), subject,
                 base == null ? List.of() : base.answers(),
-                db.ask(new Names.FakeTables(module)).value());
+                db.ask(new Names.FakeTables(module, ModuleReading.WITH_ITS_ROWS)).value());
         BehaviorInputs reading = BehaviorInputs.of(input);
         BehaviorInputs.SameValue same = ExampleExecutions.sameValue(db);
         Set<List<String>> considered = new HashSet<>();

@@ -222,7 +222,7 @@ class WhetherAnythingAppliesABehaviorIsTheRunsAnswerTest {
 
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
                 () -> ExampleVerifier.check(
-                        mine.db().ask(new Shapes.Prepared(name)).value().forExamples(),
+                        mine.module(name).forExamples(),
                         Scopes.derived(mine.db(), name).value(),
                         Shapes.sumCases(mine.db()),
                         Shapes.declarationKinds(mine.db()),
@@ -318,7 +318,7 @@ class WhetherAnythingAppliesABehaviorIsTheRunsAnswerTest {
         Compilation c = compiled();
         String name = c.modules().get(0);
         return ExampleVerifier.check(
-                c.db().ask(new Shapes.Prepared(name)).value().forExamples(),
+                c.module(name).forExamples(),
                 Scopes.derived(c.db(), name).value(),
                 Shapes.sumCases(c.db()),
                 Shapes.declarationKinds(c.db()),

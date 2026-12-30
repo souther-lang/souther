@@ -87,7 +87,8 @@ public final class Sites {
 
         @Override
         public Answer<AuthoredSites.Walked> compute(Db db) {
-            Answer<Hir.Module> resolved = db.ask(new Names.Resolved(name));
+            Answer<Hir.Module> resolved =
+                    db.ask(new Names.Resolved(name, ModuleReading.WITH_ITS_ROWS));
             return resolved.present()
                     ? Answer.of(AuthoredSites.walk(resolved.value())) : Answer.absent();
         }
@@ -216,7 +217,8 @@ public final class Sites {
 
         @Override
         public Answer<Map<Integer, Citation>> compute(Db db) {
-            Answer<Bodies.Elaborated> checked = db.ask(new Bodies.Checked(module));
+            Answer<Bodies.Elaborated> checked =
+                    db.ask(new Bodies.Checked(module, ModuleReading.WITH_ITS_ROWS));
             if (!checked.present() || checked.value() == null) {
                 return Answer.absent();
             }

@@ -71,11 +71,11 @@ public final class Replacements {
 
         @Override
         public Answer<Map<String, List<ReplacementReading.Account>>> compute(Db db) {
-            Answer<CheckSurface> prepared = db.ask(new Shapes.CheckSurface(name));
+            Answer<CheckSurface> prepared = db.ask(new Shapes.CheckSurface(name, ModuleReading.WITH_ITS_ROWS));
             Answer<Map<String, Sig>> sigs = db.ask(new Bodies.Signatures(name));
             Map<String, Adequacy.RowReading> byTarget =
                     db.ask(new Adequacy.RowReadings(name)).value();
-            Bodies.Elaborated checked = db.ask(new Bodies.Observable(name)).value();
+            Bodies.Elaborated checked = db.ask(new Bodies.Observable(name, ModuleReading.WITH_ITS_ROWS)).value();
             if (!prepared.present() || !sigs.present() || byTarget == null || checked == null) {
                 return Answer.absent();
             }
@@ -341,13 +341,13 @@ public final class Replacements {
 
         @Override
         public Answer<Map<String, ReplacementEvidence>> compute(Db db) {
-            Answer<CheckSurface> prepared = db.ask(new Shapes.CheckSurface(name));
+            Answer<CheckSurface> prepared = db.ask(new Shapes.CheckSurface(name, ModuleReading.WITH_ITS_ROWS));
             Map<String, Adequacy.RowReading> byTarget =
                     db.ask(new Adequacy.RowReadings(name)).value();
             if (!prepared.present() || byTarget == null) {
                 return Answer.absent();
             }
-            Bodies.Elaborated checked = db.ask(new Bodies.Observable(name)).value();
+            Bodies.Elaborated checked = db.ask(new Bodies.Observable(name, ModuleReading.WITH_ITS_ROWS)).value();
             Map<String, List<ReplacementReading.Account>> read =
                     db.ask(new Readings(name)).value();
             return Adequacy.answerEveryBehavior(prepared.value(), behavior -> {

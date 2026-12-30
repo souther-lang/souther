@@ -1,6 +1,7 @@
 package souther.lsp.analysis;
 
 import souther.compiler.ast.Hir;
+import souther.compiler.check.Resolve;
 import souther.compiler.check.Scoping;
 import souther.compiler.query.Answer;
 import souther.compiler.query.Compilation;
@@ -95,11 +96,10 @@ final class NamesFromElsewhere {
                 found.add(new CompletionItem(spelling, kindOf(def), def.declaredIn()));
             }
         });
-        Set<String> theRowsOwn = writesRows ? Set.of() : scope.value().reachable().attachedDefinitions();
-        scope.value().reachable().byName().forEach((spelling, name) -> {
+        Resolve.Reachable reachable = scope.value().reachable();
+        (writesRows ? reachable.byNameInTheRows() : reachable.byName()).forEach((spelling, name) -> {
             CompletionItem item = itemOf(spelling, name);
-            if (item != null && !declaredHere.contains(spelling)
-                    && !theRowsOwn.contains(spelling)) {
+            if (item != null && !declaredHere.contains(spelling)) {
                 found.add(item);
             }
         });

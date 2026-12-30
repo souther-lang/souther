@@ -84,7 +84,8 @@ class WhatRunsAProgramIsNamedOnceTest {
         }
 
         @Override
-        public StatementReading statements(ExampleExecution asked) {
+        public StatementReading statements(ExampleExecution asked,
+                                           Map<String, ExampleExecution> declaring) {
             return new StatementReading.NotReadHere();
         }
 

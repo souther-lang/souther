@@ -158,7 +158,8 @@ class ACountIsWitnessedByARowTheBoundaryBuildsAndTheBehaviorAnswersTest {
     private static Adequacy.WitnessOfACount askedIn(Compilation compilation,
                                                     Quantity.HowManyMeet count) {
         Set<ConditionOutcomeSite> reaching = new HashSet<>();
-        compilation.db().ask(new Bodies.Observable("demo")).value().plan().sites().forEach(site -> {
+        compilation.db().ask(new Bodies.Observable("demo", ModuleReading.WITH_ITS_ROWS)).value()
+                .plan().sites().forEach(site -> {
             if (site instanceof CoverageSites.ComparisonSite compared
                     && compared.body().equals("forecast")) {
                 reaching.add(compared.index());
@@ -183,7 +184,8 @@ class ACountIsWitnessedByARowTheBoundaryBuildsAndTheBehaviorAnswersTest {
     @Test
     void aNamedValueIsBuiltWhereItsRulesHoldAndRefusedWhereTheyDoNot() {
         Compilation compilation = refusedWith(List.of("E2010"), forecast(DEAL) + BROKEN);
-        CheckSurface surface = compilation.db().ask(new Shapes.CheckSurface("demo")).value();
+        CheckSurface surface = compilation.db()
+                .ask(new Shapes.CheckSurface("demo", ModuleReading.WITH_ITS_ROWS)).value();
         FixturesAtTheBoundary building = Adequacy.constructing(compilation.db(), "demo");
         assertNotNull(building);
         List<String> built = surface.typedFixtureValues().values().stream()
@@ -205,7 +207,7 @@ class ACountIsWitnessedByARowTheBoundaryBuildsAndTheBehaviorAnswersTest {
         FixturesAtTheBoundary building = Adequacy.constructing(db, "demo");
         InputReading read = db.ask(new Adequacy.Inputs("demo")).value().get("forecast")
                 .reading(RuleReadings.of(compilation, "demo"));
-        Prepared prepared = db.ask(new Shapes.Prepared("demo")).value();
+        Prepared prepared = compilation.module("demo");
         for (var expected : List.of(List.of("none", "0"), List.of("kept", "1"),
                 List.of("dropped", "0"), List.of("mixed", "1"))) {
             Hir.ExampleRow row = prepared.examples().stream().map(Prepared.Example::read)

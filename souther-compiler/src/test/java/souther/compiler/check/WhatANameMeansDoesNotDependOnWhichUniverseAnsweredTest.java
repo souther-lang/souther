@@ -9,12 +9,14 @@ import souther.compiler.query.Compilation;
 import souther.compiler.query.CompilationUniverse;
 import souther.compiler.query.Db;
 import souther.compiler.query.Front;
+import souther.compiler.query.ModuleReading;
 import souther.compiler.query.Names;
 import souther.compiler.types.Denotation;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -73,7 +75,7 @@ class WhatANameMeansDoesNotDependOnWhichUniverseAnsweredTest {
                 Compilation.ofDocuments(byId, Set.of(), ModulePath.EMPTY));
         // Asked of what was said and not of the map it arrives in: a map with a list per source is
         // never empty, and a check on the map would pass whatever was in the lists.
-        assertTrue(compilation.diagnostics().values().stream().allMatch(java.util.List::isEmpty),
+        assertTrue(compilation.diagnostics().values().stream().allMatch(List::isEmpty),
                 () -> "the model is meant to compile: " + compilation.diagnostics());
         return compilation;
     }
@@ -93,7 +95,8 @@ class WhatANameMeansDoesNotDependOnWhichUniverseAnsweredTest {
 
     /** The module a scope is assembled for, as this compilation puts it together. */
     private static Scoping.Subject subject(Db db, String module) {
-        Scoping.Subject subject = CompilationUniverse.subject(db, module);
+        Scoping.Subject subject =
+                CompilationUniverse.subject(db, module, ModuleReading.THE_MODEL);
         assertNotNull(subject, module);
         return subject;
     }
@@ -103,7 +106,7 @@ class WhatANameMeansDoesNotDependOnWhichUniverseAnsweredTest {
         Map<String, Registry.Declared<Ast.Def>> declared = new LinkedHashMap<>();
         readings.forEach((name, sighted) -> {
             if (sighted instanceof ModuleUniverse.InSight.Read) {
-                declared.put(name, CompilationUniverse.subject(db, name).declared());
+                declared.put(name, subject(db, name).declared());
             }
         });
         return Registry.ofRead(declared);
@@ -114,11 +117,12 @@ class WhatANameMeansDoesNotDependOnWhichUniverseAnsweredTest {
                                               Scoping.Subject subject,
                                               Map<String, ModuleUniverse.InSight> readings) {
         Scoping.Scoped scoped = Scoping.of(universe, subject);
-        assertEquals(java.util.List.of(), scoped.refused(),
+        assertEquals(List.of(), scoped.refused(),
                 "nothing about this model is refused");
         Resolve.Resolution answered = Resolve.resolving(subject.module(),
-                scoped.meanings().writtenSymbols(declaredBy(db, readings), DefaultStdlib.get()), scoped.values());
-        assertEquals(java.util.List.of(), answered.unresolved(),
+                scoped.meanings().writtenSymbols(declaredBy(db, readings),
+                        Front.asWritten(db), DefaultStdlib.get()), scoped.values());
+        assertEquals(List.of(), answered.unresolved(),
                 () -> "every name was answered: " + answered.unresolved());
         return answered.module();
     }
@@ -156,7 +160,7 @@ class WhatANameMeansDoesNotDependOnWhichUniverseAnsweredTest {
         Scoping.Scoped scoped =
                 Scoping.of(new ModuleUniverse.OfWhatIsRead(readings), down);
 
-        assertEquals(java.util.List.of(), scoped.refused(),
+        assertEquals(List.of(), scoped.refused(),
                 "the module is there; what is wrong with it is answered where it is");
         assertEquals(Denotation.STANDS_FOR_NOTHING, scoped.denotations().get("Mid"),
                 "a name an import could not bring in is in scope denoting nothing, so a use of it"
@@ -181,14 +185,16 @@ class WhatANameMeansDoesNotDependOnWhichUniverseAnsweredTest {
     void aReadingWithoutItsLibraryNamesCannotAnswerWhatItsImportsBroughtIn() {
         Db db = compiled().db();
         Map<String, ModuleUniverse.InSight> readings = readings(db);
-        Scoping.Subject full = CompilationUniverse.subject(db, "scope.down");
+        Scoping.Subject full = subject(db, "scope.down");
         Scoping.Subject withoutTheTable =
-                new Scoping.Subject(full.module(), full.declared(), java.util.List.of());
+                new Scoping.Subject(full.module(), full.declared(), List.of(),
+                        Set.of());
 
         Scoping.Scoped scoped =
                 Scoping.of(new ModuleUniverse.OfWhatIsRead(readings), withoutTheTable);
         Resolve.Resolution answered = Resolve.resolving(withoutTheTable.module(),
-                scoped.meanings().writtenSymbols(declaredBy(db, readings), DefaultStdlib.get()), scoped.values());
+                scoped.meanings().writtenSymbols(declaredBy(db, readings),
+                        Front.asWritten(db), DefaultStdlib.get()), scoped.values());
 
         assertTrue(answered.unresolved().stream()
                         .anyMatch(e -> e.getMessage().contains("length")),

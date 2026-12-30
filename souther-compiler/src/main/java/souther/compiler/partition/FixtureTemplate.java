@@ -436,11 +436,17 @@ public record FixtureTemplate(FixtureText spelled, Hir.Expr value, FixtureText m
      * is a fixture over {@code each} and nothing more, and the application says it was composed here
      * ({@link ApplicationOrigin.ComposedFixture}), which is what that reader is asked about.
      *
+     * <p>The element is called something no name the edit writes begins with. A name is read as the
+     * binding it begins with wherever there is one, so an element called {@code a} would make a
+     * field of itself out of a type written {@code a.Id}.
+     *
      * <p>Null where {@code edit} is, which is an element this cannot be written for.
      *
      * @param list       the list being edited, which a row can name
-     * @param name       what an element is called while it is edited
-     * @param edit       the edit, written over the element it is handed
+     * @param name       what an element is called while it is edited, with as many underscores after
+     *                   it as keep it apart from the names of the edit
+     * @param edit       the edit, written over the element it is handed, and again over one called
+     *                   something else where that name was taken
      * @param references the run's minter, which says which binding the element is and which
      *                   reference of {@code List.map} this is
      */
@@ -453,6 +459,9 @@ public record FixtureTemplate(FixtureText spelled, Hir.Expr value, FixtureText m
         if (edited == null) {
             return null;
         }
+        if (takesANameOf(each.name(), edited.value())) {
+            return elementWise(list, name + "_", edit, references);
+        }
         ReachName.OfLibrary map =
                 new ReachName.OfLibrary(ApplicationOrigin.ComposedFixture.ELEMENT_WISE);
         Hir.Block block = new Hir.Block(List.of(each), edited.value(), RuleOrigin.unwritten(),
@@ -463,6 +472,23 @@ public record FixtureTemplate(FixtureText spelled, Hir.Expr value, FixtureText m
                 Hir.Apply.synthetic(map.rendered(), map, references.next(),
                         new ApplicationOrigin.ComposedFixture(), List.of(block, list.value()),
                         NOWHERE, NO_SOURCE));
+    }
+
+    /** Whether a binding called {@code name} round {@code e} would be what a name in it begins
+     *  with, or is what another binding in it is called. A read of a binding is not such a name. */
+    private static boolean takesANameOf(String name, Hir.Expr e) {
+        if (e instanceof Hir.Var.Denoting(WrittenName written, ReachName reachedAs, _, _)
+                && !(reachedAs.denotes() instanceof ValueName.Local)
+                && (written.canonical() + ".").startsWith(name + ".")) {
+            return true;
+        }
+        if (e instanceof Hir.Block block
+                && block.params().stream().anyMatch(each -> each.name().equals(name))) {
+            return true;
+        }
+        boolean[] taken = {false};
+        Hir.forEachChild(e, child -> taken[0] |= takesANameOf(name, child));
+        return taken[0];
     }
 
     /** A record, field by field, in the order the fields were declared — which the fields are handed

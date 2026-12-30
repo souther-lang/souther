@@ -158,6 +158,73 @@ public final class CheckSurface implements Assembly {
                                         SumCases sums,
                                         DeclarationKinds kinds,
                                         NewtypeInners fieldWraps) {
+        CheckSurface written = joined(settling, normalized, desugared, newtypes, declared, bodies);
+        if (written == null) {
+            return null;
+        }
+        // Every value this module reaches whose body states a type, discovered before any row or
+        // fake names one: a search offering one as a baseline reads the same candidates
+        // FixtureValueEntries mints entries for below, rather than finding one only later and
+        // falling back to interpreting its body.
+        Map<Type, List<ReachName.Declaration>> typedFixtureValues = TypedFixtureValues.of(
+                written.module(), importedForEvidence, importedLeaves, stdlib, symbols, sums,
+                kinds, fieldWraps, signatures);
+        // Every operand a row or a fake writes, walked once: RowFixtures.emitted mints a method for
+        // each and FixtureValueEntries reads the same list for the names among them, rather than
+        // each asking RowFixtures.placed for its own copy.
+        List<RowFixtures.Placed> placed = RowFixtures.placed(written, signatures);
+        // What each row operand computes, emitted beside the module's own so a row runs its operand
+        // in the program the behavior it is about is applied in. Which method is whose is kept with
+        // the assembly: it is decided here and read wherever a row is run, never counted out again.
+        RowFixtures.Emitted rows = RowFixtures.emitted(written, newtypes, placed);
+        // And what another module reads a value it publishes through: a definition of the same
+        // family, emitted for the same reason, and kept apart from the rows in that no row runs it.
+        Map<String, Hir.FnDef> entries = ValueEntries.emitted(written, newtypes);
+        // And what a fixture reads a named value through, whether or not the module publishes it —
+        // reusing the entry above where one already exists rather than minting a second — and
+        // whether a row named it bare or TypedFixtureValues discovered it by type.
+        FixtureValueEntries.Emitted fixtureEntries =
+                FixtureValueEntries.emitted(written, newtypes, placed, typedFixtureValues);
+        List<Hir.FnDef> minted = new ArrayList<>(rows.defs().values());
+        minted.addAll(entries.values());
+        minted.addAll(fixtureEntries.defs().values());
+        return written.minting(minted, rows.methods(), rows.applications(),
+                fixtureEntries.methods(), typedFixtureValues);
+    }
+
+    /**
+     * The same of a module read without its rows, which mints the entries of the values it
+     * publishes and nothing else.
+     */
+    public static CheckSurface assembleTheModel(InvariantSettled settling,
+                                                Map<String, Normalized.Def> normalized,
+                                                Map<String, Desugared.Fn> desugared,
+                                                DeclarationNewtypes newtypes,
+                                                FakeTables declared,
+                                                BehaviorBodies bodies) {
+        CheckSurface written = joined(settling, normalized, desugared, newtypes, declared, bodies);
+        return written == null ? null
+                : written.minting(List.copyOf(ValueEntries.emitted(written, newtypes).values()),
+                        Map.of(), Map.of(), Map.of(), Map.of());
+    }
+
+    /** This surface with the definitions made beside what the module wrote, and what each is for. */
+    private CheckSurface minting(List<Hir.FnDef> minted, Map<Hir.Expr, String> operands,
+                                 Map<SourcePos, String> applications,
+                                 Map<ValueName.Helper, String> fixtureMethods,
+                                 Map<Type, List<ReachName.Declaration>> typed) {
+        return new CheckSurface(settling, declarations, fns, desugaredFrom, examples, fakes,
+                minted, operands, applications, fixtureMethods, typed, bodies);
+    }
+
+    /** The parts joined, with nothing minted beside them; null where one the module writes is not
+     *  among what was handed in. */
+    private static CheckSurface joined(InvariantSettled settling,
+                                       Map<String, Normalized.Def> normalized,
+                                       Map<String, Desugared.Fn> desugared,
+                                       DeclarationNewtypes newtypes,
+                                       FakeTables declared,
+                                       BehaviorBodies bodies) {
         Hir.Module settled = settling.module();
         // The same check for the table: a module's classification under the name of another would
         // answer about behaviors this surface does not declare.
@@ -216,46 +283,8 @@ public final class CheckSurface implements Assembly {
         // a block stands in for and how many blocks name it were settled where the names were
         // read, and writing a name out does not touch either.
         FakeTables fakes = FakeTables.namesWrittenOut(declared, self);
-        CheckSurface written = new CheckSurface(settling, declarations, fns, desugaredFrom, examples, fakes,
-                List.of(), Map.of(), Map.of(), Map.of(), Map.of(), bodies);
-        // Every value this module reaches whose body states a type, discovered before any row or
-        // fake names one: a search offering one as a baseline reads the same candidates
-        // FixtureValueEntries mints entries for below, rather than finding one only later and
-        // falling back to interpreting its body.
-        Map<Type, List<ReachName.Declaration>> typedFixtureValues = TypedFixtureValues.of(
-                written.module(), importedForEvidence, importedLeaves, stdlib, symbols, sums,
-                kinds, fieldWraps, signatures);
-        // Every operand a row or a fake writes, walked once: RowFixtures.emitted mints a method for
-        // each and FixtureValueEntries reads the same list for the names among them, rather than
-        // each asking RowFixtures.placed for its own copy.
-        List<RowFixtures.Placed> placed = RowFixtures.placed(written, signatures);
-        // What each row operand computes, emitted beside the module's own so a row runs its operand
-        // in the program the behavior it is about is applied in. Which method is whose is kept with
-        // the assembly: it is decided here and read wherever a row is run, never counted out again.
-        RowFixtures.Emitted rows = RowFixtures.emitted(written, newtypes, placed);
-        // And what another module reads a value it publishes through: a definition of the same
-        // family, emitted for the same reason, and kept apart from the rows in that no row runs it.
-        Map<String, Hir.FnDef> entries = ValueEntries.emitted(written, newtypes);
-        // And what a fixture reads a named value through, whether or not the module publishes it —
-        // reusing the entry above where one already exists rather than minting a second — and
-        // whether a row named it bare or TypedFixtureValues discovered it by type.
-        FixtureValueEntries.Emitted fixtureEntries =
-                FixtureValueEntries.emitted(written, newtypes, placed, typedFixtureValues);
-        // fixtureEntries.methods(), not fixtureEntries.defs(): a value already published needs no
-        // new definition, but its method still has to be carried past `written`, whose table is
-        // empty — checking `defs()` here would silently drop that correspondence.
-        // fixtureEntries.methods() carries a candidate TypedFixtureValues discovered even where it
-        // mints no new definition (the module already publishes it), so this is empty only where
-        // typedFixtureValues is too.
-        if (rows.defs().isEmpty() && entries.isEmpty() && fixtureEntries.methods().isEmpty()) {
-            return written;
-        }
-        List<Hir.FnDef> minted = new ArrayList<>(rows.defs().values());
-        minted.addAll(entries.values());
-        minted.addAll(fixtureEntries.defs().values());
         return new CheckSurface(settling, declarations, fns, desugaredFrom, examples, fakes,
-                minted, rows.methods(), rows.applications(), fixtureEntries.methods(),
-                typedFixtureValues, bodies);
+                List.of(), Map.of(), Map.of(), Map.of(), Map.of(), bodies);
     }
 
     /** What the module is called. */

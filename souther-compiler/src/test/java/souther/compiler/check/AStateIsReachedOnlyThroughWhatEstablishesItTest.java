@@ -761,14 +761,18 @@ class AStateIsReachedOnlyThroughWhatEstablishesItTest {
                 }
             }
         }
-        assertEquals(List.of("CheckSurface.assemble(InvariantSettled, Map, Map,"
+        assertEquals(Set.of("CheckSurface.assemble(InvariantSettled, Map, Map,"
                                 + " DeclarationNewtypes, Map, FakeTables, BehaviorBodies, ClosedImports, Set,"
                                 + " Stdlib, Symbols, SumCases, DeclarationKinds,"
                                 + " NewtypeInners)",
+                        "CheckSurface.assembleTheModel(InvariantSettled, Map, Map,"
+                                + " DeclarationNewtypes, FakeTables, BehaviorBodies)",
+                        "CheckSurface.joined(InvariantSettled, Map, Map,"
+                                + " DeclarationNewtypes, FakeTables, BehaviorBodies)",
                         "CheckSurface.<init>(InvariantSettled, List, List, List, List, FakeTables,"
                                 + " List, Map, Map, Map, Map, BehaviorBodies)",
                         "CheckSurface.settling"),
-                handling,
+                Set.copyOf(handling),
                 "a class here that is handed a state can reach its projection, and taking a part "
                         + "off that is the claim thrown away with nothing saying so");
     }

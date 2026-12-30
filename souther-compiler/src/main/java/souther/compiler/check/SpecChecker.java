@@ -188,7 +188,7 @@ public final class SpecChecker {
      * definition, so a signature on one is rejected.
      */
     static void checkExposedPipeOutputs(Hir.Module module, Map<String, Sig> sigs,
-            DeclarationKinds kinds, SumCases sums) {
+            Symbols symbols, DeclarationKinds kinds, SumCases sums) {
         Set<String> named = Set.copyOf(module.exposing().named());
         Set<String> pipeNames = new HashSet<>();
         for (Hir.BehaviorDef b : module.behaviors()) {
@@ -214,30 +214,16 @@ public final class SpecChecker {
                 // against, and the other compositions still have theirs.
                 continue;
             }
-            Set<TypeSymbol> inferred =
-                    new LinkedHashSet<>(AtomSpace.subjectAtoms(sig.outputType(), kinds, sums));
             Hir.RetType declared = module.exposedOutputs().get(pipe.name());
             if (declared == null) {
                 throw CompileException.of(Diagnostic.at(pipe.pos())
-                                
-                                .hint(new DeclarationMessage.WriteTheOutputSignature(pipe.name(), PipelineSigs.caseList(inferred)))
-                                .say(new DeclarationMessage.ACompositionTheClauseNamesDeclaresItsOutput(pipe.name())).build());
+                        .hint(new DeclarationMessage.WriteTheOutputSignature(pipe.name(),
+                                PipelineSigs.outputToDeclare(pipe, sig.outputType(), symbols, kinds,
+                                        sums)))
+                        .say(new DeclarationMessage.ACompositionTheClauseNamesDeclaresItsOutput(
+                                pipe.name())).build());
             }
-            // What was written is read first, and whether it can be compared with what is produced
-            // is asked of the reading. A member no arm can name is a mistake in the declaration
-            // itself, and it is the author's whether or not something beside it went unresolved.
-            Type declaredOut = TypeOps.successType(declared);
-            if (TypeOps.restsOnAnUnresolvedName(declared)) {
-                throw new Unanswerable(declared.pos());
-            }
-            Set<TypeSymbol> declaredCases =
-                    new LinkedHashSet<>(AtomSpace.subjectAtoms(declaredOut, kinds, sums));
-            if (!inferred.equals(declaredCases)) {
-                throw CompileException.of(Diagnostic.at(pipe.pos())
-                                
-                                .hint(new DeclarationMessage.UpdateTheOutputOrHandleTheCase())
-                                .say(new DeclarationMessage.TheDeclaredOutputIsNotWhatThePipelineProduces(pipe.name(), PipelineSigs.caseList(declaredCases), PipelineSigs.caseList(inferred))).build());
-            }
+            PipelineSigs.checkDeclaredOutput(pipe, sig.outputType(), declared, kinds, sums);
         }
     }
 

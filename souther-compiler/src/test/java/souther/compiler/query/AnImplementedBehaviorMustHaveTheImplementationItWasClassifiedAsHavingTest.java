@@ -65,7 +65,7 @@ class AnImplementedBehaviorMustHaveTheImplementationItWasClassifiedAsHavingTest 
     private static Emissions emittedWith(Map<String, LinkageProjection.Realization> claimed) {
         Compilation compilation = ACompiledModel.answered(SOURCE);
         Output.Classes.Inputs in = Output.Classes.inputs(compilation.db(), "m",
-                Output.Classes.Elaboration.WHOLE);
+                Output.Classes.Elaboration.WHOLE, ModuleReading.THE_MODEL);
         assertNotNull(in, "the module reaches the emitter, or this says nothing");
         Linkages.Of own = compilation.db().ask(new Linkages.Provided("m")).value();
         Map<LinkageTarget, LinkageProjection> provides = new HashMap<>(own.provides());
