@@ -575,10 +575,14 @@ final class AStatementAtARow {
             case Proposition.Always _, Proposition.LastToHold _ -> { }
             case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
                  Proposition.SoManyHold _, Proposition.OfTheWays _ -> stated.eachPart(again);
-            case Proposition.Some some -> elements.computeIfAbsent(keyOf(some),
-                    _ -> new OverTheElements(some.container().inputPosition(),
+            case Proposition.Some some -> {
+                Spelling key = keyOf(some);
+                if (!elements.containsKey(key)) {
+                    elements.put(key, new OverTheElements(some.container().inputPosition(),
                             readBy(some.ofTheElement(), behavior, quantities, reading),
                             Optional.empty(), Optional.empty()));
+                }
+            }
             case Proposition.Compared compared
                     when compared.relation() instanceof Relation.Affine affine
                     && countIn(affine) instanceof Quantity count ->

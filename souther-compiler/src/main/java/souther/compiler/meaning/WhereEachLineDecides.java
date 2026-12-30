@@ -473,7 +473,7 @@ public final class WhereEachLineDecides {
      * is what a reader of a document is shown and what a row is found against; only that two of
      * them are one line is this reading's. A statement holding each line one way is itself.
      */
-    private static final class OneSpellingPerLine {
+    private static final class OneSpellingPerLine implements StatementReading.At<Proposition> {
 
         /** A relation and the atoms it is over, which every scale of one line shares. */
         private record Alike(Rel proposition, Set<Quantity> atoms) {}
@@ -511,10 +511,11 @@ public final class WhereEachLineDecides {
         }
 
         Proposition of(Proposition stated) {
-            return StatementReading.over(this::at).read(stated);
+            return StatementReading.over(this).read(stated);
         }
 
-        private Proposition at(Proposition stated, StatementReading<Proposition> again) {
+        @Override
+        public Proposition of(Proposition stated, StatementReading<Proposition> again) {
             return switch (stated) {
                 case Proposition.All _, Proposition.Any _, Proposition.Some _,
                      Proposition.WhereItAnswers _, Proposition.SoManyHold _ ->
@@ -629,18 +630,19 @@ public final class WhereEachLineDecides {
      * again. A quantifier with several parts of the row under choices of what its element meets is
      * said once for every way they come out, which doubles with each of them.
      */
-    private static final class Lifting {
+    private static final class Lifting implements StatementReading.At<Optional<Proposition>> {
 
         private int left = CompositionBudget.STEPS_A_STATEMENT_IS_READ_IN.maximum();
 
         /** {@code stated}, every quantifier in it said this way — itself where none has a part to
          *  say outside, and null where the steps ran out. */
         Proposition of(Proposition stated) {
-            return StatementReading.over(this::at).read(stated).orElse(null);
+            return StatementReading.over(this).read(stated).orElse(null);
         }
 
-        private Optional<Proposition> at(Proposition stated,
-                                         StatementReading<Optional<Proposition>> again) {
+        @Override
+        public Optional<Proposition> of(Proposition stated,
+                                        StatementReading<Optional<Proposition>> again) {
             return switch (stated) {
                 case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
                      Proposition.SoManyHold _ -> stated.whereEachPartIs(again);
@@ -2031,15 +2033,17 @@ public final class WhereEachLineDecides {
      * ({@link Proposition#all}, {@link Proposition#any}, {@link Proposition#whereItAnswers}).
      */
     static Proposition with(Proposition stated, Proposition part, boolean holds) {
-        return StatementReading.over(new ComingOut(part, holds)::at).read(stated);
+        return StatementReading.over(new ComingOut(part, holds)).read(stated);
     }
 
     /**
      * One part come out one way, put through a statement.
      */
-    private record ComingOut(Proposition part, boolean holds) {
+    private record ComingOut(Proposition part, boolean holds)
+            implements StatementReading.At<Proposition> {
 
-        Proposition at(Proposition stated, StatementReading<Proposition> again) {
+        @Override
+        public Proposition of(Proposition stated, StatementReading<Proposition> again) {
             return switch (stated) {
                 case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
                      Proposition.SoManyHold _ -> stated.withEachPart(again);

@@ -1075,12 +1075,14 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
      * of such statements. Anything else is taken to say something of one.
      */
     private static boolean saysNothingOfAnElement(Proposition stated) {
+        return StatementReading.<Boolean>over(Cutting::saysNothingOfAnElementAt).read(stated);
+    }
+
+    private static boolean saysNothingOfAnElementAt(Proposition stated,
+                                                    StatementReading<Boolean> again) {
         return switch (stated) {
             case Proposition.Always _ -> true;
-            case Proposition.All(var parts, var _, var _) ->
-                    parts.stream().allMatch(Cutting::saysNothingOfAnElement);
-            case Proposition.Any(var parts, var _, var _) ->
-                    parts.stream().allMatch(Cutting::saysNothingOfAnElement);
+            case Proposition.All _, Proposition.Any _ -> stated.everyPart(again);
             case Proposition.Some(var _, var ofTheElement, var _, var _) ->
                     ofTheElement instanceof Proposition.Always(boolean holds) && holds;
             case Proposition.Compared(Relation.Affine(var form, var _), var _, var _, var _) ->

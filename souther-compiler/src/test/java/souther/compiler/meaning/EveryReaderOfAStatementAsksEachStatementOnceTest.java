@@ -40,7 +40,6 @@ class EveryReaderOfAStatementAsksEachStatementOnceTest {
             "Proposition.spelledOut", "the text of the statement",
             "WhereEachLineDecides.held", "the message of the error it throws names the statement",
             "WhereEachLineDecides$Reading.of", "every way the distinct parts can come out",
-            "TruthOutcomes.of", "every way the distinct parts can come out",
             "Proposition.toString", "the text of the statement");
 
     /**

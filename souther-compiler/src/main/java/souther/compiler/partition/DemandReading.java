@@ -1021,7 +1021,16 @@ final class DemandReading {
      */
     static boolean heldBy(Proposition answers, InputReading read, SearchRegion region) {
         List<Read> reads = projected(answers, read);
-        return !reads.isEmpty() && reads.stream().allMatch(each -> heldOver(each, region));
+        return !reads.isEmpty() && eachHeldOver(reads, region);
+    }
+
+    private static boolean eachHeldOver(List<Read> reads, SearchRegion region) {
+        for (Read each : reads) {
+            if (!heldOver(each, region)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Whether every row {@code region} leaves meets {@code each}: a relation it proves, or a
@@ -1031,9 +1040,14 @@ final class DemandReading {
             case Read.Settled(boolean thisWay) -> thisWay;
             case Read.Demands(RowDemand.Relational(TakenConstraint constraint)) ->
                     heldOver(constraint, region);
-            case Read.OneOf oneOf -> oneOf.alternatives().stream()
-                    .anyMatch(alternative -> alternative.stream()
-                            .allMatch(part -> heldOver(part, region)));
+            case Read.OneOf oneOf -> {
+                for (List<Read> alternative : oneOf.alternatives()) {
+                    if (eachHeldOver(alternative, region)) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
             default -> false;
         };
     }
@@ -1788,8 +1802,61 @@ final class DemandReading {
      */
     private static List<Read> projected(Proposition stated, InputReading read,
                                         Projection projection) {
+        List<Proposition> parts = switch (stated) {
+            case Proposition.All all -> all.parts();
+            case Proposition.Any any -> any.parts();
+            case Proposition.WhereItAnswers where -> List.of(where.answers(), where.states());
+            case Proposition.OnAnApplication applications -> applications.each();
+            default -> null;
+        };
+        if (parts == null) {
+            return projection.readOff(projectedAlone(stated, read, projection), stated);
+        }
+        // Read here and joined there, so that what stands on the stack for each join inside
+        // another is this and not the locals of every kind there is.
+        List<List<Read>> asked = new ArrayList<>(parts.size());
+        for (Proposition part : parts) {
+            asked.add(projected(part, read, projection));
+        }
+        return projection.readOff(joined(stated, asked, projection), stated);
+    }
+
+    /** What {@code stated}, a statement joining parts, asks where each part asks what
+     *  {@code parts} says, in the order it keeps them. */
+    private static List<Read> joined(Proposition stated, List<List<Read>> parts,
+                                     Projection projection) {
+        return switch (stated) {
+            // What each part asks, joined in order and nothing besides: a conjunction is asked
+            // part by part on that ({@link #askedPartByPart}). A row past a statement read where
+            // an operation answers is one it answered at and came out this way at: both are asked.
+            case Proposition.All _, Proposition.WhereItAnswers _ ->
+                    parts.stream().flatMap(List::stream).toList();
+            case Proposition.Any any -> projection.joinedAlike(oneOf(parts, each -> each,
+                    (each, _) -> each, Optional.of(any)), parts);
+            // One of several statements, which one turning on which application a run meets the
+            // condition on: one alternative per statement that can hold, as a disjunction is. A
+            // statement of an application no run makes is an alternative too many and never one
+            // too few, so a row is held to none of them alone — and one that holds of every row
+            // settles nothing, since the application may not be one a run makes.
+            case Proposition.OnAnApplication applications -> {
+                List<List<Read>> open = parts.stream()
+                        .filter(asked -> Settling.of(asked) != Settling.NEVER).toList();
+                yield switch ((int) open.stream().distinct().count()) {
+                    case 0 -> List.of(new Read.Settled(false));
+                    case 1 -> projection.joinedAlike(open.getFirst(), open);
+                    default -> projection.joinedAlike(
+                            List.of(new Read.OneOf(open, Optional.of(applications))), open);
+                };
+            }
+            default -> throw new IllegalArgumentException("joins no parts: " + stated);
+        };
+    }
+
+    /** What {@code stated}, which joins no parts, asks of a row. */
+    private static List<Read> projectedAlone(Proposition stated, InputReading read,
+                                             Projection projection) {
         Map<Spelling,List<Read>> met = projection.met;
-        List<Read> made = switch (stated) {
+        return switch (stated) {
             case Proposition.Always(boolean holds) -> List.of(new Read.Settled(holds));
             // A relation over anything an answer holds, a count of a list it holds among them, is
             // one a row writes no value toward. Asked once here and not of each kind of number a
@@ -1858,47 +1925,11 @@ final class DemandReading {
             case Proposition.Unread unread -> List.of(new Read.Unread(
                     new WhyNotTaken.MeaningUnread(unread.why())));
             case Proposition.Carried carried -> throw carried.handedToAReader();
-            // What each part asks, joined in order and nothing besides: a conjunction is asked
-            // part by part on that ({@link #askedPartByPart}).
-            case Proposition.All all -> {
-                List<Read> out = new ArrayList<>();
-                all.parts().forEach(part -> out.addAll(projected(part, read, projection)));
-                yield List.copyOf(out);
-            }
-            // A row past it is one it answered at and came out this way at: both are asked.
-            case Proposition.WhereItAnswers where -> {
-                List<Read> out = new ArrayList<>(projected(where.answers(), read, projection));
-                out.addAll(projected(where.states(), read, projection));
-                yield List.copyOf(out);
-            }
-            case Proposition.Any any -> {
-                List<List<Read>> parts = any.parts().stream()
-                        .map(part -> projected(part, read, projection)).toList();
-                yield projection.joinedAlike(oneOf(parts, each -> each, (each, _) -> each,
-                        Optional.of(any)), parts);
-            }
+            case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
+                 Proposition.OnAnApplication _ ->
+                    throw new IllegalArgumentException("a join asks what its parts ask");
             case Proposition.SoManyHold counted -> List.of(counted(counted, read, projection));
             case Proposition.OfTheWays ways -> projected(ways.written(), read, projection);
-            // One of several statements, which one turning on which application a run meets the
-            // condition on: one alternative per statement that can hold, as a disjunction is. A
-            // statement of an application no run makes is an alternative too many and never one
-            // too few, so a row is held to none of them alone — and one that holds of every row
-            // settles nothing, since the application may not be one a run makes.
-            case Proposition.OnAnApplication applications -> {
-                List<List<Read>> open = new ArrayList<>();
-                for (Proposition each : applications.each()) {
-                    List<Read> asked = projected(each, read, projection);
-                    if (Settling.of(asked) != Settling.NEVER) {
-                        open.add(asked);
-                    }
-                }
-                yield switch ((int) open.stream().distinct().count()) {
-                    case 0 -> List.of(new Read.Settled(false));
-                    case 1 -> projection.joinedAlike(open.getFirst(), open);
-                    default -> projection.joinedAlike(
-                            List.of(new Read.OneOf(open, Optional.of(applications))), open);
-                };
-            }
             // The elements of a container a dependency answered are what a row stands the
             // dependency in with and writes no value at, as the answer's own numbers are.
             case Proposition.Some some
@@ -1923,7 +1954,6 @@ final class DemandReading {
                         Optional.of(reached)), parts);
             }
         };
-        return projection.readOff(made, stated);
     }
 
     /**

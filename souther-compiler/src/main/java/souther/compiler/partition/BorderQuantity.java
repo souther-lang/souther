@@ -42,7 +42,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.StringJoiner;
 
 /**
  * What a border is a border <em>of</em>: the quantity a rule cuts.
@@ -1018,12 +1018,20 @@ public sealed interface BorderQuantity
 
         /** A statement over the input's own numbers, written the way a comparison is. */
         private static String said(Proposition stated) {
+            // The joins here and the rest apart, so that what stands on the stack for each join
+            // inside another is this and not the locals of every kind there is.
+            return switch (stated) {
+                case Proposition.All all -> joined(all.parts(), " && ");
+                case Proposition.Any any -> joined(any.parts(), " || ");
+                default -> saidAlone(stated);
+            };
+        }
+
+        private static String saidAlone(Proposition stated) {
             return switch (stated) {
                 case Proposition.Always(boolean holds) -> String.valueOf(holds);
-                case Proposition.All all -> all.parts().stream().map(HowMany::grouped)
-                        .collect(Collectors.joining(" && "));
-                case Proposition.Any any -> any.parts().stream().map(HowMany::grouped)
-                        .collect(Collectors.joining(" || "));
+                case Proposition.All _, Proposition.Any _ ->
+                        throw new IllegalArgumentException("a join is said as its parts are");
                 case Proposition.Some some -> (some.holds() ? "some " : "no ") + some.container()
                         + " [" + said(some.ofTheElement()) + "]";
                 case Proposition.Compared compared -> switch (compared.relation()) {
@@ -1083,6 +1091,14 @@ public sealed interface BorderQuantity
                      Proposition.OnAnApplication _, Proposition.WhereItAnswers _ ->
                         stated.spelledOut();
             };
+        }
+
+        private static String joined(List<Proposition> parts, String by) {
+            StringJoiner out = new StringJoiner(by);
+            for (Proposition part : parts) {
+                out.add(grouped(part));
+            }
+            return out.toString();
         }
 
         /** A part of a joined statement, bracketed where it is a join itself. */

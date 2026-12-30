@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -229,7 +230,28 @@ public sealed interface Proposition {
      * stops there and does not read the rest.
      */
     default <R> Iterable<R> overParts(EachOnce<R> again) {
-        return () -> partsHeld().stream().map(again::read).iterator();
+        return () -> new ReadPartByPart<>(partsHeld().iterator(), again);
+    }
+
+    /**
+     * The parts of a statement, each read as it is asked for.
+     *
+     * <p>Written out and not a stream of the parts: a reading asks for a part from inside the
+     * reading of the statement holding it, so whatever stands between the two stands on the stack
+     * once for every statement inside another.
+     */
+    record ReadPartByPart<R>(Iterator<Proposition> parts, EachOnce<R> again)
+            implements Iterator<R> {
+
+        @Override
+        public boolean hasNext() {
+            return parts.hasNext();
+        }
+
+        @Override
+        public R next() {
+            return again.read(parts.next());
+        }
     }
 
     /**
@@ -275,42 +297,97 @@ public sealed interface Proposition {
         };
     }
 
+    /** The denial of each of {@code parts}, in their order. Gone through one after another here,
+     *  as {@link ReadPartByPart} does and for the reason it does. */
+    private static List<Proposition> eachDenied(List<Proposition> parts) {
+        List<Proposition> out = new ArrayList<>(parts.size());
+        for (Proposition part : parts) {
+            out.add(part.denied());
+        }
+        return out;
+    }
+
     /**
      * This statement with each part it holds put as what {@code again} comes to of it, and this
-     * one itself where that is the part itself of every one.
-     *
-     * <p>What a statement says once its parts say something else is the kind's to say and turns on
-     * nothing else, so a reader that changes statements says what becomes of the ones it changes
-     * and asks this of the rest. A statement none of whose parts changed is not put together
-     * again: joining parts orders them, which is no small thing to do for each statement read.
+     * one itself where that is the part itself of every one ({@link OfOtherParts}): for a reading
+     * that comes to a statement whatever it is asked of.
      */
     default Proposition withEachPart(EachOnce<Proposition> again) {
-        return rebuilt(part -> Optional.of(again.read(part))).orElseThrow();
+        OfOtherParts made = new OfOtherParts(this);
+        for (Proposition part : made.held) {
+            made.put(again.read(part));
+        }
+        return made.statement();
     }
 
-    /** The same, or nothing where {@code again} comes to nothing of some part. The first such part
-     *  is the last one read. */
+    /**
+     * The same, for a reading that may come to no statement and has nothing to say of why: nothing
+     * where it comes to nothing of some part, the first of which is the last one read.
+     */
     default Optional<Proposition> whereEachPartIs(EachOnce<Optional<Proposition>> again) {
-        return rebuilt(again::read);
-    }
-
-    private Optional<Proposition> rebuilt(Function<Proposition, Optional<Proposition>> each) {
-        List<Proposition> held = partsHeld();
-        List<Proposition> parts = new ArrayList<>(held.size());
-        boolean changed = false;
-        for (Proposition part : held) {
-            Optional<Proposition> now = each.apply(part);
+        OfOtherParts made = new OfOtherParts(this);
+        for (Proposition part : made.held) {
+            Optional<Proposition> now = again.read(part);
             if (now.isEmpty()) {
                 return now;
             }
-            changed |= now.get() != part;
-            parts.add(now.get());
+            made.put(now.get());
         }
-        return Optional.of(changed ? holding(parts) : this);
+        return Optional.of(made.statement());
+    }
+
+    /**
+     * What a statement is once its parts are others. Handed what each part is now, in the order
+     * the statement keeps them, it is the statement its kind makes of those — and the statement it
+     * was, where each is the part it was handed for.
+     *
+     * <p>What a statement says once its parts say something else is the kind's to say and turns on
+     * nothing else, so a reader that changes statements says what becomes of the ones it changes
+     * and asks this of the rest. How the parts are read is not here, and neither is what a reading
+     * that comes to no statement comes to instead: a reading goes down the parts itself
+     * ({@link #overParts}), and one that stops at a part answers why in its own words.
+     *
+     * <p>A statement none of whose parts changed is not put together again, and nothing is
+     * gathered for it: joining parts orders them, which is no small thing to do for each statement
+     * read, and most statements are read to no change.
+     */
+    final class OfOtherParts {
+
+        private final Proposition was;
+        private final List<Proposition> held;
+        /** What the parts so far are now, or null while each is the part it was. */
+        private List<Proposition> now;
+        private int handed;
+
+        OfOtherParts(Proposition was) {
+            this.was = was;
+            this.held = was.partsHeld();
+        }
+
+        /** The next part is {@code part} now. */
+        void put(Proposition part) {
+            if (now == null && part != held.get(handed)) {
+                now = new ArrayList<>(held.size());
+                now.addAll(held.subList(0, handed));
+            }
+            if (now != null) {
+                now.add(part);
+            }
+            handed++;
+        }
+
+        /** The statement holding what was put, once every part was. */
+        Proposition statement() {
+            if (handed != held.size()) {
+                throw new IllegalStateException(handed + " of the " + held.size() + " parts of "
+                        + was + " were put");
+            }
+            return now == null ? was : was.holding(now);
+        }
     }
 
     /** This statement holding {@code parts} in place of {@link #partsHeld}, one for each of them
-     *  in that order. */
+     *  in that order ({@link OfOtherParts}). */
     private Proposition holding(List<Proposition> parts) {
         return switch (this) {
             case All _ -> all(parts);
@@ -1188,7 +1265,7 @@ public sealed interface Proposition {
         @Override
         public Proposition denied() {
             return denial.of(this,
-                    stated -> any(stated.parts.stream().map(Proposition::denied).toList()));
+                    stated -> any(eachDenied(stated.parts)));
         }
     }
 
@@ -1234,7 +1311,7 @@ public sealed interface Proposition {
         @Override
         public Proposition denied() {
             return denial.of(this,
-                    stated -> all(stated.parts.stream().map(Proposition::denied).toList()));
+                    stated -> all(eachDenied(stated.parts)));
         }
     }
 
@@ -1805,8 +1882,7 @@ public sealed interface Proposition {
 
         @Override
         public Proposition denied() {
-            return denial.of(this, stated ->
-                    onAnApplication(stated.each.stream().map(Proposition::denied).toList()));
+            return denial.of(this, stated -> onAnApplication(eachDenied(stated.each)));
         }
     }
 

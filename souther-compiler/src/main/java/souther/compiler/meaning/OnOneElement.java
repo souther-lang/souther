@@ -104,16 +104,18 @@ public final class OnOneElement {
      * wherever it is weighed itself. A part that does not weigh the element is itself.
      */
     private record Putting(Quantity.OfABinding element, LinearForm<Quantity> there,
-                           boolean itself) {
+                           boolean itself)
+            implements StatementReading.At<Optional<Proposition>> {
 
         /** {@code stated} with the element put, or null where the exact arithmetic cannot hold it
          *  there. */
         Proposition in(Proposition stated) {
-            return StatementReading.over(this::at).read(stated).orElse(null);
+            return StatementReading.over(this).read(stated).orElse(null);
         }
 
-        private Optional<Proposition> at(Proposition stated,
-                                         StatementReading<Optional<Proposition>> again) {
+        @Override
+        public Optional<Proposition> of(Proposition stated,
+                                        StatementReading<Optional<Proposition>> again) {
             return switch (stated) {
                 case Proposition.Always _ -> Optional.of(stated);
                 case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,

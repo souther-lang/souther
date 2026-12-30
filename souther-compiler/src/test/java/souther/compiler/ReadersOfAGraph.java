@@ -1,5 +1,6 @@
 package souther.compiler;
 
+import souther.test.OnItsOwnStack;
 import souther.test.Visits;
 
 import java.io.IOException;
@@ -276,6 +277,68 @@ public final class ReadersOfAGraph {
         Set<String> answered = new TreeSet<>();
         Set<String> refused = new TreeSet<>();
         Set<String> notAsked = new TreeSet<>();
+        for (Reader reader : readersOf(chains, byTheirNature, notAsked)) {
+            if (reader.on(SHORT).isPresent()) {
+                answered.add(reader.told());
+                asks.put(reader.told(), new Ask(() -> reader.on(SHORT), () -> reader.on(LONG)));
+            } else {
+                refused.add(reader.told());
+            }
+        }
+        return new Findings(answered, refused, notAsked, past(visits, asks));
+    }
+
+    /** A method that reads the values, and the chain it is asked of. */
+    private record Reader(String told, Method method, boolean aMethodOfIt, Chain chain) {
+
+        Optional<Optional<Object>> on(int length) {
+            return answerOn(method, aMethodOfIt, () -> argumentsOf(method, aMethodOfIt, chain),
+                    chain, length);
+        }
+    }
+
+    /**
+     * Every reader of {@code chain} that runs out of {@code stackBytes} of stack on one of
+     * {@code length}, by the name of the class and the method; and how many answered, a reader
+     * that refuses a chain of {@link #SHORT} being asked no more.
+     *
+     * @param but      readers that are not asked, by the name of the class and the method, with why
+     * @param answered where the readers that answered are put
+     */
+    public static Set<String> runningOutOn(Chain chain, int length, long stackBytes,
+                                           Map<String, String> but, Set<String> answered)
+            throws IOException {
+        Object deep = chain.ofLength().apply(length);
+        Set<String> ranOut = new TreeSet<>();
+        for (Reader reader : readersOf(List.of(chain), but, new TreeSet<>())) {
+            if (reader.on(SHORT).isEmpty()) {
+                continue;
+            }
+            Object[] args = argumentsOf(reader.method(), reader.aMethodOfIt(), chain);
+            if (!reader.aMethodOfIt()) {
+                args[0] = deep;
+            }
+            Throwable thrown = OnItsOwnStack.run(reader.told(), stackBytes, () -> {
+                try {
+                    reader.method().invoke(reader.aMethodOfIt() ? deep : null, args);
+                } catch (InvocationTargetException refusing) {
+                    if (refusing.getCause() instanceof StackOverflowError ranOutOfIt) {
+                        throw ranOutOfIt;
+                    }
+                } catch (IllegalAccessException notAllowed) {
+                    throw new IllegalStateException(reader.told(), notAllowed);
+                }
+            });
+            (thrown == null ? answered : ranOut).add(reader.told());
+        }
+        return Collections.unmodifiableSet(ranOut);
+    }
+
+    /** The readers of {@code chains} but those {@code but} names, and into {@code notAsked} those
+     *  with a parameter that is not made. */
+    private static List<Reader> readersOf(List<Chain> chains, Map<String, String> but,
+                                          Set<String> notAsked) throws IOException {
+        List<Reader> readers = new ArrayList<>();
         for (Class<?> owner : classesOfTheCompiler()) {
             Method[] methods;
             try {
@@ -286,7 +349,7 @@ public final class ReadersOfAGraph {
             for (Method method : methods) {
                 String name = owner.getName().replace("souther.compiler.", "")
                         .replaceAll("^[a-z]+\\.", "") + "." + method.getName();
-                if (method.isSynthetic() || byTheirNature.containsKey(name)) {
+                if (method.isSynthetic() || but.containsKey(name)) {
                     continue;
                 }
                 boolean aStatic = Modifier.isStatic(method.getModifiers());
@@ -297,7 +360,6 @@ public final class ReadersOfAGraph {
                     if (!aMethodOfIt && !takesIt) {
                         continue;
                     }
-                    Supplier<Object[]> others = () -> argumentsOf(method, aMethodOfIt, chain);
                     String missing = missingFrom(method, aMethodOfIt, chain);
                     String told = name + " on " + chain.label();
                     if (missing != null) {
@@ -309,17 +371,10 @@ public final class ReadersOfAGraph {
                         continue;
                     }
                     method.setAccessible(true);
-                    if (answerOn(method, aMethodOfIt, others, chain, SHORT).isPresent()) {
-                        answered.add(told);
-                        asks.put(told, new Ask(
-                                () -> answerOn(method, aMethodOfIt, others, chain, SHORT),
-                                () -> answerOn(method, aMethodOfIt, others, chain, LONG)));
-                    } else {
-                        refused.add(told);
-                    }
+                    readers.add(new Reader(told, method, aMethodOfIt, chain));
                 }
             }
         }
-        return new Findings(answered, refused, notAsked, past(visits, asks));
+        return Collections.unmodifiableList(readers);
     }
 }

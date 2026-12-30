@@ -3,6 +3,7 @@ package souther.compiler.meaning;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.inputs.TermPath;
+import souther.test.Allocated;
 
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
@@ -19,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Every statement a kind of statement holds in its components is one of the parts it says it
@@ -114,6 +116,44 @@ class EveryStatementAStatementHoldsIsAPartEveryReaderMeetsTest {
             assertEquals(Optional.empty(), stated.whereEachPartIs(
                     StatementReading.over((_, _) -> Optional.empty())), kind.getSimpleName());
         }
+    }
+
+    /** The first part that comes to nothing settles the answer, so no part after it is read. */
+    @Test
+    void noPartAfterTheFirstThatComesToNothingIsRead() {
+        Proposition stated = Proposition.any(List.of(truth("a"), truth("b"), truth("c")));
+        List<Proposition> parts = stated.partsHeld();
+        List<Proposition> read = new ArrayList<>();
+        StatementReading<Optional<Proposition>> reading = StatementReading.over((each, _) -> {
+            read.add(each);
+            return each == parts.get(1) ? Optional.empty() : Optional.of(each);
+        });
+
+        assertEquals(Optional.empty(), stated.whereEachPartIs(reading));
+        assertEquals(parts.subList(0, 2), read);
+    }
+
+    /** A statement whose parts are each the part they were is handed back with no list of them
+     *  gathered: a list of the parts alone is four bytes for each. */
+    @Test
+    void nothingIsGatheredForAStatementNoPartOfWhichChanged() {
+        List<Proposition> parts = new ArrayList<>();
+        for (int at = 0; at < 2_000; at++) {
+            parts.add(truth("p" + at));
+        }
+        Proposition stated = new Proposition.All(parts);
+
+        Runnable putEachBack = () -> {
+            Proposition.OfOtherParts made = new Proposition.OfOtherParts(stated);
+            stated.partsHeld().forEach(made::put);
+            assertSame(stated, made.statement());
+        };
+        // Once before it is counted: the first run loads what it runs.
+        putEachBack.run();
+        long allocated = Allocated.byWhichMayBeNothing(putEachBack);
+
+        assertTrue(allocated < 4L * parts.size(), () -> allocated + " bytes for " + parts.size()
+                + " parts left as they are");
     }
 
     /** Two searches told apart only by what is said of the node having nothing below are two. */

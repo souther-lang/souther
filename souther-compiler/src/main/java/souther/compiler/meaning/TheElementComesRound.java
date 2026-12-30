@@ -6,6 +6,7 @@ import souther.compiler.types.ValueName;
 import java.math.BigInteger;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -98,16 +99,23 @@ public record TheElementComesRound(Quantity.OfABinding element, Quantity.AWholeN
             }
             return switch (stated) {
                 case Proposition.Always _ -> true;
-                case Proposition.All(var parts, var _, var _) ->
-                        parts.stream().allMatch(this::through);
-                case Proposition.Any(var parts, var _, var _) ->
-                        parts.stream().allMatch(this::through);
+                case Proposition.All(var parts, var _, var _) -> throughEach(parts);
+                case Proposition.Any(var parts, var _, var _) -> throughEach(parts);
                 case Proposition.Compared(Relation.Affine affine, boolean _, var _, var _) ->
                         affine.form().coefs().keySet().stream().allMatch(this::weighs);
                 case Proposition.Some(var _, var ofTheElement, var _, var _) when besideTheRest ->
                         through(ofTheElement);
                 default -> besideTheRest;
             };
+        }
+
+        private boolean throughEach(List<Proposition> parts) {
+            for (Proposition part : parts) {
+                if (!through(part)) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         /** Whether {@code each}, a quantity a relation weighs, is a number of the input or a

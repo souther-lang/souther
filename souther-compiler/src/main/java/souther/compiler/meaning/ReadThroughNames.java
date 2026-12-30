@@ -434,7 +434,7 @@ public final class ReadThroughNames {
                                     Supplier<Proposition.Unread> twoAsOne) {
         Map<Proposition, Optional<List<TermPath>>> places = new IdentityHashMap<>();
         return StatementReading.InContext.<List<DecisionSubject>, Proposition>over(
-                (each, leftAlone, again) -> toldAt(each, leftAlone, telling, twoAsOne, again),
+                new ATelling(telling, twoAsOne),
                 (each, leftAlone) -> leftAlone.isEmpty() ? leftAlone : aboutThe(leftAlone,
                         places.computeIfAbsent(each, PositionsAStatementReads::everyPlaceOf)))
                 .read(stated, List.of());
@@ -457,10 +457,32 @@ public final class ReadThroughNames {
         }).toList();
     }
 
-    private static Proposition toldAt(Proposition stated, List<DecisionSubject> leftAlone,
-                                      Telling outside, Supplier<Proposition.Unread> twoAsOne,
-                                      StatementReading.InContext<List<DecisionSubject>,
-                                              Proposition> again) {
+    /** One telling of a statement and what is inside it, {@code outside} the elements left
+     *  alone. */
+    private record ATelling(Telling outside, Supplier<Proposition.Unread> twoAsOne)
+            implements StatementReading.InContext.AtIn<List<DecisionSubject>, Proposition> {
+
+        @Override
+        public Proposition of(Proposition stated, List<DecisionSubject> leftAlone,
+                              StatementReading.InContext<List<DecisionSubject>,
+                                      Proposition> again) {
+            return switch (stated) {
+                // What each of these says is of whatever its parts are of, a count of statements
+                // too. Told here and the rest apart, so that what stands on the stack for each
+                // join inside another is this and not the locals of every kind there is.
+                case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
+                     Proposition.OnAnApplication _, Proposition.SoManyHold _ ->
+                        stated.withEachPart(again.in(leftAlone));
+                default -> toldAlone(stated, leftAlone, outside, twoAsOne, again);
+            };
+        }
+    }
+
+    /** What {@code stated}, which says something beside what its parts say, is told as. */
+    private static Proposition toldAlone(Proposition stated, List<DecisionSubject> leftAlone,
+                                         Telling outside, Supplier<Proposition.Unread> twoAsOne,
+                                         StatementReading.InContext<List<DecisionSubject>,
+                                                 Proposition> again) {
         Telling telling = leavingAlone(leftAlone, outside);
         return switch (stated) {
             case Proposition.Always _ -> stated;
@@ -508,10 +530,9 @@ public final class ReadThroughNames {
                         : one == same.one() && other == same.other() ? stated
                         : new Proposition.SameValue(one, other, same.holds());
             }
-            // What each of these says is of whatever its parts are of, a count of statements too.
             case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
                  Proposition.OnAnApplication _, Proposition.SoManyHold _ ->
-                    stated.withEachPart(again.in(leftAlone));
+                    throw new IllegalArgumentException("a join is told as its parts are");
             // Inside a quantifier its container's element is its own, and stays as it stands: a
             // name read there for another element of the container was refused where it was
             // read. The container itself is told as any subject is.

@@ -14,6 +14,7 @@ import souther.compiler.meaning.DecisionSubject;
 import souther.compiler.meaning.Proposition;
 import souther.compiler.meaning.Quantity;
 import souther.compiler.meaning.Relation;
+import souther.compiler.meaning.StatementReading;
 import souther.compiler.meaning.StringsLanguage;
 import souther.compiler.meaning.ValueIdentity;
 import souther.compiler.meaning.WhyNotTaken;
@@ -956,12 +957,15 @@ final class MeaningAssumptions {
      * {@code numbers}. Asked of the statement alone, so nothing is named.
      */
     private static boolean comparesOnlyNumbers(Proposition stated, Set<Quantity> numbers) {
+        return StatementReading.<Boolean>over((each, again) ->
+                comparesOnlyNumbersAt(each, numbers, again)).read(stated);
+    }
+
+    private static boolean comparesOnlyNumbersAt(Proposition stated, Set<Quantity> numbers,
+                                                 StatementReading<Boolean> again) {
         return switch (stated) {
             case Proposition.Always _ -> true;
-            case Proposition.All all ->
-                    all.parts().stream().allMatch(part -> comparesOnlyNumbers(part, numbers));
-            case Proposition.Any any ->
-                    any.parts().stream().allMatch(part -> comparesOnlyNumbers(part, numbers));
+            case Proposition.All _, Proposition.Any _ -> stated.everyPart(again);
             case Proposition.Compared(Relation.Affine(LinearForm<Quantity> form, Rel _),
                                       boolean _, var _, var _)
                     when form.coefs().size() == 1

@@ -36,11 +36,19 @@ public final class EachNodeOnce<N, R> {
     /** What {@code work} says of {@code node}: worked out the first time it is asked, and the same
      *  answer after. */
     public R of(N node, Function<N, R> work) {
-        R known = worked.get(node);
-        if (known != null) {
-            return known;
-        }
-        R made = work.apply(node);
+        R known = known(node);
+        return known != null ? known : keep(node, work.apply(node));
+    }
+
+    /** What was worked out of {@code node}, or null where it was not asked before: for a walk that
+     *  works it out itself and {@linkplain #keep keeps} it, so that nothing of this stands on the
+     *  stack for each node inside another. */
+    public R known(N node) {
+        return worked.get(node);
+    }
+
+    /** {@code made}, kept as what is worked out of {@code node}. */
+    public R keep(N node, R made) {
         // A node with no answer would be worked out again each time it is asked, which is the
         // cost of every way down to it that this is for.
         worked.put(node, Objects.requireNonNull(made,

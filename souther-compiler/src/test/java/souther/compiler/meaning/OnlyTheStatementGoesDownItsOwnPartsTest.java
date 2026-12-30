@@ -20,8 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * ways down the parts for every other reader are {@link Proposition#anyPart},
  * {@link Proposition#everyPart}, {@link Proposition#eachPart}, {@link Proposition#sumOverParts},
  * {@link Proposition#overParts}, {@link Proposition#foldParts}, {@link Proposition#withEachPart}
- * and {@link Proposition#whereEachPartIs}, each handed a {@link StatementReading} that asks each statement once. So the statement is the one that
- * goes down its own parts, and no list of readers allowed to is kept: what a reader outside it
+ * and {@link Proposition#whereEachPartIs}, each handed an {@link EachOnce}, which keeps what it
+ * comes to for each statement. So the statement is the one that goes down its own parts, and no list of readers allowed to is kept: what a reader outside it
  * does that is not asked of a statement once is {@link EveryReaderOfAStatementAsksEachStatementOnceTest}'s.
  */
 class OnlyTheStatementGoesDownItsOwnPartsTest {

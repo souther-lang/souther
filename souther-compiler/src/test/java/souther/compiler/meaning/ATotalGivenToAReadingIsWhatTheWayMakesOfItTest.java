@@ -6,6 +6,7 @@ import souther.compiler.numeric.ExactAnswer;
 import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.Rel;
+import souther.compiler.numeric.UnheldNumber;
 
 import java.util.List;
 import java.util.Map;
@@ -72,6 +73,24 @@ class ATotalGivenToAReadingIsWhatTheWayMakesOfItTest {
     void aStatementWithNoTotalInItIsTheSameStatement() {
         Proposition alone = new Proposition.Always(true);
         assertEquals(alone, given(alone, Map.of(SUM, LinearForm.constant(ExactRatio.ONE))));
+    }
+
+    /** The first part a number of which is not held answers why for the whole, and no part after
+     *  it is read: the one here is a statement no total is given to, which is refused where it
+     *  is. */
+    @Test
+    void whyANumberIsNotHeldIsTheAnswerAndNothingAfterItIsRead() {
+        ExactRatio huge = ExactRatio.tenTo(Long.MAX_VALUE);
+        Relation.OneWay<Quantity> oneWay = Relation.OneWay.of(LinearForm.<Quantity>atom(SUM)
+                .plus(LinearForm.<Quantity>weighing(COUNT, huge)).orNull(), Rel.GE);
+        Proposition notHeld = new Proposition.Compared(
+                new Relation.Affine(oneWay.form(), oneWay.proposition()), oneWay.holds());
+        Proposition refused = new Proposition.Unread(Optional.empty(), 0,
+                new WhyUnread.NotArithmetic(), false, true);
+
+        assertEquals(ExactAnswer.unheld(UnheldNumber.NO_REPRESENTATION_EXISTS), GivenTotals.in(
+                new Proposition.All(List.of(notHeld, refused)),
+                Map.of(COUNT, LinearForm.weighing(INPUT, huge))));
     }
 
     @Test

@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -53,30 +52,29 @@ public final class GivenTotals {
      */
     public static ExactAnswer<Proposition> in(Proposition stated,
                                               Map<Quantity, LinearForm<Quantity>> totals) {
-        // The first number that could not be held is the last thing read, so it is the only one.
-        List<UnheldNumber> unheld = new ArrayList<>();
-        return StatementReading.<Optional<Proposition>>over((each, again) ->
-                givenAt(each, totals, unheld, again)).read(stated)
-                .map(ExactAnswer::held)
-                .orElseGet(() -> ExactAnswer.unheld(unheld.getFirst()));
+        return StatementReading.<ExactAnswer<Proposition>>over((each, again) ->
+                givenAt(each, totals, again)).read(stated);
     }
 
-    private static Optional<Proposition> givenAt(
+    private static ExactAnswer<Proposition> givenAt(
             Proposition stated, Map<Quantity, LinearForm<Quantity>> totals,
-            List<UnheldNumber> unheld, StatementReading<Optional<Proposition>> again) {
+            StatementReading<ExactAnswer<Proposition>> again) {
         return switch (stated) {
-            case Proposition.Compared compared -> switch (comparedGiven(compared, totals)) {
-                case ExactAnswer.Held<Proposition>(var given) -> Optional.of(given);
-                case ExactAnswer.Unheld<Proposition>(var why) -> {
-                    unheld.add(why);
-                    yield Optional.empty();
+            case Proposition.Compared compared -> comparedGiven(compared, totals);
+            case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _ -> {
+                Proposition.OfOtherParts given = new Proposition.OfOtherParts(stated);
+                for (ExactAnswer<Proposition> part : stated.overParts(again)) {
+                    if (!(part instanceof ExactAnswer.Held<Proposition>(var one))) {
+                        yield part;
+                    }
+                    given.put(one);
                 }
-            };
-            case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _ ->
-                    stated.whereEachPartIs(again);
+                yield ExactAnswer.held(given.statement());
+            }
             case Proposition.Always _, Proposition.Truth _, Proposition.InCases _,
                  Proposition.Present _, Proposition.SameValue _, Proposition.InTheStrings _,
-                 Proposition.StringInside _, Proposition.LastToHold _ -> Optional.of(stated);
+                 Proposition.StringInside _, Proposition.LastToHold _ ->
+                    ExactAnswer.held(stated);
             case Proposition.Some _, Proposition.SomeReachable _, Proposition.OnAnApplication _,
                  Proposition.Carried _, Proposition.SoManyHold _, Proposition.Unread _,
                  Proposition.OfTheWays _ ->
