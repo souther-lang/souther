@@ -2108,11 +2108,9 @@ final class WorkedOutToReachIt {
                 case Part.AStep(Evaluated.Step.OnlyWhere _) -> question.notOnEveryRun();
                 case Part.AnArm(int index, _) -> question.enteringArm(written, index, value.at());
             };
-            // The fields an attempt builds of come before its arms, and only the arm it was built
-            // on reads the name.
-            Core.Binder built = part instanceof Part.AnArm(_, Choice.Arm(_,
-                    Choice.Decides.ItWasBuilt(Core.IfConstructed attempt))) ? attempt.binder()
-                    : null;
+            // The fields an attempt builds of come before its arms, and only an arm reads the name.
+            Core.Binder built = (part instanceof Part.AnArm
+                    && written instanceof Core.IfConstructed attempt) ? attempt.binder() : null;
             boolean entered = question.inTo(built);
             WhereItMayEnd there = whereItMayEnd(new Denotation(part.expression(), value.at()),
                     asked);
@@ -2155,13 +2153,7 @@ final class WorkedOutToReachIt {
         }
 
         /** An arm of the value, which {@link Choice} numbers {@code index}. */
-        record AnArm(int index, Choice.Arm arm) implements Part {
-
-            @Override
-            public Core expression() {
-                return arm.answers();
-            }
-        }
+        record AnArm(int index, Core expression) implements Part {}
     }
 
     /**
@@ -2185,7 +2177,7 @@ final class WorkedOutToReachIt {
                 || fork instanceof Core.IfConstructed) {
             List<Choice.Arm> arms = Choice.of(fork).arms();
             for (int arm = 0; arm < arms.size(); arm++) {
-                parts.add(new Part.AnArm(arm, arms.get(arm)));
+                parts.add(new Part.AnArm(arm, arms.get(arm).answers()));
             }
         }
         return parts;
