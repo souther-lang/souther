@@ -191,15 +191,30 @@ public final class Conclusion {
     /**
      * A concluding that concludes each step once, however many derivations it is asked of hold it.
      *
-     * <p>For asking what the candidates for one expression state while a reading tries them, where
-     * each candidate holds the steps of the parts under it and those were concluded when the parts
-     * were read: a derivation is a value, so what a step concludes under one supposition does not
-     * change. The parts left unread are numbered here as they are first met and not again, which
-     * is no numbering of a condition — what such a concluding is good for is what is stated, and
-     * not which number a part nothing read is given.
+     * <p>For asking what the candidates for an expression state while readings of one input try
+     * them, where each candidate holds the steps of the parts under it and those were concluded
+     * when the parts were read: a derivation is a value, so what a step concludes under one
+     * supposition does not change. The parts left unread are numbered here as they are first met
+     * and not again, which is no numbering of a condition — what such a concluding is good for is
+     * what is stated, and not which number a part nothing read is given.
      */
     public static Conclusion reusing() {
         return new Conclusion(new Shared(Optional.empty(), true), Map.of());
+    }
+
+    /**
+     * Whether some part this concluded is one nothing read, named by a number and by where the
+     * condition stands. Where none is, what this concluded is what a concluding of the same
+     * condition at any other place comes to.
+     */
+    public boolean namesWhereItStands() {
+        return shared.unread > 0;
+    }
+
+    /** How many steps this has concluded, one kept being concluded no second time; each
+     *  supposition a step was concluded under is another. */
+    public long stepsConcluded() {
+        return shared.kept.values().stream().mapToLong(List::size).sum();
     }
 
     /**

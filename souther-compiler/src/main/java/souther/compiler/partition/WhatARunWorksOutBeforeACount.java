@@ -88,7 +88,7 @@ final class WhatARunWorksOutBeforeACount {
                                 worked.getFirst().get(), asked,
                                 asked instanceof Quantity.HowManyMeet meet
                                         ? readOff.get().get(meet) : null,
-                                way.nodes().getFirst(), reads, parameters));
+                                way.root(), reads, parameters));
                 return through ? witnesses.of(count) : CountWitnesses.Sought.NOTHING;
             }
 
@@ -344,21 +344,12 @@ final class WhatARunWorksOutBeforeACount {
      * well where the step is not in the tree.
      */
     static boolean goesIntoAFunctionValue(WayToAStep to) {
-        if (!to.isThere()) {
-            return true;
-        }
-        for (Core each : to.nodes().subList(0, to.nodes().size() - 1)) {
-            switch (each) {
-                case Core.Block _ -> {
-                    return true;
-                }
-                // A value standing as a wider type is a step of the way of its own, and the
-                // function value it holds is met one step down.
-                case Core.Widen _ -> { }
-                default -> { }
-            }
-        }
-        return false;
+        return !to.isThere() || to.isUnderAny(each -> switch (each) {
+            case Core.Block _ -> true;
+            // A step of the way of its own: the function value it holds is met one step down.
+            case Core.Widen _ -> false;
+            default -> false;
+        });
     }
 
     /**

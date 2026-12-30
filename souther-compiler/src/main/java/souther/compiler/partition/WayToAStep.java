@@ -12,6 +12,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * One way from a tree's root down to one node of it, both included; none where the node is not in
@@ -79,6 +80,26 @@ public final class WayToAStep {
             up.add(at.step);
         }
         return Collections.unmodifiableList(up.reversed());
+    }
+
+    /** The first node on the way, the root; asked of a way to a node that is there. */
+    public Core root() {
+        WayToAStep at = this;
+        while (at.above != null) {
+            at = at.above;
+        }
+        return at.step;
+    }
+
+    /** Whether the node this is the way to is under one that {@code each} holds of, the node
+     *  itself being no such one. */
+    public boolean isUnderAny(Predicate<Core> each) {
+        for (WayToAStep at = above; at != null; at = at.above) {
+            if (each.test(at.step)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Where every node under {@code root} stands, by which node {@code root} is. */

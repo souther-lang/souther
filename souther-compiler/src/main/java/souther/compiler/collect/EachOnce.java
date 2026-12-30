@@ -31,7 +31,12 @@ public final class EachOnce<T> extends AbstractSet<T> {
     public static <T> List<T> of(Collection<? extends T> met) {
         EachOnce<T> once = new EachOnce<>();
         once.addAll(met);
-        return List.copyOf(once.inOrder);
+        return once.inOrder();
+    }
+
+    /** What is held now, in the order it was met. */
+    public List<T> inOrder() {
+        return List.copyOf(inOrder);
     }
 
     @Override

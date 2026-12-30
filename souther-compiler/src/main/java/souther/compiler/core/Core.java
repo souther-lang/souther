@@ -70,9 +70,10 @@ public sealed interface Core {
      * A hash of {@code e} that does not walk it: what kind of node it is and where it stands. Equal
      * nodes agree on both, so it is a hash for a key that holds a node, which asks it for every
      * lookup, where the hash a record writes for itself walks the tree under the node each time.
+     * A node this compiler made may stand at no place, and has one as well.
      */
     static int hashWithoutWalking(Core e) {
-        return 31 * e.getClass().getName().hashCode() + e.pos().hashCode();
+        return 31 * e.getClass().getName().hashCode() + Objects.hashCode(e.pos());
     }
 
     /** The type the checker decided for this expression. */
