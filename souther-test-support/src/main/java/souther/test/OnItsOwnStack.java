@@ -35,11 +35,6 @@ public final class OnItsOwnStack {
      * @throws AssertionError where the work has not come back within {@link #WAIT}
      */
     public static Throwable run(String what, long stackBytes, Runnable work) {
-        return run(what, stackBytes, WAIT, work);
-    }
-
-    /** The same for work that is known to take longer, which is waited for as long as {@code wait}. */
-    public static Throwable run(String what, long stackBytes, Duration wait, Runnable work) {
         AtomicReference<Throwable> thrown = new AtomicReference<>();
         Thread running = new Thread(null, () -> {
             try {
@@ -51,13 +46,13 @@ public final class OnItsOwnStack {
         running.setDaemon(true);
         running.start();
         try {
-            running.join(wait);
+            running.join(WAIT);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new AssertionError("interrupted waiting for " + what, e);
         }
         if (running.isAlive()) {
-            throw new AssertionError(what + " did not come back within " + wait.toSeconds() + "s");
+            throw new AssertionError(what + " did not come back within " + WAIT.toSeconds() + "s");
         }
         return thrown.get();
     }

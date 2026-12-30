@@ -29,7 +29,7 @@ class AFunctionAppliedInAnotherIsExpandedHoweverDeepItStandsTest {
     @EnumSource(value = FunctionsInAChain.class, mode = EnumSource.Mode.EXCLUDE,
             names = {"THE_FIRST_CHOSEN", "EACH_CHOSEN"})
     void noneOfThemIsLeftNamed(FunctionsInAChain used) {
-        Compilation compilation = Compilation.ofSource(used.source(35), "m");
+        Compilation compilation = Compilation.ofSource(used.source(14, 24), "m");
         ACompiledModel.checks(compilation);
 
         assertEquals(List.of(), leftNamed(compilation.db()

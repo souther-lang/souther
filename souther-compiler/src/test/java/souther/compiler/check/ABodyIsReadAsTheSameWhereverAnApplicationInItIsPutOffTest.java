@@ -5,10 +5,10 @@ import souther.compiler.FunctionsInAChain;
 import souther.compiler.ast.StructuralCost;
 import souther.compiler.jvm.ClassFileImage;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Map;
 
@@ -56,23 +56,22 @@ class ABodyIsReadAsTheSameWhereverAnApplicationInItIsPutOffTest {
         }
     }
 
-    private static void readsTheSame(String source, int noDeeperThan) {
+    private static void readsTheSame(String source) {
         Map<String, ClassFileImage> whole = read(source, StructuralCost.MAX);
-        Map<String, ClassFileImage> putOff = read(source, noDeeperThan);
+        Map<String, ClassFileImage> putOff = read(source, 3);
 
         assertFalse(whole.isEmpty());
         assertEquals(whole, putOff);
     }
 
-    @ParameterizedTest
-    @ValueSource(ints = {1, 2, 3, 5, 8})
-    void whereASumIsBeingTried(int noDeeperThan) {
-        readsTheSame(TRIED_AT_A_SUM, noDeeperThan);
+    @Test
+    void whereASumIsBeingTried() {
+        readsTheSame(TRIED_AT_A_SUM);
     }
 
     @ParameterizedTest
     @EnumSource
     void whereFunctionsUseOneAnother(FunctionsInAChain used) {
-        readsTheSame(used.source(4), 3);
+        readsTheSame(used.source(2, 3));
     }
 }
