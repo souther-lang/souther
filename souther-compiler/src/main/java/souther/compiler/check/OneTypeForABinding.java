@@ -497,6 +497,16 @@ final class OneTypeForABinding {
         return applications;
     }
 
+    /** How many expressions the one being read stands in. */
+    int deep() {
+        return deep;
+    }
+
+    /** How many functions stand where the reading is, which grows by each it comes to. */
+    int standingHere() {
+        return standing.size();
+    }
+
     /** How much was said here so far, for {@link #saidSince}. */
     int said() {
         return said.size();

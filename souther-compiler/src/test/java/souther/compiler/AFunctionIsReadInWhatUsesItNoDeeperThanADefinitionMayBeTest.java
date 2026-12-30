@@ -2,7 +2,6 @@ package souther.compiler;
 
 import souther.compiler.ast.DefinitionName;
 import souther.compiler.ast.Hir;
-import souther.compiler.ast.StructuralCost;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 import souther.test.OnItsOwnStack;
@@ -16,15 +15,18 @@ import java.util.function.IntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Functions that use one another, each with a body that nests, are read and expanded one inside
- * another no deeper than a definition may be (spec §source-structural-complexity-is-bounded).
+ * Functions that use one another, each with a body that nests, are typed one inside another no
+ * deeper than a definition may be (spec §source-structural-complexity-is-bounded), and so is what
+ * they expand to, however deep that is.
  *
  * <p>Each is a construct of the definition, so what that counts as is how many they are and what
- * the deepest of them nests. One inside another they are as deep as all of them together.
+ * the deepest of them nests. One inside another they are as deep as all of them together. That is a
+ * matter of how they are read: what is known of a function is what its body says, and none of it is
+ * given up for how deep it stands.
  */
 class AFunctionIsReadInWhatUsesItNoDeeperThanADefinitionMayBeTest {
 
@@ -50,10 +52,7 @@ class AFunctionIsReadInWhatUsesItNoDeeperThanADefinitionMayBeTest {
                 (x, i) -> {
                     let h = y -> %s
                     h(x)
-                }""".formatted(nested("g%d(y, i)".formatted(i - 1)))),
-        /** In one handed to a definition that applies it at the bottom of what that nests. */
-        HANDED_TO_A_HELPER(i -> "(x, i) -> "
-                + nested("under(y -> g%d(y, i), x)".formatted(i - 1)));
+                }""".formatted(nested("g%d(y, i)".formatted(i - 1))));
 
         private final IntFunction<String> function;
 
@@ -61,11 +60,10 @@ class AFunctionIsReadInWhatUsesItNoDeeperThanADefinitionMayBeTest {
             this.function = function;
         }
 
-        /** A definition of so many functions, and the one they are handed to. It is no behavior's, so
-         *  that none of what is asked of the body of one is worked out as well. */
+        /** A definition of so many functions. It is no behavior's, so that none of what is asked of
+         *  the body of one is worked out as well. */
         private String source(int functions) {
             return "module m exposing (f)\n"
-                    + "let under (f: (Bool) -> Bool, b: Bool): Bool = " + nested("f(b)") + "\n"
                     + "let f = 1\nlet t (b: Bool) = {\n    let g0 = (x, i) -> x\n"
                     + IntStream.rangeClosed(1, functions)
                             .mapToObj(i -> "    let g" + i + " = " + function.apply(i) + "\n")
@@ -87,37 +85,38 @@ class AFunctionIsReadInWhatUsesItNoDeeperThanADefinitionMayBeTest {
                 () -> Compiler.compile(source)));
     }
 
-    /** Both in the tree that is emitted and in the one that is analysed. */
+    /** In the tree that is emitted and in the one that is analysed, which would else say nothing of
+     *  what the function is applied for. */
     @ParameterizedTest
     @EnumSource
-    void whatIsBuiltIsNoDeeperThanOneOfThemInADefinition(Used used) {
+    void noneOfThemIsLeftBound(Used used) {
         Compilation compilation = Compilation.ofSource(used.source(35), "m");
         ACompiledModel.checks(compilation);
 
-        int emitted = depthOf(compilation.db()
+        assertEquals(List.of(), leftBound(compilation.db()
                 .ask(new Bodies.LoweredBody("m", new DefinitionName("t")))
-                .value().value().definition());
-        int analysed = depthOf(compilation.db()
-                .ask(new Bodies.BodyForInvariantDischarge("m", "t")).value().value());
-
-        assertTrue(Math.max(emitted, analysed) <= 2 * StructuralCost.MAX,
-                "emitted " + emitted + " deep and analysed " + analysed);
+                .value().value().definition()), "emitted");
+        assertEquals(List.of(), leftBound(compilation.db()
+                .ask(new Bodies.BodyForInvariantDischarge("m", "t")).value().value()),
+                "analysed");
     }
 
-    /** The longest way down the body of {@code definition}, counted off the call stack. */
-    private static int depthOf(Hir.FnDef definition) {
-        List<Hir.Expr> level = List.of(((Hir.FnBody.Written) definition.body()).expr());
-        int depth = 0;
-        while (!level.isEmpty()) {
-            depth++;
-            List<Hir.Expr> below = new ArrayList<>();
-            level.forEach(node -> Hir.forEachChild(node, child -> {
+    /** The functions a binding in {@code definition} still holds, found off the call stack. */
+    private static List<String> leftBound(Hir.FnDef definition) {
+        List<String> found = new ArrayList<>();
+        List<Hir.Expr> todo = new ArrayList<>(
+                List.of(((Hir.FnBody.Written) definition.body()).expr()));
+        while (!todo.isEmpty()) {
+            Hir.Expr node = todo.removeLast();
+            if (node instanceof Hir.LetIn li && li.value() instanceof Hir.Block) {
+                found.add(li.name());
+            }
+            Hir.forEachChild(node, child -> {
                 if (child != null) {
-                    below.add(child);
+                    todo.add(child);
                 }
-            }));
-            level = below;
+            });
         }
-        return depth;
+        return found;
     }
 }

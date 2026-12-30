@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
  * the compiler states (spec §source-structural-complexity-is-bounded).
  *
  * <p>Deferred for what it costs: a behavior is typed and analysed besides, as deep as it is. That
- * such functions are read and expanded no deeper than a definition may be is
+ * such functions, and what they expand to, are typed no deeper than a definition may be is
  * {@link AFunctionIsReadInWhatUsesItNoDeeperThanADefinitionMayBeTest}'s, on every change.
  */
 @Nightly

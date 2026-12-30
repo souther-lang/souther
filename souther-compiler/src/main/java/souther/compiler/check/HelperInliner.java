@@ -1708,16 +1708,6 @@ public final class HelperInliner {
         }
     }
 
-    /**
-     * Whether {@code lambda}, what it applies being expanded in it already, is put where it is
-     * applied. One that comes to more than a definition may be stays where it is bound, and is
-     * applied there: functions applying one another are else as deep, expanded, as all of their
-     * bodies together, and none of that is in what the definition was counted as.
-     */
-    private static boolean isExpandedWhereApplied(Hir.Block lambda) {
-        return StructuralCost.isWithinTheBound(lambda.body());
-    }
-
     /** The body {@code name} would put here, or null where the name stands for itself — asked as
      *  {@link #valueOf} and {@link #expandCall} ask it, so what is counted is what is spliced. */
     private Hir.Expr substitutedAt(Hir.Var.Denoting name) {
@@ -1892,8 +1882,7 @@ public final class HelperInliner {
                                     li.pos(), li.region())
                             : aliasBody;
                 }
-                // One that is not to be expanded stays bound as any other function does.
-                if (!(value instanceof Hir.Block lambda) || !isExpandedWhereApplied(lambda)) {
+                if (!(value instanceof Hir.Block lambda)) {
                     if (!li.annotated()) {
                         writing.ofNoWrittenType().add(li.binder().id());
                     }
@@ -2597,14 +2586,12 @@ public final class HelperInliner {
                     // it (issues #318, #320).
                     // the lambda's body is caller code, so it is not renamed by this helper's
                     // substitution — only the enclosing helper body is.
-                    if (isExpandedWhereApplied(lambda)) {
-                        writing.scopedLambdas().put(f.id(), new ScopedLambda(
-                                declaredAs(declares, f.name(), lambda.params(), lambda.body(),
-                                        lambda.pos()),
-                                new LambdaOrigin(handover, lambda.pos()), localOf(f),
-                                lambda.named(),
-                                describes(declares, lambda.params().size()) ? declares : null));
-                    }
+                    writing.scopedLambdas().put(f.id(), new ScopedLambda(
+                            declaredAs(declares, f.name(), lambda.params(), lambda.body(),
+                                    lambda.pos()),
+                            new LambdaOrigin(handover, lambda.pos()), localOf(f),
+                            lambda.named(),
+                            describes(declares, lambda.params().size()) ? declares : null));
                     lambdas.add(f.id());
                     given.add(handed);
                     // A block written at this call was written by whoever wrote the call, so what it
