@@ -152,14 +152,13 @@ public final class NamedModules {
     private void declaration(Ast.Def def) {
         switch (def) {
             case Ast.Data data -> {
-                types(data.includes());
                 data.fields().forEach(field -> type(field.type()));
                 Set<String> fields = new HashSet<>();
                 fieldsOf(data, new HashSet<>(), fields);
                 data.invariants().forEach(clause -> expression(clause.expr(), fields));
             }
-            case Ast.SumData sum -> types(sum.cases());
-            case Ast.UnitData _ -> { }
+            // The cases of a sum are written bare, as what a record includes is.
+            case Ast.SumData _, Ast.UnitData _ -> { }
         }
     }
 
@@ -172,9 +171,7 @@ public final class NamedModules {
         }
         data.fields().forEach(field -> into.add(field.name()));
         for (Ast.Name include : data.includes()) {
-            String spelling = include.name().canonical();
-            Ast.Data included = records.get(spelling.startsWith(own + ".")
-                    ? spelling.substring(own.length() + 1) : spelling);
+            Ast.Data included = records.get(include.name().canonical());
             if (included != null) {
                 fieldsOf(included, seen, into);
             }

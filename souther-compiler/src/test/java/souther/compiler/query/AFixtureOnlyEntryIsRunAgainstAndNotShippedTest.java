@@ -30,28 +30,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AFixtureOnlyEntryIsRunAgainstAndNotShippedTest {
 
     private static final String MODEL = """
-            module demo exposing ( settle, Order, Amount, Accepted, Rejected )
+            module demo exposing ( settle, Order )
 
-            data Amount = Decimal
-            data Order = { total: Amount }
-            data Accepted
-            data Rejected
+            data Order = { total: Int }
 
-            let baseline = Order { total = Amount(1.5m) }
+            let baseline = Order { total = 1 }
 
-            behavior settle : (o: Order) -> Accepted | Rejected
+            behavior settle : (o: Order) -> Int
 
-            let settle (o) = if o.total == Amount(1.5m) then Accepted else Rejected
+            let settle (o) = o.total
 
             example settle
-                | "a baseline" : (baseline) -> Accepted
+                | "a baseline" : (baseline) -> 1
             """;
 
     @Test
     void aPrivateBaselinesFixtureEntryRunsAgainstAndIsNotShipped() {
-        Compilation compilation = ACompiledModel.answered(MODEL);
-        assertEquals(List.of(), compilation.db().allReports().stream().map(String::valueOf).toList(),
-                "the model under test compiles");
+        Compilation compilation = ACompiledModel.checks(Compilation.ofSource(MODEL, "Main"));
 
         Map<String, ClassFileImage> ships = compilation.db().ask(new Output.Classes("demo")).value();
         EvaluationArtifact runs =

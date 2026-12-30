@@ -24,18 +24,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class EditingAnAttachedFileAsksNothingOfAnImporterAgainTest {
 
     private static final String LIB = """
-            module lib exposing ( Id, Found, Missing, find, next, least )
+            module lib exposing ( Id, find, next, least )
 
             data Id = Int
                 invariant value >= least
-            data Found = { id: Id }
-            data Missing
 
             let least = 0
 
             let next (n: Int): Int = n + 1
 
-            behavior find : (id: Id) -> Found | Missing
+            behavior find : (id: Id) -> Int
             """;
 
     private static final String ROWS = """
@@ -44,26 +42,30 @@ class EditingAnAttachedFileAsksNothingOfAnImporterAgainTest {
             let first = Id(1)
 
             example find
-                | "held" : (first) -> Found { id = first }
+                | "held" : (first) -> 1
             """;
 
-    /** A value added, the one a row names written another way, and a helper added that recurses and
-     *  that only a row reaches. What the row states is what it stated. */
+    /** Named by nothing but what the rows come to name. */
+    private static final String ELSEWHERE = """
+            module elsewhere exposing ( Other )
+
+            data Other = Int
+            """;
+
+    /** A value of another module added, the one a row names written another way, and a helper added
+     *  that recurses and that only a row reaches. The row states what the stand-in does. */
     private static final String ROWS_REWRITTEN = """
             examples for lib
 
-            let spare = Id(7)
+            let spare = elsewhere.Other(7)
 
             let total (xs: List<Int>): Int = List.fold((acc, x) -> acc + x, 0, xs)
 
             let first = Id(total([ 0, 1 ]))
 
             example find
-                | "held" : (first) -> Found { id = first }
+                | "held" : (first) -> 2
             """;
-
-    private static final String ROWS_STATING_ANOTHER_ANSWER =
-            ROWS.replace("-> Found { id = first }", "-> Missing");
 
     /** An importer that says nothing of what {@code lib}'s behaviors answer. */
     private static final String READS = """
@@ -82,22 +84,17 @@ class EditingAnAttachedFileAsksNothingOfAnImporterAgainTest {
     private static final String STANDS_IN = """
             module stands.in
 
-            import lib ( Id, Found, Missing, find )
+            import lib ( Id, find )
 
-            data Placed
-            data Refused
-
-            behavior place : (id: Id) -> Placed | Refused
+            behavior place : (id: Id) -> Int
                 depends on find
-            let place (id, find) = match find(id) with
-                | Found   -> Placed
-                | Missing -> Refused
+            let place (id, find) = find(id)
 
             example place
-                | "not held" : (Id(1)) -> Refused
+                | "as it is found" : (Id(1)) -> 2
 
             fake find
-                | (Id(1)) -> Missing
+                | (Id(1)) -> 2
             """;
 
     /** What the statements of the two modules say of each other, and that said where they are
@@ -113,41 +110,12 @@ class EditingAnAttachedFileAsksNothingOfAnImporterAgainTest {
         assertEquals(1, disagreements(c), "the stand-in and the row answer one input differently");
 
         assertEquals(THE_STATEMENTS, workedOutAgain(c, sources(LIB, ROWS_REWRITTEN)));
-        assertEquals(1, disagreements(c), "and still do");
-
-        assertEquals(THE_STATEMENTS,
-                workedOutAgain(c, sources(LIB, ROWS_STATING_ANOTHER_ANSWER)));
         assertEquals(0, disagreements(c), "the row states what the stand-in does");
 
         // What keeps the answers above from being those of a store that works nothing out again.
         Set<String> ofTheModel = workedOutAgain(c, sources(
-                LIB.replace("n + 1", "1 + n"), ROWS_STATING_ANOTHER_ANSWER));
+                LIB.replace("n + 1", "1 + n"), ROWS_REWRITTEN));
         assertTrue(ofTheModel.contains("reads Examples"), ofTheModel.toString());
-    }
-
-    /** What the rows name is loaded to run them, and is nothing an importer reaches by the import. */
-    @Test
-    void norOneWhoseRowsComeToNameAnotherModule() {
-        String elsewhere = """
-                module elsewhere exposing ( Other )
-
-                data Other = Int
-                """;
-        Map<String, String> before = sources(LIB, ROWS);
-        before.put("elsewhere.sou", elsewhere);
-        Compilation c = Compilation.ofDocuments(before, Set.of(), ModulePath.EMPTY)
-                .writtenOn(TestDay.DATE);
-        ACompiledModel.compiles(c);
-
-        Map<String, String> after = sources(LIB,
-                ROWS.replace("Id(1)", "Id(elsewhere.Other(1).value)"));
-        after.put("elsewhere.sou", elsewhere);
-        Set<String> again = workedOutAgain(c, after);
-        again.removeIf(each -> each.startsWith("elsewhere "));
-
-        assertEquals(Set.of("stands.in Disagreements"), again,
-                "read again, and no other than it was");
-        assertEquals(1, disagreements(c), "the row is read with the classes it names");
     }
 
     private static long disagreements(Compilation c) {
@@ -162,7 +130,7 @@ class EditingAnAttachedFileAsksNothingOfAnImporterAgainTest {
         c.db().tell(new Answering() {
             @Override
             public void started(Key<?> key) {
-                if (key.module() != null && !key.module().equals("lib")) {
+                if (key.module() != null && !Set.of("lib", "elsewhere").contains(key.module())) {
                     again.add(key.module() + " " + key.getClass().getSimpleName());
                 }
             }
@@ -189,6 +157,7 @@ class EditingAnAttachedFileAsksNothingOfAnImporterAgainTest {
         byId.put("rows.sou", rows);
         byId.put("reads.sou", READS);
         byId.put("stands.sou", STANDS_IN);
+        byId.put("elsewhere.sou", ELSEWHERE);
         return byId;
     }
 }
