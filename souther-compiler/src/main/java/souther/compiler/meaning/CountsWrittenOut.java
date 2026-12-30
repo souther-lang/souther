@@ -3,10 +3,8 @@ package souther.compiler.meaning;
 import souther.compiler.observe.Figure;
 import souther.compiler.partition.CompositionBudget;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -78,6 +76,8 @@ public final class CountsWrittenOut {
      *  however many counts hold it, so a count inside many is asked once for all that is written
      *  out here. */
     private final Map<Proposition.SoManyHold, Boolean> leavesKept;
+
+    private final Writing eachPart = new Writing();
 
     private CountsWrittenOut(boolean leavingCounts, Map<Proposition.SoManyHold, Boolean> kept) {
         this.leavingCounts = leavingCounts;
@@ -188,47 +188,9 @@ public final class CountsWrittenOut {
                 partsLeft -= parts;
                 yield writtenOut(cases);
             }
-            case Proposition.All all -> {
-                List<Proposition> parts = writtenOut(all.parts());
-                yield parts == null ? null : parts == all.parts() ? all : Proposition.all(parts);
-            }
-            case Proposition.WhereItAnswers where -> {
-                Proposition answers = writtenOut(where.answers());
-                Proposition states = answers == null ? null : writtenOut(where.states());
-                yield states == null ? null
-                        : answers == where.answers() && states == where.states() ? where
-                        : Proposition.whereItAnswers(answers, states);
-            }
-            case Proposition.Any any -> {
-                List<Proposition> parts = writtenOut(any.parts());
-                yield parts == null ? null : parts == any.parts() ? any : Proposition.any(parts);
-            }
-            case Proposition.OnAnApplication applications -> {
-                List<Proposition> each = writtenOut(applications.each());
-                yield each == null ? null : each == applications.each() ? applications
-                        : Proposition.onAnApplication(each);
-            }
-            case Proposition.Some some -> {
-                Proposition element = writtenOutInAnElement(some.ofTheElement());
-                yield element == null ? null : element == some.ofTheElement() ? some
-                        : new Proposition.Some(some.container(), element, some.holds());
-            }
-            case Proposition.SomeReachable reached -> {
-                Proposition atANode = writtenOutInAnElement(reached.atANode());
-                if (atANode == null) {
-                    yield null;
-                }
-                Proposition noneBelow = reached.noneBelow().isEmpty() ? null
-                        : writtenOutInAnElement(reached.noneBelow().get());
-                if (reached.noneBelow().isPresent() && noneBelow == null) {
-                    yield null;
-                }
-                yield atANode == reached.atANode()
-                        && (noneBelow == null || noneBelow == reached.noneBelow().get()) ? reached
-                        : new Proposition.SomeReachable(reached.at(), reached.writtenAt(),
-                                reached.through(), atANode,
-                                reached.noneBelow().map(_ -> noneBelow), reached.holds());
-            }
+            case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
+                 Proposition.OnAnApplication _ -> stated.whereEachPartIs(eachPart).orElse(null);
+            case Proposition.Some _, Proposition.SomeReachable _ -> writtenOutInAnElement(stated);
             case Proposition.Always _, Proposition.Compared _, Proposition.Truth _,
                  Proposition.InCases _, Proposition.Present _, Proposition.InTheStrings _,
                  Proposition.SameValue _, Proposition.StringInside _, Proposition.LastToHold _,
@@ -243,38 +205,35 @@ public final class CountsWrittenOut {
         if (known != null) {
             return known;
         }
-        boolean leaves = new CountsWrittenOut(true, leavesKept).writtenOut(counted.statements())
-                == counted.statements();
+        CountsWrittenOut writing = new CountsWrittenOut(true, leavesKept);
+        boolean leaves = counted.statements().stream()
+                .allMatch(each -> writing.writtenOut(each) == each);
         leavesKept.put(counted, leaves);
         return leaves;
     }
 
-    /** {@code stated}, which an element of a container meets, written out: every count in it is
-     *  met by each element apart. */
+    /** {@code stated} with each part it holds, which an element of a container meets, written out:
+     *  every count in one is met by each element apart. */
     private Proposition writtenOutInAnElement(Proposition stated) {
         boolean leaving = leavingCounts;
         leavingCounts = false;
         try {
-            return writtenOut(stated);
+            return stated.whereEachPartIs(eachPart).orElse(null);
         } finally {
             leavingCounts = leaving;
         }
     }
 
-    /** Each of {@code parts} written out, the list itself where none changed, or null where one
-     *  could not be. */
-    private List<Proposition> writtenOut(List<Proposition> parts) {
-        List<Proposition> out = new ArrayList<>(parts.size());
-        boolean changed = false;
-        for (Proposition part : parts) {
-            Proposition written = writtenOut(part);
-            if (written == null) {
-                return null;
-            }
-            changed |= written != part;
-            out.add(written);
+    /** This writing out, as the parts of a statement are handed it: nothing where it stopped. */
+    final class Writing implements EachOnce<Optional<Proposition>> {
+
+        private Writing() {
         }
-        return changed ? out : parts;
+
+        @Override
+        public Optional<Proposition> read(Proposition stated) {
+            return Optional.ofNullable(writtenOut(stated));
+        }
     }
 
     private Proposition stop(Figure.Budget figure) {

@@ -19,8 +19,9 @@ import java.util.function.BiFunction;
  *
  * <p>The only way down the parts of a statement ({@link Proposition#anyPart},
  * {@link Proposition#everyPart}, {@link Proposition#eachPart}, {@link Proposition#sumOverParts},
- * {@link Proposition#overParts}, {@link Proposition#foldParts}) is handed an {@link EachOnce}, so a
- * reader that goes down them is one of these. It is made for one question and let go: what it
+ * {@link Proposition#overParts}, {@link Proposition#foldParts}, {@link Proposition#withEachPart},
+ * {@link Proposition#whereEachPartIs}) is handed an {@link EachOnce}, so a reader that goes down
+ * them is one of these. It is made for one question and let go: what it
  * keeps is what that reading came to under the premises it was asked with, and a reading under
  * other premises is a reading of its own — or one {@linkplain InContext in a context}.
  *

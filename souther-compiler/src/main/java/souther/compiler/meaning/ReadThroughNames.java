@@ -508,30 +508,10 @@ public final class ReadThroughNames {
                         : one == same.one() && other == same.other() ? stated
                         : new Proposition.SameValue(one, other, same.holds());
             }
-            // A statement none of whose parts was told anything is the statement it was, and is
-            // not put together again: joining parts orders them, which is no small thing to do
-            // for each statement a reader tells.
-            case Proposition.All all -> {
-                List<Proposition> parts = changed(all.parts(),
-                        stated.allOverParts(again.in(leftAlone)));
-                yield parts == null ? stated : Proposition.all(parts);
-            }
-            case Proposition.Any any -> {
-                List<Proposition> parts = changed(any.parts(),
-                        stated.allOverParts(again.in(leftAlone)));
-                yield parts == null ? stated : Proposition.any(parts);
-            }
-            case Proposition.WhereItAnswers where -> {
-                Proposition answers = again.read(where.answers(), leftAlone);
-                Proposition states = again.read(where.states(), leftAlone);
-                yield answers == where.answers() && states == where.states() ? stated
-                        : Proposition.whereItAnswers(answers, states);
-            }
-            case Proposition.OnAnApplication applied -> {
-                List<Proposition> each = changed(applied.each(),
-                        stated.allOverParts(again.in(leftAlone)));
-                yield each == null ? stated : Proposition.onAnApplication(each);
-            }
+            // What each of these says is of whatever its parts are of, a count of statements too.
+            case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
+                 Proposition.OnAnApplication _, Proposition.SoManyHold _ ->
+                    stated.withEachPart(again.in(leftAlone));
             // Inside a quantifier its container's element is its own, and stays as it stands: a
             // name read there for another element of the container was refused where it was
             // read. The container itself is told as any subject is.
@@ -564,13 +544,6 @@ public final class ReadThroughNames {
                         : new Proposition.StringInside(inner, outer, inside.where(),
                                 inside.holds());
             }
-            // How many of some statements hold is of whatever those statements are of.
-            case Proposition.SoManyHold many -> {
-                List<Proposition> statements =
-                        changed(many.statements(), stated.allOverParts(again.in(leftAlone)));
-                yield statements == null ? stated : Proposition.SoManyHold.counting(statements,
-                        many.weights(), many.admitted());
-            }
             // The end a walk keeps is of the walk's own elements; the container it walks is a
             // subject as any other.
             case Proposition.LastToHold last -> {
@@ -595,16 +568,6 @@ public final class ReadThroughNames {
             }
             case Proposition.Carried _ -> stated;
         };
-    }
-
-    /** {@code told}, the parts as they were told, or null where none of them was told anything. */
-    private static List<Proposition> changed(List<Proposition> parts, List<Proposition> told) {
-        for (int at = 0; at < parts.size(); at++) {
-            if (told.get(at) != parts.get(at)) {
-                return told;
-            }
-        }
-        return null;
     }
 
     /** The containers whose elements are left as they are inside {@code container}'s quantifier,

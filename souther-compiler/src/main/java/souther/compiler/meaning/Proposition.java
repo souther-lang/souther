@@ -37,7 +37,6 @@ import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.function.BinaryOperator;
 import java.util.function.Function;
-import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -233,17 +232,6 @@ public sealed interface Proposition {
         return () -> partsHeld().stream().map(again::read).iterator();
     }
 
-    /** What {@code again} comes to of every part, in the order the parts are kept: for a reading
-     *  that makes a statement of what it comes to of all of them. */
-    default <R> List<R> allOverParts(EachOnce<R> again) {
-        List<Proposition> parts = partsHeld();
-        List<R> out = new ArrayList<>(parts.size());
-        for (Proposition part : parts) {
-            out.add(again.read(part));
-        }
-        return out;
-    }
-
     /**
      * What {@code again} comes to of the parts, put together one after another in the order they
      * are kept from {@code none}: for a reading whose answer for a statement is made of its parts'.
@@ -288,6 +276,62 @@ public sealed interface Proposition {
     }
 
     /**
+     * This statement with each part it holds put as what {@code again} comes to of it, and this
+     * one itself where that is the part itself of every one.
+     *
+     * <p>What a statement says once its parts say something else is the kind's to say and turns on
+     * nothing else, so a reader that changes statements says what becomes of the ones it changes
+     * and asks this of the rest. A statement none of whose parts changed is not put together
+     * again: joining parts orders them, which is no small thing to do for each statement read.
+     */
+    default Proposition withEachPart(EachOnce<Proposition> again) {
+        return rebuilt(part -> Optional.of(again.read(part))).orElseThrow();
+    }
+
+    /** The same, or nothing where {@code again} comes to nothing of some part. The first such part
+     *  is the last one read. */
+    default Optional<Proposition> whereEachPartIs(EachOnce<Optional<Proposition>> again) {
+        return rebuilt(again::read);
+    }
+
+    private Optional<Proposition> rebuilt(Function<Proposition, Optional<Proposition>> each) {
+        List<Proposition> held = partsHeld();
+        List<Proposition> parts = new ArrayList<>(held.size());
+        boolean changed = false;
+        for (Proposition part : held) {
+            Optional<Proposition> now = each.apply(part);
+            if (now.isEmpty()) {
+                return now;
+            }
+            changed |= now.get() != part;
+            parts.add(now.get());
+        }
+        return Optional.of(changed ? holding(parts) : this);
+    }
+
+    /** This statement holding {@code parts} in place of {@link #partsHeld}, one for each of them
+     *  in that order. */
+    private Proposition holding(List<Proposition> parts) {
+        return switch (this) {
+            case All _ -> all(parts);
+            case Any _ -> any(parts);
+            case OnAnApplication _ -> onAnApplication(parts);
+            case SoManyHold counted ->
+                    SoManyHold.counting(parts, counted.weights(), counted.admitted());
+            // The ways are only another writing of the one statement they come to.
+            case OfTheWays _ -> parts.getFirst();
+            case Some some -> new Some(some.container(), parts.getFirst(), some.holds());
+            case WhereItAnswers _ -> whereItAnswers(parts.getFirst(), parts.getLast());
+            case SomeReachable reached -> new SomeReachable(reached.at(), reached.writtenAt(),
+                    reached.through(), parts.getFirst(),
+                    reached.noneBelow().map(_ -> parts.getLast()), reached.holds());
+            case Always _, Compared _, Truth _, InCases _, Present _, InTheStrings _,
+                 SameValue _, StringInside _, LastToHold _, Unread _, Carried _ ->
+                    throw new IllegalStateException("holds no part to put another for: " + this);
+        };
+    }
+
+    /**
      * This statement with each place held to a string or a number the source wrote put as the
      * comparison of the place with it ({@link SameValue#asAComparison}), or this statement where
      * none is.
@@ -319,49 +363,9 @@ public sealed interface Proposition {
                     ? compared : this;
             case Unread unread -> unread.couldBe().isPresent()
                     ? unread.couldBe().get().on(unread.holds()) : this;
-            case All all -> {
-                List<Proposition> parts = comparedEach(all.parts(), again);
-                yield parts == null ? this : all(parts);
-            }
-            case Any any -> {
-                List<Proposition> parts = comparedEach(any.parts(), again);
-                yield parts == null ? this : any(parts);
-            }
-            case OnAnApplication applications -> {
-                List<Proposition> each = comparedEach(applications.each(), again);
-                yield each == null ? this : onAnApplication(each);
-            }
-            case WhereItAnswers where -> {
-                Proposition answers = again.read(where.answers());
-                Proposition states = again.read(where.states());
-                yield answers == where.answers() && states == where.states() ? this
-                        : whereItAnswers(answers, states);
-            }
-            case Some some -> {
-                Proposition element = again.read(some.ofTheElement());
-                yield element == some.ofTheElement() ? this
-                        : new Some(some.container(), element, some.holds());
-            }
+            case All _, Any _, OnAnApplication _, WhereItAnswers _, Some _ -> withEachPart(again);
             default -> this;
         };
-    }
-
-    /** {@code parts}, each read so ({@link #withTheValuesItHoldsCompared}) through {@code again}
-     *  — or null where none of them is read as anything else. */
-    private static List<Proposition> comparedEach(List<Proposition> parts,
-                                                  StatementReading<Proposition> again) {
-        List<Proposition> out = null;
-        for (int at = 0; at < parts.size(); at++) {
-            Proposition part = parts.get(at);
-            Proposition compared = again.read(part);
-            if (out == null && compared != part) {
-                out = new ArrayList<>(parts.subList(0, at));
-            }
-            if (out != null) {
-                out.add(compared);
-            }
-        }
-        return out;
     }
 
     /**
@@ -1992,22 +1996,6 @@ public sealed interface Proposition {
             return (some && other) ? null : some;
         }
 
-        /**
-         * This count over {@code each} of its statements instead — itself where none changed. What
-         * a statement is replaced by is the count's to count, so a statement that comes out the
-         * same as another is weighed with it ({@link #counting}).
-         */
-        public Proposition mapped(UnaryOperator<Proposition> each) {
-            List<Proposition> out = new ArrayList<>(statements.size());
-            boolean changed = false;
-            for (Proposition statement : statements) {
-                Proposition replaced = each.apply(statement);
-                changed |= replaced != statement;
-                out.add(replaced);
-            }
-            return changed ? counting(out, weights, admitted) : this;
-        }
-
         @Override
         public Proposition denied() {
             return denial.of(this, stated -> {
@@ -2713,9 +2701,7 @@ public sealed interface Proposition {
         return switch (stated) {
             case WhereItAnswers(Proposition answers, Proposition states, Spelling _) ->
                     all(List.of(again.read(answers), again.read(states)));
-            case All _ -> all(stated.allOverParts(again));
-            case Any _ -> any(stated.allOverParts(again));
-            case OnAnApplication _ -> onAnApplication(stated.allOverParts(again));
+            case All _, Any _, OnAnApplication _ -> stated.withEachPart(again);
             case OfTheWays ways -> again.read(ways.written());
             // What one of these holds of is read on every row, by its constructor.
             case SoManyHold _, Some _, SomeReachable _ -> throw new IllegalStateException(

@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -52,59 +53,36 @@ public final class GivenTotals {
      */
     public static ExactAnswer<Proposition> in(Proposition stated,
                                               Map<Quantity, LinearForm<Quantity>> totals) {
-        return StatementReading.<ExactAnswer<Proposition>>over((each, again) ->
-                givenAt(each, totals, again)).read(stated);
+        // The first number that could not be held is the last thing read, so it is the only one.
+        List<UnheldNumber> unheld = new ArrayList<>();
+        return StatementReading.<Optional<Proposition>>over((each, again) ->
+                givenAt(each, totals, unheld, again)).read(stated)
+                .map(ExactAnswer::held)
+                .orElseGet(() -> ExactAnswer.unheld(unheld.getFirst()));
     }
 
-    private static ExactAnswer<Proposition> givenAt(
+    private static Optional<Proposition> givenAt(
             Proposition stated, Map<Quantity, LinearForm<Quantity>> totals,
-            StatementReading<ExactAnswer<Proposition>> again) {
+            List<UnheldNumber> unheld, StatementReading<Optional<Proposition>> again) {
         return switch (stated) {
-            case Proposition.Compared compared -> comparedGiven(compared, totals);
-            case Proposition.All _ -> switch (given(stated.overParts(again))) {
-                case ExactAnswer.Held<List<Proposition>>(var parts) ->
-                        ExactAnswer.held(Proposition.all(parts));
-                case ExactAnswer.Unheld<List<Proposition>>(var why) -> ExactAnswer.unheld(why);
+            case Proposition.Compared compared -> switch (comparedGiven(compared, totals)) {
+                case ExactAnswer.Held<Proposition>(var given) -> Optional.of(given);
+                case ExactAnswer.Unheld<Proposition>(var why) -> {
+                    unheld.add(why);
+                    yield Optional.empty();
+                }
             };
-            case Proposition.Any _ -> switch (given(stated.overParts(again))) {
-                case ExactAnswer.Held<List<Proposition>>(var parts) ->
-                        ExactAnswer.held(Proposition.any(parts));
-                case ExactAnswer.Unheld<List<Proposition>>(var why) -> ExactAnswer.unheld(why);
-            };
-            case Proposition.WhereItAnswers where -> switch (again.read(where.answers())) {
-                case ExactAnswer.Held<Proposition>(var answers) ->
-                        switch (again.read(where.states())) {
-                            case ExactAnswer.Held<Proposition>(var states) ->
-                                    ExactAnswer.held(Proposition.whereItAnswers(answers, states));
-                            case ExactAnswer.Unheld<Proposition>(var why) ->
-                                    ExactAnswer.unheld(why);
-                        };
-                case ExactAnswer.Unheld<Proposition>(var why) -> ExactAnswer.unheld(why);
-            };
+            case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _ ->
+                    stated.whereEachPartIs(again);
             case Proposition.Always _, Proposition.Truth _, Proposition.InCases _,
                  Proposition.Present _, Proposition.SameValue _, Proposition.InTheStrings _,
-                 Proposition.StringInside _, Proposition.LastToHold _ ->
-                    ExactAnswer.held(stated);
+                 Proposition.StringInside _, Proposition.LastToHold _ -> Optional.of(stated);
             case Proposition.Some _, Proposition.SomeReachable _, Proposition.OnAnApplication _,
                  Proposition.Carried _, Proposition.SoManyHold _, Proposition.Unread _,
                  Proposition.OfTheWays _ ->
                     throw new IllegalArgumentException("a total is given to a statement of"
                             + " relations and their joins: " + stated);
         };
-    }
-
-    /** The parts as given, or why the first that could not be is not. */
-    private static ExactAnswer<List<Proposition>> given(Iterable<ExactAnswer<Proposition>> parts) {
-        List<Proposition> out = new ArrayList<>();
-        for (ExactAnswer<Proposition> part : parts) {
-            switch (part) {
-                case ExactAnswer.Held<Proposition>(var one) -> out.add(one);
-                case ExactAnswer.Unheld<Proposition>(var why) -> {
-                    return ExactAnswer.unheld(why);
-                }
-            }
-        }
-        return ExactAnswer.held(out);
     }
 
     private static ExactAnswer<Proposition> comparedGiven(

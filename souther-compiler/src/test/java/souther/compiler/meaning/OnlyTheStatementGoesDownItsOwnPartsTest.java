@@ -19,8 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * is held by two statements, so what a reader that recurses itself pays is every way down. The
  * ways down the parts for every other reader are {@link Proposition#anyPart},
  * {@link Proposition#everyPart}, {@link Proposition#eachPart}, {@link Proposition#sumOverParts},
- * {@link Proposition#overParts} and {@link Proposition#foldParts}, each handed a
- * {@link StatementReading} that asks each statement once. So the statement is the one that
+ * {@link Proposition#overParts}, {@link Proposition#foldParts}, {@link Proposition#withEachPart}
+ * and {@link Proposition#whereEachPartIs}, each handed a {@link StatementReading} that asks each statement once. So the statement is the one that
  * goes down its own parts, and no list of readers allowed to is kept: what a reader outside it
  * does that is not asked of a statement once is {@link EveryReaderOfAStatementAsksEachStatementOnceTest}'s.
  */

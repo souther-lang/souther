@@ -58,8 +58,10 @@ class APartPutThroughAStatementComesToWhatJoiningItAgainWouldTest {
             case Proposition.WhereItAnswers where -> Proposition.whereItAnswers(
                     joinedAgain(where.answers(), part, holds),
                     joinedAgain(where.states(), part, holds));
-            case Proposition.SoManyHold counted ->
-                    counted.mapped(each -> joinedAgain(each, part, holds));
+            case Proposition.SoManyHold counted -> Proposition.SoManyHold.counting(
+                    counted.statements().stream()
+                            .map(each -> joinedAgain(each, part, holds)).toList(),
+                    counted.weights(), counted.admitted());
             case Proposition.OfTheWays ways -> joinedAgain(ways.written(), part, holds);
             case Proposition leaf when WhereEachLineDecides.standsAs(leaf, part) ->
                     new Proposition.Always(leaf.spelling().equals(part.spelling()) == holds);

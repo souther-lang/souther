@@ -18,6 +18,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 /**
  * Every statement a kind of statement holds in its components is one of the parts it says it
@@ -79,6 +80,39 @@ class EveryStatementAStatementHoldsIsAPartEveryReaderMeetsTest {
             assertFalse(inComponents.isEmpty(), each.getKey().getSimpleName());
             assertEquals(inComponents, each.getValue().partsHeld(),
                     each.getKey().getSimpleName());
+        }
+    }
+
+    /** Holding another statement for one of its parts, a statement is the one its kind makes of
+     *  them, with everything else it says kept. */
+    @Test
+    void aStatementWithAPartPutAsAnotherIsTheOneHoldingTheOther() {
+        DecisionSubject container = new DecisionSubject.AnInput(TermPath.of("xs"));
+        Proposition one = truth("a");
+        Proposition instead = truth("aa");
+        for (Class<? extends Proposition> kind : CompoundSamples.COMPOUNDS) {
+            // The ways are another writing of the statement they come to, which is what is put.
+            boolean ways = kind == Proposition.OfTheWays.class;
+            Proposition stated = CompoundSamples.holding(kind, one, truth("b"), container);
+            Proposition put = stated.withEachPart(StatementReading.over((each, _) ->
+                    (ways || each.equals(one)) ? instead : each));
+            assertEquals(ways ? instead
+                    : CompoundSamples.holding(kind, instead, truth("b"), container), put,
+                    kind.getSimpleName());
+        }
+    }
+
+    /** A statement none of whose parts changed is that statement and not another like it, and one
+     *  a part of which comes to nothing comes to nothing. */
+    @Test
+    void aStatementNoPartOfWhichChangedIsItself() {
+        DecisionSubject container = new DecisionSubject.AnInput(TermPath.of("xs"));
+        for (Class<? extends Proposition> kind : CompoundSamples.COMPOUNDS) {
+            Proposition stated = CompoundSamples.holding(kind, truth("a"), truth("b"), container);
+            assertSame(stated, stated.withEachPart(StatementReading.over((each, _) -> each)),
+                    kind.getSimpleName());
+            assertEquals(Optional.empty(), stated.whereEachPartIs(
+                    StatementReading.over((_, _) -> Optional.empty())), kind.getSimpleName());
         }
     }
 

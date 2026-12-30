@@ -16,7 +16,6 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -512,49 +511,25 @@ public final class WhereEachLineDecides {
         }
 
         Proposition of(Proposition stated) {
+            return StatementReading.over(this::at).read(stated);
+        }
+
+        private Proposition at(Proposition stated, StatementReading<Proposition> again) {
             return switch (stated) {
-                case Proposition.All all -> {
-                    List<Proposition> parts = each(all.parts());
-                    yield parts == all.parts() ? stated : Proposition.all(parts);
-                }
-                case Proposition.Any any -> {
-                    List<Proposition> parts = each(any.parts());
-                    yield parts == any.parts() ? stated : Proposition.any(parts);
-                }
-                case Proposition.Some some -> {
-                    Proposition element = of(some.ofTheElement());
-                    yield element == some.ofTheElement() ? stated
-                            : new Proposition.Some(some.container(), element, some.holds());
-                }
-                case Proposition.WhereItAnswers where -> {
-                    Proposition answers = of(where.answers());
-                    Proposition states = of(where.states());
-                    yield answers == where.answers() && states == where.states() ? stated
-                            : Proposition.whereItAnswers(answers, states);
-                }
+                case Proposition.All _, Proposition.Any _, Proposition.Some _,
+                     Proposition.WhereItAnswers _, Proposition.SoManyHold _ ->
+                        stated.withEachPart(again);
                 case Proposition.Compared(Relation.Affine affine, boolean holds, Spelling _,
                                           var _) -> {
                     Relation.Affine first = firstWritten(affine);
                     yield first == affine ? stated : new Proposition.Compared(first, holds);
                 }
-                case Proposition.SoManyHold counted -> counted.mapped(this::of);
-                case Proposition.OfTheWays ways -> of(ways.written());
+                case Proposition.OfTheWays ways -> again.read(ways.written());
                 case Proposition.Always _, Proposition.Compared _, Proposition.Truth _,
                      Proposition.InCases _, Proposition.Present _, Proposition.InTheStrings _,
                      Proposition.SameValue _, Proposition.StringInside _, Proposition.LastToHold _, Proposition.Carried _, Proposition.SomeReachable _,
                      Proposition.Unread _, Proposition.OnAnApplication _ -> stated;
             };
-        }
-
-        private List<Proposition> each(List<Proposition> parts) {
-            List<Proposition> out = new ArrayList<>();
-            boolean changed = false;
-            for (Proposition part : parts) {
-                Proposition said = of(part);
-                changed |= said != part;
-                out.add(said);
-            }
-            return changed ? out : parts;
         }
 
         /** The relation {@code affine} is as it was first written, which is itself where it is the
@@ -658,81 +633,31 @@ public final class WhereEachLineDecides {
 
         private int left = CompositionBudget.STEPS_A_STATEMENT_IS_READ_IN.maximum();
 
-        /** What each statement met was said as, by the statement itself: one that stands in
-         *  several places is said once, so the work is as many as there are statements and not
-         *  as many as the ways down to them. */
-        private final Map<Proposition, Optional<Proposition>> said = new IdentityHashMap<>();
-
         /** {@code stated}, every quantifier in it said this way — itself where none has a part to
          *  say outside, and null where the steps ran out. */
         Proposition of(Proposition stated) {
-            Optional<Proposition> known = said.get(stated);
-            if (known == null) {
-                known = Optional.ofNullable(ofAnew(stated));
-                said.put(stated, known);
-            }
-            return known.orElse(null);
+            return StatementReading.over(this::at).read(stated).orElse(null);
         }
 
-        private Proposition ofAnew(Proposition stated) {
+        private Optional<Proposition> at(Proposition stated,
+                                         StatementReading<Optional<Proposition>> again) {
             return switch (stated) {
-                case Proposition.All all -> {
-                    List<Proposition> parts = each(all.parts());
-                    yield parts == null ? null
-                            : parts == all.parts() ? stated : Proposition.all(parts);
-                }
-                case Proposition.Any any -> {
-                    List<Proposition> parts = each(any.parts());
-                    yield parts == null ? null
-                            : parts == any.parts() ? stated : Proposition.any(parts);
-                }
-                case Proposition.Some some -> {
-                    Proposition element = of(some.ofTheElement());
-                    if (element == null) {
-                        yield null;
-                    }
+                case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
+                     Proposition.SoManyHold _ -> stated.whereEachPartIs(again);
+                case Proposition.Some some -> again.read(some.ofTheElement()).flatMap(element -> {
                     if (element == some.ofTheElement()
                             && aboutNoElement(element, some.container()) == null) {
-                        yield stated;
+                        return Optional.of(stated);
                     }
-                    Proposition said = some(some.container(), element);
-                    yield said == null ? null : some.holds() ? said : said.denied();
-                }
-                case Proposition.WhereItAnswers where -> {
-                    Proposition answers = of(where.answers());
-                    Proposition states = answers == null ? null : of(where.states());
-                    yield states == null ? null
-                            : answers == where.answers() && states == where.states() ? stated
-                            : Proposition.whereItAnswers(answers, states);
-                }
-                case Proposition.OfTheWays ways -> of(ways.written());
-                case Proposition.SoManyHold counted -> {
-                    List<Proposition> parts = each(counted.statements());
-                    yield parts == null ? null : parts == counted.statements() ? stated
-                            : Proposition.SoManyHold.counting(parts, counted.weights(),
-                                    counted.admitted());
-                }
+                    return Optional.ofNullable(some(some.container(), element))
+                            .map(said -> some.holds() ? said : said.denied());
+                });
+                case Proposition.OfTheWays ways -> again.read(ways.written());
                 case Proposition.Always _, Proposition.Compared _, Proposition.Truth _,
                      Proposition.InCases _, Proposition.Present _, Proposition.InTheStrings _,
                      Proposition.SameValue _, Proposition.StringInside _, Proposition.LastToHold _, Proposition.Carried _, Proposition.SomeReachable _,
-                     Proposition.Unread _, Proposition.OnAnApplication _ -> stated;
+                     Proposition.Unread _, Proposition.OnAnApplication _ -> Optional.of(stated);
             };
-        }
-
-        /** Each of {@code parts} said this way — {@code parts} itself where none changed, and null
-         *  where the steps ran out. */
-        private List<Proposition> each(List<Proposition> parts) {
-            List<Proposition> out = new ArrayList<>();
-            boolean changed = false;
-            for (Proposition part : parts) {
-                Proposition said = of(part);
-                if (said == null) {
-                    return null;
-                }
-                changed |= said != part;
-                out.add(said);
-            }
-            return changed ? out : parts;
         }
 
         /** Some element of {@code container} meeting {@code element}, with every part of
@@ -2009,15 +1934,10 @@ public final class WhereEachLineDecides {
                                           List<Refinement> atoms,
                                           StatementReading<Proposition> again) {
         return switch (stated) {
-            case Proposition.All _ -> Proposition.all(stated.allOverParts(again));
-            case Proposition.Any _ -> Proposition.any(stated.allOverParts(again));
-            case Proposition.WhereItAnswers where -> Proposition.whereItAnswers(
-                    again.read(where.answers()), again.read(where.states()));
+            case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
+                 Proposition.Some _, Proposition.SoManyHold _ -> stated.withEachPart(again);
             case Proposition.InCases cases when cases.of().equals(value) -> new Proposition.Always(
                     atoms.stream().anyMatch(cases.cases().atoms()::contains) == cases.holds());
-            case Proposition.Some some -> new Proposition.Some(some.container(),
-                    again.read(some.ofTheElement()), some.holds());
-            case Proposition.SoManyHold counted -> counted.mapped(again::read);
             case Proposition.OfTheWays ways -> again.read(ways.written());
             case Proposition.InCases _, Proposition.Always _, Proposition.Compared _,
                  Proposition.Truth _, Proposition.Present _, Proposition.InTheStrings _,
@@ -2111,52 +2031,23 @@ public final class WhereEachLineDecides {
      * ({@link Proposition#all}, {@link Proposition#any}, {@link Proposition#whereItAnswers}).
      */
     static Proposition with(Proposition stated, Proposition part, boolean holds) {
-        return new ComingOut(part, holds, new IdentityHashMap<>()).with(stated);
+        return StatementReading.over(new ComingOut(part, holds)::at).read(stated);
     }
 
     /**
      * One part come out one way, put through a statement.
-     *
-     * @param came what each part met so far came to: a part a statement holds in several places
-     *             is put through once, and one the part does not stand in is itself, so that
-     *             what holds it is not built again
      */
-    private record ComingOut(Proposition part, boolean holds, Map<Proposition, Proposition> came) {
+    private record ComingOut(Proposition part, boolean holds) {
 
-        Proposition with(Proposition stated) {
-            Proposition had = came.get(stated);
-            if (had == null) {
-                had = withOnce(stated);
-                came.put(stated, had);
-            }
-            return had;
-        }
-
-        private Proposition withOnce(Proposition stated) {
+        Proposition at(Proposition stated, StatementReading<Proposition> again) {
             return switch (stated) {
-                case Proposition.All all -> {
-                    List<Proposition> each = with(all.parts());
-                    yield each == all.parts() ? stated : Proposition.all(each);
-                }
-                case Proposition.Any any -> {
-                    List<Proposition> each = with(any.parts());
-                    yield each == any.parts() ? stated : Proposition.any(each);
-                }
-                case Proposition.WhereItAnswers where -> {
-                    Proposition answers = with(where.answers());
-                    Proposition states = with(where.states());
-                    yield answers == where.answers() && states == where.states() ? stated
-                            : Proposition.whereItAnswers(answers, states);
-                }
-                case Proposition.SoManyHold counted -> counted.mapped(this::with);
-                case Proposition.OfTheWays ways -> with(ways.written());
+                case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
+                     Proposition.SoManyHold _ -> stated.withEachPart(again);
+                case Proposition.OfTheWays ways -> again.read(ways.written());
                 case Proposition leaf when standsAs(leaf, part) ->
                         new Proposition.Always(leaf.spelling().equals(part.spelling()) == holds);
-                case Proposition.Some some when !part.mayTurnOnAnElementOf(some.container()) -> {
-                    Proposition met = with(some.ofTheElement());
-                    yield met == some.ofTheElement() ? stated
-                            : new Proposition.Some(some.container(), met, some.holds());
-                }
+                case Proposition.Some some when !part.mayTurnOnAnElementOf(some.container()) ->
+                        stated.withEachPart(again);
                 case Proposition.Some _, Proposition.Always _, Proposition.Compared _,
                      Proposition.Truth _, Proposition.InCases _, Proposition.Present _,
                      Proposition.InTheStrings _, Proposition.SameValue _,
@@ -2165,18 +2056,6 @@ public final class WhereEachLineDecides {
                      Proposition.SomeReachable _, Proposition.Unread _,
                      Proposition.OnAnApplication _ -> stated;
             };
-        }
-
-        /** Each of {@code parts} put through, the same parts where none changed. */
-        private List<Proposition> with(List<Proposition> parts) {
-            List<Proposition> out = new ArrayList<>(parts.size());
-            boolean changed = false;
-            for (Proposition each : parts) {
-                Proposition one = with(each);
-                changed |= one != each;
-                out.add(one);
-            }
-            return changed ? out : parts;
         }
     }
 
