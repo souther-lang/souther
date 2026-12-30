@@ -1338,11 +1338,9 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                         told.toldOnlyForWhereARunStops();
                     }
                 }
-                List<Core> always = Evaluated.inOrder(here).stream()
-                        .filter(step -> step instanceof Evaluated.Step.Always)
-                        .map(Evaluated.Step::expression).toList();
                 for (WorkedOutToReachIt.Part each : WorkedOutToReachIt.partsOf(here)) {
-                    if (always.stream().noneMatch(one -> one == each.expression())) {
+                    if (!(each instanceof WorkedOutToReachIt.Part.AStep(
+                            Evaluated.Step.Always _))) {
                         passedOverOnSomeRuns(new Denotation(each.expression(), at),
                                 reached.onThe(here, each, at));
                     }

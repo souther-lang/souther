@@ -951,7 +951,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
     /** Whether every part of {@code e} runs whenever {@code e} does: each a step of it that always
      *  runs ({@link Evaluated#inOrder}), or the body of a {@code let}, and so on down. */
     private static boolean runsWholeWhenever(Core e) {
-        List<Core> run = new ArrayList<>();
+        Set<Core> run = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Evaluated.Step step : Evaluated.inOrder(e)) {
             if (step instanceof Evaluated.Step.Always(Core part)) {
                 run.add(part);
@@ -961,8 +961,8 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
             run.add(let.body());
         }
         boolean[] whole = {true};
-        Core.forEachChild(e, child -> whole[0] &= run.stream().anyMatch(it -> it == child)
-                && runsWholeWhenever(child));
+        Core.forEachChild(e, child ->
+                whole[0] = whole[0] && run.contains(child) && runsWholeWhenever(child));
         return whole[0];
     }
 

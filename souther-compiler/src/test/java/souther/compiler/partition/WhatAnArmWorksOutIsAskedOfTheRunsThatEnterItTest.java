@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.check.StatedComparison;
 import souther.compiler.core.Core;
 import souther.compiler.inputs.Denotation;
+import souther.compiler.inputs.InputReading;
 
 import java.util.List;
 
@@ -23,6 +24,13 @@ class WhatAnArmWorksOutIsAskedOfTheRunsThatEnterItTest {
      *  writes, over {@code n}, ends no run, asked as a reading that passed it over asks. The
      *  conditions of the arms are comparisons of their own and are not asked. */
     private static boolean theLeftSideEndsNoRun(String body) {
+        return askedOfTheLeftSide(body).endsNoRun();
+    }
+
+    /** Whether the left side ends no run, and how many conditions were read to say so. */
+    private record Asked(boolean endsNoRun, int conditionsRead) {}
+
+    private static Asked askedOfTheLeftSide(String body) {
         ReadComparisons read = ReadComparisons.ofTheAnalysis("""
                 module w1
                 behavior m : (n: Int, k: Int) -> Bool
@@ -38,8 +46,10 @@ class WhatAnArmWorksOutIsAskedOfTheRunsThatEnterItTest {
         ComparisonReadings.Reading only = againstK.getFirst();
         StatedComparison stated =
                 ((ComparisonReadings.Stated.AComparison) only.statement()).comparison();
-        return WorkedOutToReachIt.of(read.inputs().reading(read.rules()))
+        InputReading fresh = read.inputs().reading(read.rules());
+        boolean endsNoRun = WorkedOutToReachIt.of(fresh)
                 .endsNoRunWhereItWasPassedOver(new Denotation(stated.left(), only.reads()));
+        return new Asked(endsNoRun, WhatConditionsState.of(fresh).readings());
     }
 
     @Test
@@ -73,5 +83,16 @@ class WhatAnArmWorksOutIsAskedOfTheRunsThatEnterItTest {
     void whatANameComesToOnAnArmIsNotWhatItComesToBesideIt() {
         assertFalse(theLeftSideEndsNoRun(
                 "{ let p = Int.max(n, 0) \n Int.max(if n < 5 then p + 1 else 0, p + 1) >= k }"));
+    }
+
+    @Test
+    void theConditionOfAnArmIsReadOnlyWhereSomethingOnItMayEndARun() {
+        assertEquals(new Asked(true, 0), askedOfTheLeftSide("(if n > 5 then n else 3) >= k"));
+    }
+
+    @Test
+    void anArmPastArmsNoRunEntersTogetherHasItsConditionUnread() {
+        assertEquals(new Asked(true, 2), askedOfTheLeftSide("(if n > 5 then (if n < 3 then"
+                + " (if n > 10 then n + 1 else 0) else 0) else 0) >= k"));
     }
 }
