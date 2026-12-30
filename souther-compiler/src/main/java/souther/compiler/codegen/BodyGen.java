@@ -47,7 +47,6 @@ import souther.compiler.types.ValueName;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
-import java.lang.classfile.TypeKind;
 import java.lang.classfile.instruction.SwitchCase;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
@@ -358,33 +357,26 @@ final class BodyGen {
                     cb.withField(slot.fieldName(), slot.type(),
                             ClassFile.ACC_PRIVATE | ClassFile.ACC_FINAL);
                 }
-                List<ClassDesc> ctor = new ArrayList<>();
+                List<ClassDesc> fields = new ArrayList<>();
                 for (Core.Read c : captures) {
-                    ctor.add(jvmType(c.type()));
+                    fields.add(jvmType(c.type()));
                 }
                 for (InjectionSlots.Slot slot : carried.all()) {
-                    ctor.add(slot.type());
+                    fields.add(slot.type());
                 }
-                ClassDesc[] held = ctor.toArray(new ClassDesc[0]);
+                HandedOver held = HandedOver.toAConstructor(fields);
                 // Private, and built through the domain's entry: what a lambda holds and is applied
                 // to is what the domain handed it, and no host names a way to hand it anything.
-                cb.withMethodBody("<init>", MethodTypeDesc.of(ConstantDescs.CD_void, held),
+                cb.withMethodBody("<init>", held.type(ConstantDescs.CD_void),
                         ClassFile.ACC_PRIVATE, code -> {
                     code.aload(0);
                     code.invokespecial(CD_Object, "<init>", MTD_void);
-                    int slot = 1;
-                    for (int i = 0; i < captures.size(); i++) {
-                        Type ct = captures.get(i).type();
+                    for (int i = 0; i < fields.size(); i++) {
                         code.aload(0);
-                        load(code, slot, ct);
-                        code.putfield(cd, captureField(i), jvmType(ct));
-                        slot += width(ct);
-                    }
-                    for (InjectionSlots.Slot carriedSlot : carried.all()) {
-                        code.aload(0);
-                        code.aload(slot);
-                        code.putfield(cd, carriedSlot.fieldName(), carriedSlot.type());
-                        slot += 1;
+                        held.take(code, 1, i);
+                        code.putfield(cd, i < captures.size() ? captureField(i)
+                                : carried.all().get(i - captures.size()).fieldName(),
+                                fields.get(i));
                     }
                     code.return_();
                 });
@@ -395,7 +387,7 @@ final class BodyGen {
                     // Souther has no function equality, so this is unobservable.
                     emitSharedInstance(cb, cd, ClassFile.ACC_PRIVATE);
                 }
-                cb.withMethodBody(CodegenContext.NEW_INSIDE, MethodTypeDesc.of(cd, held),
+                cb.withMethodBody(CodegenContext.NEW_INSIDE, held.type(cd),
                         CodegenContext.INSIDE_ACCESS | ClassFile.ACC_STATIC, code -> {
                     if (stateless) {
                         loadSharedInstance(code, cd);
@@ -404,12 +396,8 @@ final class BodyGen {
                     }
                     code.new_(cd);
                     code.dup();
-                    int slot = 0;
-                    for (ClassDesc each : held) {
-                        code.loadLocal(TypeKind.from(each), slot);
-                        slot += TypeKind.from(each).slotSize();
-                    }
-                    code.invokespecial(cd, "<init>", MethodTypeDesc.of(ConstantDescs.CD_void, held));
+                    held.handOn(code, 0);
+                    code.invokespecial(cd, "<init>", held.type(ConstantDescs.CD_void));
                     code.areturn();
                 });
                 cb.withMethodBody("apply", MTD_Fn_apply, ClassFile.ACC_PUBLIC, code -> {
@@ -1653,8 +1641,11 @@ final class BodyGen {
             // The checker resolved this call's type variables when it typed it — the accumulator a
             // fold's step runs at, the result the caller casts to — and left the decision on the
             // nodes, so nothing is resolved a second time here (issue #81).
+            HandedOver handed = HandedOver.toAMethod(call.args().size());
+            handed.begin(code);
             for (int i = 0; i < call.args().size(); i++) {
-                box(code, emitArgument(call, i));
+                int at = i;
+                handed.hand(code, i, () -> box(code, emitArgument(call, at)));
             }
             reachedAsACall(call);
             boolean entered = entering(call);
@@ -1983,10 +1974,8 @@ final class BodyGen {
         }
 
         private void invokeRecursiveHelper(Core.Call call) {
-            ClassDesc[] params = new ClassDesc[call.args().size()];
-            java.util.Arrays.fill(params, CD_Object);
             code.invokestatic(ctx.cd(new GeneratedClass.Helpers(pkg)), CodegenContext.helperMethod(call.name()),
-                    MethodTypeDesc.of(CD_Object, params));
+                    HandedOver.toAMethod(call.args().size()).type(CD_Object));
         }
 
         /**
@@ -2710,23 +2699,31 @@ final class BodyGen {
             ctx.addSynth(lambda, generateLambdaClass(cd, block.params(), block.body(), paramTypes,
                     captures, injectedNames));
 
-            List<ClassDesc> ctorDescs = new ArrayList<>();
+            List<ClassDesc> fields = new ArrayList<>();
+            List<Runnable> puts = new ArrayList<>();
             for (Core.Read c : captures) {
                 Var local = locals.get(c.binding());
                 if (local == null) {
                     throw new IllegalStateException("a block reaches binding " + c.binding()
                             + " but the enclosing JVM frame does not hold it");
                 }
-                load(code, local.slot(), c.type());
-                ctorDescs.add(jvmType(c.type()));
+                puts.add(() -> load(code, local.slot(), c.type()));
+                fields.add(jvmType(c.type()));
             }
             for (ValueName.Behavior inj : injectedNames) {
                 InjectionSlots.Slot slot = held.of(inj);
-                code.aload(0);                              // the enclosing behavior instance
-                code.getfield(cdName, slot.fieldName(), slot.type());   // its injected field
-                ctorDescs.add(slot.type());
+                puts.add(() -> {
+                    code.aload(0);                          // the enclosing behavior instance
+                    code.getfield(cdName, slot.fieldName(), slot.type());   // its injected field
+                });
+                fields.add(slot.type());
             }
-            CodegenContext.newInside(code, cd, ctorDescs.toArray(new ClassDesc[0]));
+            HandedOver handed = HandedOver.toAConstructor(fields);
+            handed.begin(code);
+            for (int i = 0; i < puts.size(); i++) {
+                handed.hand(code, i, puts.get(i));
+            }
+            CodegenContext.newInside(code, cd, handed.type(cd).parameterArray());
         }
 
         /** Applies a first-class function value: {@code f.apply(new Object[]{args...})}, then casts

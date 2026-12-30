@@ -228,24 +228,28 @@ public final class Elaborator {
             return elaborateWhole(e, env, ctx, expected);
         }
         int before = ctx.functions().begins(e);
-        PartsOfABody.Place place = opens(e, env, ctx, expected);
-        if (place != null) {
-            return elaborateAt(place, e, env, ctx, expected);
-        }
-        Core read;
         try {
-            read = equatableCollections(elaborating(e, env, ctx, expected));
-        } catch (CompileException refused) {
-            if (!goingOn(ctx)) {
-                throw refused;
+            PartsOfABody.Place place = opens(e, env, ctx, expected);
+            if (place != null) {
+                return elaborateAt(place, e, env, ctx, expected);
             }
-            ctx.functions().refuses(e, before, refused);
-            readUnread(e, before, env, ctx);
-            read = new Core.Unreachable("", ofThoughRefused(e, expected, ctx), ctx.lineage(),
-                    e.pos());
+            Core read;
+            try {
+                read = equatableCollections(ReadFromLessDeep.read(e, env, ctx, expected));
+            } catch (CompileException refused) {
+                if (!goingOn(ctx)) {
+                    throw refused;
+                }
+                ctx.functions().refuses(e, before, refused);
+                readUnread(e, before, env, ctx);
+                read = new Core.Unreachable("", ofThoughRefused(e, expected, ctx), ctx.lineage(),
+                        e.pos());
+            }
+            ctx.functions().comesTo(e, read.type());
+            return read;
+        } finally {
+            ctx.functions().ends();
         }
-        ctx.functions().comesTo(e, read.type());
-        return read;
     }
 
     /** {@code e} read at {@code opened}, which no reading that goes on past a refusal opens. It is
@@ -255,7 +259,7 @@ public final class Elaborator {
                                     CheckContext ctx, Type expected) {
         try (PartsOfABody.Place place = opened) {
             Core read = place.standsAs() instanceof Core stood ? stood
-                    : equatableCollections(elaborating(e, env, ctx, expected));
+                    : equatableCollections(ReadFromLessDeep.read(e, env, ctx, expected));
             place.comesTo(read, read.type());
             ctx.functions().comesTo(e, read.type());
             return read;
@@ -270,7 +274,7 @@ public final class Elaborator {
             return null;
         }
         return ctx.functions().parts().opens(e, env, expected, (scope, place) -> {
-            Core again = equatableCollections(elaborating(e, scope, ctx, expected));
+            Core again = equatableCollections(ReadFromLessDeep.read(e, scope, ctx, expected));
             place.comesTo(again, again.type());
         });
     }
@@ -415,11 +419,11 @@ public final class Elaborator {
                 .build());
     }
 
-    /** {@code e} typed as the form it is. Each form that reads what stands in it does so in a method
-     *  of its own: this stands on the call stack once for every expression around the one being read,
-     *  and what one form works with would be room taken by all of them. */
-    private static Core elaborating(Hir.Expr e, Scope env, CheckContext ctx,
-                                    Type expected) {
+    /** {@code e} typed as the form it is, for {@link ReadFromLessDeep}, which says where that is
+     *  done. Each form that reads what stands in it does so in a method of its own: this stands on
+     *  the call stack once for every expression around the one being read, and what one form works
+     *  with would be room taken by all of them. */
+    static Core readingOf(Hir.Expr e, Scope env, CheckContext ctx, Type expected) {
         return switch (e) {
             case Hir.IntLit x -> new Core.Int(x.value(), Type.INT, x.pos());
             case Hir.DecimalLit x -> new Core.Decimal(x.value(), Type.DECIMAL, x.pos());
@@ -436,8 +440,7 @@ public final class Elaborator {
             case Hir.TupleGet tg -> elaborateTupleGet(tg, env, ctx);
             case Hir.Neg neg -> elaborateNeg(neg, env, ctx);
             case Hir.LetIn li -> elaborateLetIn(li, env, ctx, expected);
-            case Hir.Expansion ex -> ApplicationsRead.of(ex, env, ctx, expected,
-                    () -> expansion(ex, env, ctx, expected));
+            case Hir.Expansion ex -> expansion(ex, env, ctx, expected);
             // A build of a value elaborates as the value does, in the copy the build is: the walk
             // is where the copy it stands in is known, and the node says which build this is.
             case Hir.ValueBuild build -> materialisedValue(build, ctx);
@@ -595,8 +598,7 @@ public final class Elaborator {
         if (expected != null && ctx.functions() != null) {
             ctx.functions().statesAnswer(call, expected);
         }
-        Core answered = ApplicationsRead.of(call, env, ctx, expected,
-                () -> CallElaborator.elaborateCall(call, env, ctx, decided(expected)));
+        Core answered = CallElaborator.elaborateCall(call, env, ctx, decided(expected));
         // What it answers is a function this reads by now, and is handed over here.
         return (expected instanceof Type.FnOf wanted
                 && givenTo(call, wanted, ctx) instanceof Type answers && !isSaidByUses(wanted))

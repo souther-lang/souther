@@ -4125,23 +4125,32 @@ public final class HelperInliner {
      * Every binder written inside {@code e}, itself included where {@code e} is one, and every
      * expansion standing in it, each before what it holds.
      *
-     * <p>The node kinds that introduce a binding are named here and nowhere else in this pass, so a
-     * kind added later is added once. The walk into the children is {@link Hir#forEachChild}, which
-     * is exhaustive over the expression kinds, so a new one cannot be missed.
+     * <p>The node kinds that introduce a binding are named in {@link #bindersOf} and nowhere
+     * else in this pass, so a kind added later is added once. The walk into the children is
+     * {@link Hir#forEachChild}, which is exhaustive over the expression kinds, so a new one cannot
+     * be missed.
      */
     private static void eachBinder(Hir.Expr e, java.util.function.Consumer<Hir.Binder> f,
                                    java.util.function.Consumer<Hir.Expansion> expansions) {
+        if (e instanceof Hir.Expansion ex) {
+            expansions.accept(ex);
+        }
+        bindersOf(e, f);
+        // What was given to a function parameter is walked here although it is not a slot: it is
+        // not code the expansion runs — the body holds it wherever the callee applies it — but a
+        // copy of this body has to move its binders along with the rest, or the copy would name
+        // a binding that stayed behind.
+        if (e instanceof Hir.Expansion ex) {
+            ex.given().forEach(g -> eachBinder(g.value(), f, expansions));
+        }
+        forEachChild(e, child -> eachBinder(child, f, expansions));
+    }
+
+    /** Every binder {@code e} itself introduces, and none of what stands in it. */
+    static void bindersOf(Hir.Expr e, java.util.function.Consumer<Hir.Binder> f) {
         switch (e) {
             case Hir.LetIn li -> f.accept(li.binder());
-            // What was given to a function parameter is walked here although it is not a slot: it is
-            // not code the expansion runs — the body holds it wherever the callee applies it — but a
-            // copy of this body has to move its binders along with the rest, or the copy would name
-            // a binding that stayed behind.
-            case Hir.Expansion ex -> {
-                expansions.accept(ex);
-                ex.bound().forEach(b -> f.accept(b.binder()));
-                ex.given().forEach(g -> eachBinder(g.value(), f, expansions));
-            }
+            case Hir.Expansion ex -> ex.bound().forEach(b -> f.accept(b.binder()));
             case Hir.Block b -> b.params().forEach(f);
             case Hir.IfConstructed ic -> f.accept(ic.binder());
             case Hir.Match m -> {
@@ -4153,7 +4162,6 @@ public final class HelperInliner {
             }
             default -> { }
         }
-        forEachChild(e, child -> eachBinder(child, f, expansions));
     }
 
     /**

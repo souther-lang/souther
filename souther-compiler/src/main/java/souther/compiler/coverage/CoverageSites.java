@@ -1552,10 +1552,14 @@ public final class CoverageSites {
         private final Map<String, Set<NamedValue>> named = new LinkedHashMap<>();
         /** What each body writes out anywhere, in the order met. */
         private final Map<String, Set<NamedValue>> mentioned = new LinkedHashMap<>();
-        /** What each name of the body being walked is bound to by a {@code let}, as the walk passes
-         *  it, which is what says whether reading the name reads something a run is handed
+        /** What each name of the body being walked is bound to by a {@code let}, by the time the walk
+         *  passes it, which is what says whether reading the name reads something a run is handed
          *  ({@link #closed}). */
         private final Map<BindingId, Core> boundTo = new HashMap<>();
+
+        /** What each part of the body being walked {@linkplain #isHanded is handed}, as far as a walk
+         *  asked. */
+        private final Map<Core, Handed> isHandedBy = new IdentityHashMap<>();
 
         /** The type of what arrived at each parameter of a lambda in force where the walk stands,
          *  by the binding the source wrote: of the copy or the function value the walk is in. */
@@ -1689,9 +1693,7 @@ public final class CoverageSites {
          * what the walk observes.
          */
         private List<String> inputsRead(Core e) {
-            Set<String> out = new LinkedHashSet<>();
-            collectInputsRead(e, out, new HashSet<>(), new LinkedHashSet<>());
-            return List.copyOf(out);
+            return List.copyOf(isHanded(e).inputs());
         }
 
         /**
@@ -1700,29 +1702,59 @@ public final class CoverageSites {
          * are names of this body, as a behavior is named by its module and its name.
          */
         private List<ValueName.Behavior> dependenciesRead(Core e) {
-            Set<ValueName.Behavior> out = new LinkedHashSet<>();
-            collectInputsRead(e, new LinkedHashSet<>(), new HashSet<>(), out);
-            return List.copyOf(out);
+            return List.copyOf(isHanded(e).behaviors());
         }
 
-        private void collectInputsRead(Core e, Set<String> out, Set<BindingId> followed,
-                                       Set<ValueName.Behavior> behaviors) {
-            if (Core.withoutStanding(e) instanceof Core.Call call
+        /** What a run is handed that an expression reads, each in the order it is met. */
+        private record Handed(Set<String> inputs, Set<ValueName.Behavior> behaviors) {
+            private static final Handed NOTHING = new Handed(Set.of(), Set.of());
+
+            /** This and {@code next} after it, which is one of them where that says it all. */
+            private Handed then(Handed next) {
+                if (inputs.containsAll(next.inputs) && behaviors.containsAll(next.behaviors)) {
+                    return this;
+                }
+                if (this == NOTHING) {
+                    return next;
+                }
+                Set<String> allInputs = new LinkedHashSet<>(inputs);
+                allInputs.addAll(next.inputs);
+                Set<ValueName.Behavior> allBehaviors = new LinkedHashSet<>(behaviors);
+                allBehaviors.addAll(next.behaviors);
+                return new Handed(allInputs, allBehaviors);
+            }
+        }
+
+        /** What {@code e} is handed, worked out once for each part of the body: the walks in it
+         *  stand one inside another, and each asks this of all it holds. */
+        private Handed isHanded(Core e) {
+            Handed before = isHandedBy.get(e);
+            if (before != null) {
+                return before;
+            }
+            Handed[] all = {Handed.NOTHING};
+            Core plain = Core.withoutStanding(e);
+            if (plain instanceof Core.Call call
                     && call.fn() instanceof Core.Reached.OfDeclaration reached
                     && reached.name().denotes() instanceof ValueName.Behavior behavior) {
-                behaviors.add(behavior);
+                all[0] = new Handed(Set.of(), Set.of(behavior));
             }
-            if (Core.withoutStanding(e) instanceof Core.Read read) {
+            if (plain instanceof Core.Read read) {
                 Core bound = boundTo.get(read.binding());
                 if (bound != null) {
-                    if (followed.add(read.binding())) {
-                        collectInputsRead(bound, out, followed, behaviors);
-                    }
+                    all[0] = isHanded(bound);
                 } else if (!boundInTheBody.contains(read.binding())) {
-                    out.add(read.name());
+                    all[0] = new Handed(Set.of(read.name()), Set.of());
                 }
             }
-            Core.forEachChild(e, child -> collectInputsRead(child, out, followed, behaviors));
+            // A walk is asked of before what it holds is passed, and what is kept of a name bound
+            // in it is asked again by the walks where that name is bound outside.
+            if (plain instanceof Core.LetIn let) {
+                boundTo.putIfAbsent(let.binder().binding(), let.value());
+            }
+            Core.forEachChild(e, child -> all[0] = all[0].then(isHanded(child)));
+            isHandedBy.put(e, all[0]);
+            return all[0];
         }
 
         /**
@@ -1855,6 +1887,7 @@ public final class CoverageSites {
             this.standingIn = OccurrenceLineage.ORIGINAL;
             this.identities.clear();
             this.boundTo.clear();
+            this.isHandedBy.clear();
             this.closedNames.clear();
             this.boundInTheBody.clear();
             Core.bindersIn(body, boundInTheBody);

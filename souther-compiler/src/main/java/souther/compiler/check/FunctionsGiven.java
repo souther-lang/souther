@@ -382,8 +382,7 @@ final class FunctionsGiven {
     /** Tries {@code variable} as {@code sum}, each function of no type of its own being read
      *  {@code by}. */
     private Tried tryingAt(Type variable, Type sum, Function<Supplier<Type>, Type> by) {
-        Runnable untried = decisions.markTheBody();
-        try {
+        return WrittenOver.tried(decisions.markTheBody(), () -> {
             boolean answers = true;
             List<Type> said = new ArrayList<>(List.of(decisions.at(variable)));
             for (int i = 0; i < given.size(); i++) {
@@ -402,9 +401,7 @@ final class FunctionsGiven {
             }
             return new Tried(true, answers,
                     answers && sum.equals(decisions.enclosing().together(said)));
-        } finally {
-            untried.run();
-        }
+        });
     }
 
     /** The type the {@code i}th is taking {@code takes}, or null where it does not read there. */

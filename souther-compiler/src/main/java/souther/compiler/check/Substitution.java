@@ -737,12 +737,7 @@ final class Substitution {
             }
 
             private Type tried(Supplier<Type> reading) {
-                Runnable unread = mark();
-                try {
-                    return reading.get();
-                } finally {
-                    unread.run();
-                }
+                return WrittenOver.tried(mark(), reading);
             }
 
             @Override
