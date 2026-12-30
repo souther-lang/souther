@@ -6,6 +6,7 @@ import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.msg.DeclarationMessage;
 import souther.compiler.diag.msg.BehaviorMessage;
+import souther.compiler.diag.msg.TypeMessage;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
@@ -218,7 +219,7 @@ public final class PipelineSigs {
                             : new Composition.Routing.Always()));
             mainline = route(mainline, g, retired, kinds, sums, pipe.pos());
         }
-        return new Composition(walked, withRetired(mainline, retired));
+        return new Composition(walked, withRetired(pipe, mainline, retired));
     }
 
     private static Sig pipeSig(Hir.PipeBehavior pipe, Hir.Composition.Stages written,
@@ -243,16 +244,24 @@ public final class PipelineSigs {
                     new LinkedHashSet<>(AtomSpace.subjectAtoms(out, kinds, sums));
             Set<TypeSymbol> declared =
                     new LinkedHashSet<>(AtomSpace.subjectAtoms(declaredOut, kinds, sums));
-            if (!inferred.equals(declared)) {
+            // An output of cases is the cases it comes to, however they are written. One with none is
+            // the type it is.
+            if (!inferred.equals(declared) || (inferred.isEmpty() && !out.equals(declaredOut))) {
                 throw CompileException.of(Diagnostic.at(pipe.pos())
-
                                 .hint(new DeclarationMessage.UpdateTheOutputOrHandleTheCase())
-                                .say(new DeclarationMessage.TheDeclaredOutputIsNotWhatThePipelineProduces(pipe.name(), caseList(declared), caseList(inferred))).build());
+                                .say(new DeclarationMessage.TheDeclaredOutputIsNotWhatThePipelineProduces(
+                                        pipe.name(), shown(declaredOut, declared),
+                                        shown(out, inferred))).build());
             }
         }
         // The pipeline takes whatever its first stage takes (spec §sequential-composition).
         Sig first = sigs.get(composed.stages().get(0).behavior());
         return SignatureBoundary.composed(pipe, first.ins(), out, symbols, kinds, sums);
+    }
+
+    /** An output as a report names it: its cases, or the type where it has none. */
+    private static String shown(Type output, Set<TypeSymbol> cases) {
+        return cases.isEmpty() ? Type.show(output) : caseList(cases);
     }
 
     /** Formats a set of case names as {@code A | B} (sorted, for a stable diagnostic). */
@@ -264,14 +273,19 @@ public final class PipelineSigs {
         return String.join(" | ", names);
     }
 
-    /** The pipeline's output: what the last stage yields, plus everything that left the main line. */
-    private static Type withRetired(Type mainline, Set<TypeSymbol> retired) {
+    /** The pipeline's output: what the last stage yields, plus everything that left the main line.
+     *  With something to add the two are a union, so what the last stage yields has to be what a
+     *  union may hold, as it would where the union was written. */
+    private static Type withRetired(Hir.PipeBehavior pipe, Type mainline, Set<TypeSymbol> retired) {
         if (retired.isEmpty()) {
             return mainline;
         }
         Set<TypeSymbol> all = new LinkedHashSet<>(TypeOps.namesOf(mainline));
         if (all.isEmpty()) {
-            throw new IllegalStateException("cannot merge non-data stage output with retired cases");
+            throw CompileException.of(Diagnostic.at(pipe.pos())
+                    .hint(new BehaviorMessage.WhatLeftACompositionIsAnsweredBesideIt(
+                            pipe.name(), caseList(retired)))
+                    .say(new TypeMessage.NotAUnionMember(Type.show(mainline))).build());
         }
         all.addAll(retired);
         return TypeOps.caseSetType(all);

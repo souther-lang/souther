@@ -94,10 +94,11 @@ public final class TypeOps {
     }
 
 
-    /** Builds a Ref (one name) or Union (two or more) from a set of case names. */
+    /** The type of a value that is one of {@code names}: the type the one name is of, or a union of
+     *  two or more. */
     static Type caseSetType(Set<TypeSymbol> names) {
         if (names.size() == 1) {
-            return Type.ref(names.iterator().next());
+            return CaseSelector.heldBy(names.iterator().next());
         }
         return Type.union(names);
     }

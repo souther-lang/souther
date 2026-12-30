@@ -3336,6 +3336,8 @@ f >-> g >-> h : A -> E | C
 
 The output sum is treated as an open error row: `+(C | R) | S+` is flattened and same-named cases folded. If no case of `+O_f+` matches `+I_g+`, composition is impossible (<<e1701>>).
 
+[[what-is-answered-beside-a-departed-case-is-a-union-member]]Where a case departed, the output is an anonymous union of it and what the last stage answers with, though nobody wrote one. So what the last stage answers with MUST then be what such a union may hold (<<a-union-member-is-nameable-in-an-arm>>), and a collection is refused (E1613).
+
 That a case departed the mainline is remembered by the composition, and not forgotten by naming a midpoint.
 
 [,souther]
@@ -6604,7 +6606,7 @@ E1612 is retired. It refused a behavior with no `+let+` that wrote a `+depends o
 primitives, or a data type declared here or imported.
 ----
 
-Reported at the member (<<a-union-member-is-nameable-in-an-arm>>). A union is read by matching on it, so a member an arm cannot write is a case nothing can handle. The same code says when one spelling stands for two members' types, which leaves an arm naming one of them and no way to say which.
+Reported at the member (<<a-union-member-is-nameable-in-an-arm>>), or at the composition where its last stage answers with one beside a case that departed (<<what-is-answered-beside-a-departed-case-is-a-union-member>>). A union is read by matching on it, so a member an arm cannot write is a case nothing can handle. The same code says when one spelling stands for two members' types, which leaves an arm naming one of them and no way to say which.
 
 [#e1614]
 === A `let` implements a composition

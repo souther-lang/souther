@@ -93,6 +93,9 @@ public sealed interface BehaviorMessage extends Message {
     @Code(DiagnosticCode.E1630)
     record AnAnswerOfSeveralCasesHasOneItsModuleKeeps(String behavior, String type) implements BehaviorMessage, Reported {}
 
+    record WhatLeftACompositionIsAnsweredBesideIt(String behavior, String cases)
+            implements BehaviorMessage, Supporting {}
+
     record ExposeTheCaseOrAnswerWithItsSumAlone(String module, String name) implements BehaviorMessage, Supporting {}
 
     @Code(DiagnosticCode.E1021)
