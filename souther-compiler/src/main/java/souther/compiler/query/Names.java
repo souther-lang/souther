@@ -1654,7 +1654,8 @@ public final class Names {
                 types.add(new Resolve.TypeUse(entry,
                         writtenRegistry(db).identify(def.declaredKey())));
             }
-            ValueName value = scope.values().reachable().byName().get(entry.canonical());
+            ValueName value =
+                    scope.values().reachable().byNameInTheRows().get(entry.canonical());
             if (value instanceof ValueName.OfAModule declared && declared.module().equals(name)) {
                 values.add(new Resolve.ValueUse(entry, value));
             }
@@ -1900,7 +1901,7 @@ public final class Names {
             Answer<Scoping.Scoped> scope = declared == null
                     ? null : db.ask(new ModuleScope(module, ModuleReading.WITH_ITS_ROWS));
             return scope == null || !scope.present()
-                    ? null : scope.value().values().reachable().byName().get(declared);
+                    ? null : scope.value().values().reachable().byNameInTheRows().get(declared);
         }
 
         /**

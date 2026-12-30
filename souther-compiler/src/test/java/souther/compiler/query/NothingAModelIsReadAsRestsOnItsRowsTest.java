@@ -101,6 +101,62 @@ class NothingAModelIsReadAsRestsOnItsRowsTest {
                 ACompiledModel.refusedWith(List.of(code), of(rows))), code));
     }
 
+    /**
+     * A name the rows declare takes no spelling from the model, whatever the model means by it: a
+     * type of its own, or a type, a value, a behavior or a library operation it imports. What is
+     * wrong is that the two share the spelling, said once, and the model is the model it is with no
+     * such name.
+     */
+    @Test
+    void aNameTheRowsDeclareTakesNoneFromTheModel() {
+        String lib = """
+                module lib exposing ( Id, find )
+
+                import up ( Held, limit, asked )
+                import String ( length )
+
+                data Id = Int
+
+                behavior find : (n: Int) -> Id
+                    constructs Id, Held
+                let find (n) = Id(asked(Held(n).value) + limit + length("a"))
+                """;
+        Object clean = rowsOfTheImporter(ACompiledModel.compiles(taking(lib, "junk")));
+        assertNotNull(clean, "the importer's rows ran");
+        Map.of("Id", "E1012", "Held", "E1508", "limit", "E1508", "asked", "E1508",
+                "length", "E1508").forEach((taken, code) ->
+                assertEquals(clean, rowsOfTheImporter(ACompiledModel.refusedWith(List.of(code),
+                        taking(lib, taken))), taken));
+    }
+
+    private static Compilation taking(String lib, String name) {
+        Map<String, String> byId = new LinkedHashMap<>();
+        byId.put("up.sou", """
+                module up exposing ( Held, limit, asked )
+
+                data Held = Int
+
+                let limit = 0
+
+                behavior asked : (n: Int) -> Int
+                let asked (n) = n - 1
+                """);
+        byId.put("lib.sou", lib);
+        byId.put("rows.sou", "examples for lib\n\nlet " + name + " = 1\n");
+        byId.put("reads.sou", """
+                module reads
+
+                import lib ( Id, find )
+
+                behavior after : (id: Id) -> Int
+                let after (id) = find(id.value).value + 1
+
+                example after
+                    | "one on" : (Id(1)) -> 2
+                """);
+        return Compilation.ofDocuments(byId, Set.of(), ModulePath.EMPTY).writtenOn(TestDay.DATE);
+    }
+
     private static Object rowsOfTheImporter(Compilation c) {
         return c.db().ask(new Output.Examples("reads", new SourceId("reads.sou"))).value();
     }

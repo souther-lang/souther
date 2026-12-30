@@ -1,7 +1,10 @@
 package souther.compiler.meta;
 
+import souther.compiler.ACompiledModel;
 import souther.compiler.Compiler;
 import souther.compiler.Emitted;
+import souther.compiler.diag.Diagnostic;
+import souther.compiler.query.Compilation;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeReachName;
@@ -112,12 +115,69 @@ class APublishedSignatureIsWrittenInNamesItsModuleHasTest {
     }
 
     /**
+     * A composition takes and answers with types nobody wrote where it is declared, so the module
+     * can be left without a name for one: its alias stands where the name of the type's module
+     * would, or the type is a case its module keeps. Said at the composition, exposed or not.
+     *
+     * <p>Only of what is taken and answered with. A type one stage hands the next is in no
+     * signature.
+     */
+    @Test
+    void aTypeTheModuleHasNoNameForIsRefusedAtTheComposition() {
+        String takes = "behavior stage : (x: a.Id) -> Int\nlet stage (x) = x.value\n";
+        String answers = "behavior stage : (n: Int) -> a.Id constructs a.Id\n"
+                + "let stage (n) = a.Id(n)\n";
+        assertEquals(List.of("E1629"), saidOfRun(takes, "import b as a", "a.stage >-> inc"));
+        assertEquals(List.of("E1629"), saidOfRun(answers, "import b as a", "inc >-> a.stage"));
+        assertEquals(List.of(), saidOfRun(takes, "import b as q", "q.stage >-> inc"));
+        assertEquals(List.of(), saidOfRun(answers + """
+                behavior opened : (x: a.Id) -> Int
+                let opened (x) = x.value
+                """, "import b as a", "a.stage >-> a.opened"));
+    }
+
+    @Test
+    void aCaseItsModuleKeepsIsRefusedAtTheCompositionThatAnswersWithIt() {
+        assertEquals(List.of("E1629"), codes(ModulePath.EMPTY, """
+                module up exposing ( Way, Shown, choose )
+                data Shown = { n: Int }
+                data Kept = { n: Int }
+                data Way = Shown | Kept
+                behavior choose : (n: Int) -> Way constructs Shown
+                let choose (n) = Shown { n = n }
+                """, """
+                module app
+                import up ( Shown, choose )
+                behavior opened : (x: Shown) -> Int
+                let opened (x) = x.n
+                behavior run = choose >-> opened
+                """));
+    }
+
+    /** What is said of {@code run} composed as {@code stages}, over a path where {@code b} declares
+     *  {@code stage} in terms of the {@code Id} of a module {@code a} that nothing here imports. */
+    private static List<String> saidOfRun(String stage, String imported, String stages) {
+        ModulePath path = ModulePath.of(Compiler.compileModules(List.of(
+                "module a exposing ( Id )\ndata Id = Int\n", "module b\n" + stage)));
+        return codes(path, """
+                module app
+                %s
+                behavior inc : (n: Int) -> Int
+                let inc (n) = n + 1
+                behavior run = %s
+                """.formatted(imported, stages));
+    }
+
+    private static List<String> codes(ModulePath path, String... modules) {
+        return ACompiledModel.diagnosticsOf(Compilation.ofSources(List.of(modules), path)).stream()
+                .map(Diagnostic::code).toList();
+    }
+
+    /**
      * The state that does not arrive, said as one.
      *
-     * <p>A computed signature is made of what its stages were declared with, and a declared
-     * signature carries neither the language's own vocabulary (E1325) nor a type its module keeps to
-     * itself (E1611) — so every type reaching here is one the module has a word for. There is
-     * therefore no source that produces this, and none is invented for it: the naming is asked to
+     * <p>A composition is refused where it takes or answers with a type its module has no name for,
+     * so every type reaching here is one the module has a word for. There is therefore no source that produces this, and none is invented for it: the naming is asked to
      * answer that way directly, which is the only way it can be reached. What it is held to is that
      * it stays a failure rather than becoming a signature published without the type, or one
      * published under a spelling nobody gave.

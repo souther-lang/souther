@@ -3,12 +3,14 @@ package souther.compiler.check;
 import souther.compiler.ast.Hir;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
+import souther.compiler.diag.msg.BehaviorMessage;
 import souther.compiler.diag.msg.TypeMessage;
 import souther.compiler.diag.Region;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.types.LeafScalar;
 import souther.compiler.types.MapKeyRepresentation;
 import souther.compiler.types.Type;
+import souther.compiler.types.TypeSpelling;
 import souther.compiler.types.TypeSymbol;
 
 import java.util.ArrayList;
@@ -83,14 +85,37 @@ final class SignatureBoundary {
     }
 
     /**
-     * What a composition answers with. A composition's inputs are its first stage's, which arrive
+     * The signature a composition comes to. Its inputs are its first stage's, whose shapes arrive
      * already admitted; its output is a type nobody wrote — the last stage's answer merged with the
      * cases that left the main line — and is asked here for the first time.
+     *
+     * <p>Whether the module can write it is asked here of both. A declared signature is written
+     * where it is declared, so its module has a name for every type in it. This one is made of what
+     * other modules wrote, each in its own names, and is this module's to publish in its own.
      */
-    static BoundaryOutput composedOutput(String behavior, SourcePos at, Type out, Symbols symbols,
-                                         DeclarationKinds kinds,
-                                         SumCases sums) {
-        return output(out, out, Where.output(behavior, at), symbols, kinds, sums);
+    static Sig composed(Hir.PipeBehavior pipe, List<BoundaryInput> ins, Type out, Symbols symbols,
+                        DeclarationKinds kinds, SumCases sums) {
+        Where where = Where.output(pipe.name(), pipe.pos());
+        Sig sig = new Sig(ins, output(out, out, where, symbols, kinds, sums));
+        sig.inputTypes().forEach(in -> nameable(in, where, symbols));
+        nameable(out, where, symbols);
+        return sig;
+    }
+
+    /** Refuses a type of a composition's signature that the module declaring it has no name for.
+     *  Only another module's type can be one: every other name was refused as the shape was built. */
+    private static void nameable(Type type, Where where, Symbols symbols) {
+        if (TypeSpelling.of(type, symbols.scope()::reach)
+                instanceof TypeSpelling.Unnameable(TypeSymbol.AtModule kept)) {
+            BehaviorMessage.ACompositionCarriesATypeWithNoNameHere said =
+                    new BehaviorMessage.ACompositionCarriesATypeWithNoNameHere(where.name(),
+                            kept.module() + "." + kept.name());
+            throw symbols.scope().isExposed(kept)
+                    ? where.hinted(said, new BehaviorMessage.AnAliasStandsWhereTheModulesNameWould(
+                            kept.module(), symbols.scope().moduleOfQualifier(kept.module())))
+                    : where.hinted(said,
+                            new BehaviorMessage.ItsModuleKeepsIt(kept.module(), kept.name()));
+        }
     }
 
     /**

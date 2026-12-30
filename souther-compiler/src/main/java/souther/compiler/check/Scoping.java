@@ -61,8 +61,11 @@ public final class Scoping {
         // apart after the collision between them has been said.
         Set<String> ownValues = new LinkedHashSet<>(ownData.keySet());
         ownValues.addAll(behaviorNames(m));
+        // What is written for the rows is told apart from it. Such a `let` collides with an import
+        // of its spelling as the module's own does, and takes the spelling only from the rows.
+        Set<String> theRowsOwn = new LinkedHashSet<>();
         for (Ast.FnDef fn : m.fns()) {
-            ownValues.add(fn.name());
+            (fn.role().isTheModels() ? ownValues : theRowsOwn).add(fn.name());
         }
 
         // Every claim on a spelling, whichever kind of line made it. Which provider a claim came
@@ -78,7 +81,7 @@ public final class Scoping {
         claims.addAll(claimsOf(universe, m, aliases, refused));
         claims.sort(IN_WRITTEN_ORDER);
         ResolvedImports imports =
-                adjudicate(claims, ownData.keySet(), ownValues, refused);
+                adjudicate(claims, ownData.keySet(), ownValues, theRowsOwn, refused);
 
         Map<String, Denotation> denotations = new LinkedHashMap<>();
         for (Ast.Def own : ownData.values()) {
@@ -316,10 +319,12 @@ public final class Scoping {
      * {@code let} of a name and a data brought in under it are one spelling in two namespaces, and
      * taking the data away as well would report a type nothing declares at every field written
      * with it — a second thing said about the one line already refused. Which namespace a
-     * declaration holds is what the projections read, and each keeps its own.
+     * declaration holds is what the projections read, and each keeps its own. One of
+     * {@code theRowsOwn} beats no claim: the line is told, and brings the model what it brings.
      */
     private static ResolvedImports adjudicate(List<Claim> claims, Set<String> ownTypes,
-                                              Set<String> ownValues, List<Refusal> refused) {
+                                              Set<String> ownValues, Set<String> theRowsOwn,
+                                              List<Refusal> refused) {
         Map<String, List<Claim>> byName = new LinkedHashMap<>();
         for (Claim each : claims) {
             if (each.written()) {
@@ -334,7 +339,7 @@ public final class Scoping {
             for (Claim each : made) {
                 if (each instanceof Claim.Stands(Ast.Import imp, Ast.ImportedName _,
                         Brought what)) {
-                    if (held.asAValue() || held.asAType()) {
+                    if (held.asAValue() || held.asAType() || theRowsOwn.contains(spelling)) {
                         refused.add(new Refusal.CollidesWithADeclaration(imp, spelling));
                     }
                     distinct.putIfAbsent(what, imp);
@@ -592,7 +597,7 @@ public final class Scoping {
         Set<String> behaviorNames = behaviorNames(m);
         Map<String, ValueName.Helper> helpers = new LinkedHashMap<>();
         for (Ast.FnDef fn : m.fns()) {
-            if (HelperInliner.isHelperName(behaviorNames, fn.name())) {
+            if (fn.role().isTheModels() && HelperInliner.isHelperName(behaviorNames, fn.name())) {
                 helpers.put(fn.name(), new ValueName.Helper(m.name(), fn.name()));
             }
         }
@@ -616,20 +621,6 @@ public final class Scoping {
                 case Reach.NotInScope _ -> { }
             }
         });
-        // Which spellings are those of what an attached file declares, which only the rows may
-        // write. Read last and only where the spelling means nothing else here, so what the model
-        // means by a name is what it means with no attached file at all.
-        Set<String> attached = new LinkedHashSet<>();
-        for (String declared : subject.declaredForTheRows()) {
-            ValueName.Helper named = new ValueName.Helper(m.name(), declared);
-            if (!behaviors.containsKey(declared) && !library.containsKey(declared)
-                    && !nothing.contains(declared)) {
-                helpers.putIfAbsent(declared, named);
-            }
-            if (named.equals(helpers.get(declared))) {
-                attached.add(declared);
-            }
-        }
         boolean whole = true;
         for (Ast.Import imp : m.imports()) {
             if (!(universe.module(imp.module()) instanceof ModuleUniverse.InSight.Read)) {
@@ -637,7 +628,7 @@ public final class Scoping {
             }
         }
         return new Resolve.Reachable(m.name(), helpers, behaviors, nothing, whole, library,
-                attached);
+                subject.declaredForTheRows());
     }
 
     /**

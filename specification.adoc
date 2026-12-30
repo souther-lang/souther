@@ -3400,6 +3400,8 @@ behavior placeOrder = validateOrder >-> priceOrder >-> allocateStock -> PlacedOr
 
 `+-> PlacedOrder | OutOfStock+` is the composition's declaration, not the output of the last stage `+allocateStock+`. Because a stage is a behavior reference (name only), the trailing `+->+` reads unambiguously as the composition's. Writing this line makes an error appear here when an upstream stage adds a case, so it does not grow silently downstream.
 
+[[a-composition-carries-only-types-its-module-can-name]]Declared or not, what a composition takes and what it answers with are its module's to publish, so each type in them MUST be one that module can name (E1629). The stages were written in their own modules' names, and the composing module can be without one of them: its alias stands where the name of the type's module would (<<qualified-reference>>), or the type is a case of an exposed sum that the declaring module does not expose. A type one stage hands to the next is in neither, and need not have a name here.
+
 Input is not declared. A pipeline is point-free, and the input is decided by the first stage (<<sequential-composition>>). Only the output may be declared. A dependency (`+depends on+`) has the same distant-change risk, but a composition leaves it inferred (<<depends-on>>).
 
 [#exposed-composition-declares-its-output]
@@ -6713,6 +6715,20 @@ which this module does not expose.
 Reported where the module that publishes the helper is compiled (<<a-published-helper-builds-only-what-its-reader-can-reach>>). A published helper is expanded into its reader, so the reader's classes name what the helper builds, and a type its module keeps is not one they can name. Nothing in the helper's signature shows it: `Step` may occur only in the body, or only in a private value the body names, which is expanded with it.
 
 Either expose the type, or build it somewhere the reader does not run — a published value runs in the module that declares it.
+
+[#e1629]
+=== A composition carries a type its module has no name for
+
+[,text]
+----
+`run` takes or returns `ids.Id`, and this module has no name for that type.
+Hint: In this module `ids` is an alias of `example.reading`, so it cannot be used to name the
+module `ids`. Give `example.reading` a different alias.
+----
+
+Reported at the composition, whether or not it is exposed (<<a-composition-carries-only-types-its-module-can-name>>). Nothing in the composition writes the type: a stage takes it or answers with it, under a name its own module has.
+
+The other way to get here is a case that departs the mainline and that its module does not expose. Expose it there, or let a stage of that module take it.
 
 [#e1701]
 === behavior composition type mismatch

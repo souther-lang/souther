@@ -250,14 +250,9 @@ public final class PipelineSigs {
                                 .say(new DeclarationMessage.TheDeclaredOutputIsNotWhatThePipelineProduces(pipe.name(), caseList(declared), caseList(inferred))).build());
             }
         }
-        // The pipeline takes whatever its first stage takes (spec §sequential-composition), which arrived admitted with
-        // that stage's own signature and is not asked again. What it answers is a type nobody wrote
-        // — the last stage's answer, merged with the cases that left the main line — so that is
-        // where the boundary is asked, once, about a composition.
+        // The pipeline takes whatever its first stage takes (spec §sequential-composition).
         Sig first = sigs.get(composed.stages().get(0).behavior());
-        return new Sig(first.ins(),
-                SignatureBoundary.composedOutput(pipe.name(), pipe.pos(), out, symbols, kinds,
-                        sums));
+        return SignatureBoundary.composed(pipe, first.ins(), out, symbols, kinds, sums);
     }
 
     /** Formats a set of case names as {@code A | B} (sorted, for a stable diagnostic). */

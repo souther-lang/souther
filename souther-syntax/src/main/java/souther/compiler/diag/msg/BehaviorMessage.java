@@ -85,6 +85,13 @@ public sealed interface BehaviorMessage extends Message {
     @Code(DiagnosticCode.E1608)
     record APipelineComposesWithItself(String pipeline) implements BehaviorMessage, Reported {}
 
+    @Code(DiagnosticCode.E1629)
+    record ACompositionCarriesATypeWithNoNameHere(String pipeline, String type) implements BehaviorMessage, Reported {}
+
+    record AnAliasStandsWhereTheModulesNameWould(String module, String aliased) implements BehaviorMessage, Supporting {}
+
+    record ItsModuleKeepsIt(String module, String name) implements BehaviorMessage, Supporting {}
+
     @Code(DiagnosticCode.E1021)
     record ASumContainsItself(String sum, String through) implements BehaviorMessage, Reported {}
 

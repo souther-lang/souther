@@ -477,8 +477,10 @@ public final class TypeChecker {
                 // read here because an `exposing` list is a list of names and not an expression, so
                 // it is not answered where a name written in one is. What an attached file declares
                 // is there for the rows beside it; published, it would be a name an importer reaches
-                // with no source of it in the jar.
-                if (declaredForTheRows.contains(e)) {
+                // with no source of it in the jar. Of a name an import brings in, what is wrong is
+                // what is wrong with no such file.
+                boolean imported = symbols.scope().inScope(e);
+                if (!imported && declaredForTheRows.contains(e)) {
                     throw CompileException.of(Diagnostic.at(module.pos())
                             .say(new ExampleMessage.TheModelNamesAValueAnAttachedFileDeclares(e))
                             .hint(new ExampleMessage.MoveTheValueIntoTheModuleItself(e))
@@ -487,8 +489,6 @@ public final class TypeChecker {
                 if (helpers.containsKey(e)) {
                     continue;
                 }
-                boolean imported = symbols.scope().inScope(e);
-
                 throw CompileException.of(Diagnostic.at(module.pos())
                         .say(imported
                                 ? new ModuleMessage.ExposingNamesAnImportedName(e)
