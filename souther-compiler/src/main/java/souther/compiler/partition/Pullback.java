@@ -258,13 +258,17 @@ final class Pullback {
     /**
      * What a condition states, how that was derived, and the parts it was read from.
      *
-     * <p>Two pulls are equal where what they state and the parts they were read from are. What the
-     * statement turns on is worked out from those two alone, so it is kept after the first ask.
+     * <p>What it states is held. The parts are worked out for a reader that asks them, off what the
+     * reading was left with: each reading holds the parts it met itself, and every condition read
+     * holding all of its own again would hold a part once for every condition it is a part of.
      */
     static final class Pulled {
 
         private final Meaning meaning;
-        private final List<Leaf> leaves;
+        private final WhatWasLeft left;
+        /** Whether this is what is told of the lines, where that differs from what is told of
+         *  rows ({@link Conclusion#drawingLines}). */
+        private final boolean ofTheLines;
         private final Pulled forTheLines;
         private final Function<Relation, UndividedByARelation.Working> workingOfRelation;
         /** Whether the meaning names where the condition stands
@@ -277,26 +281,28 @@ final class Pullback {
          *
          * @param meaning     what holds where the condition does, and how it was read a rule at a
          *                    time
-         * @param leaves      every part met, in the order met — a part met twice is here twice
+         * @param left        what the reading was left with, which the parts are among
+         * @param ofTheLines  whether this is what a reader of the lines alone is told
          * @param forTheLines what the condition states for a reader of the lines it draws, where
          *                    that differs from what a reader of rows is told
          *                    ({@link Derivation.LinesWithoutRows}), and null where it does not
          * @param namesWhereItStands whether {@code meaning} names where the condition stands
          */
-        private Pulled(Meaning meaning, List<Leaf> leaves, Pulled forTheLines,
+        private Pulled(Meaning meaning, WhatWasLeft left, boolean ofTheLines, Pulled forTheLines,
                        boolean namesWhereItStands) {
-            this(meaning, leaves, forTheLines, namesWhereItStands, null);
+            this(meaning, left, ofTheLines, forTheLines, namesWhereItStands, null);
         }
 
         /**
          * @param workingOfRelation what a run works out in getting to each relation the rule that
          *                          read the condition told the working of; null where it told none
          */
-        private Pulled(Meaning meaning, List<Leaf> leaves, Pulled forTheLines,
+        private Pulled(Meaning meaning, WhatWasLeft left, boolean ofTheLines, Pulled forTheLines,
                        boolean namesWhereItStands,
                        Function<Relation, UndividedByARelation.Working> workingOfRelation) {
             this.meaning = meaning;
-            this.leaves = leaves;
+            this.left = left;
+            this.ofTheLines = ofTheLines;
             this.forTheLines = forTheLines;
             this.workingOfRelation = workingOfRelation;
             this.namesWhereItStands = namesWhereItStands;
@@ -310,7 +316,7 @@ final class Pullback {
 
         private Pulled withWorkingOfRelation(
                 Function<Relation, UndividedByARelation.Working> working) {
-            return new Pulled(meaning, leaves,
+            return new Pulled(meaning, left, ofTheLines,
                     forTheLines == null ? null : forTheLines.withWorkingOfRelation(working),
                     namesWhereItStands, working);
         }
@@ -324,7 +330,7 @@ final class Pullback {
         }
 
         private Pulled withTheLines(Pulled lines) {
-            return new Pulled(meaning, leaves, lines, namesWhereItStands);
+            return new Pulled(meaning, left, ofTheLines, lines, namesWhereItStands);
         }
 
         Meaning meaning() {
@@ -338,25 +344,55 @@ final class Pullback {
                     : meaning;
         }
 
+        /** A concluding of a condition standing nowhere, for the lines alone or for anybody. */
+        private static Conclusion concluding(boolean ofTheLines) {
+            return ofTheLines ? Conclusion.drawingLines(Optional.empty())
+                    : new Conclusion(Optional.empty());
+        }
+
+        /**
+         * Every part met, as what the condition concludes it came to, in the order they were met.
+         *
+         * <p>A part is a step the condition is derived by. A step met by a rule that was not kept
+         * is in no derivation concluded here, so whatever was met on the way, the parts are the
+         * derivation's own. A part met twice is one part.
+         */
         List<Leaf> leaves() {
-            return leaves;
+            List<Met> parts = left.parts();
+            if (parts.isEmpty()) {
+                return List.of();
+            }
+            Conclusion conclusion = concluding(ofTheLines);
+            conclusion.meaningOf(meaning.how());
+            List<Leaf> leaves = new ArrayList<>();
+            for (Met each : parts) {
+                Proposition part = conclusion.concludedAt(each.step());
+                if (part == null) {
+                    continue;
+                }
+                Proposition concluded = conclusion.atOneValueEach(part);
+                if (!(concluded instanceof Proposition.Always)) {
+                    leaves.add(new Leaf(concluded, each.off().from(), each.step()));
+                }
+            }
+            return Collections.unmodifiableList(leaves);
         }
 
         @Override
         public boolean equals(Object other) {
             return other instanceof Pulled pulled && meaning.equals(pulled.meaning)
-                    && leaves.equals(pulled.leaves)
+                    && leaves().equals(pulled.leaves())
                     && Objects.equals(forTheLines, pulled.forTheLines);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(meaning, leaves, forTheLines);
+            return Objects.hash(meaning, forTheLines);
         }
 
         @Override
         public String toString() {
-            return "Pulled[meaning=" + meaning + ", leaves=" + leaves + "]";
+            return "Pulled[meaning=" + meaning + "]";
         }
 
         /** What holds where the condition does. */
@@ -393,7 +429,7 @@ final class Pullback {
             partsOf(proposition(), parts);
             List<Leaf> out = new ArrayList<>();
             Map<Core, Set<Spelling>> kept = new IdentityHashMap<>();
-            for (Leaf leaf : leaves) {
+            for (Leaf leaf : leaves()) {
                 if (parts.contains(leaf.part().spelling()) && kept
                         .computeIfAbsent(leaf.from().value(), _ -> new HashSet<>())
                         .add(leaf.part().spelling())) {
@@ -430,7 +466,7 @@ final class Pullback {
     }
 
     /** What a reader met, in the order it met it: a part it read, or a reading it was handed. */
-    private sealed interface Left {}
+    sealed interface Left {}
 
     /** A step a part was read at, and where it was read off. */
     private record Met(Derivation step, ReadOff off) implements Left {}
@@ -470,8 +506,8 @@ final class Pullback {
             if (!entered.computeIfAbsent(reading, _ -> new EachOnce<>()).add(there)) {
                 return;
             }
-            reading.readOff.forEach(readOff::putIfAbsent);
-            for (Left each : reading.left) {
+            reading.left.readOff().forEach(readOff::putIfAbsent);
+            for (Left each : reading.left.met()) {
                 switch (each) {
                     case Met part -> {
                         ReadOff off = part.off().standingAt(reading.itself, there);
@@ -484,9 +520,38 @@ final class Pullback {
         }
     }
 
-    /** Everything met so far ({@link Everything}). */
-    private Everything everything() {
-        return new Everything(met, readOff);
+    /**
+     * What a reader was left with, as it holds it: what it met itself, the readings it took, and
+     * the calls it read counts off. Gone through by whoever asks, and held by nobody gone through.
+     *
+     * @param met     what it met, each once
+     * @param readOff the call each count of elements it read itself was read off
+     * @param apart   the expression whose own statement is no part of what is asked, or null
+     *                where every part is
+     */
+    private record WhatWasLeft(List<Left> met, Map<Quantity.HowManyMeet, Core> readOff,
+                               Denotation apart) {
+
+        /** The parts met, each once, in the order they were met. */
+        List<Met> parts() {
+            List<Met> all = new Everything(met, Map.of()).parts.inOrder();
+            return apart == null ? all : all.stream()
+                    .flatMap(each -> each.off().askedByNobodyAt(apart)
+                            .map(off -> new Met(each.step(), off)).stream())
+                    .toList();
+        }
+
+        /** The call each count of elements was read off ({@link #readOff}). */
+        Map<Quantity.HowManyMeet, Core> everyCountReadOff() {
+            return Collections.unmodifiableMap(new Everything(met, readOff).readOff);
+        }
+    }
+
+    /** What this was left with so far, but for what {@code apart}, where it is not null, states
+     *  itself. */
+    private WhatWasLeft left(Denotation apart) {
+        return new WhatWasLeft(EachOnce.of(met),
+                Collections.unmodifiableMap(new LinkedHashMap<>(readOff)), apart);
     }
 
     /**
@@ -940,14 +1005,16 @@ final class Pullback {
      * the readings they are. So what is found of a part is held by the one reading of that part,
      * and whoever needs all of it goes into the readings, each once. And it holds nothing of the
      * reader that made it: what is found of a step of a derivation by the step alone is the
-     * input's ({@link KeptByTheInput#trying}), and the rest is here.
+     * input's ({@link KeptByTheInput#trying}), the rest is here, and what is worked out only
+     * where it is asked is worked out of the input and of what is held here, by a method no
+     * reader is in.
      */
     private static final class AReading {
 
         /** How it was read, or null where no rule took it. */
         private final Derivation how;
-        /** What was met, in the order met. */
-        private final List<Left> left;
+        /** What the reader was left with. */
+        private final WhatWasLeft left;
         /** The expression read, as the parts read off it name it. */
         private final Denotation itself;
         /** Which elements the names free in the expression stood for. */
@@ -957,27 +1024,22 @@ final class Pullback {
         private final Trial rule;
         /** What every rule kept on the way said. */
         private final Trial said;
-        /** The call each count of elements it read itself was read off ({@link #readOff}). */
-        private final Map<Quantity.HowManyMeet, Core> readOff;
         private Pulled pulled;
 
-        private AReading(Derivation how, List<Left> left, Denotation itself,
-                         ElementsNamed freeInIt, Trial rule, Trial said,
-                         Map<Quantity.HowManyMeet, Core> readOff) {
+        private AReading(Derivation how, WhatWasLeft left, Denotation itself,
+                         ElementsNamed freeInIt, Trial rule, Trial said) {
             this.how = how;
             this.left = left;
             this.itself = itself;
             this.freeInIt = freeInIt;
             this.rule = rule;
             this.said = said;
-            this.readOff = readOff;
         }
 
         /** What it states, worked out when it is first asked for. */
         Pulled pulled() {
             if (pulled == null) {
-                pulled = Pullback.pulled(how, new Everything(left, readOff).parts.inOrder(),
-                        freeInIt, rule);
+                pulled = Pullback.pulled(how, left, freeInIt, rule);
             }
             return pulled;
         }
@@ -990,12 +1052,8 @@ final class Pullback {
         try (Restore _ = underTrial.pushing(said)) {
             how = reading.get();
         }
-        List<Left> left = EachOnce.of(met);
-        if (KEPT_OF_READINGS != null) {
-            KEPT_OF_READINGS[0] += left.size() + readOff.size() + said.size();
-        }
-        return new AReading(how, left, itself, freeInTheRoot, triedAndConcluded.get(how), said,
-                Collections.unmodifiableMap(readOff));
+        return new AReading(how, left(null), itself, freeInTheRoot, triedAndConcluded.get(how),
+                said);
     }
 
     /**
@@ -1211,40 +1269,96 @@ final class Pullback {
     /**
      * What a comparison states, and what the arithmetic over the input made of it on the way.
      *
-     * @param arithmetic read where a rule asked for it and not again, so a reader that needs to know
-     *                   where that arithmetic stopped asks this rather than reading the comparison a
-     *                   second time
-     * @param readOff    the call each count of elements meeting a statement the reading made was
-     *                   read off, where a law of what the call answers counts them. A reader that
-     *                   has to know which expression a count is the size of asks this, and finds
-     *                   none for a count read any other way, rather than looking for one
-     * @param stops      what a run getting to the comparison works out, for where a run stops in
-     *                   it: read off the reading {@code working} is, and not what a row of a line
-     *                   gets past ({@link StopEvidence})
-     * @param onTheArms  what a run taking each arm of a choice the comparison was read through
-     *                   works out there, with where the arm is taken
-     * @param evaluating what a run works out evaluating a value, read with what the rule that read
-     *                   the comparison answers for, as the answer of an arm is
+     * <p>Held as what was read: the comparison's reading, what the rule that read it said, and the
+     * input. The rest is worked out of those where it is asked.
      */
-    record OnTheInput(Pulled stated, Supplier<AffineReading.OfAComparison> arithmetic,
-                      Supplier<UndividedByARelation.Working> working,
-                      Function<Relation, UndividedByARelation.Working> workingOfRelation,
-                      Map<Quantity.HowManyMeet, Core> readOff, Supplier<StopEvidence> stops,
-                      Supplier<List<StopEvidence.OnAnArm>> onTheArms,
-                      Function<Denotation, StopEvidence> evaluating) {
+    static final class OnTheInput {
 
-        OnTheInput {
-            readOff = Map.copyOf(readOff);
-            Objects.requireNonNull(stops, "what a run works out, or that it is not known");
-            Objects.requireNonNull(onTheArms, "what runs taking each arm work out, if none");
-            Objects.requireNonNull(evaluating, "what evaluating a value works out");
+        private final Pulled stated;
+        private final Once<AffineReading.OfAComparison> arithmetic;
+        /** What the rule that read the comparison said, or null where none did. */
+        private final Trial theRule;
+        private final WhatWasLeft left;
+        private final InputReading read;
+        private final Once<AffineReading.WorkedOut> worksOut;
+        private final Once<List<StopEvidence.OnAnArm>> onTheArms;
+
+        private OnTheInput(Pulled stated, Once<AffineReading.OfAComparison> arithmetic,
+                           Trial theRule, WhatWasLeft left, InputReading read) {
+            this(stated, arithmetic, theRule, left, read,
+                    new Once<>(() -> worksOut(theRule, arithmetic, read)),
+                    new Once<>(() -> Pullback.onTheArms(stated, theRule)));
+        }
+
+        private OnTheInput(Pulled stated, Once<AffineReading.OfAComparison> arithmetic,
+                           Trial theRule, WhatWasLeft left, InputReading read,
+                           Once<AffineReading.WorkedOut> worksOut,
+                           Once<List<StopEvidence.OnAnArm>> onTheArms) {
+            this.stated = stated;
+            this.arithmetic = arithmetic;
+            this.theRule = theRule;
+            this.left = left;
+            this.read = read;
+            this.worksOut = worksOut;
+            this.onTheArms = onTheArms;
+        }
+
+        /** What the comparison states. */
+        Pulled stated() {
+            return stated;
         }
 
         /** This, with what it states as a reader of the lines it draws is told of it
          *  ({@link Pulled#forTheLines}). */
         OnTheInput forTheLines() {
-            return new OnTheInput(stated.forTheLines(), arithmetic, working, workingOfRelation,
-                    readOff, stops, onTheArms, evaluating);
+            return new OnTheInput(stated.forTheLines(), arithmetic, theRule, left, read, worksOut,
+                    onTheArms);
+        }
+
+        /** The arithmetic, read where a rule asked for it and not again, so a reader that needs to
+         *  know where it stopped asks this rather than reading the comparison a second time. */
+        Supplier<AffineReading.OfAComparison> arithmetic() {
+            return arithmetic;
+        }
+
+        /** What a row of a line the comparison draws gets past. */
+        UndividedByARelation.Working working() {
+            return worksOut.get().toGetPast();
+        }
+
+        /** What the rule that read the comparison says of the rows of {@code relation}, or null
+         *  where it says none. */
+        UndividedByARelation.Working workingOf(Relation relation) {
+            return theRule == null ? null : theRule.workingOf(relation);
+        }
+
+        /** The call each count of elements meeting a statement the reading made was read off, where
+         *  a law of what the call answers counts them. A reader that has to know which expression a
+         *  count is the size of asks this, and finds none for a count read any other way, rather
+         *  than looking for one. */
+        Map<Quantity.HowManyMeet, Core> readOff() {
+            return left.everyCountReadOff();
+        }
+
+        /** What a run getting to the comparison works out, for where a run stops in it: read off
+         *  the reading {@link #working} is, and not what a row of a line gets past
+         *  ({@link StopEvidence}). */
+        StopEvidence stops() {
+            return worksOut.get().stops();
+        }
+
+        /** What a run taking each arm of a choice the comparison was read through works out there,
+         *  with where the arm is taken. */
+        List<StopEvidence.OnAnArm> onTheArms() {
+            return onTheArms.get();
+        }
+
+        /** What a run works out evaluating {@code value}, read with what the rule that read the
+         *  comparison answers for, as the answer of an arm is. */
+        StopEvidence evaluating(Denotation value) {
+            return AffineReading.stopsOfEvaluating(value.value(), value.at(), read,
+                    theRule == null ? AffineReading.WhatTheAnalysisAnswersFor.NOTHING
+                            : answersOf(theRule, read));
         }
     }
 
@@ -1401,7 +1515,8 @@ final class Pullback {
             StatedComparison comparison = of.comparison();
             InputReads reads = of.reads();
             Pullback reading = new Pullback(by, namesIn(comparison, reads, by.read()));
-            Once<AffineReading.OfAComparison> arithmetic = reading.arithmeticOf(comparison, reads);
+            Once<AffineReading.OfAComparison> arithmetic =
+                    arithmeticOf(comparison, reads, by.read());
             // The two sides together, which hold every name the comparison is written with.
             Denotation itself = new Denotation(new Core.Tuple(
                     List.of(comparison.left(), comparison.right()), Type.BOOL,
@@ -1437,17 +1552,8 @@ final class Pullback {
         Trial theRule = made.reading().rule;
         Derivation whole = underTheEntriesLookedUp(handed(made.reading(), itself), comparison,
                 reads);
-        Everything all = everything();
-        List<Met> parts = all.parts.stream().flatMap(each -> each.off()
-                .askedByNobodyAt(itself).map(off -> new Met(each.step(), off)).stream()).toList();
-        Pulled stated = pulled(whole, parts, freeInTheRoot, triedAndConcluded.get(whole));
-        Once<AffineReading.WorkedOut> worksOut = new Once<>(() -> worksOut(theRule, arithmetic));
-        return new OnTheInput(stated, arithmetic, () -> worksOut.get().toGetPast(),
-                theRule == null ? _ -> null : theRule::workingOf, all.readOff,
-                () -> worksOut.get().stops(), new Once<>(() -> onTheArms(stated, theRule)),
-                value -> AffineReading.stopsOfEvaluating(value.value(), value.at(), read,
-                        theRule == null ? AffineReading.WhatTheAnalysisAnswersFor.NOTHING
-                                : answersOf(theRule)));
+        WhatWasLeft left = left(itself);
+        return new OnTheInput(pulled(whole, left), arithmetic, theRule, left, read);
     }
 
     /**
@@ -1592,55 +1698,37 @@ final class Pullback {
                 && BooleanMeaning.asAComparison(node).isPresent();
     }
 
-    /**
-     * What {@code stated} concludes, with every part met as what it came to.
-     *
-     * <p>A part is a step of {@code stated}: one this concluding reached. A step met by a rule that
-     * was not kept is in no derivation concluded here, so whatever was met on the way, the parts
-     * are the derivation's own. A part met twice is one part.
-     */
+    /** What {@code stated} concludes, with every part met so far. */
     private Pulled pulled(Derivation stated) {
-        return pulled(stated, everything().parts.inOrder(), freeInTheRoot,
-                triedAndConcluded.get(stated));
+        return pulled(stated, left(null));
     }
 
-    /** The same, of the parts {@code parts}, where the names free in what was read stood for
-     *  {@code freeInTheRoot} and the rule that read the whole of it said {@code theRule}, or null
-     *  where none did. */
-    private static Pulled pulled(Derivation stated, List<Met> parts, ElementsNamed freeInTheRoot,
+    /** The same, of the parts among {@code left}. */
+    private Pulled pulled(Derivation stated, WhatWasLeft left) {
+        return pulled(stated, left, freeInTheRoot, triedAndConcluded.get(stated));
+    }
+
+    /** The same, where the names free in what was read stood for {@code freeInTheRoot} and the rule
+     *  that read the whole of it said {@code theRule}, or null where none did. */
+    private static Pulled pulled(Derivation stated, WhatWasLeft left, ElementsNamed freeInTheRoot,
                                  Trial theRule) {
         // Each part was told the names it was read through where it was read ({@link #leaf});
         // what no part was read off is read off the whole, through the names free in it. By
         // here what a call binds stands inside the quantifier or the count it made, which is
         // told nothing of names from outside it, so only what the whole was read off is told.
         Derivation whole = Derivation.ReadThrough.of(stated, freeInTheRoot);
-        Conclusion asked = new Conclusion(Optional.empty());
-        Pulled pulled = pulledAs(asked, whole, parts);
-        Pulled drawn = asked.toldLinesFromRows()
-                ? pulled.withTheLines(pulledAs(Conclusion.drawingLines(Optional.empty()), whole,
-                        parts))
-                : pulled;
+        Conclusion asked = Pulled.concluding(false);
+        Pulled pulled = new Pulled(asked.meaningOf(whole), left, false, null,
+                asked.namesWhereItStands());
+        Pulled drawn = pulled;
+        if (asked.toldLinesFromRows()) {
+            Conclusion lines = Pulled.concluding(true);
+            drawn = pulled.withTheLines(new Pulled(lines.meaningOf(whole), left, true, null,
+                    lines.namesWhereItStands()));
+        }
         return theRule == null ? drawn
                 : drawn.withWorkingOfRelation(relation -> theRule.workingOf(
                         ReadThroughNames.atThePositions(relation)));
-    }
-
-    /** {@code whole} concluded by {@code conclusion}, with every part met as it came to there. */
-    private static Pulled pulledAs(Conclusion conclusion, Derivation whole, List<Met> parts) {
-        Meaning meaning = conclusion.meaningOf(whole);
-        boolean namesWhereItStands = conclusion.namesWhereItStands();
-        List<Leaf> leaves = new ArrayList<>();
-        for (Met each : parts) {
-            Proposition part = conclusion.concludedAt(each.step());
-            if (part == null) {
-                continue;
-            }
-            Proposition concluded = conclusion.atOneValueEach(part);
-            if (!(concluded instanceof Proposition.Always)) {
-                leaves.add(new Leaf(concluded, each.off().from(), each.step()));
-            }
-        }
-        return new Pulled(meaning, List.copyOf(leaves), null, namesWhereItStands);
     }
 
     /**
@@ -1907,7 +1995,7 @@ final class Pullback {
         if (kept != null && kept.working() != null) {
             trial().says(kept.working());
         }
-        trial().restatedAs(new Once<>(() -> workingOf(kept, arithmeticOf(stated, reads))));
+        trial().restatedAs(workingWhenAsked(kept, stated, reads, this.read));
         return new Derivation.Restated(read);
     }
 
@@ -3466,12 +3554,13 @@ final class Pullback {
     /** The rules that take a comparison the source wrote, in the order they are tried. */
     private List<Supplier<Derivation>> rulesFor(StatedComparison stated, Denotation at,
                                                 boolean fixed, InputReads reads) {
-        return rulesFor(stated, at, fixed, reads, arithmeticOf(stated, reads));
+        return rulesFor(stated, at, fixed, reads, arithmeticOf(stated, reads, read));
     }
 
     /** The arithmetic over the input {@code stated} is read through, when a rule asks for it. */
-    private Once<AffineReading.OfAComparison> arithmeticOf(StatedComparison stated,
-                                                          InputReads reads) {
+    private static Once<AffineReading.OfAComparison> arithmeticOf(StatedComparison stated,
+                                                                 InputReads reads,
+                                                                 InputReading read) {
         return new Once<>(() -> AffineReading.read(stated, reads, read));
     }
 
@@ -3915,13 +4004,6 @@ final class Pullback {
                     && onTheWays.isEmpty() && saidOnItsWays.isEmpty() && saidOnItsArms.isEmpty());
         }
 
-        /** How many things this holds of what is under it, each candidate absorbed as one. */
-        int size() {
-            return absorbed.size() + relations.view().size() + onTheArms.view().size()
-                    + onTheWays.view().size() + saidOnItsWays.view().size()
-                    + saidOnItsArms.view().size();
-        }
-
         /** That one more reading of {@code of} was said or not: one it was not said in is every
          *  one's. */
         private static void everyTime(Function<Core, Boolean> before,
@@ -4141,9 +4223,15 @@ final class Pullback {
      * the candidate answers for held to it, and an expression held aside that this reads as the
      * value of a name taken for that value.
      */
-    private UndividedByARelation.Working workingOf(
-            Trial theRule, Supplier<AffineReading.OfAComparison> arithmetic) {
-        return worksOut(theRule, arithmetic).toGetPast();
+    private static UndividedByARelation.Working workingOf(
+            Trial theRule, Supplier<AffineReading.OfAComparison> arithmetic, InputReading read) {
+        return worksOut(theRule, arithmetic, read).toGetPast();
+    }
+
+    /** The same of {@code stated}, read in {@code reads}, worked out when it is asked. */
+    private static Supplier<UndividedByARelation.Working> workingWhenAsked(
+            Trial theRule, StatedComparison stated, InputReads reads, InputReading read) {
+        return new Once<>(() -> workingOf(theRule, arithmeticOf(stated, reads, read), read));
     }
 
     /**
@@ -4151,12 +4239,12 @@ final class Pullback {
      * arithmetic: what a rule says a row gets past is what it says a run works out, and a reading
      * that stopped tells the two apart ({@link AffineReading.WorkedOut}).
      */
-    private AffineReading.WorkedOut worksOut(
-            Trial theRule, Supplier<AffineReading.OfAComparison> arithmetic) {
+    private static AffineReading.WorkedOut worksOut(
+            Trial theRule, Supplier<AffineReading.OfAComparison> arithmetic, InputReading read) {
         if (theRule != null && theRule.working() != null) {
             return AffineReading.WorkedOut.ofWhatIsToldOf(theRule.working());
         }
-        return asRead(theRule, arithmetic);
+        return asRead(theRule, arithmetic, read);
     }
 
     /**
@@ -4179,13 +4267,13 @@ final class Pullback {
     /** What {@link #worksOut} answers, off the reading of the arithmetic alone and not what the
      *  rule said the rows get past: what a run works out where nothing asks apart the stops of
      *  what the rule restated. */
-    private AffineReading.WorkedOut asRead(
-            Trial theRule, Supplier<AffineReading.OfAComparison> arithmetic) {
-        AffineReading.OfAComparison read = arithmetic.get();
-        if (theRule == null || !(read instanceof AffineReading.OfAComparison.Stopped stopped)) {
-            return AffineReading.OfAComparison.worksOut(read);
+    private static AffineReading.WorkedOut asRead(
+            Trial theRule, Supplier<AffineReading.OfAComparison> arithmetic, InputReading read) {
+        AffineReading.OfAComparison made = arithmetic.get();
+        if (theRule == null || !(made instanceof AffineReading.OfAComparison.Stopped stopped)) {
+            return AffineReading.OfAComparison.worksOut(made);
         }
-        return stopped.worksOut(answersOf(theRule));
+        return stopped.worksOut(answersOf(theRule, read));
     }
 
     /**
@@ -4236,19 +4324,22 @@ final class Pullback {
     /**
      * What the analysis of the candidate {@code theRule} answers for, as every reader of what a
      * run works out under it asks: the one place what the candidate said is made into what a
-     * reading takes as answered, and the totals whose stop it says on each way among it.
+     * reading takes as answered, and the totals whose stop it says on each way among it. The rest
+     * is the input's, the same whichever rule reads it ({@link #whatEveryReadingReadsWith}).
      */
-    private AffineReading.WhatTheAnalysisAnswersFor answersOf(Trial theRule) {
+    private static AffineReading.WhatTheAnalysisAnswersFor answersOf(Trial theRule,
+                                                                     InputReading read) {
+        AffineReading.WhatTheAnalysisAnswersFor every = whatEveryReadingReadsWith(read);
         Predicate<Core> readAgain = theRule.answersFor();
         return new AffineReading.WhatTheAnalysisAnswersFor(
                 readAgain == null ? _ -> false : readAgain,
                 held -> theRule.readByTheFormOf(Core.withoutStanding(held)),
                 held -> theRule.dividendBesideTheRows(Core.withoutStanding(held)),
-                this::boundValueOf,
+                every.boundAs(),
                 held -> theRule.landsInAMonth(Core.withoutStanding(held)),
                 held -> theRule.saidOnItsWays(Core.withoutStanding(held)),
                 held -> theRule.saidOnItsArms(Core.withoutStanding(held)),
-                this::monthsWorkedOut);
+                every.monthsWorkedOut());
     }
 
     /**
@@ -4874,11 +4965,12 @@ final class Pullback {
                             new WhyUnread.AnInvariantNotReached(), false))));
         }
         List<Derivation> holds = reading.holding(clauses, reads);
+        WhatWasLeft left = reading.left(null);
         List<OfAClause> out = new ArrayList<>(holds.size());
         for (int each = 0; each < holds.size(); each++) {
             out.add(new OfAClause(
                     new ClauseOfAConstruction.Held(clauses.inOrder().get(each).clause()),
-                    reading.pulled(new Derivation.ItWasBuilt(List.of(holds.get(each))))));
+                    reading.pulled(new Derivation.ItWasBuilt(List.of(holds.get(each))), left)));
         }
         return Collections.unmodifiableList(out);
     }
@@ -4909,8 +5001,9 @@ final class Pullback {
             Core tested = Core.withoutStanding(fork.node()) instanceof Core.Match match
                     ? match.scrutinee() : fork.node();
             Pullback reading = new Pullback(by, namesIn(tested, fork.reads(), by.read()));
-            return reading.entering(fork.node(), fork.reads()).stream().map(reading::pulled)
-                    .toList();
+            List<Derivation> entered = reading.entering(fork.node(), fork.reads());
+            WhatWasLeft left = reading.left(null);
+            return entered.stream().map(arm -> reading.pulled(arm, left)).toList();
         }
     }
 
@@ -7062,11 +7155,11 @@ final class Pullback {
                     law.reads());
             // What a run works out in getting to the relation is told of the relation, as a
             // comparison written tells it, so a reader of the rows of the relation is asked.
-            if (comparison instanceof Derivation.Restated(Derivation read)
-                    && tried(read) instanceof Proposition.Compared compared) {
+            if (comparison instanceof Derivation.Restated(Derivation as)
+                    && tried(as) instanceof Proposition.Compared compared) {
                 trial().tell(ReadThroughNames.atThePositions(compared.relation()),
-                        workingOf(triedAndConcluded.get(read),
-                                arithmeticOf(law.comparison(), law.reads())));
+                        workingOf(triedAndConcluded.get(as),
+                                arithmeticOf(law.comparison(), law.reads(), read), read));
             }
             return comparison;
         }
@@ -7950,7 +8043,7 @@ final class Pullback {
             // What the piece was held to is what the leaf that read it says, which is among the
             // steps this reading met.
             Derivation.APieceInALanguage held = null;
-            for (Met each : everything().parts) {
+            for (Met each : left(null).parts()) {
                 if (Derivation.readOff(each.step()) instanceof Derivation.APieceInALanguage read
                         && read.within().equals(within) && read.accepts().equals(piece)) {
                     held = read;
@@ -12806,10 +12899,6 @@ final class Pullback {
      *  #rulesFor}), and null everywhere else, as {@link #READINGS_MADE} is. */
     static long[] COMPARISONS_READ;
 
-    /** Where a test counts how many things the readings made keep, each reading its own parts,
-     *  counts and sayings and the readings it took ({@link #readWhole}), and null everywhere else,
-     *  as {@link #READINGS_MADE} is. */
-    static long[] KEPT_OF_READINGS;
 
     /** What the remainders read so far in the reading of one remainder told the candidate, where
      *  one is being read ({@link #remainderKept}). Whether there is one, which a remainder taken
@@ -14244,7 +14333,7 @@ final class Pullback {
             case TheSignOfAnOrder.Read.OfTheArguments<InputReads> ordered
                     when ordered.operation() instanceof ValueName.Stdlib operation -> {
                 Once<AffineReading.OfAComparison> arithmetic =
-                        arithmeticOf(ordered.arguments(), ordered.at());
+                        arithmeticOf(ordered.arguments(), ordered.at(), read);
                 Derivation arguments = firstThatReadsIt(
                         rulesFor(ordered.arguments(), null, fixed, ordered.at(), arithmetic));
                 // Where answering the order ends no run, and nothing else the written comparison
@@ -14254,7 +14343,7 @@ final class Pullback {
                         && besideTheOperandsNothingEndsARun(comparison, reads,
                                 List.of(ordered.arguments().left(), ordered.arguments().right()),
                                 null)) {
-                    trial().says(workingOf(triedAndConcluded.get(arguments), arithmetic));
+                    trial().says(workingOf(triedAndConcluded.get(arguments), arithmetic, read));
                 }
                 yield new Derivation.AnOrderOfItsArguments(callOfAnOrder(operation, ordered),
                         ordered.sign(), arguments);
@@ -14368,16 +14457,8 @@ final class Pullback {
         // each operation it restated to where the comparison asks it apart
         // ({@link ComparisonReadings.Reading#quotients}), which asks only what every run works
         // out, and nothing on an arm.
-        Once<AffineReading.WorkedOut> worksOut = new Once<>(() -> {
-            AffineReading.WorkedOut asItIsRead = asRead(theRule, arithmeticOf(stated, there));
-            return theRule.working() == null ? asItIsRead
-                    : new AffineReading.WorkedOut(theRule.working(), asItIsRead.stops());
-        });
-        Once<StopEvidence> evaluated = new Once<>(() -> answered == null
-                ? StopEvidence.ofWhatIsToldOf(UndividedByARelation.Working.AS_THE_FORM)
-                : AffineReading.stopsOfEvaluating(answered.value(), answered.at(), this.read,
-                        answersOf(theRule), onTheArmItAnswers(answered, fork, forkAt)));
-        OnThisArm arm = new OnThisArm(worksOut, evaluated,
+        OnThisArm arm = new OnThisArm(asReadOnAnArm(theRule, stated, there, this.read),
+                whatTheAnswerWorksOut(theRule, answered, fork, forkAt, this.read),
                 restatingAQuotient.get() ? List.of() : whatDecidedTheArm());
         List<ArmRead> keptBy = ArmRead.in(read);
         for (ArmRead each : keptBy) {
@@ -14390,13 +14471,36 @@ final class Pullback {
         return read;
     }
 
+    /** What {@code stated} works out read in {@code there}, where a choice stands as an arm of it:
+     *  what {@code theRule} says a row gets past, and what the reading says a run stops at. */
+    private static Once<AffineReading.WorkedOut> asReadOnAnArm(
+            Trial theRule, StatedComparison stated, InputReads there, InputReading read) {
+        return new Once<>(() -> {
+            AffineReading.WorkedOut asItIsRead =
+                    asRead(theRule, arithmeticOf(stated, there, read), read);
+            return theRule.working() == null ? asItIsRead
+                    : new AffineReading.WorkedOut(theRule.working(), asItIsRead.stops());
+        });
+    }
+
+    /** What a run taking the arm of {@code fork} that answers {@code answered} works out evaluating
+     *  that answer, where the arm answers one. */
+    private static Once<StopEvidence> whatTheAnswerWorksOut(
+            Trial theRule, Denotation answered, Core fork, InputReads forkAt, InputReading read) {
+        return new Once<>(() -> answered == null
+                ? StopEvidence.ofWhatIsToldOf(UndividedByARelation.Working.AS_THE_FORM)
+                : AffineReading.stopsOfEvaluating(answered.value(), answered.at(), read,
+                        answersOf(theRule, read),
+                        onTheArmItAnswers(answered, fork, forkAt, read)));
+    }
+
     /**
      * What a run works out, asked of the runs entering the arm of {@code fork}, read at
      * {@code forkAt}, that answers {@code answered}: the arm whose answer is written as that node,
      * and none where no arm is, or more than one is, which says nothing of which was entered.
      */
-    private WorkedOutToReachIt onTheArmItAnswers(Denotation answered, Core fork,
-                                                 InputReads forkAt) {
+    private static WorkedOutToReachIt onTheArmItAnswers(Denotation answered, Core fork,
+                                                        InputReads forkAt, InputReading read) {
         WorkedOutToReachIt reached = WorkedOutToReachIt.of(read);
         Choice choice = fork == null ? null : Choice.of(Core.withoutStanding(fork));
         if (choice == null) {
@@ -14503,7 +14607,7 @@ final class Pullback {
                 Core choice = choiceAt.value();
                 yield new Derivation.AComparisonOfAChoice(madeBy(iff, armsOf(
                         Optional.of(AffineReading.workingOfWhatDecides(iff, choiceAt.at(), read,
-                                answersOf(trial()))),
+                                answersOf(trial(), read))),
                         iff, choiceAt.at(), condition, left,
                         arm -> readOnAnArm(again.apply(on -> on.taking(choice, arm, 1)),
                                 reads.taking(choice, arm, 1), arm, choice, iff,
@@ -14520,7 +14624,7 @@ final class Pullback {
                 yield new Derivation.AComparisonOfAChoice(byItsCases(aChoice, at,
                         Optional.of(AffineReading.workingOfWhatDecides(
                                 Core.withoutStanding(chosen.value()), chosen.at(), read,
-                                answersOf(trial()))),
+                                answersOf(trial(), read))),
                         arm -> readOnAnArm(again.apply(on -> on.taking(choice, arm, arms)),
                                 reads.taking(choice, arm, arms), arm, choice, choice,
                                 chosen.at())));
@@ -16074,7 +16178,7 @@ final class Pullback {
             division = division != null ? division
                     : divisionBy(quotient.divisor(), stated.right());
             if (division != null) {
-                told = stopped.ofTheQuotientAwayFromNought(division, answersOf(trial()));
+                told = stopped.ofTheQuotientAwayFromNought(division, answersOf(trial(), read));
             }
         }
         trial().says(told);
@@ -17802,10 +17906,12 @@ final class Pullback {
         };
     }
 
-    /** A value worked out by the first rule that asks for it, and not before or again. */
+    /** A value worked out by the first rule that asks for it, and not before or again. What it was
+     *  worked out of is let go with that: an answer kept keeps no way of making it. */
     static final class Once<T> implements Supplier<T> {
 
-        private final Supplier<T> making;
+        /** What makes it, and null once it is made. */
+        private Supplier<T> making;
         private T made;
 
         Once(Supplier<T> making) {
@@ -17814,8 +17920,9 @@ final class Pullback {
 
         @Override
         public T get() {
-            if (made == null) {
+            if (making != null) {
                 made = making.get();
+                making = null;
             }
             return made;
         }

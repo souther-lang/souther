@@ -3470,9 +3470,9 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
     static UndividedByARelation.Working workingOfWhatDecides(Core choice, InputReads at,
                                                              InputReading ofTheInput,
                                                              WhatTheAnalysisAnswersFor answersFor) {
-        long[] counting = DECIDED;
-        if (counting != null) {
-            counting[0]++;
+        Deciding watched = DECIDING;
+        if (watched != null) {
+            watched.asked++;
         }
         KeptByWhatItAsked<NodeRead, Core, UndividedByARelation.Working> kept =
                 ofTheInput.settled(WhatDecidingWorksOut.ASKED, new WhatDecidingWorksOut());
@@ -3485,6 +3485,9 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
         UndividedByARelation.Working worked = workedOutDeciding(choice, at, ofTheInput,
                 answersFor.sayingOnItsWays(held -> said.computeIfAbsent(held,
                         answersFor.saidOnItsWays()::test)));
+        if (watched != null) {
+            watched.workedOut.add(new Deciding.Worked(asked, said));
+        }
         kept.keep(asked, said, worked);
         return worked;
     }
@@ -3512,18 +3515,24 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
     static long[] PARTS;
 
 
-    /** Where a test counts how many times what deciding a choice works out was asked for, and
-     *  how many of those were worked out; null everywhere else. */
-    static long[] DECIDED;
+    /** What a test is told of the askings of what deciding a choice works out. */
+    static final class Deciding {
+
+        /** One working out: the choice, where it was read, and what the analysis answered the
+         *  questions it asked. */
+        record Worked(NodeRead choice, Map<Core, Boolean> answered) {}
+
+        int asked;
+        final List<Worked> workedOut = new ArrayList<>();
+    }
+
+    /** Where a test watches what deciding a choice works out, and null everywhere else. */
+    static Deciding DECIDING;
 
     /** What deciding {@code choice} works out, worked out ({@link #workingOfWhatDecides}). */
     private static UndividedByARelation.Working workedOutDeciding(
             Core choice, InputReads at, InputReading ofTheInput,
             WhatTheAnalysisAnswersFor answersFor) {
-        long[] counting = DECIDED;
-        if (counting != null) {
-            counting[1]++;
-        }
         UndividedByARelation.Working together = new UndividedByARelation.Working(List.of(),
                 WhatARelationLeavesUndivided.Told.EVERY);
         // An attempt decides by building, and what it works out is the values of the fields: the

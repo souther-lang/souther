@@ -865,7 +865,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         }
         WhatARunMayEndFor.WithDefinitions endings = in.templates().endings();
         Function<Denotation, StopEvidence> evaluating =
-                Pullback.ofAComparisonOnTheInput(comparison, reads, in.read()).evaluating();
+                Pullback.ofAComparisonOnTheInput(comparison, reads, in.read())::evaluating;
         UndividedByARelation.Working first = firstIn(e, reads, evaluating, endings,
                 UndividedByARelation.Working.NO_STOPS);
         return new WorkedOutFirst(first.operations().isEmpty() ? Optional.empty()
@@ -1814,14 +1814,13 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                     && standing instanceof BoundaryPolicy.Standing.Admitted
                     && stated.statement() instanceof Stated.AComparison(var comparison)
                     ? Optional.of(Pullback.ofAComparisonOnTheInput(comparison, reads, in.read())
-                            .stops()
-                            .get())
+                            .stops())
                     : Optional.empty();
             // And what a run taking each arm of a choice it is read through works out there.
             List<StopEvidence.OnAnArm> onTheArms = stopsIn.isPresent()
                     && stated.statement() instanceof Stated.AComparison(var comparison)
                     ? Pullback.ofAComparisonOnTheInput(comparison, reads, in.read())
-                            .onTheArms().get()
+                            .onTheArms()
                     : List.of();
             // What a line of it is looked for beside is the way as statements of the elements the
             // comparison reads: a condition on the way read of another element of one of its

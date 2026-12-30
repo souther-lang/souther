@@ -92,7 +92,7 @@ class AStoppedReadingTellsWhatLiesBesideTheStopTest {
         ReadComparisons read = readOf(source, condition);
         ComparisonReadings.Reading against = read.only();
         return Pullback.ofAComparisonOnTheInput(statedOf(read), against.reads(),
-                read.inputs().reading(read.rules())).working().get();
+                read.inputs().reading(read.rules())).working();
     }
 
     @Test

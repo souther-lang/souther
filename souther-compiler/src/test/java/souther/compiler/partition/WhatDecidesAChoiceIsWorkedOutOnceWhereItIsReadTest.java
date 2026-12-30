@@ -4,6 +4,10 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.ACompiledModel;
 import souther.compiler.query.Adequacy;
 
+import java.util.LinkedHashSet;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -37,20 +41,17 @@ class WhatDecidesAChoiceIsWorkedOutOnceWhereItIsReadTest {
             """;
 
     @Test
-    void anAskingAfterTheFirstIsAnsweredFromWhatWasWorkedOutBefore() {
-        long[] counting = {0, 0};
-        AffineReading.DECIDED = counting;
+    void aChoiceAskedOfUnderTheSameAnswersIsWorkedOutOnce() {
+        AffineReading.Deciding watched = new AffineReading.Deciding();
+        AffineReading.DECIDING = watched;
         try {
             ACompiledModel.measured(CHAIN, new Adequacy.Asked(Adequacy.Level.OFF, false));
         } finally {
-            AffineReading.DECIDED = null;
+            AffineReading.DECIDING = null;
         }
-        long asked = counting[0];
-        long workedOut = counting[1];
-
-        assertTrue(workedOut > 0, "the model has choices a comparison is read through");
-        assertTrue(workedOut < asked, () -> "asked " + asked + " times and worked out "
-                + workedOut + ": a choice is read in by several comparisons on this chain, and what"
-                + " decides it is worked out again for none of them");
+        assertTrue(watched.asked > watched.workedOut.size(),
+                "a choice is read in by several comparisons on this chain");
+        assertEquals(List.copyOf(new LinkedHashSet<>(watched.workedOut)), watched.workedOut,
+                "each choice, where it is read and as the analysis answers of it, once");
     }
 }

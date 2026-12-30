@@ -3,18 +3,11 @@ package souther.compiler.partition;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
-import souther.compiler.check.AnalysisBody;
-import souther.compiler.check.ElementBindings;
-import souther.compiler.check.RuleReadingSource;
-import souther.compiler.check.RuleReadings;
-import souther.compiler.inputs.InputDomain;
 import souther.compiler.inputs.InputReading;
-import souther.compiler.inputs.InputReads;
-import souther.compiler.query.Adequacy;
-import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 
 import java.util.function.IntFunction;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,9 +20,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class WhatIsKeptOfReadingsGrowsWithTheNamesReadTest {
 
-    /** What reading a chain of names left.
+    /** What asking after the truth each of a chain of names stands for left, all of them where
+     *  every name is bound.
      *
-     * @param kept  how many things the readings made keep
+     * @param kept  how many places in the answers hold a part met, a reading taken, a part as a
+     *              condition came to it, or what a rule said
      * @param tried how many steps were concluded trying candidates
      */
     private record Left(long kept, long tried) {}
@@ -74,22 +69,10 @@ class WhatIsKeptOfReadingsGrowsWithTheNamesReadTest {
                     %s    a%d
                 }
                 """.formatted(body, names - 1), "Main"));
-        String module = compilation.modules().getFirst();
-        RuleReadingSource rules = RuleReadings.of(compilation, module);
-        AnalysisBody analysis = compilation.db().ask(new Bodies.Checked(module)).value()
-                .analysisBodies().get("m");
-        InputDomain inputs = compilation.db().ask(new Adequacy.Inputs(module)).value().get("m");
-        InputReads reads = InputReads.ofParametersWhereCallsStand(inputs.parameterReads(),
-                inputs.declared(rules), ElementBindings.of(analysis, rules.newtypes()),
-                inputs.dependencies());
-        InputReading read = inputs.reading(rules);
-        long[] kept = {0};
-        Pullback.KEPT_OF_READINGS = kept;
-        try {
-            Pullback.ofATruth(analysis.core(), reads, read);
-        } finally {
-            Pullback.KEPT_OF_READINGS = null;
-        }
-        return new Left(kept[0], Pullback.stepsTried(read));
+        InputReading read = EveryAnswerOfABody.ofTheTruthsItNames(compilation, "m").read();
+        WhatAnswersHold held = WhatAnswersHold.of(read);
+        return new Left(Stream.of(Pullback.Left.class, Pullback.Leaf.class, Pullback.Trial.class,
+                Pullback.OnThisArm.class).mapToLong(held::places).sum(),
+                Pullback.stepsTried(read));
     }
 }

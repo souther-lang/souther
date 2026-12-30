@@ -746,11 +746,11 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
                     one.reads(), read);
             List<MadeByAWalk> handed = new ArrayList<>();
             for (ClosureApplications.Handed each : one.handed()) {
-                handed.add(new MadeByAWalk(onTheInput.evaluating().apply(each.value()),
+                handed.add(new MadeByAWalk(onTheInput.evaluating(each.value()),
                         each.madeWhere()));
             }
             out.add(new OnAnApplication(one.reached(), workingOf(onTheInput),
-                    onTheInput.stops().get(), onTheInput.onTheArms().get(), handed));
+                    onTheInput.stops(), onTheInput.onTheArms(), handed));
         }
         return Optional.of(out);
     }
@@ -1510,7 +1510,7 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
     /** What the comparison on {@code onTheInput} is told to work out: what the rule that read it
      *  tells where it tells more, and otherwise what the reading of it told. */
     private static UndividedByARelation.Working workingOf(Pullback.OnTheInput onTheInput) {
-        return onTheInput.working().get();
+        return onTheInput.working();
     }
 
     /**
@@ -1617,7 +1617,7 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
                  Proposition.WhereItAnswers _
                     when !Proposition.leavesSomethingUnread(asLinesAre) ->
                     asLines(behavior, comparison, asLinesAre, onTheInput.arithmetic(),
-                            onTheInput.working(), onTheInput.workingOfRelation(), read, reads,
+                            onTheInput::working, onTheInput::workingOf, read, reads,
                             answering, lines.get());
             // Some element meeting several parts, which is the parts read of that element: a
             // lookup's answer compared as a whole is its entry under the key meeting the
@@ -1627,14 +1627,14 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
             // or below a number is no value above it, and its line is the line on a value.
             case Proposition.Some some when !Proposition.leavesSomethingUnread(some) ->
                     asLines(behavior, comparison, some, onTheInput.arithmetic(),
-                            onTheInput.working(), onTheInput.workingOfRelation(), read, reads,
+                            onTheInput::working, onTheInput::workingOf, read, reads,
                             answering, lines.get());
             // And one some part of which nothing read, as the lines it draws beside that part.
             case Proposition.All _, Proposition.Any _, Proposition.SoManyHold _,
                  Proposition.WhereItAnswers _ when holdsARelation(asLinesAre) ->
                     besideWhatWasNotRead(behavior, comparison, asLinesAre,
-                            onTheInput.arithmetic(), onTheInput.working(),
-                            onTheInput.workingOfRelation(), read, reads, answering, lines.get());
+                            onTheInput.arithmetic(), onTheInput::working,
+                            onTheInput::workingOf, read, reads, answering, lines.get());
             default -> noLine(comparison, asLinesAre,
                     Proposition.stopsIn(asLinesAre), Set.of(), onTheInput.arithmetic(),
                     read, reads, answering);
@@ -1739,7 +1739,7 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
                             workingOf(onTheInput)));
         }
         return asLines(behavior, comparison, one.stated(), onTheInput.arithmetic(),
-                onTheInput.working(), onTheInput.workingOfRelation(), read, reads, answering,
+                onTheInput::working, onTheInput::workingOf, read, reads, answering,
                 Optional.empty()) instanceof Read.Several several
                 && several.parts().stream().allMatch(part -> Read.Several.Part.isALine(part.line())
                         || part.line() instanceof Read.AgainstAnotherValue)

@@ -1446,7 +1446,7 @@ sealed interface ComparisonAssessment {
                  Cutting.Read.NumberNoRatioHolds _ -> aLine(cut, at, read, drawnByAnInvariant,
                     () -> aboutNoPosition(comparison, reads, read.newtypes()), witnesses,
                     () -> Pullback.ofAComparisonOnTheInput(comparison, reads,
-                            read).working().get());
+                            read).working());
             // One rule and a line for each relation it holds, each line read as a comparison of
             // one line is and carrying where it decides.
             case Cutting.Read.Several several -> eachLineOf(behavior,
