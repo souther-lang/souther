@@ -389,7 +389,7 @@ public final class WhatTheDeclarationsLeave {
      *  The one place a statement's form is put on the input space, for every reader that does.
      *  Null too where two of its numbers are two values at one position: over positions they
      *  would be one number, which is not what the form says. */
-    static LinearForm<NumericTerm> ofTheInput(LinearForm<Quantity> form) {
+    public static LinearForm<NumericTerm> ofTheInput(LinearForm<Quantity> form) {
         Map<NumericTerm, ExactRatio> coefs = new LinkedHashMap<>();
         for (Map.Entry<Quantity, ExactRatio> each : form.coefs().entrySet()) {
             if (!(each.getKey() instanceof DecisionAtom.OfTheInput(NumericTerm term, var _))

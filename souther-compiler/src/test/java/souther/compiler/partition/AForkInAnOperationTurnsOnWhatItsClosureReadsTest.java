@@ -77,7 +77,21 @@ class AForkInAnOperationTurnsOnWhatItsClosureReadsTest {
                 depends on ok
                 constructs Out
             let asked (rs, ok) = Out { n = List.length(List.filter(m -> ok(rs), rs.ms)) }
+
+            behavior alike : (m: Meeting, p: Bool, q: Bool) -> Out
+                constructs Out
+            let alike (m, p, q) =
+                Out { n = (if m.r == m.s then 1 else 0) + (if p == q then 1 else 0) }
             """;
+
+    @Test
+    void aComparisonOfTwoPositionsReadsBoth() {
+        Map<String, BodyDistinction> told = toldApart("alike");
+
+        for (String position : List.of("m.r", "m.s", "p", "q")) {
+            assertEquals(true, unreadHere(told.get(position)), () -> position + " of " + told);
+        }
+    }
 
     @Test
     void aPositionTheClosureDoesNotReadIsUntouched() {

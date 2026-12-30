@@ -20,6 +20,7 @@ import souther.compiler.types.Type;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -266,15 +267,14 @@ class AComparisonOnANumberTakenOfALocationSteersARowTest {
     }
 
     /**
-     * A rule over a number no one position answers is no decision of any position, as before.
+     * A rule over a number no one position answers holds none against a place.
      *
-     * <p>The other side of what admission is now asked of. {@code Date.daysBetween} is a number of
-     * two locations, so no position holds the value it varies over and no class of one is what a row
-     * would be steered to. Nothing here widened that: what a comparison is about is the same reading
-     * it always was, and this is the case where that reading answers with nothing.
+     * <p>{@code Date.daysBetween} is a number of two locations, so the decision relates them, as
+     * one that compares them with each other does, and no class of either is what a row would be
+     * steered to.
      */
     @Test
-    void aRuleOverANumberNoOnePositionAnswersIsNoDecision() {
+    void aRuleOverANumberNoOnePositionAnswersIsHeldAgainstNoPlace() {
         String spread = """
                 module example.spread
 
@@ -291,8 +291,9 @@ class AComparisonOnANumberTakenOfALocationSteersARowTest {
                 }
                 """;
 
-        assertEquals(List.of(), read(spread).sides(),
-                "no position answers the number, so no decision is said of one");
+        assertEquals(List.of(Optional.empty(), Optional.empty()),
+                read(spread).sides().stream().map(Condition.Side::place).toList(),
+                "no position answers the number, so neither way of it is a side of a line on one");
     }
 
     /**

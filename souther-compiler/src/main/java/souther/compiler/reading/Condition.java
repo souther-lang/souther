@@ -4,20 +4,33 @@ import souther.compiler.core.Core;
 import souther.compiler.types.ConstructOccurrence;
 import souther.compiler.coverage.ArmOccurrence;
 import souther.compiler.inputs.NumericTerm;
+import souther.compiler.inputs.Quantities;
+import souther.compiler.inputs.TermOrders;
 import souther.compiler.inputs.TermPath;
+import souther.compiler.meaning.DecisionAtom;
+import souther.compiler.meaning.Proposition;
+import souther.compiler.meaning.Relation;
 import souther.compiler.numeric.Count;
+import souther.compiler.numeric.ExactAnswer;
 import souther.compiler.numeric.ExactRatio;
+import souther.compiler.numeric.Granularity;
 import souther.compiler.numeric.LinearForm;
+import souther.compiler.numeric.NumberSpace;
+import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Place;
 import souther.compiler.numeric.Rel;
+import souther.compiler.partition.WhatTheDeclarationsLeave;
 import souther.compiler.types.ResolvedCase;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 
 /**
  * One decision of a body coming out one way, said in terms of the input it is about.
@@ -136,10 +149,11 @@ public sealed interface Condition {
      *                 doing two things. Which application a visit is, is the reading's to have
      *                 shown and is not said here. Empty where the comparison is visited once
      * @param held     the way it came out
-     * @param states   what coming out {@code held} states of the input's numbers, where the other
-     *                 side is a count on the number's order or another number of the input; empty
-     *                 where it is neither. Read off the same comparison as {@code at}, so it says
-     *                 nothing {@code statedAt} and {@code held} do not already decide
+     * @param states   what coming out {@code held} states of the input's numbers, as the one
+     *                 statement of the comparison its lines are drawn from has it
+     *                 ({@link Stated#of}); empty where that is no one relation over them. It says
+     *                 nothing {@code statedAt}, {@code visit} and {@code held} do not already
+     *                 decide
      */
     record Side(NumericTerm at, ConstructOccurrence statedAt, OptionalInt visit, boolean held,
                 Optional<Stated> states) implements Condition {
@@ -150,46 +164,159 @@ public sealed interface Condition {
         }
 
         /**
-         * What a comparison coming out one way states: the number stands in {@code rel} to what the
-         * other side names.
+         * The decision that the comparison at {@code statedAt} came out {@code held}, off
+         * {@code statement}, what it states; or empty where that is about no number of the input.
+         *
+         * @param written  the number one side of the comparison is, or null where neither is one
+         * @param declared what each number is ordered by
+         */
+        static Optional<Side> of(Proposition statement, NumericTerm written,
+                                 ConstructOccurrence statedAt, OptionalInt visit, boolean held,
+                                 Quantities declared) {
+            NumericTerm at = numberOf(statement, written);
+            return at == null ? Optional.empty() : Optional.of(new Side(at, statedAt, visit, held,
+                    Stated.of(statement, at, held, declared)));
+        }
+
+        /**
+         * The number a decision of {@code statement} is said of: one the statement is over, and the
+         * one {@code written} on a side of the comparison where it is over several of them. Where it
+         * is no relation over numbers, the one written.
+         */
+        private static NumericTerm numberOf(Proposition statement, NumericTerm written) {
+            if (!(statement.withTheValuesItHoldsCompared()
+                    instanceof Proposition.Compared stated)) {
+                return written;
+            }
+            return switch (stated.relation()) {
+                case Relation.Ordered(DecisionAtom.OfTheInput(NumericTerm term, _), _, _) -> term;
+                case Relation.Ordered _ -> written;
+                case Relation.Affine(var form, _) -> {
+                    LinearForm<NumericTerm> sum = WhatTheDeclarationsLeave.ofTheInput(form);
+                    yield sum == null || (written != null && sum.coefs().containsKey(written))
+                            ? written
+                            : sum.coefs().keySet().stream().min(NumericTerm.inOneOrder())
+                                    .orElse(written);
+                }
+            };
+        }
+
+        /**
+         * What a comparison coming out one way states of the input's numbers.
          *
          * <p>What a reader needs to ask whether coming out one way is open to a value at all, and
          * whether decisions can be made together. Two comparisons of two positions with each other
          * are about no class of either, so the classes of the input cannot say that {@code x == y}
          * and {@code x > y} leave nothing; the relations they state can.
+         *
+         * <p>With how each number it is over is ordered, since a gap whole numbers leave empty is
+         * one decimals fill.
          */
-        public record Stated(OtherSide other, Rel rel) {
+        public sealed interface Stated {
 
-            public Stated {
-                Objects.requireNonNull(other, "a relation is to something");
-                Objects.requireNonNull(rel, "a relation is some relation");
+            /** The decision's own number stands in {@code rel} to {@code place} on its order. */
+            record AtAPlace(Place place, Rel rel, Map<NumericTerm, NumberSpace> orders)
+                    implements Stated {}
+
+            /** A sum of the input's numbers stands in {@code rel} to nought, and is not the
+             *  decision's own number held against a place of its order. */
+            record OfASum(LinearForm<NumericTerm> sum, Rel rel,
+                          Map<NumericTerm, NumberSpace> orders) implements Stated {}
+
+            /**
+             * What {@code comparison}, the statement of a comparison of {@code number}, states
+             * where it comes out {@code held}: empty where it is no one relation over the input's
+             * numbers.
+             *
+             * <p>Off the statement and never off the two sides. A line is drawn where the
+             * statement puts it, so the place a decision is held against is the place of the
+             * line it is the reading of, however the other side was written.
+             *
+             * @param declared what each number is ordered by
+             */
+            static Optional<Stated> of(Proposition comparison, NumericTerm number, boolean held,
+                                       Quantities declared) {
+                if (!(comparison.withTheValuesItHoldsCompared()
+                        instanceof Proposition.Compared stated)) {
+                    return Optional.empty();
+                }
+                Rel rel = stated.relation().proposition().whenHolding(stated.holds() == held);
+                return switch (stated.relation()) {
+                    case Relation.Ordered(DecisionAtom.OfTheInput(NumericTerm term, _), Place at, _)
+                            when term.equals(number) ->
+                            Optional.of(new AtAPlace(at, rel, ordersOf(Set.of(term), declared)));
+                    case Relation.Ordered _ -> Optional.empty();
+                    case Relation.Affine(var form, _) ->
+                            Optional.ofNullable(WhatTheDeclarationsLeave.ofTheInput(form))
+                                    .map(sum -> ofASum(sum, number, rel,
+                                            ordersOf(sum.coefs().keySet(), declared)));
+                };
+            }
+
+            private static Map<NumericTerm, NumberSpace> ordersOf(Set<NumericTerm> numbers,
+                                                                  Quantities declared) {
+                Map<NumericTerm, NumberSpace> out = new HashMap<>();
+                for (NumericTerm each : numbers) {
+                    TermOrders on = declared.ordersOf(each);
+                    // Values that fill where nothing says how they lie, which leaves more.
+                    out.put(each, on == null || on.answered() == null
+                            ? NumberSpace.spacedOnly(Granularity.DENSE) : on.answered().space());
+                }
+                return Collections.unmodifiableMap(out);
+            }
+
+            private static Stated ofASum(LinearForm<NumericTerm> sum, NumericTerm number, Rel rel,
+                                         Map<NumericTerm, NumberSpace> orders) {
+                if (number.equals(sum.loneAtom())
+                        && sum.weighingOne(number, rel).orNull() instanceof LinearForm.Stated<
+                                NumericTerm>(var alone, Rel turned)
+                        && placeOnItsOrder(alone.constant().negated(), turned,
+                                orders.get(number).spacing()) instanceof Count place) {
+                    return new AtAPlace(place, turned, orders);
+                }
+                return new OfASum(sum, rel, orders);
+            }
+
+            /**
+             * The place a number standing in {@code rel} to {@code at} is held against: {@code at},
+             * or, where the number is whole and {@code at} is not, the whole number beside it that
+             * the relation says the same of, which is where the line stands ({@code n > 1 / 3} is
+             * {@code n > 0}). Null where there is none: no whole number is a third, and no decimal
+             * writes one.
+             */
+            private static Count placeOnItsOrder(ExactRatio at, Rel rel, Granularity spacing) {
+                ExactAnswer<ExactRatio> beside =
+                        spacing == Granularity.DENSE || at.wholeOrNull() != null
+                                ? ExactAnswer.held(at)
+                        : switch (rel) {
+                            case GT, LE -> at.floor().map(ExactRatio::of);
+                            case LT, GE -> at.ceiling().map(ExactRatio::of);
+                            case EQ, NE -> ExactAnswer.held(at);
+                        };
+                Optional<Count> written = beside.flatMap(Count::written).orNull();
+                return written == null ? null : written.orElse(null);
             }
         }
 
-        /** What the other side of a comparison names: a place on the number's order, or another
-         *  number of the input. */
-        public sealed interface OtherSide {
-
-            /** A value the number's order writes. */
-            record OnTheOrder(Place at) implements OtherSide {}
-
-            /** Another number of the input: the second of two positions held against each other. */
-            record AnotherNumber(NumericTerm number) implements OtherSide {}
+        /** The place of its order this holds the number against, where it holds it against one. */
+        public Optional<Place> place() {
+            return states.orElse(null) instanceof Stated.AtAPlace held
+                    ? Optional.of(held.place()) : Optional.empty();
         }
 
         /**
-         * What this states as a sum of the input's numbers held against nought: the number less
-         * the other side. Empty where the other side is a place on an order that counts nothing,
-         * which no sum is written on, or where the comparison states nothing.
+         * {@code left} with what this states taken in: as it was where the number is held against a
+         * place on an order that counts nothing, which no sum is written on, or where the
+         * comparison states nothing.
          */
-        public Optional<LinearForm<NumericTerm>> form() {
-            return states.flatMap(stated -> switch (stated.other()) {
-                case OtherSide.AnotherNumber(NumericTerm number) ->
-                        Optional.of(LinearForm.difference(at, number));
-                case OtherSide.OnTheOrder(Count count) -> Optional.of(
-                        LinearForm.atomMinusConstant(at, ExactRatio.of(count.at())));
-                case OtherSide.OnTheOrder _ -> Optional.empty();
-            });
+        public NumericDomain<NumericTerm> takenInto(NumericDomain<NumericTerm> left) {
+            return switch (states.orElse(null)) {
+                case Stated.OfASum(var sum, var rel, var orders) -> left.assume(sum, rel, orders);
+                case Stated.AtAPlace(Count count, var rel, var orders) -> left.assume(
+                        LinearForm.atomMinusConstant(at, count.exactly()), rel, orders);
+                case Stated.AtAPlace _ -> left;
+                case null -> left;
+            };
         }
 
         /**
@@ -201,10 +328,12 @@ public sealed interface Condition {
          * then depends only on how many of them held: the combinations of a group fall into as many
          * buckets as there are counts, and a lookup among thousands of them compares deep values
          * against all the others in its bucket.
+         *
+         * <p>Without what it states, which the others decide.
          */
         @Override
         public int hashCode() {
-            return mixed(Objects.hash(at, statedAt, visit, held, states));
+            return mixed(Objects.hash(at, statedAt, visit, held));
         }
 
         /** The same comparison coming out the other way. */

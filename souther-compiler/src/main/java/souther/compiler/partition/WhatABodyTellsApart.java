@@ -14,6 +14,7 @@ import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.Place;
 import souther.compiler.numeric.Rel;
 import souther.compiler.inputs.RuleWithoutALine;
+import souther.compiler.inputs.StandingQuestion;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.reading.CoverageRead;
 import souther.compiler.reading.Decision;
@@ -72,8 +73,10 @@ final class WhatABodyTellsApart {
      *  condition stands among them ({@link ConditionPlacement}). */
     private final MeasuredInput.MeasuredAxes measured;
     private final List<Axis> axes;
-    /** The rules the reading of the input read to the end and found no line in, with why. */
+    /** The rules the reading of the input found no line in, with why. */
     private final List<RuleWithoutALine> noLine;
+    /** The questions about the rules of the input nothing answered. */
+    private final List<StandingQuestion> unanswered;
     /** The case each arm of a {@code match} is, where the tree the operations stand in names it. */
     private final ArmsNamed armsNamed;
     /** Which positions what decides a fork may turn on, where the same tree reads it. */
@@ -89,14 +92,14 @@ final class WhatABodyTellsApart {
     private final Set<ReadTogether.Way> readTogether = new LinkedHashSet<>();
 
     private WhatABodyTellsApart(MeasuredInput.MeasuredAxes measured,
-                                List<RuleWithoutALine> noLine, ArmsNamed armsNamed,
-                                ForkDependencies dependencies,
+                                Partitions.Partitioning divided,
                                 PathReachability.Answers arrives) {
         this.measured = measured;
         this.axes = measured.axes();
-        this.noLine = noLine;
-        this.armsNamed = armsNamed;
-        this.dependencies = dependencies;
+        this.noLine = divided.rulesWithoutALine();
+        this.unanswered = divided.unanswered();
+        this.armsNamed = divided.operationsStanding().armsNamed();
+        this.dependencies = divided.operationsStanding().dependencies();
         this.arrives = arrives;
         this.coexistence = ClassCoexistence.among(axes,
                 measured.subject().quantities().region());
@@ -109,18 +112,16 @@ final class WhatABodyTellsApart {
 
     /**
      * What the body read as {@code read} tells apart at each position {@code measured}, where
-     * {@code noLine} is what the reading of the input found about the rules it drew no line for,
-     * {@code operationsStanding} what the tree the operations stand in says of the forks, and
-     * {@code arrives} what the model's rules prove arrives at each place a way passes.
+     * {@code divided} is what the reading of the input found, about the rules it drew no line for
+     * and about the forks in the tree the operations stand in among it, and {@code arrives} what
+     * the model's rules prove arrives at each place a way passes.
      */
     static BodyInputReading of(CoverageRead.Read read,
                                MeasuredInput.MeasuredAxes measured,
-                               List<RuleWithoutALine> noLine,
-                               WhereTheOperationsStand operationsStanding,
+                               Partitions.Partitioning divided,
                                PathReachability.Answers arrives) {
-        WhatABodyTellsApart reading = new WhatABodyTellsApart(measured, noLine,
-                operationsStanding.armsNamed(), operationsStanding.dependencies(), arrives);
-        WithinOneApplication oneApplication = operationsStanding.oneApplication();
+        WhatABodyTellsApart reading = new WhatABodyTellsApart(measured, divided, arrives);
+        WithinOneApplication oneApplication = divided.operationsStanding().oneApplication();
         List<Axis> axes = measured.axes();
         for (WayIn way : read.taken()) {
             reading.take(way, saidInPart(read, way, oneApplication), true);
@@ -460,9 +461,8 @@ final class WhatABodyTellsApart {
      */
     private boolean neverHolds(souther.compiler.reading.Condition each, TermPath at) {
         if (!(each instanceof souther.compiler.reading.Condition.Side side)
-                || !(side.states().map(souther.compiler.reading.Condition.Side.Stated::other)
-                        .orElse(null) instanceof souther.compiler.reading.Condition.Side.OtherSide
-                        .OnTheOrder(Place line))
+                || !(side.states().orElse(null) instanceof souther.compiler.reading.Condition.Side
+                        .Stated.AtAPlace(Place line, Rel rel, _))
                 || !(side.at() instanceof NumericTerm.FromOnePosition named)) {
             return false;
         }
@@ -472,8 +472,7 @@ final class WhatABodyTellsApart {
         if (standing == null) {
             return false;
         }
-        SearchRegion closed = holding(quantities.region(), standing, line,
-                side.states().orElseThrow().rel());
+        SearchRegion closed = holding(quantities.region(), standing, line, rel);
         return closed != null && closed.emptiness().isPresent();
     }
 
@@ -1251,6 +1250,19 @@ final class WhatABodyTellsApart {
                         && !(rule instanceof RuleRef.Comparison comparison
                                 && written.contains(comparison.origin()));
             }
+        }
+        // A comparison about the position with no line here, read or not, unless it was read to
+        // the end and divides nothing: one holding two positions against each other is about both,
+        // and the decision of it is said of one.
+        for (RuleWithoutALine each : noLine) {
+            ruleNoDecisionRead |= each.rule() instanceof RuleRef.Comparison
+                    && filedAt(each.at(), axis)
+                    && !(each.why() instanceof BlockReason.ReadToEndWithoutLine read
+                            && dividesNothing(read));
+        }
+        for (StandingQuestion each : unanswered) {
+            ruleNoDecisionRead |= each instanceof StandingQuestion.NothingClassifiesIt unread
+                    && unread.rule() instanceof RuleRef.Comparison && filedAt(unread.at(), axis);
         }
         return ruleNoDecisionRead;
     }

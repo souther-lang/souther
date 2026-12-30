@@ -1,7 +1,6 @@
 package souther.compiler.reading;
 
 import souther.compiler.check.Choice;
-import souther.compiler.check.ComparisonClaim;
 import souther.compiler.check.DeclarationNewtypes;
 import souther.compiler.check.ScopeStep;
 import souther.compiler.check.Symbols;
@@ -16,14 +15,14 @@ import souther.compiler.flow.Provenance;
 import souther.compiler.flow.UnwordedTruth;
 import souther.compiler.flow.WayWritten;
 import souther.compiler.inputs.CaseCompared;
-import souther.compiler.inputs.ComparedNumber;
 import souther.compiler.inputs.ComparedNumbers;
 import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.InputTruth;
 import souther.compiler.inputs.WhatAConditionRuns;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.inputs.ValuesAt;
-import souther.compiler.numeric.Rel;
+import souther.compiler.meaning.MeaningsOfABody;
+import souther.compiler.partition.MeaningsOfABodyReading;
 import souther.compiler.types.TypeSymbol;
 
 import java.util.ArrayList;
@@ -69,13 +68,17 @@ final class CoverageNaming implements Naming<Outcome> {
     /** What each comparison of this body is about, read once and shared with whatever else asks. */
     private final ComparedNumbers numbers;
 
+    /** What each comparison of the model states, which is what its lines are drawn from. */
+    private final MeaningsOfABody meanings;
+
     CoverageNaming(CoverageSites.Plan plan, Symbols symbols, DeclarationNewtypes newtypes,
-                   InputReads reads, ComparedNumbers numbers) {
+                   InputReads reads, ComparedNumbers numbers, MeaningsOfABody meanings) {
         this.plan = plan;
         this.symbols = symbols;
         this.newtypes = newtypes;
         this.reads = reads;
         this.numbers = numbers;
+        this.meanings = meanings;
     }
 
     @Override
@@ -94,7 +97,8 @@ final class CoverageNaming implements Naming<Outcome> {
     @Override
     public CoverageNaming entering(ScopeStep step) {
         InputReads inside = reads.entering(step, symbols, newtypes);
-        return inside == reads ? this : new CoverageNaming(plan, symbols, newtypes, inside, numbers);
+        return inside == reads ? this
+                : new CoverageNaming(plan, symbols, newtypes, inside, numbers, meanings);
     }
 
     /**
@@ -117,10 +121,6 @@ final class CoverageNaming implements Naming<Outcome> {
         // Read again here, the decision would be said of a number the admission never saw. A case
         // of a sum held equal to the value is read as which case it is, as the admission reads it.
         CaseCompared compared = numbers.caseOf(comparison, reads);
-        ComparedNumber drawn = compared == null ? numbers.of(comparison, reads) : null;
-        if (compared == null && drawn == null) {
-            return null;
-        }
         // Which construct of the model the decision is of: the application answering here where
         // one does, which is the rule the author wrote and drew a line by, and otherwise the
         // comparison, which the plan answers (Plan.outcomeAt).
@@ -129,8 +129,10 @@ final class CoverageNaming implements Naming<Outcome> {
             return null;
         }
         Condition condition = compared != null ? casesLeft(compared, held)
-                : new Condition.Side(drawn.term(), outcome.occurrence(), OptionalInt.empty(), held,
-                        statedOf(drawn, held));
+                : Condition.Side.of(MeaningsOfABodyReading.ofAComparison(comparison, meanings, reads,
+                                numbers.reading()), numbers.of(comparison, reads),
+                        outcome.occurrence(), OptionalInt.empty(), held,
+                        numbers.reading().quantities()).orElse(null);
         if (condition == null) {
             return null;
         }
@@ -162,16 +164,17 @@ final class CoverageNaming implements Naming<Outcome> {
         if (numbers.caseOfOneApplication(stated, at) != null) {
             return new OnVisit.Unnamed(WhyNotJoined.A_COMPARISON_OF_CASES);
         }
-        ComparedNumber drawn = numbers.ofOneApplication(stated, at);
-        if (drawn == null) {
-            return new OnVisit.Unnamed(WhyNotJoined.A_NUMBER_NO_INPUT_HOLDS);
-        }
         ControlPlace.Outcome outcome = plan.outcomeAt(run, held).orElse(null);
         if (outcome == null) {
             return new OnVisit.Unnamed(WhyNotJoined.NO_RUN_IS_RECORDED_AT_IT);
         }
-        Condition condition = new Condition.Side(drawn.term(), outcome.occurrence(), visit, held,
-                statedOf(drawn, held));
+        Condition condition = Condition.Side.of(
+                MeaningsOfABodyReading.whereItStands(stated, at, numbers.reading()),
+                numbers.ofOneApplication(stated, at), outcome.occurrence(), visit, held,
+                numbers.reading().quantities()).orElse(null);
+        if (condition == null) {
+            return new OnVisit.Unnamed(WhyNotJoined.A_NUMBER_NO_INPUT_HOLDS);
+        }
         ControlClaim claim = visit.isPresent()
                 ? ControlClaim.onVisit(outcome, visit.getAsInt())
                 : new ControlClaim(outcome, ControlClaim.Visit.ANY);
@@ -203,22 +206,6 @@ final class CoverageNaming implements Naming<Outcome> {
         List<TypeSymbol> left = compared.leavesWhere(held);
         return left.isEmpty() ? null : new Condition.Case(compared.at(),
                 left.stream().map(TypeSymbol::name).toList());
-    }
-
-    /** What {@code drawn} places on its number, where its other side is a value the number's order
-     *  writes and its operator states something. */
-    private static Optional<Condition.Side.Stated> statedOf(ComparedNumber drawn, boolean held) {
-        if (!(drawn.placed() instanceof ComparisonClaim claim)) {
-            return Optional.empty();
-        }
-        Rel rel = held ? claim.statedRelation() : claim.denied().statedRelation();
-        if (drawn.at() != null) {
-            return Optional.of(new Condition.Side.Stated(
-                    new Condition.Side.OtherSide.OnTheOrder(drawn.at()), rel));
-        }
-        return drawn.against() == null ? Optional.empty()
-                : Optional.of(new Condition.Side.Stated(
-                        new Condition.Side.OtherSide.AnotherNumber(drawn.against()), rel));
     }
 
     /** Which case of the union this arm is, said of the position matched on where there is one, or

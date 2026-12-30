@@ -351,7 +351,7 @@ class ATotalOverChoicesIsAMeetingOfThemTest {
      *  be steered by. It does not vanish from the sum for that. */
     @Test
     void aComparisonOfANumberNoInputHoldsIsADecisionNotJoinedAndNotAbsent() {
-        CoverageRead.Read read = readAll(keptBy("r.days * 2 >= 34", SUM_OF_KEPT), "total");
+        CoverageRead.Read read = readAll(keptBy("r.days * r.pay >= 34", SUM_OF_KEPT), "total");
 
         assertEquals(List.of(), read.interactions());
         assertEquals(List.of(WhyNotJoined.A_NUMBER_NO_INPUT_HOLDS), read.notJoined());

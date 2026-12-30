@@ -4,6 +4,7 @@ import souther.compiler.diag.msg.SearchMessage;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.Refinement;
 import souther.compiler.numeric.Place;
+import souther.compiler.numeric.Towards;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.values.ValueSet;
 
@@ -140,6 +141,12 @@ public record PartitionClass(String id, String label, Recognition recognises,
      *  ({@link Recognitions#holdsOnlyTheNumberAt}). */
     public boolean holdsOnlyTheNumberAt(Place place) {
         return Recognitions.holdsOnlyTheNumberAt(recognises, place);
+    }
+
+    /** Whether this class may hold a number {@code side} of the line {@code at}
+     *  ({@link Recognitions#reaches}). */
+    public boolean reaches(Towards side, Cut at) {
+        return Recognitions.reaches(recognises, side, at.at(), at.carrier());
     }
 
     /**

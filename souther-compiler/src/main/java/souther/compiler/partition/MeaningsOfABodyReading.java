@@ -202,19 +202,30 @@ public final class MeaningsOfABodyReading {
     }
 
     /**
-     * What the condition of a fork in a copy of one of the language's operations states, read
-     * where the copy stands: the operation's body, its parameters standing for what the call
-     * handed, read through the rules every condition of a model is read by.
+     * What {@code condition} states read where it stands, through the rules every condition of a
+     * model is read by, with the names {@code reads} gives it there.
      *
-     * <p>A fork of the model is read where the operations stand ({@link #of}), and has a site. One
-     * in a copy has none — the model wrote the call and not the fork — and which of its arms a run
-     * can enter is still what its condition states, so it is read here and by nothing else.
-     *
-     * @param reads the reading of the tree the copy stands in, at the fork
+     * <p>A condition of the model is read where the operations stand ({@link #of}), and has a
+     * site. This is for what no site answers: a condition in a copy of one of the language's
+     * operations, where the model wrote the call and not the condition, and a comparison on one
+     * application of the closure it stands in, where its site says what it states on any of them.
      */
-    public static Proposition ofACopiedCondition(Core condition, InputReads reads,
-                                                 InputReading read) {
+    public static Proposition whereItStands(Core condition, InputReads reads, InputReading read) {
         return WhatConditionsState.of(read).truth(condition, reads, read).proposition();
+    }
+
+    /**
+     * What {@code comparison}, met in the tree that runs with the names {@code reads} gives it,
+     * states: what {@code meanings} has at its construct, and read where it stands where they
+     * have nothing there.
+     */
+    public static Proposition ofAComparison(Core.Binary comparison, MeaningsOfABody meanings,
+                                            InputReads reads, InputReading read) {
+        return Optional.ofNullable(comparison.occurrence())
+                .flatMap(ModelOccurrence::statedAt)
+                .flatMap(construct -> meanings.at(new MeaningsOfABody.Site(construct,
+                        MeaningsOfABody.Part.Asked.ITSELF)))
+                .orElseGet(() -> whereItStands(comparison, reads, read));
     }
 
     /**

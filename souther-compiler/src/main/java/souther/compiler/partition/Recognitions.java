@@ -1,8 +1,11 @@
 package souther.compiler.partition;
 
+import souther.compiler.check.Carrier;
 import souther.compiler.inputs.Membership;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.numeric.Place;
+import souther.compiler.numeric.Rel;
+import souther.compiler.numeric.Towards;
 import souther.compiler.numeric.UnheldNumber;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.values.Value;
@@ -124,6 +127,21 @@ public final class Recognitions {
      */
     public static boolean holdsOnlyTheNumberAt(Recognition what, Place place) {
         return what.numbers() instanceof NumericSet.At one && one.value().sameAs(place);
+    }
+
+    /**
+     * Whether {@code what} may hold a number {@code side} of {@code place} on {@code order}, which
+     * is so unless the numbers it holds are runs none of which reaches there.
+     *
+     * <p>Asked of the numbers the class holds and never of where it stands among the classes
+     * beside it. A value singled out of a run is a class, and the rest of the run is one on both
+     * sides of it, so classes stand in no one order of the values.
+     */
+    public static boolean reaches(Recognition what, Towards side, Place place, Carrier order) {
+        return !(what.numbers() instanceof NumericSet.OfRuns runs)
+                || !runs.region(order).meet(LevelRegion.where(
+                        side == Towards.ABOVE ? Rel.GT : Rel.LT,
+                        new Level.OnACarrier(order, place))).parts().isEmpty();
     }
 
     /**

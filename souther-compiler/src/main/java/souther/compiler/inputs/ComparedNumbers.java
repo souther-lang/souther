@@ -37,14 +37,14 @@ public final class ComparedNumbers {
 
     /** What each comparison came to and what it was read under, shared by every reader of one
      *  body. */
-    private final Map<Core.Binary, Read<ComparedNumber>> said;
+    private final Map<Core.Binary, Read<NumericTerm>> said;
 
     /** Which case each comparison asks a value to be, and what it was read under. */
     private final Map<Core.Binary, Read<CaseCompared>> cases;
 
     private record Read<T>(InputReads under, T said) { }
 
-    private ComparedNumbers(InputReading read, Map<Core.Binary, Read<ComparedNumber>> said,
+    private ComparedNumbers(InputReading read, Map<Core.Binary, Read<NumericTerm>> said,
                             Map<Core.Binary, Read<CaseCompared>> cases) {
         this.read = read;
         this.said = said;
@@ -62,28 +62,28 @@ public final class ComparedNumbers {
     }
 
     /**
-     * The reading of {@code comparison} where its names read {@code at}, or null where it names no
-     * number of this input.
+     * The number {@code comparison} is about where its names read {@code at}, or null where it
+     * names no number of this input.
      *
      * <p>{@code at} comes with the question rather than being held here, because it is what the
      * asking reader is standing at. Two readers meet one comparison at one node, so the second
      * finds the first's answer — and finds it under the environment the first was at, which is
      * what the check below is comparing.
      */
-    public ComparedNumber of(Core.Binary comparison, InputReads at) {
+    public NumericTerm of(Core.Binary comparison, InputReads at) {
         return once(said, comparison, at, () -> ComparedNumber.of(comparison, read, at));
     }
 
     /**
-     * The reading of {@code comparison} as one application of the closure it stands in, where its
-     * names read {@code at}, or null where it names no number of this input.
+     * The number {@code comparison} is about on one application of the closure it stands in, where
+     * its names read {@code at}, or null where it names no number of this input.
      *
      * <p>Not held. A comparison in a closure is one node and is applied once per element, each
      * application with a parameter that stands for its own element; reading it under the second
      * element's names is not a second reader disagreeing with the first about where they are
      * ({@link #of}), and no answer of one application is the answer of another.
      */
-    public ComparedNumber ofOneApplication(Core.Binary comparison, InputReads at) {
+    public NumericTerm ofOneApplication(Core.Binary comparison, InputReads at) {
         return ComparedNumber.of(comparison, read, at);
     }
 

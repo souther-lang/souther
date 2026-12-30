@@ -340,8 +340,6 @@ public final class CoverageRead {
         // each reading it for itself is how they came to be about different numbers.
         souther.compiler.inputs.ComparedNumbers numbers =
                 souther.compiler.inputs.ComparedNumbers.of(input);
-        CoverageNaming naming =
-                new CoverageNaming(plan, symbols, source.newtypes(), reads, numbers);
         // What each fork of the model states, read off the tree where the language's operations
         // stand, so which arm a run can enter is what the condition means rather than what its
         // expanded parts come to here.
@@ -356,14 +354,15 @@ public final class CoverageRead {
                 .map(analysis -> WhatABodyStates.of(analysis, input.domain(), source,
                         input.ruleReading().revision()))
                 .orElse(MeaningsOfABody.NONE);
+        CoverageNaming naming =
+                new CoverageNaming(plan, symbols, source.newtypes(), reads, numbers, meanings);
         Meetings meetings = new Meetings(plan, new KeptElements(plan,
                 run.analysis().orElse(null), analysisReads.orElse(null), symbols,
                 source.newtypes()));
         Arms arms = new Arms(plan);
         CoverageRead walked = new CoverageRead(run,
                 body -> ValueArrivals.ofBody(body, naming,
-                        new NumberWays(numbers, numbers.reading().quantities(), reads, symbols,
-                                source.newtypes(), meanings)),
+                        new NumberWays(numbers, reads, symbols, source.newtypes(), meanings)),
                 meetings, arms);
         walked.walkBody(run.entry(), null, naming,
                 new Reach.Ways(List.of(new WayIn(List.of()))), true);

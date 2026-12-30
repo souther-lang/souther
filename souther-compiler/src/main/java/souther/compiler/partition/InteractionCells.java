@@ -5,9 +5,6 @@ import souther.compiler.types.ModelOccurrence;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.Refinement;
 import souther.compiler.inputs.TermPath;
-import souther.compiler.numeric.Granularity;
-import souther.compiler.numeric.LinearForm;
-import souther.compiler.numeric.NumberSpace;
 import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Place;
 import souther.compiler.numeric.Towards;
@@ -21,9 +18,7 @@ import souther.compiler.reading.Outcome;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -352,19 +347,13 @@ public final class InteractionCells {
          *
          * <p>True is not a proof that one does: a relation of a shape no comparison states here
          * is left out, which only leaves more. False is a proof, which is what lets a choice be
-         * dropped on it. Each number is taken as dense, so a gap whole numbers leave and decimals
-         * fill is not read as empty.
+         * dropped on it.
          */
         static boolean relationsLeaveAValue(List<souther.compiler.reading.Condition> settled) {
             NumericDomain<NumericTerm> left = NumericDomain.top(NumericTerm.inOneOrder());
             for (souther.compiler.reading.Condition each : settled) {
-                if (each instanceof souther.compiler.reading.Condition.Side side
-                        && side.form().isPresent()) {
-                    LinearForm<NumericTerm> form = side.form().get();
-                    Map<NumericTerm, NumberSpace> spaces = new HashMap<>();
-                    form.coefs().keySet().forEach(
-                            atom -> spaces.put(atom, NumberSpace.spacedOnly(Granularity.DENSE)));
-                    left = left.assume(form, side.states().orElseThrow().rel(), spaces);
+                if (each instanceof souther.compiler.reading.Condition.Side side) {
+                    left = side.takenInto(left);
                 }
             }
             return !left.isBottom();
@@ -913,13 +902,11 @@ public final class InteractionCells {
         return cell;
     }
 
-    /** Everything open but {@code axis}, which is left the classes from {@code from} to {@code to}. */
-    private static Cell only(List<Axis> axes, int axis, int from, int to) {
+    /** Everything open but {@code axis}, which is left the class {@code one}. */
+    private static Cell only(List<Axis> axes, int axis, int one) {
         Cell cell = Cell.anything(axes);
         Arrays.fill(cell.allowed()[axis], false);
-        for (int c = from; c <= to; c++) {
-            cell.allowed()[axis][c] = true;
-        }
+        cell.allowed()[axis][one] = true;
         return cell;
     }
 
@@ -1013,7 +1000,7 @@ public final class InteractionCells {
                 return null;
             }
             return named.holdsAtTheValue() == held
-                    ? only(axes, axis, home, home) : allBut(axes, axis, home);
+                    ? only(axes, axis, home) : allBut(axes, axis, home);
         }
         // Which side the comparison is true on, from the two facts the order carries: which
         // side of it the cut value itself sits on, and whether the comparison holds there.
@@ -1026,33 +1013,33 @@ public final class InteractionCells {
         boolean wantedIsHomeSide = order.holdsAtTheValue() == held;
         // The side the cell wants: the one the rule is satisfied on where it wants the rule
         // met, and the other where it wants it broken.
-        boolean wantedIsUp = (held ? order.satisfyingSide()
-                : order.satisfyingSide().opposite()) == Towards.ABOVE;
-        int last = axes.get(axis).classes().size() - 1;
-        int edge = wantedIsHomeSide ? home : (wantedIsUp ? home + 1 : home - 1);
-        if (edge < 0 || edge > last) {
-            return null;
+        Towards wanted = held ? order.satisfyingSide() : order.satisfyingSide().opposite();
+        List<PartitionClass> classes = axes.get(axis).classes();
+        Cell cell = Cell.anything(axes);
+        boolean any = false;
+        for (int c = 0; c < classes.size(); c++) {
+            boolean on = c == home ? wantedIsHomeSide : classes.get(c).reaches(wanted, line);
+            cell.allowed()[axis][c] = on;
+            any |= on;
         }
-        return wantedIsUp ? only(axes, axis, edge, last) : only(axes, axis, 0, edge);
+        return any ? cell : null;
     }
 
     /**
      * The cut {@code decided} is read by, or null where there is none: drawn by the rule stated at
-     * {@code states}, at the place the decision held its number against.
+     * {@code states}, at the place the decision holds its number against.
      *
-     * <p>Both, because one construct draws a cut for every value it is evaluated with. Comparing a
-     * position with each of {@code 1} and {@code 5} is one comparison and two cuts of the position,
-     * and which side of the first a row is on says nothing of how the second came out.
+     * <p>Both, because one construct draws cuts that are not where this decision turns. Comparing
+     * a position with each of {@code 1} and {@code 5} is one comparison and two cuts, and which
+     * side of the first a row is on says nothing of how the second came out. And a comparison of
+     * two positions holds neither against a place, though it draws a cut where the order of one
+     * ends and it can come out one way only.
      */
     private static Cut cutAt(Axis axis, souther.compiler.reading.Condition.Side decided,
                              ModelOccurrence states, boolean onAVisit) {
-        if (!(decided.states().orElse(null) instanceof souther.compiler.reading.Condition.Side
-                .Stated(souther.compiler.reading.Condition.Side.OtherSide.OnTheOrder(Place at),
-                        _))) {
-            return null;
-        }
+        Place at = decided.place().map(Place::key).orElse(null);
         for (Cut each : axis.cuts()) {
-            if (each.key().equals(at.key()) && guardOf(each, states, onAVisit) != null) {
+            if (each.key().equals(at) && guardOf(each, states, onAVisit) != null) {
                 return each;
             }
         }
