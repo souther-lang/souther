@@ -1,5 +1,6 @@
 package souther.compiler.meaning;
 
+import souther.compiler.collect.EachPairOnce;
 import souther.compiler.collect.HeldOnce;
 
 import java.util.ArrayDeque;
@@ -27,7 +28,8 @@ import java.util.Set;
  * worked out from the pieces, never by writing the text. The hash of a text put together is a
  * function of the hashes and lengths of its pieces; comparing walks both texts a piece at a time and
  * passes over a piece the two share whole, which is where two spellings of propositions built from
- * the same parts spend nearly all of their length.
+ * the same parts spend nearly all of their length, and over two pieces it has read beside one
+ * another before, which is where two of propositions built apart do.
  *
  * <p>{@link #toString} writes the text, for the places it is read; nothing that tells two apart or
  * puts them in order asks for it.
@@ -230,6 +232,7 @@ public final class Spelling implements Comparable<Spelling> {
     private int compareRead(Reading mine, Reading theirs, Spelling other) {
         // A text that has ended where the other goes on is the first of the two, as String.compareTo
         // tells two texts apart by their lengths last.
+        EachPairOnce<Spelling> read = null;
         while (true) {
             boolean mineBetween = mine.atABoundary();
             boolean theirsBetween = theirs.atABoundary();
@@ -239,7 +242,17 @@ public final class Spelling implements Comparable<Spelling> {
                 if (here == null || there == null) {
                     return byLength(other);
                 }
-                if (here == there) {
+                boolean alike = here == there;
+                if (!alike && here.text == null && there.text == null
+                        && here.hash == there.hash && here.length == there.length) {
+                    // No piece is inside itself, so two that begin at one place again were read to
+                    // their ends, and of one length they ended together with no difference met.
+                    if (read == null) {
+                        read = new EachPairOnce<>();
+                    }
+                    alike = !read.first(here, there);
+                }
+                if (alike) {
                     mine.pass();
                     theirs.pass();
                     continue;

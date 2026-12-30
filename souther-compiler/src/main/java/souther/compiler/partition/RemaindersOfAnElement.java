@@ -1,5 +1,6 @@
 package souther.compiler.partition;
 
+import souther.compiler.collect.EachNodeOnce;
 import souther.compiler.meaning.OnOneElement;
 import souther.compiler.meaning.Proposition;
 import souther.compiler.meaning.Quantity;
@@ -71,8 +72,12 @@ final class RemaindersOfAnElement {
         if (element.isEmpty()) {
             return entries;
         }
-        return along(entries, element.get(), null, List.of(), kept);
+        return along(entries, element.get(), null, List.of(), kept, new HashMap<>());
     }
+
+    /** What is said of the element before an alternative: the class it is held to, and the
+     *  statements holding it there. */
+    private record Before(Congruences members, List<RowDemand.ForTheRun> holding) {}
 
     /**
      * What each statement put at the members of a class leaves of a remainder of the input's
@@ -95,10 +100,14 @@ final class RemaindersOfAnElement {
      * {@code entries} with what follows put beside each statement, the element held to
      * {@code members} by {@code holding} before them — or to no class, where {@code members} is
      * null.
+     *
+     * @param once what each choice was made after what was said before it, a choice held in several
+     *             places being made again once for each thing said before those
      */
     private static List<OnTheWay> along(List<OnTheWay> entries, Quantity.OfABinding element,
                                         Congruences members, List<RowDemand.ForTheRun> holding,
-                                        Kept kept) {
+                                        Kept kept,
+                                        Map<Before, EachNodeOnce<OnTheWay, OnTheWay>> once) {
         List<RowDemand.ForTheRun> held = new ArrayList<>(holding);
         Congruences in = members;
         for (OnTheWay entry : entries) {
@@ -126,21 +135,30 @@ final class RemaindersOfAnElement {
                 out.add(new OnTheWay.TakenIn(anchor, follows, named));
                 changed = true;
             } else if (entry instanceof OnTheWay.OneOf several) {
-                List<List<OnTheWay>> ways = new ArrayList<>();
-                boolean inside = false;
-                for (List<OnTheWay> way : several.alternatives()) {
-                    List<OnTheWay> each = along(way, element, in, held, kept);
-                    inside |= each != way;
-                    ways.add(each);
-                }
-                if (inside) {
-                    out.set(out.size() - 1, OnTheWay.OneOf.of(several.condition(),
-                            several.anchor(), ways, several.stated()));
-                    changed = true;
-                }
+                Before before = new Before(in, List.copyOf(held));
+                OnTheWay made = once.computeIfAbsent(before, _ -> new EachNodeOnce<>())
+                        .of(several, _ -> withinEach(several, element, before, kept, once));
+                out.set(out.size() - 1, made);
+                changed |= made != several;
             }
         }
         return changed ? List.copyOf(out) : entries;
+    }
+
+    /** {@code several} with what follows put in each alternative, or itself where nothing does. */
+    private static OnTheWay withinEach(OnTheWay.OneOf several, Quantity.OfABinding element,
+                                       Before before, Kept kept,
+                                       Map<Before, EachNodeOnce<OnTheWay, OnTheWay>> once) {
+        List<List<OnTheWay>> ways = new ArrayList<>();
+        boolean inside = false;
+        for (List<OnTheWay> way : several.alternatives()) {
+            List<OnTheWay> each = along(way, element, before.members(), before.holding(), kept,
+                    once);
+            inside |= each != way;
+            ways.add(each);
+        }
+        return inside ? OnTheWay.OneOf.of(several.condition(), several.anchor(), ways,
+                several.stated()) : several;
     }
 
     /**

@@ -1,6 +1,7 @@
 package souther.compiler.meaning;
 
 import souther.compiler.check.DefaultBoundOperationFacts;
+import souther.compiler.collect.EachPairOnce;
 import souther.compiler.identity.DecidedByTheRest;
 import souther.compiler.inputs.CasesLeft;
 import souther.compiler.inputs.NumericTerm;
@@ -295,6 +296,50 @@ public sealed interface Proposition {
             case Always _, Compared _, Truth _, InCases _, Present _, InTheStrings _,
                  SameValue _, StringInside _, LastToHold _, Unread _, Carried _ -> List.of();
         };
+    }
+
+    /**
+     * Whether {@code one} and {@code other} are one statement: the same kind saying the same beside
+     * its parts, of parts that are one statement in turn.
+     *
+     * <p>What every kind holding parts is equal by. A part held in several places is compared once
+     * with what stands in its place in the other ({@link EachPairOnce}), so two statements made
+     * apart are compared in what they hold and not in the ways down to it. The hash of what each
+     * spells is asked first: two that differ almost always differ there. What they spell is not
+     * read, since it is spelled from what is compared here.
+     */
+    private static boolean alike(Proposition one, Proposition other) {
+        return EachPairOnce.alike(one, other, Proposition::comparedInside, (mine, theirs) ->
+                switch (mine) {
+                    case All _ -> theirs instanceof All && hashAlike(mine, theirs);
+                    case Any _ -> theirs instanceof Any && hashAlike(mine, theirs);
+                    case OnAnApplication _ -> theirs instanceof OnAnApplication
+                            && hashAlike(mine, theirs);
+                    case WhereItAnswers _ -> theirs instanceof WhereItAnswers
+                            && hashAlike(mine, theirs);
+                    case SoManyHold each -> theirs instanceof SoManyHold that
+                            && hashAlike(mine, theirs) && each.weights.equals(that.weights)
+                            && each.admitted.equals(that.admitted);
+                    case Some each -> theirs instanceof Some that && hashAlike(mine, theirs)
+                            && each.holds == that.holds && each.container.equals(that.container);
+                    case SomeReachable each -> theirs instanceof SomeReachable that
+                            && hashAlike(mine, theirs) && each.holds == that.holds
+                            && each.at.equals(that.at) && each.writtenAt.equals(that.writtenAt)
+                            && each.through.equals(that.through);
+                    case OfTheWays _, Always _, Compared _, Truth _, InCases _, Present _,
+                         InTheStrings _, SameValue _, StringInside _, LastToHold _, Unread _,
+                         Carried _ -> mine.equals(theirs);
+                });
+    }
+
+    private static boolean hashAlike(Proposition one, Proposition other) {
+        return one.hashCode() == other.hashCode();
+    }
+
+    /** What {@link #alike} goes on to compare inside this. A statement over the ways is what it is
+     *  written out from, and the cases that comes to are not written out to compare it. */
+    private List<List<Proposition>> comparedInside() {
+        return this instanceof OfTheWays ? List.of() : List.of(partsHeld());
     }
 
     /** The denial of each of {@code parts}, in their order. Gone through one after another here,
@@ -1024,6 +1069,11 @@ public sealed interface Proposition {
             return spelling.hashCode();
         }
 
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Proposition that && alike(this, that);
+        }
+
         public WhereItAnswers(Proposition answers, Proposition states) {
             this(answers, states, null);
         }
@@ -1244,16 +1294,9 @@ public sealed interface Proposition {
             return spelling.hashCode();
         }
 
-        /**
-         * Both components, the spelling first. The parts are a tree as deep as the conjunctions
-         * inside one another, and two propositions that differ almost always differ in what they
-         * spell, which a string's hash says before a character is compared.
-         */
         @Override
         public boolean equals(Object other) {
-            return this == other || (other instanceof All that
-                    && spelling.hashCode() == that.spelling.hashCode()
-                    && spelling.equals(that.spelling) && parts.equals(that.parts));
+            return other instanceof Proposition that && alike(this, that);
         }
 
         private static final Spelling OPENING = Spelling.of("all[");
@@ -1292,12 +1335,9 @@ public sealed interface Proposition {
             return spelling.hashCode();
         }
 
-        /** Both components, the spelling first, as {@link All} compares them. */
         @Override
         public boolean equals(Object other) {
-            return this == other || (other instanceof Any that
-                    && spelling.hashCode() == that.spelling.hashCode()
-                    && spelling.equals(that.spelling) && parts.equals(that.parts));
+            return other instanceof Proposition that && alike(this, that);
         }
 
         private static final Spelling OPENING = Spelling.of("any[");
@@ -1427,6 +1467,11 @@ public sealed interface Proposition {
         @Override
         public int hashCode() {
             return spelling.hashCode();
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Proposition that && alike(this, that);
         }
 
         public Some(DecisionSubject container, Proposition ofTheElement, boolean holds) {
@@ -1634,6 +1679,11 @@ public sealed interface Proposition {
         @Override
         public int hashCode() {
             return spelling.hashCode();
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Proposition that && alike(this, that);
         }
 
         public SomeReachable(TermPath at, TermPath writtenAt, List<String> through,
@@ -1865,12 +1915,9 @@ public sealed interface Proposition {
             return spelling.hashCode();
         }
 
-        /** Both components, the spelling first, as {@link All} compares them. */
         @Override
         public boolean equals(Object other) {
-            return this == other || (other instanceof OnAnApplication that
-                    && spelling.hashCode() == that.spelling.hashCode()
-                    && spelling.equals(that.spelling) && each.equals(that.each));
+            return other instanceof Proposition that && alike(this, that);
         }
 
         private static final Spelling OPENING = Spelling.of("on an application[");
@@ -1931,14 +1978,9 @@ public sealed interface Proposition {
             return spelling.hashCode();
         }
 
-        /** Every component, the spelling first, as {@link All} compares them. */
         @Override
         public boolean equals(Object other) {
-            return this == other || (other instanceof SoManyHold that
-                    && spelling.hashCode() == that.spelling.hashCode()
-                    && spelling.equals(that.spelling)
-                    && statements.equals(that.statements) && weights.equals(that.weights)
-                    && admitted.equals(that.admitted));
+            return other instanceof Proposition that && alike(this, that);
         }
 
         public SoManyHold(List<Proposition> statements, List<Integer> weights,

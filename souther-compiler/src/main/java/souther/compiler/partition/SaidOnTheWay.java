@@ -1,5 +1,6 @@
 package souther.compiler.partition;
 
+import souther.compiler.collect.EachPairOnce;
 import souther.compiler.collect.InTheOrderGiven;
 import souther.compiler.types.ModelOccurrences;
 
@@ -125,7 +126,7 @@ public record SaidOnTheWay(Map<OnTheWay, ModelOccurrences> entries,
     public SaidOnTheWay retold(List<OnTheWay> onto, List<OnTheWay> from, SaidOnTheWay other) {
         Filing told = new Filing();
         told.all(this);
-        if (!retoldInto(onto, from, other, told)) {
+        if (!retoldInto(onto, from, other, told, new EachPairOnce<>())) {
             return and(other);
         }
         SaidOnTheWay demands = new SaidOnTheWay(Map.of(), other.stated, other.unstated);
@@ -133,39 +134,26 @@ public record SaidOnTheWay(Map<OnTheWay, ModelOccurrences> entries,
     }
 
     private static boolean retoldInto(List<OnTheWay> onto, List<OnTheWay> from,
-                                      SaidOnTheWay other, Filing into) {
+                                      SaidOnTheWay other, Filing into,
+                                      EachPairOnce<OnTheWay> retold) {
         if (onto.size() != from.size()) {
             return false;
         }
         for (int at = 0; at < onto.size(); at++) {
             OnTheWay mine = onto.get(at);
             OnTheWay theirs = from.get(at);
-            if (mine.getClass() != theirs.getClass()) {
+            if (!retold.first(mine, theirs)) {
+                continue;
+            }
+            List<List<OnTheWay>> those = mine.inside();
+            List<List<OnTheWay>> these = theirs.inside();
+            if (mine.getClass() != theirs.getClass() || those.size() != these.size()) {
                 return false;
             }
             into.alone(mine, other.entries.getOrDefault(theirs, ModelOccurrences.NONE));
-            if (mine instanceof OnTheWay.OneOf one && theirs instanceof OnTheWay.OneOf two) {
-                if (one.alternatives().size() != two.alternatives().size()) {
+            for (int each = 0; each < those.size(); each++) {
+                if (!retoldInto(those.get(each), these.get(each), other, into, retold)) {
                     return false;
-                }
-                for (int each = 0; each < one.alternatives().size(); each++) {
-                    if (!retoldInto(one.alternatives().get(each), two.alternatives().get(each),
-                            other, into)) {
-                        return false;
-                    }
-                }
-            }
-            if (mine instanceof OnTheWay.Counted one && theirs instanceof OnTheWay.Counted two) {
-                if (one.statements().size() != two.statements().size()) {
-                    return false;
-                }
-                for (int each = 0; each < one.statements().size(); each++) {
-                    OnTheWay.Counted.Statement those = one.statements().get(each);
-                    OnTheWay.Counted.Statement these = two.statements().get(each);
-                    if (!retoldInto(those.holding(), these.holding(), other, into)
-                            || !retoldInto(those.failing(), these.failing(), other, into)) {
-                        return false;
-                    }
                 }
             }
         }
@@ -243,18 +231,7 @@ public record SaidOnTheWay(Map<OnTheWay, ModelOccurrences> entries,
         /** {@code by}, for each of {@code these} and every entry inside an alternative of
          *  one. */
         void each(List<OnTheWay> these, ModelOccurrences by) {
-            for (OnTheWay each : these) {
-                alone(each, by);
-                if (each instanceof OnTheWay.OneOf several) {
-                    several.alternatives().forEach(one -> each(one, by));
-                }
-                if (each instanceof OnTheWay.Counted counted) {
-                    counted.statements().forEach(one -> {
-                        each(one.holding(), by);
-                        each(one.failing(), by);
-                    });
-                }
-            }
+            OnTheWay.eachOnce(these, each -> alone(each, by));
         }
 
         /** What {@code said} told of each entry, in its order, every entry it names kept. */

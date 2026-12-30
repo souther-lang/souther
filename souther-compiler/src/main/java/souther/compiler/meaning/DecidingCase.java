@@ -1,5 +1,6 @@
 package souther.compiler.meaning;
 
+import souther.compiler.collect.EachPairOnce;
 import souther.compiler.inputs.CasesLeft;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.observe.Figure;
@@ -236,7 +237,7 @@ public record DecidingCase(Proposition condition, Cases standsFor) {
 
             @Override
             public boolean equals(Object other) {
-                return other instanceof EachOf && same(this, (Cases) other, new IdentityHashMap<>());
+                return other instanceof EachOf that && same(this, that);
             }
 
             @Override
@@ -268,8 +269,7 @@ public record DecidingCase(Proposition condition, Cases standsFor) {
 
             @Override
             public boolean equals(Object other) {
-                return other instanceof Together
-                        && same(this, (Cases) other, new IdentityHashMap<>());
+                return other instanceof Together that && same(this, that);
             }
 
             @Override
@@ -607,42 +607,24 @@ public record DecidingCase(Proposition condition, Cases standsFor) {
         /**
          * Whether {@code one} and {@code other} are the same cases, as a graph.
          *
-         * <p>A pair of cases is compared once. Compared as trees, two graphs that are equal and
-         * not the same object are as long to compare as they have ways of choosing, which is the
-         * product of their choices; a comparison stops at the first difference, so a pair that
-         * has been met again is one that was equal when it was met.
+         * <p>A pair of cases is compared once ({@link EachPairOnce}). Compared as trees, two
+         * graphs that are equal and not the same object are as long to compare as they have ways
+         * of choosing, which is the product of their choices.
          */
-        private static boolean same(Cases one, Cases other, Map<Cases, Set<Cases>> met) {
-            if (one == other) {
-                return true;
-            }
-            if (!met.computeIfAbsent(one, _ -> Collections.newSetFromMap(new IdentityHashMap<>()))
-                    .add(other)) {
-                return true;
-            }
-            return switch (one) {
-                case One(var condition) -> other instanceof One(var that)
-                        && condition.equals(that);
-                case NotTakenApart(var stoppedAt) -> other instanceof NotTakenApart(var that)
-                        && stoppedAt.equals(that);
-                case EachOf(var alternatives) -> other instanceof EachOf(var that)
-                        && sameAll(alternatives, that, met);
-                case Together(var factors) -> other instanceof Together(var that)
-                        && sameAll(factors, that, met);
-            };
+        private static boolean same(Cases one, Cases other) {
+            return EachPairOnce.alike(one, other, Cases::inside, (mine, theirs) -> switch (mine) {
+                case One _, NotTakenApart _ -> mine.equals(theirs);
+                case EachOf _ -> theirs instanceof EachOf;
+                case Together _ -> theirs instanceof Together;
+            });
         }
 
-        private static boolean sameAll(List<Cases> these, List<Cases> those,
-                                       Map<Cases, Set<Cases>> met) {
-            if (these.size() != those.size()) {
-                return false;
-            }
-            for (int at = 0; at < these.size(); at++) {
-                if (!same(these.get(at), those.get(at), met)) {
-                    return false;
-                }
-            }
-            return true;
+        private static List<List<Cases>> inside(Cases cases) {
+            return switch (cases) {
+                case One _, NotTakenApart _ -> List.of();
+                case EachOf(var alternatives) -> List.of(alternatives);
+                case Together(var factors) -> List.of(factors);
+            };
         }
 
         /**

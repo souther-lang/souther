@@ -7,6 +7,8 @@ import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -35,9 +37,15 @@ import java.util.stream.Stream;
  * it goes into is counted and time is not, so this does not turn on how fast a machine is, and a
  * reader that allocates nothing is told as one that does.
  *
- * <p>Asked of every static method of the compiler whose first parameter is the value, and of the
- * methods the value (or what wraps it) has. The methods are found and not listed, so a reader
- * written later is asked as the rest are.
+ * <p>Asked of every method of the compiler that takes the value, by itself or in a list, and of the
+ * methods the value (or what wraps it) has. A method of something else is asked where the test
+ * says how that is made. The methods are found and not listed, so a reader written later is asked
+ * as the rest are.
+ *
+ * <p>One that takes two of the values is asked again with a chain made alike in the second, and
+ * so is whether two such chains are equal: a reader that goes down two graphs side by side is done
+ * at the first value of a chain and something else, and goes down every way of two that are alike
+ * ({@link Two}).
  *
  * <p>A chain of {@link #OF_THE_KIND} is asked first, and says whether the reader reads values of
  * this kind. One that refuses them there is said of apart ({@link Findings}): what it costs to say
@@ -74,6 +82,13 @@ public final class ReadersOfAGraph {
     private static final Set<String> IN_A_READING = Set.of("StatementReading", "EachOnce",
             "InContext");
 
+    /** The place of the values where a reader is a method of them, beside its parameters' places. */
+    private static final int RECEIVER = -1;
+
+    /** Said after the label of a chain where a reader of two of the values has the one made alike
+     *  as the second. */
+    public static final String BESIDE_ONE_ALIKE = " beside one alike";
+
     private ReadersOfAGraph() {
     }
 
@@ -81,8 +96,8 @@ public final class ReadersOfAGraph {
      * A chain of values to ask of, and what is asked of it.
      *
      * @param label  what the chain is, said beside a reader it is slow on
-     * @param type   the type whose static readers take the chain as the first argument, and whose
-     *               methods have it as the receiver
+     * @param type   the type whose readers take the chain as an argument, by itself or in a list,
+     *               and whose methods have it as the receiver
      * @param making how a chain of a length is made
      * @param made   what to give a parameter of a type that is not made here: a map, a list, a
      *               boolean and a number are
@@ -98,7 +113,20 @@ public final class ReadersOfAGraph {
         Object anew(int length) {
             return making.of(UUID.randomUUID().toString(), length);
         }
+
+        /** Two of them, under one name of their own. */
+        Two twoAnew(int length) {
+            String mine = UUID.randomUUID().toString();
+            return new Two(making.of(mine, length), making.of(mine, length));
+        }
     }
+
+    /**
+     * A chain, and one made alike and apart from it. A reader of two of the values at once goes down
+     * them side by side for as long as they are alike, so of a chain and anything else it is asked
+     * nothing: it is done at the first value.
+     */
+    record Two(Object one, Object alike) {}
 
     /** How a chain is made. */
     @FunctionalInterface
@@ -291,25 +319,18 @@ public final class ReadersOfAGraph {
         }
     }
 
-    /** The arguments of a method but the graph, made anew: the graph is the receiver of a method
-     *  of it and the first argument of a static one, and is put in by the one that asks. */
-    private static Object[] argumentsOf(Method method, boolean aMethodOfIt, Chain chain) {
-        Object[] out = new Object[method.getParameterCount()];
-        for (int at = aMethodOfIt ? 0 : 1; at < out.length; at++) {
-            out[at] = other(method.getParameterTypes()[at], chain);
-        }
-        return out;
+    /** Whether a parameter written as {@code parameter} takes the values of {@code chain}, one by
+     *  itself or in a list. */
+    private static boolean takes(Type parameter, Chain chain) {
+        return parameter == chain.type() || (parameter instanceof ParameterizedType several
+                && several.getRawType() == List.class
+                && several.getActualTypeArguments()[0] == chain.type());
     }
 
-    /** The first parameter of a method that is not made, by its type, or null where all are. */
-    private static String missingFrom(Method method, boolean aMethodOfIt, Chain chain) {
-        Object[] made = argumentsOf(method, aMethodOfIt, chain);
-        for (int at = aMethodOfIt ? 0 : 1; at < made.length; at++) {
-            if (made[at] == null) {
-                return method.getParameterTypes()[at].getSimpleName();
-            }
-        }
-        return null;
+    /** {@code value} as a parameter of type {@code parameter} takes it. The list is one that can be
+     *  added to, as a reader that gathers into a list it is handed does. */
+    private static Object handed(Class<?> parameter, Object value) {
+        return parameter == List.class ? new ArrayList<>(List.of(value)) : value;
     }
 
     /**
@@ -327,12 +348,15 @@ public final class ReadersOfAGraph {
         if (asks.isEmpty()) {
             return List.of();
         }
-        long visited = visitsOf(visits, asks, LONG);
-        if (visited <= VISITS_THAT_ARE_THE_WAYS) {
+        // Going into the shorter chain that often is going down more ways than two at each value,
+        // and is not asked of the longer one, which it would not come back from.
+        boolean onTheShorter = visitsOf(visits, asks, SHORT) > VISITS_THAT_ARE_THE_WAYS;
+        long visited = onTheShorter ? 0 : visitsOf(visits, asks, LONG);
+        if (!onTheShorter && visited <= VISITS_THAT_ARE_THE_WAYS) {
             return List.of();
         }
         if (asks.size() == 1) {
-            return goesDownEveryWay(visits, asks, visited)
+            return onTheShorter || goesDownEveryWay(visits, asks, visited)
                     ? List.of(asks.getFirst().told()) : List.of();
         }
         int half = asks.size() / 2;
@@ -344,11 +368,11 @@ public final class ReadersOfAGraph {
     /** How often {@code asks} go into chains of {@code length} made for them, the making in it. */
     private static long visitsOf(Visits visits, List<Ask> asks, int length) {
         return visits.count(() -> {
-            Map<Chain, Object> made = new IdentityHashMap<>();
+            Map<Chain, Two> made = new IdentityHashMap<>();
             List<Object> answers = new ArrayList<>();
             for (Ask ask : asks) {
-                answers.add(ask.on(made.computeIfAbsent(ask.chain(), chain -> chain.anew(length)),
-                        length));
+                answers.add(ask.on(made.computeIfAbsent(ask.chain(),
+                        chain -> chain.twoAnew(length)), length));
             }
             return answers;
         }).visits();
@@ -372,8 +396,33 @@ public final class ReadersOfAGraph {
 
         Chain chain();
 
-        /** What comes of asking it of {@code made}, a chain of {@code length}. */
-        Object on(Object made, int length);
+        /** What comes of asking it of {@code made}, chains of {@code length}. */
+        Object on(Two made, int length);
+    }
+
+    /** What names the equality of the values of {@code type} among what is not asked. */
+    public static String equalityOf(Class<?> type) {
+        return "equality of " + type.getSimpleName();
+    }
+
+    /** Whether a chain is equal to the one made alike, which is asked wherever one is a key: the
+     *  values of a graph may each compare as a value does, and no one of them is a reader of the
+     *  graph by its parameters. */
+    private record TheirEquality(Chain chain) implements Ask {
+
+        @Override
+        public String told() {
+            return "equality of " + chain.label();
+        }
+
+        @Override
+        public Object on(Two made, int length) {
+            if (!made.one().equals(made.alike())) {
+                throw new AssertionError(told() + ": two chains of " + length
+                        + " made alike are not equal, so nothing is asked by comparing them");
+            }
+            return true;
+        }
     }
 
     /** The making of a chain, with nothing asked of it. */
@@ -385,7 +434,7 @@ public final class ReadersOfAGraph {
         }
 
         @Override
-        public Object on(Object made, int length) {
+        public Object on(Two made, int length) {
             return made;
         }
     }
@@ -395,7 +444,7 @@ public final class ReadersOfAGraph {
      *
      * @param but readers that are not asked, each named as {@link #theOneNamed} reads it, with why:
      *            one whose work is the ways down, which is what it is for, or one that cannot be
-     *            asked with the values alone
+     *            asked with the values alone; and {@link #equalityOf} a type nothing compares
      */
     public static Findings askEach(List<Chain> chains, Map<String, String> but)
             throws IOException {
@@ -413,6 +462,11 @@ public final class ReadersOfAGraph {
         List<String> slow = new ArrayList<>(
                 past(visits, chains.stream().<Ask>map(MakingOf::new).toList()));
         boolean made = slow.isEmpty();
+        if (made) {
+            slow.addAll(past(visits, chains.stream()
+                    .filter(chain -> !but.containsKey(equalityOf(chain.type())))
+                    .<Ask>map(TheirEquality::new).toList()));
+        }
         for (int from = 0; made && from < answering.size(); from += ASKED_TOGETHER) {
             slow.addAll(past(visits, List.copyOf(answering.subList(from,
                     Math.min(answering.size(), from + ASKED_TOGETHER)))));
@@ -430,10 +484,10 @@ public final class ReadersOfAGraph {
      */
     private static List<Reader> answeringOf(List<Reader> readers, Set<Asked> refused) {
         List<Reader> answering = new ArrayList<>();
-        Map<Chain, Object> made = new IdentityHashMap<>();
+        Map<Chain, Two> made = new IdentityHashMap<>();
         for (Reader reader : readers) {
             switch (reader.of(made.computeIfAbsent(reader.chain(),
-                    chain -> chain.anew(OF_THE_KIND)))) {
+                    chain -> chain.twoAnew(OF_THE_KIND)))) {
                 case Outcome.Answered _ -> answering.add(reader);
                 case Outcome.Threw(IllegalArgumentException _) -> refused.add(reader.asked());
                 case Outcome.Threw(IllegalStateException _) -> refused.add(reader.asked());
@@ -444,11 +498,17 @@ public final class ReadersOfAGraph {
         return Collections.unmodifiableList(answering);
     }
 
-    /** A method that reads the values, and the chain it is asked of. */
-    private record Reader(Method method, boolean aMethodOfIt, Chain chain) implements Ask {
+    /**
+     * A method that reads the values, and the chain it is asked of.
+     *
+     * @param places where it is handed the values: the chain in the first, and in any after it the
+     *               one made alike
+     */
+    private record Reader(Method method, List<Integer> places, Chain chain) implements Ask {
 
         Asked asked() {
-            return new Asked(method, chain.label());
+            return new Asked(method, places.size() == 1 ? chain.label()
+                    : chain.label() + BESIDE_ONE_ALIKE);
         }
 
         @Override
@@ -456,15 +516,44 @@ public final class ReadersOfAGraph {
             return asked().toString();
         }
 
-        /** What it does with {@code read}. The other arguments are made for this asking, so that a
-         *  reader that gathers into a collection it is handed is handed an empty one. */
-        Outcome of(Object read) {
-            Object[] args = argumentsOf(method, aMethodOfIt, chain);
-            if (!aMethodOfIt) {
-                args[0] = read;
+        /** The arguments but the values, made for this asking, so that a reader that gathers into a
+         *  collection it is handed is handed an empty one. */
+        private Object[] besideTheValues() {
+            Object[] out = new Object[method.getParameterCount()];
+            for (int at = 0; at < out.length; at++) {
+                if (!places.contains(at)) {
+                    out[at] = other(method.getParameterTypes()[at], chain);
+                }
+            }
+            return out;
+        }
+
+        /** The first parameter that is not made, by its type, or null where all are. */
+        String missing() {
+            Object[] made = besideTheValues();
+            for (int at = 0; at < made.length; at++) {
+                if (made[at] == null && !places.contains(at)) {
+                    return method.getParameterTypes()[at].getSimpleName();
+                }
+            }
+            return null;
+        }
+
+        /** What it does with {@code read}. */
+        Outcome of(Two read) {
+            Object[] args = besideTheValues();
+            Object receiver = Modifier.isStatic(method.getModifiers()) ? null
+                    : other(method.getDeclaringClass(), chain);
+            for (int place : places) {
+                Object value = place == places.getFirst() ? read.one() : read.alike();
+                if (place == RECEIVER) {
+                    receiver = value;
+                } else {
+                    args[place] = handed(method.getParameterTypes()[place], value);
+                }
             }
             try {
-                return new Outcome.Answered(method.invoke(aMethodOfIt ? read : null, args));
+                return new Outcome.Answered(method.invoke(receiver, args));
             } catch (InvocationTargetException threw) {
                 return new Outcome.Threw(threw.getCause());
             } catch (IllegalAccessException notAllowed) {
@@ -474,7 +563,7 @@ public final class ReadersOfAGraph {
 
         /** What it answers, of a reader that answers on a chain of {@link #OF_THE_KIND}. */
         @Override
-        public Object on(Object made, int length) {
+        public Object on(Two made, int length) {
             return switch (of(made)) {
                 case Outcome.Answered(Object answer) -> answer;
                 case Outcome.Threw(Throwable why) -> throw failedOn(length, why);
@@ -501,7 +590,8 @@ public final class ReadersOfAGraph {
         for (Reader reader : answeringOf(readersOf(List.of(chain), but, new LinkedHashMap<>()),
                 refused)) {
             // Made on the stack of the test, which is not the one asked about.
-            Object deep = chain.anew(length);
+            Two deep = reader.places().size() > 1 ? chain.twoAnew(length)
+                    : new Two(chain.anew(length), null);
             switch (OnItsOwnStack.ask(reader.told(), stackBytes, () -> reader.of(deep))) {
                 case Outcome.Answered _ -> answered.add(reader.asked());
                 case Outcome.Threw(StackOverflowError _) -> ranOut.add(reader.asked());
@@ -518,15 +608,15 @@ public final class ReadersOfAGraph {
         List<Reader> found = readersOf(chains);
         List<Method> methods = found.stream().map(Reader::method).toList();
         Set<Method> leftOut = new LinkedHashSet<>();
-        for (String named : but.keySet()) {
-            leftOut.add(theOneNamed(named, methods));
-        }
+        Set<String> named = new LinkedHashSet<>(but.keySet());
+        chains.forEach(chain -> named.remove(equalityOf(chain.type())));
+        named.forEach(each -> leftOut.add(theOneNamed(each, methods)));
         List<Reader> readers = new ArrayList<>();
         for (Reader reader : found) {
             if (leftOut.contains(reader.method())) {
                 continue;
             }
-            String missing = missingFrom(reader.method(), reader.aMethodOfIt(), reader.chain());
+            String missing = reader.missing();
             if (missing == null) {
                 reader.method().setAccessible(true);
                 readers.add(reader);
@@ -537,6 +627,29 @@ public final class ReadersOfAGraph {
             }
         }
         return Collections.unmodifiableList(readers);
+    }
+
+    /**
+     * Where {@code method} takes the values of {@code chain}: the parameters that do, and before
+     * them {@link #RECEIVER} where it is a method of the values. None where it is a method of
+     * something else that {@code chain} makes none of, since then it cannot be asked.
+     */
+    private static List<Integer> placesOf(Method method, Chain chain) {
+        List<Integer> places = new ArrayList<>();
+        if (!Modifier.isStatic(method.getModifiers())) {
+            if (method.getDeclaringClass() == chain.type()) {
+                places.add(RECEIVER);
+            } else if (!chain.made().containsKey(method.getDeclaringClass())) {
+                return List.of();
+            }
+        }
+        Type[] parameters = method.getGenericParameterTypes();
+        for (int at = 0; at < parameters.length; at++) {
+            if (takes(parameters[at], chain)) {
+                places.add(at);
+            }
+        }
+        return Collections.unmodifiableList(places);
     }
 
     /** Every reader of {@code chains} there is, whether or not it can be asked. */
@@ -553,13 +666,13 @@ public final class ReadersOfAGraph {
                 if (method.isSynthetic()) {
                     continue;
                 }
-                boolean aStatic = Modifier.isStatic(method.getModifiers());
                 for (Chain chain : chains) {
-                    boolean aMethodOfIt = !aStatic && owner == chain.type();
-                    boolean takesIt = aStatic && method.getParameterCount() > 0
-                            && method.getParameterTypes()[0] == chain.type();
-                    if (aMethodOfIt || takesIt) {
-                        readers.add(new Reader(method, aMethodOfIt, chain));
+                    List<Integer> places = placesOf(method, chain);
+                    if (!places.isEmpty()) {
+                        readers.add(new Reader(method, places.subList(0, 1), chain));
+                    }
+                    if (places.size() > 1) {
+                        readers.add(new Reader(method, places, chain));
                     }
                 }
             }

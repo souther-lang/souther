@@ -6,6 +6,7 @@ import souther.compiler.ReadersOfAGraph;
 import souther.compiler.inputs.TermPath;
 import souther.test.ClosedWorldContract;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -35,6 +36,8 @@ class EveryReaderOfAStatementAsksEachStatementOnceTest {
      * asked with the statement alone.
      */
     private static final Map<String, String> NOT_ASKED = Map.of(
+            "Proposition$SoManyHold.counting", "it is handed the weight of every statement beside it",
+            "BorderQuantity$HowMany.joined", "the text of the statement",
             "TheCaseALineDecidesIn$LaidOut.of", "it is handed the place of every part beside it",
             "TheCaseALineDecidesIn$LaidOut.lay", "it is handed the place of every part beside it",
             "BorderQuantity$HowMany.said", "the text of the statement",
@@ -82,17 +85,40 @@ class EveryReaderOfAStatementAsksEachStatementOnceTest {
         return held;
     }
 
+    /**
+     * Each statement counts two statements about the one before it. No conjunction or disjunction
+     * stands between them, which are the statements one made again is found among
+     * ({@link SharedPropositions}), so two of these made apart share nothing.
+     */
+    private static Proposition countsMadeApart(String mine, int length) {
+        Proposition held = CompoundSamples.truth(mine + "0");
+        for (int at = 1; at <= length; at++) {
+            held = CompoundSamples.holding(Proposition.SoManyHold.class,
+                    someElementMeets("c" + at, held), someElementMeets("d" + at, held), null);
+        }
+        return held;
+    }
+
+    private static Proposition someElementMeets(String container, Proposition met) {
+        return CompoundSamples.holding(Proposition.Some.class, met, null,
+                new DecisionSubject.AnInput(TermPath.of(container)));
+    }
+
+    private static ReadersOfAGraph.Chain chain(String label, ReadersOfAGraph.Making making) {
+        return new ReadersOfAGraph.Chain(label, Proposition.class, making, Map.of(
+                DecisionSubject.class, () -> new DecisionSubject.AnInput(TermPath.of("c1")),
+                TermPath.class, () -> TermPath.of("c1"),
+                Proposition.class, () -> CompoundSamples.truth("beside"),
+                String.class, () -> "f"));
+    }
+
     @Test
     void noReaderOfAStatementGoesDownEveryWayToItsParts() throws Exception {
-        List<ReadersOfAGraph.Chain> chains = CompoundSamples.COMPOUNDS.stream()
-                .map(kind -> new ReadersOfAGraph.Chain(kind.getSimpleName(), Proposition.class,
-                        (mine, length) -> chainOf(kind, mine, length), Map.of(
-                                DecisionSubject.class,
-                                () -> new DecisionSubject.AnInput(TermPath.of("c1")),
-                                TermPath.class, () -> TermPath.of("c1"),
-                                Proposition.class, () -> CompoundSamples.truth("beside"),
-                                String.class, () -> "f")))
-                .toList();
+        List<ReadersOfAGraph.Chain> chains = new ArrayList<>();
+        CompoundSamples.COMPOUNDS.forEach(kind -> chains.add(chain(kind.getSimpleName(),
+                (mine, length) -> chainOf(kind, mine, length))));
+        chains.add(chain("counts made apart",
+                EveryReaderOfAStatementAsksEachStatementOnceTest::countsMadeApart));
 
         ReadersOfAGraph.Findings found = ReadersOfAGraph.askEach(chains, NOT_ASKED);
 

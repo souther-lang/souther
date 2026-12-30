@@ -20,6 +20,8 @@ import souther.compiler.semantics.TakenAs;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -838,7 +840,12 @@ public record WayToTheBorder(List<OnTheWay> onTheWay) {
                         }
                         case OnTheWay.Counted counted -> {
                             Set<TermPath> out = new LinkedHashSet<>();
-                            counted.parts().forEach(one -> out.addAll(positions(one)));
+                            OnTheWay.eachOnce(List.of(counted),
+                                    Collections.newSetFromMap(new IdentityHashMap<>()), one -> {
+                                        if (!(one instanceof OnTheWay.Counted)) {
+                                            out.addAll(positions(one));
+                                        }
+                                    }, OnTheWay.Counted.class::isInstance);
                             yield out;
                         }
                         case OnTheWay.Settled _, OnTheWay.Declined _, OnTheWay.OneOf _ ->
@@ -888,35 +895,34 @@ public record WayToTheBorder(List<OnTheWay> onTheWay) {
      */
     static Set<ReadSubject> turnsOn(OnTheWay entry) {
         Set<ReadSubject> out = new LinkedHashSet<>();
-        return addPlacesTurnedOn(entry, out) ? out : null;
+        return addPlacesTurnedOn(entry, out, Collections.newSetFromMap(new IdentityHashMap<>()))
+                ? out : null;
     }
 
-    private static boolean addPlacesTurnedOn(OnTheWay entry, Set<ReadSubject> into) {
-        if (entry instanceof OnTheWay.Settled) {
+    /** False where {@code entry} or one inside it turns on something not known, which ends the
+     *  walk; so an entry among {@code met} added what it turns on. */
+    private static boolean addPlacesTurnedOn(OnTheWay entry, Set<ReadSubject> into,
+                                             Set<OnTheWay> met) {
+        if (!met.add(entry) || entry instanceof OnTheWay.Settled) {
             return true;
         }
         if (entry instanceof OnTheWay.Declined) {
             return false;
         }
-        if (entry.ofSeveralWays()) {
-            for (List<OnTheWay> way : entry.alternatives()) {
+        // A count turns on what each statement it counts turns on, held or failing: what it
+        // places is not all a statement of it may read. One no statement of which says anything
+        // is not known.
+        if (entry instanceof OnTheWay.Counted counted
+                && counted.inside().stream().allMatch(List::isEmpty)) {
+            return false;
+        }
+        if (entry.ofSeveralWays() || entry instanceof OnTheWay.Counted) {
+            for (List<OnTheWay> way : entry.ofSeveralWays() ? entry.alternatives()
+                    : entry.inside()) {
                 for (OnTheWay each : way) {
-                    if (!addPlacesTurnedOn(each, into)) {
+                    if (!addPlacesTurnedOn(each, into, met)) {
                         return false;
                     }
-                }
-            }
-            return true;
-        }
-        // A count turns on what each statement it counts turns on, held or failing: what it
-        // places is not all a statement of it may read.
-        if (entry instanceof OnTheWay.Counted counted) {
-            if (counted.parts().isEmpty()) {
-                return false;
-            }
-            for (OnTheWay each : counted.parts()) {
-                if (!addPlacesTurnedOn(each, into)) {
-                    return false;
                 }
             }
             return true;

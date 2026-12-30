@@ -13,7 +13,9 @@ import souther.compiler.meaning.InjectedAnswer;
 import souther.compiler.meaning.Proposition;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -423,17 +425,13 @@ final class DecisionPath {
      */
     private static List<OnTheWay.TakenIn> takenIn(List<OnTheWay> states) {
         List<OnTheWay.TakenIn> out = new ArrayList<>();
-        for (OnTheWay each : states) {
-            switch (each) {
-                case OnTheWay.TakenIn taken -> out.add(taken);
-                case OnTheWay.OneOf several ->
-                        several.alternatives().forEach(way -> out.addAll(takenIn(way)));
-                // Which of the statements counted hold is no entry a search of one alternative
-                // holds the row to.
-                case OnTheWay.Narrowed _, OnTheWay.Settled _, OnTheWay.Declined _,
-                     OnTheWay.Counted _ -> { }
+        // Which of the statements counted hold is no entry a search of one alternative holds the
+        // row to, so a count is not gone down into.
+        OnTheWay.eachOnce(states, Collections.newSetFromMap(new IdentityHashMap<>()), each -> {
+            if (each instanceof OnTheWay.TakenIn taken) {
+                out.add(taken);
             }
-        }
+        }, OnTheWay.OneOf.class::isInstance);
         return out;
     }
 

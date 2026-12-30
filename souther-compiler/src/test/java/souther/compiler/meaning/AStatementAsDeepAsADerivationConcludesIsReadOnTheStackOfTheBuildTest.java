@@ -2,22 +2,11 @@ package souther.compiler.meaning;
 
 import org.junit.jupiter.api.Test;
 
-import souther.compiler.DefaultStdlib;
 import souther.compiler.ReadersOfAGraph;
-import souther.compiler.TestDay;
-import souther.compiler.carrier.Membership;
-import souther.compiler.check.RuleReadingContext;
-import souther.compiler.check.RuleReadingSource;
-import souther.compiler.check.RuleReadings;
-import souther.compiler.check.Symbols;
-import souther.compiler.check.TypeCardinality;
-import souther.compiler.inputs.InputDomain;
 import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.SearchRegion;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.partition.CompositionBudget;
-import souther.compiler.query.ReadAs;
-import souther.compiler.types.Type;
 import souther.test.OnItsOwnStack;
 
 import java.io.IOException;
@@ -46,25 +35,21 @@ import static org.junit.jupiter.api.Assertions.assertNull;
  */
 class AStatementAsDeepAsADerivationConcludesIsReadOnTheStackOfTheBuildTest {
 
-    /** What the depth and the stack are both taken a part of. What is held is the stack a statement
-     *  takes for each one inside another, which a part of the depth on that part of the stack asks
-     *  as the whole of both does, and in that part of the time. */
-    private static final int PART = 4;
-
-    /** The stack the compiler is run with. */
-    private static final long STACK = (4L << 20) / PART;
+    /** The stack the compiler is run with, whole. What a reading stands on is a fixed part, which
+     *  the machine keeps free at the end of every stack, beside what each statement takes, so a
+     *  part of the depth on the same part of the stack is another question. */
+    private static final long STACK = 4L << 20;
 
     /**
-     * How many statements stand one inside another.
-     *
-     * <p>As many as a derivation concludes parts, a statement being a part of itself: a statement
-     * of one part each time, which a count of one is ({@link #counts}), is that deep within the
-     * figure and is the deepest there is. {@link #joins} hold a part beside at each step, and so
-     * come to about twice the parts at the same depth. No derivation concludes one, and they are
-     * asked for the readers that go into a join and refuse or leave a count.
+     * How many parts the statements asked of come to: as many as a derivation concludes, a
+     * statement being a part of itself. Those of one part each, which a count of one is
+     * ({@link #counts}), stand that deep one inside another, and none stands deeper.
      */
-    private static final int DEPTH =
-            CompositionBudget.PARTS_A_DERIVATION_CONCLUDES.maximum() / PART;
+    private static final int PARTS = CompositionBudget.PARTS_A_DERIVATION_CONCLUDES.maximum();
+
+    /** What {@link #joins} adds each time: a conjunction, a disjunction, and a part beside in
+     *  each. */
+    private static final int PARTS_OF_ONE_JOINING = 4;
 
     /** The reading, what it says of a statement as the test hands it over and as it is written,
      *  and the way down the parts. */
@@ -93,6 +78,7 @@ class AStatementAsDeepAsADerivationConcludesIsReadOnTheStackOfTheBuildTest {
     /** Readers that are not asked, with why: their time on a statement this deep goes elsewhere than
      *  into reading it down, or they cannot be asked with the statement alone. */
     private static final Map<String, String> NOT_FOR_THEIR_DEPTH = Map.of(
+            "Proposition$SoManyHold.counting", "it is handed the weight of every statement beside it",
             "TheCaseALineDecidesIn$LaidOut.of", "it is handed the place of every part beside it",
             "TheCaseALineDecidesIn$LaidOut.lay", "it is handed the place of every part beside it",
             "WhereEachLineDecides.held", "the message of the error it throws names the statement",
@@ -177,21 +163,21 @@ class AStatementAsDeepAsADerivationConcludesIsReadOnTheStackOfTheBuildTest {
     /** Every reader there is, found and not listed, of a conjunction in a disjunction in turn. */
     @Test
     void everyReaderGoesAsDeepIntoJoinsAsADerivationConcludes() throws IOException {
-        everyReaderAnswersOn("joins", (mine, length) -> joins(mine, length), DEPTH / 2,
-                MUST_ANSWER);
+        everyReaderAnswersOn("joins", (mine, length) -> joins(mine, length),
+                (PARTS - 1) / PARTS_OF_ONE_JOINING, MUST_ANSWER);
     }
 
     /** Every reader there is, of a count of one statement in a count. */
     @Test
     void everyReaderGoesAsDeepIntoCountsAsADerivationConcludes() throws IOException {
-        everyReaderAnswersOn("counts", (mine, length) -> counts(mine, length), DEPTH - 1,
+        everyReaderAnswersOn("counts", (mine, length) -> counts(mine, length), PARTS - 1,
                 MUST_ANSWER_ON_COUNTS);
     }
 
     private static void everyReaderAnswersOn(String label, ReadersOfAGraph.Making making,
                                              int length, Set<String> mustAnswer)
             throws IOException {
-        InputReading reading = reading();
+        InputReading reading = CompoundSamples.reading();
         ReadersOfAGraph.Chain chain = new ReadersOfAGraph.Chain(label, Proposition.class, making,
                 Map.of(DecisionSubject.class,
                         () -> new DecisionSubject.AnInput(TermPath.of("a")),
@@ -208,19 +194,10 @@ class AStatementAsDeepAsADerivationConcludesIsReadOnTheStackOfTheBuildTest {
                 + " refused)");
     }
 
-    private static InputReading reading() {
-        RuleReadingSource symbols =
-                RuleReadings.ofNoClauseFiled(Symbols.none(DefaultStdlib.get()));
-        RuleReadingContext context =
-                RuleReadingContext.unshared(symbols, ReadAs.THE_COMPILATION_DOES, TestDay.TODAY);
-        return InputDomain.of(List.of(new InputDomain.Parameter("a", null, Type.BOOL)), context,
-                TypeCardinality.Counts.workedOutIn(context), Membership.none()).reading(symbols);
-    }
-
     /** The part innermost in the counts come out, which makes each count anew on the way back. */
     @Test
     void aCountIsMadeAnewAsDeepAsADerivationConcludes() {
-        Proposition counts = counts("innermost", DEPTH - 1);
+        Proposition counts = counts("innermost", PARTS - 1);
 
         Throwable thrown = OnItsOwnStack.run("a part come out", STACK, () ->
                 WhereEachLineDecides.with(counts, CompoundSamples.truth("innermost"), true));

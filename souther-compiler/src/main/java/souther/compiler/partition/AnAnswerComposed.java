@@ -1,5 +1,6 @@
 package souther.compiler.partition;
 
+import souther.compiler.collect.EachNodeOnce;
 import souther.compiler.inputs.InputNumber;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.Requirements;
@@ -408,6 +409,9 @@ public final class AnAnswerComposed {
      *  come to none. */
     sealed interface Ways {
 
+        /** The figures that left some way unlooked at. */
+        Set<CompositionBudget> stoppedBy();
+
         /**
          * Some way of it is one a value is composed toward, and the figures that left others
          * unlooked at.
@@ -425,14 +429,20 @@ public final class AnAnswerComposed {
 
         /** A read a composer writes toward in no way: a narrowing of a case is what a way over the
          *  input carries, and nothing here puts it under a value composed for an answer. */
-        record Unwritable() implements Ways {}
+        record Unwritable() implements Ways {
 
-        /** No way looked at, and some left unlooked at by {@code by}: none is known to be one a
-         *  composer writes nothing toward. */
-        record Stopped(Set<CompositionBudget> by) implements Ways {
+            @Override
+            public Set<CompositionBudget> stoppedBy() {
+                return Set.of();
+            }
+        }
+
+        /** No way looked at, and some left unlooked at by {@code stoppedBy}: none is known to be
+         *  one a composer writes nothing toward. */
+        record Stopped(Set<CompositionBudget> stoppedBy) implements Ways {
 
             public Stopped {
-                by = Set.copyOf(by);
+                stoppedBy = Set.copyOf(stoppedBy);
             }
         }
     }
@@ -456,21 +466,18 @@ public final class AnAnswerComposed {
      * is asked along every way, so one of those no way is written toward stops all of them.
      */
     static Ways written(List<DemandReading.Read> reads) {
+        return written(reads, new EachNodeOnce<>());
+    }
+
+    /** The same, a choice held in several places asked once. */
+    private static Ways written(List<DemandReading.Read> reads,
+                                EachNodeOnce<DemandReading.Read, Ways> once) {
         Set<CompositionBudget> stoppedBy = EnumSet.noneOf(CompositionBudget.class);
         for (DemandReading.Read each : reads) {
             if (each instanceof DemandReading.Read.OneOf oneOf) {
-                boolean some = false;
-                for (List<DemandReading.Read> alternative : oneOf.alternatives()) {
-                    switch (written(alternative)) {
-                        case Ways.Written(var by) -> {
-                            stoppedBy.addAll(by);
-                            some = true;
-                        }
-                        case Ways.Stopped(var by) -> stoppedBy.addAll(by);
-                        case Ways.Unwritable _ -> { }
-                    }
-                }
-                if (!some) {
+                Ways ways = once.of(oneOf, _ -> writtenAnyWay(oneOf, once));
+                stoppedBy.addAll(ways.stoppedBy());
+                if (!(ways instanceof Ways.Written)) {
                     return stoppedBy.isEmpty() ? new Ways.Unwritable()
                             : new Ways.Stopped(stoppedBy);
                 }
@@ -485,6 +492,21 @@ public final class AnAnswerComposed {
             }
         }
         return new Ways.Written(stoppedBy);
+    }
+
+    /** What the alternatives of a choice come to: written where one is, stopped where none is and a
+     *  figure stopped some, and every figure that stopped any. */
+    private static Ways writtenAnyWay(DemandReading.Read.OneOf oneOf,
+                                      EachNodeOnce<DemandReading.Read, Ways> once) {
+        Set<CompositionBudget> stoppedBy = EnumSet.noneOf(CompositionBudget.class);
+        boolean some = false;
+        for (List<DemandReading.Read> alternative : oneOf.alternatives()) {
+            Ways ways = written(alternative, once);
+            stoppedBy.addAll(ways.stoppedBy());
+            some |= ways instanceof Ways.Written;
+        }
+        return some ? new Ways.Written(stoppedBy) : stoppedBy.isEmpty() ? new Ways.Unwritable()
+                : new Ways.Stopped(stoppedBy);
     }
 
     /**

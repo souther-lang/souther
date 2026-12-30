@@ -39,8 +39,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 @ClosedWorldContract
 class EveryReaderOfADerivationAsksEachStepOnceTest {
 
-    /** Readers whose work is the ways down, which is what they are for. */
-    private static final Map<String, String> BY_THEIR_NATURE = Map.of();
+    private static final Map<String, String> NOT_ASKED = Map.of(
+            ReadersOfAGraph.equalityOf(Derivation.class), "nothing compares two derivations or files"
+                    + " anything under one: a reader tells them apart by identity");
 
     /** Readers that answer on the chain of the kind named. */
     private static final Set<String> MUST_ANSWER = Set.of(
@@ -99,7 +100,7 @@ class EveryReaderOfADerivationAsksEachStepOnceTest {
                         made),
                 chain("joins with nothing to look for", length -> joins(length, nothing), made),
                 chain("ifs with nothing to look for", length -> ifs(length, nothing), made)),
-                BY_THEIR_NATURE);
+                NOT_ASKED);
 
         assertEquals(List.of(), found.slow(),"readers that take a growth of the ways down to "
                 + "the steps on a chain of " + ReadersOfAGraph.LONG + " names as on one of "

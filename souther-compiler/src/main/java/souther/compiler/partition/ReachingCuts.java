@@ -5,6 +5,7 @@ import souther.compiler.check.Carrier;
 import souther.compiler.check.ClausesInOrder;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.collect.EachNodeOnce;
+import souther.compiler.collect.EachPairOnce;
 import souther.compiler.core.Core;
 import souther.compiler.core.EnteredArm;
 import souther.compiler.diag.SourcePos;
@@ -1019,7 +1020,7 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
                 runs.add(new PutBy(run, by));
             }
         });
-        fileWhatFollows(withWhatFollows, entries, said, runs, following);
+        fileWhatFollows(withWhatFollows, entries, said, runs, following, new EachPairOnce<>());
         return following.said();
     }
 
@@ -1035,7 +1036,7 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
      */
     private static void fileWhatFollows(List<OnTheWay> made, List<OnTheWay> stated,
                                         SaidOnTheWay said, List<PutBy> runs,
-                                        SaidOnTheWay.Filing into) {
+                                        SaidOnTheWay.Filing into, EachPairOnce<OnTheWay> filed) {
         int at = 0;
         for (OnTheWay each : made) {
             OnTheWay was = at < stated.size() ? stated.get(at) : null;
@@ -1043,11 +1044,16 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
                 at++;
                 continue;
             }
+            if (each instanceof OnTheWay.OneOf && was instanceof OnTheWay.OneOf
+                    && !filed.first(each, was)) {
+                at++;
+                continue;
+            }
             if (each instanceof OnTheWay.OneOf several && was instanceof OnTheWay.OneOf before) {
                 into.alone(several, said.entries().getOrDefault(before, ModelOccurrences.NONE));
                 for (int way = 0; way < several.alternatives().size(); way++) {
                     fileWhatFollows(several.alternatives().get(way),
-                            before.alternatives().get(way), said, runs, into);
+                            before.alternatives().get(way), said, runs, into, filed);
                 }
                 at++;
                 continue;

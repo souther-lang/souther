@@ -1,8 +1,11 @@
 package souther.compiler.collect;
 
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -38,6 +41,26 @@ public final class EachNodeOnce<N, R> {
     public R of(N node, Function<N, R> work) {
         R known = known(node);
         return known != null ? known : keep(node, work.apply(node));
+    }
+
+    /**
+     * Each of {@code from} and each node inside one, given to {@code visit} once, in the order they
+     * are first met: a node, then what is inside it.
+     *
+     * @param met    the nodes already met, which are not visited again; kept by identity
+     * @param inside what a node holds, in the lists it holds it in; none for one that is not to be
+     *               gone down into
+     */
+    public static <N> void visit(List<N> from, Set<N> met, Function<N, List<List<N>>> inside,
+                                 Consumer<N> visit) {
+        for (N each : from) {
+            if (met.add(each)) {
+                visit.accept(each);
+                for (List<N> held : inside.apply(each)) {
+                    visit(held, met, inside, visit);
+                }
+            }
+        }
     }
 
     /** What was worked out of {@code node}, or null where it was not asked before: for a walk that
