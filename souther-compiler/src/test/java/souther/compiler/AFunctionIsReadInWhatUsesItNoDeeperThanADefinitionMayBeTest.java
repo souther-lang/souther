@@ -61,11 +61,12 @@ class AFunctionIsReadInWhatUsesItNoDeeperThanADefinitionMayBeTest {
             this.function = function;
         }
 
-        /** The definition {@code head} of so many functions, and of the one they are handed to. */
-        private String source(String head, int functions) {
+        /** A definition of so many functions, and the one they are handed to. It is no behavior's, so
+         *  that none of what is asked of the body of one is worked out as well. */
+        private String source(int functions) {
             return "module m exposing (f)\n"
                     + "let under (f: (Bool) -> Bool, b: Bool): Bool = " + nested("f(b)") + "\n"
-                    + head + " = {\n    let g0 = (x, i) -> x\n"
+                    + "let f = 1\nlet t (b: Bool) = {\n    let g0 = (x, i) -> x\n"
                     + IntStream.rangeClosed(1, functions)
                             .mapToObj(i -> "    let g" + i + " = " + function.apply(i) + "\n")
                             .collect(Collectors.joining())
@@ -77,12 +78,10 @@ class AFunctionIsReadInWhatUsesItNoDeeperThanADefinitionMayBeTest {
         return "Bool.not(".repeat(NESTED) + inner + ")".repeat(NESTED);
     }
 
-    /** In a definition that is no behavior's, so that none of what is asked of the body of one is
-     *  worked out as well. */
     @ParameterizedTest
     @EnumSource
     void theyCompileOnTheStackTheCompilerStates(Used used) {
-        String source = used.source("let f = 1\nlet t (b: Bool)", 60);
+        String source = used.source(60);
 
         assertNull(OnItsOwnStack.run("compiling functions used by one another", STACK,
                 () -> Compiler.compile(source)));
@@ -92,15 +91,14 @@ class AFunctionIsReadInWhatUsesItNoDeeperThanADefinitionMayBeTest {
     @ParameterizedTest
     @EnumSource
     void whatIsBuiltIsNoDeeperThanOneOfThemInADefinition(Used used) {
-        Compilation compilation = Compilation.ofSource(
-                used.source("behavior f : (b: Bool) -> Bool\nlet f (b)", 35), "m");
+        Compilation compilation = Compilation.ofSource(used.source(35), "m");
         ACompiledModel.checks(compilation);
 
         int emitted = depthOf(compilation.db()
-                .ask(new Bodies.LoweredBody("m", new DefinitionName("f")))
+                .ask(new Bodies.LoweredBody("m", new DefinitionName("t")))
                 .value().value().definition());
         int analysed = depthOf(compilation.db()
-                .ask(new Bodies.BodyForInvariantDischarge("m", "f")).value().value());
+                .ask(new Bodies.BodyForInvariantDischarge("m", "t")).value().value());
 
         assertTrue(Math.max(emitted, analysed) <= 2 * StructuralCost.MAX,
                 "emitted " + emitted + " deep and analysed " + analysed);

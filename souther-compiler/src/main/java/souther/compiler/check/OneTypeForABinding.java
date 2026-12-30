@@ -129,6 +129,8 @@ final class OneTypeForABinding {
     private static final int NEXT_TO_WHERE_IT_IS_BOUND = 8;
     /** What each function was asked for too deep to be read there ({@link #read(Standing, At)}). */
     private final Map<BindingId, Set<Asked>> toReadWhereBound = new HashMap<>();
+    /** The last function asked for so, or null where none was. */
+    private Wanted wanted;
     /** What this reading of the body wrote over in what is above. */
     private final WrittenOver writtenOver = new WrittenOver();
     /** What this reading of the body said here, in the order it did, each as what says it again. */
@@ -218,6 +220,9 @@ final class OneTypeForABinding {
      *  those places to be answered around it. */
     private record Asked(Beside beside, At at, List<Stated> stated) {}
 
+    /** What {@code function} was {@code asked} for. */
+    private record Wanted(Standing function, Asked asked) {}
+
     /** What a body answered where it was read, what says again all that reading it said here, and
      *  whether that is said here now. */
     private static final class Answered {
@@ -264,11 +269,13 @@ final class OneTypeForABinding {
      * before, as deep as all of their bodies together.
      */
     private Apart read(Standing function, At at) {
-        if (deep > StructuralCost.MAX && deep - function.deep() > NEXT_TO_WHERE_IT_IS_BOUND
-                && toReadWhereBound
-                        .computeIfAbsent(function.li().binder().id(), _ -> new LinkedHashSet<>())
-                        .add(new Asked(beside, at, List.copyOf(stated)))) {
-            throw new ReadWhereItIsBound();
+        if (deep > StructuralCost.MAX && deep - function.deep() > NEXT_TO_WHERE_IT_IS_BOUND) {
+            Asked asked = new Asked(beside, at, List.copyOf(stated));
+            if (toReadWhereBound.computeIfAbsent(function.li().binder().id(),
+                    _ -> new LinkedHashSet<>()).add(asked)) {
+                wanted = new Wanted(function, asked);
+                throw new ReadWhereItIsBound();
+            }
         }
         Said saidIn = new Said();
         PartsOfABody.Place place = parts.opensOneHeld(saidIn);
@@ -283,34 +290,58 @@ final class OneTypeForABinding {
         }
     }
 
-    /** Reads {@code function}, bound here, at all it was asked for where that was too deep to read
-     *  it. It is only read: what that says is said by what uses it. */
+    /**
+     * Reads {@code function}, bound here, at all it was asked for where that was too deep to read
+     * it.
+     *
+     * <p>Reading it may come to a function that is too deep in it in turn. One bound before it is in
+     * scope here, so it is read here first, and only what came to it is read again: read anew from
+     * the start of the body for each, functions that use one another would have the whole of it read
+     * as often as there are of them.
+     */
     private void readsWhatWasAskedOf(Standing function) {
-        for (Asked asked : List.copyOf(toReadWhereBound.getOrDefault(
-                function.li().binder().id(), Set.of()))) {
-            if (asked.at().goingOn() != (goingOn && asked.beside() == Beside.THE_REST)) {
-                continue;
-            }
-            Runnable unread = mark();
-            List<Stated> statedHere = List.copyOf(stated);
-            stated.clear();
-            stated.addAll(asked.stated());
+        Deque<Wanted> toRead = new ArrayDeque<>();
+        toReadWhereBound.getOrDefault(function.li().binder().id(), Set.of())
+                .forEach(asked -> toRead.add(new Wanted(function, asked)));
+        while (!toRead.isEmpty()) {
             try {
-                switch (asked.beside()) {
-                    case THE_REST -> {
-                        if (beside == Beside.THE_REST) {
-                            answered(function, asked.at());
-                        }
-                    }
-                    case WHAT_WAS_SETTLED ->
-                            besideWhatWasSettled(() -> readApart(function, asked.at().takes()));
-                    case NOTHING -> alone(() -> readApart(function, asked.at().takes()));
+                readsHere(toRead.getFirst());
+                toRead.removeFirst();
+            } catch (ReadWhereItIsBound _) {
+                // One bound inside what was being read is read there, that being read again.
+                if (standing.get(wanted.function().li().binder().id()) == wanted.function()) {
+                    toRead.addFirst(wanted);
                 }
-            } finally {
-                unread.run();
-                stated.clear();
-                stated.addAll(statedHere);
             }
+        }
+    }
+
+    /** Reads a function for what it was asked. It is only read: what that says is said by what uses
+     *  it. */
+    private void readsHere(Wanted here) {
+        Asked asked = here.asked();
+        if (asked.at().goingOn() != (goingOn && asked.beside() == Beside.THE_REST)) {
+            return;
+        }
+        Runnable unread = mark();
+        List<Stated> statedHere = List.copyOf(stated);
+        stated.clear();
+        stated.addAll(asked.stated());
+        try {
+            switch (asked.beside()) {
+                case THE_REST -> {
+                    if (beside == Beside.THE_REST) {
+                        answered(here.function(), asked.at());
+                    }
+                }
+                case WHAT_WAS_SETTLED -> besideWhatWasSettled(
+                        () -> readApart(here.function(), asked.at().takes()));
+                case NOTHING -> alone(() -> readApart(here.function(), asked.at().takes()));
+            }
+        } finally {
+            unread.run();
+            stated.clear();
+            stated.addAll(statedHere);
         }
     }
 
@@ -371,10 +402,19 @@ final class OneTypeForABinding {
             }
         } finally {
             toReadWhereBound.clear();
+            wanted = null;
         }
     }
 
+    /** Where a test in this package counts how often a body is read from its start, and null
+     *  everywhere else. What a reading comes to says nothing of how many were abandoned for it. */
+    static long[] COUNTING_READINGS;
+
     private void begins(boolean goingOn) {
+        long[] counting = COUNTING_READINGS;
+        if (counting != null) {
+            counting[0]++;
+        }
         deep = 0;
         uses.clear();
         named.clear();
