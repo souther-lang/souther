@@ -742,8 +742,7 @@ final class OneTypeForABinding {
     /** {@code type} with each sum in it as the cases it holds, under no name. */
     private Type byItsCases(Type type) {
         return TypeOps.isDataLike(type)
-                ? TypeOps.caseSetType(new LinkedHashSet<>(
-                        AtomSpace.subjectAtoms(type, kinds, sums)))
+                ? TypeOps.byItsCases(type, kinds, sums)
                 : Type.mapChildren(type, this::byItsCases);
     }
 

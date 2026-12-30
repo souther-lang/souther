@@ -606,7 +606,7 @@ public final class TypeChecker {
         collect(errors, abandoned, () -> SpecChecker.checkUnionMemberFields(module, sigs, symbols,
                 kinds, sums));
         collect(errors, abandoned, () -> SpecChecker.checkExposedPipeOutputs(module,
-                sigs, kinds, sums));
+                sigs, symbols, kinds, sums));
         // What this module reaches out with may not rest on what it keeps to itself — a name in
         // `exposing`, and an injection target, whose base is public whatever `exposing` says. After
         // the exposing signature checks: a signature that should not be there at all (E1605), or one

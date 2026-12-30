@@ -103,6 +103,13 @@ public final class TypeOps {
         return Type.union(names);
     }
 
+    /** {@code type} as the cases a value of it can be, under no name of their own, and {@code type}
+     *  itself where it has none. */
+    static Type byItsCases(Type type, DeclarationKinds kinds, SumCases sums) {
+        Set<TypeSymbol> cases = new LinkedHashSet<>(AtomSpace.subjectAtoms(type, kinds, sums));
+        return cases.isEmpty() ? type : caseSetType(cases);
+    }
+
     public static boolean isDataLike(Type t) {
         return t instanceof Type.Ref || t instanceof Type.Union;
     }

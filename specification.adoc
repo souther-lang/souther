@@ -3397,7 +3397,7 @@ A `+>->+` composition's output is inferred from its stages (<<composition-with-r
 An inferred output *changes silently on a distant change* when a stage is a behavior of another module. If an upstream stage adds a case, the composition output grows silently; if a downstream stage narrows its input, a previously processed case moves to departed (<<type-routing>>) and likewise increases the output. The composition's definition site has nothing to signal this.
 
 [#composition-output-agrees-with-inference]
-So a composition *MAY optionally declare its output*. If written, it MUST *exactly match* the inferred output or it is a compile error (E1604). Neither too few (a case appears that is not declared) nor too many (a declared case does not appear) is admitted.
+So a composition *MAY optionally declare its output*. If written, it MUST *exactly match* the inferred output or it is a compile error (E1604). Neither too few (a case appears that is not declared) nor too many (a declared case does not appear) is admitted. An output that comes in cases is compared by them, so a sum and the union of its cases are one output. Any other output, a `+List<Int>+` say, MUST be declared as the type it is. The rule is the same wherever the declaration is written, on the composition's line or in `+exposing+`.
 
 [,souther]
 ----
@@ -6799,7 +6799,7 @@ A composition with a written declaration requires exact agreement with the infer
 Hint: Write `exposing ( placeOrder : PlacedOrder | OutOfStock )`.
 ----
 
-A `+>->+` composition named by an `+exposing+` clause requires an output signature (<<declared-composition-output>>). Its absence is this error. A composition its module publishes by writing no clause is not named by one, and keeps its inferred output. Writing a signature in `+exposing+` for a non-composition behavior is also E1605, since the type is fixed at the definition.
+A `+>->+` composition named by an `+exposing+` clause requires an output signature (<<declared-composition-output>>). Its absence is this error. The hint writes the output's cases as the module can name them, and the output's own type where it has no cases or the module has no name for one of them.A composition its module publishes by writing no clause is not named by one, and keeps its inferred output. Writing a signature in `+exposing+` for a non-composition behavior is also E1605, since the type is fixed at the definition.
 
 [#e1606]
 === A declared sum's case is imported
