@@ -60,8 +60,8 @@ class WhatARunGetsPastToAStepIsReadAsItsOneAccountHoldsTest {
         Core goingIn = part(1);
         Core inside = part(2);
         Optional<BeforeAStep> read = BeforeAStep.onAnApplication(Optional.of(
-                        new WhatARunWorksOutBeforeACount.BeforeAConstruction(List.of(goingIn),
-                                List.of(goingIn))),
+                        new WhatARunWorksOutBeforeACount.BeforeAConstruction(List.of(
+                                new WhatARunWorksOutBeforeACount.WorkedOut(goingIn, true)))),
                 List.of(new BeforeAStep.Part(inside, names(), true)));
         assertTrue(read.isPresent());
         assertSame(goingIn, read.get().parts().get(0).node());

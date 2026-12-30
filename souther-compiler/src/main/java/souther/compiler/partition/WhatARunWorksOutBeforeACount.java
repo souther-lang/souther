@@ -13,12 +13,14 @@ import souther.compiler.semantics.HowAClosureIsApplied;
 import souther.compiler.types.BindingId;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * Whether every row a count is read over gets through what a run works out up to the comparison
@@ -77,7 +79,8 @@ final class WhatARunWorksOutBeforeACount {
                     return CountWitnesses.Sought.NOTHING;
                 }
                 if (worked.isEmpty()) {
-                    worked.add(Optional.ofNullable(workedOutUpTo(root, comparison, false)));
+                    worked.add(workedOutBefore(root, comparison)
+                            .map(before -> andThen(before.onSomeRun(), comparison)));
                 }
                 boolean through = worked.getFirst().isPresent()
                         && getsThrough.computeIfAbsent(count, asked -> getsThrough(
@@ -242,15 +245,14 @@ final class WhatARunWorksOutBeforeACount {
     }
 
     /**
-     * What a run works out up to {@code comparison}, a node of {@code root}'s tree, in the order
-     * it does, the comparison last — or null where it is not in the tree, or stands in a closure
-     * no call it is handed to applies.
+     * What a run works out before {@code comparison}, a node of {@code root}'s tree, in the order
+     * it does — or empty where it is not in the tree, or stands in a closure no call it is handed
+     * to applies.
      *
      * <p>The value of every {@code let} whose body it is in, and every part of each node on the
      * way that runs before the part it is in: an operand before it, a condition deciding the
-     * branch it is in. A part that runs only on some runs is counted as running, which asks more
-     * of the way and never less — or left out, where {@code onlyWhatAlwaysRuns}, which says less
-     * of the way and never more.
+     * branch it is in. Each says whether every run works it out, so a reader taking the parts that
+     * run only on some runs for running, and one leaving them out, read one account.
      *
      * <p>Where the way goes into a closure a call is handed, the call whole: whatever it is
      * handed beside the closure is worked out before it applies the closure, and every
@@ -259,66 +261,58 @@ final class WhatARunWorksOutBeforeACount {
      * applications does. Read whole the call says more than any one application runs, which asks
      * more of the way and never less.
      */
-    private static List<Core> workedOutUpTo(Core root, Core comparison,
-                                            boolean onlyWhatAlwaysRuns) {
-        return workedOutUpTo(root, comparison, onlyWhatAlwaysRuns, false);
-    }
-
-    /**
-     * The same, a function value on the way filed as well where {@code withFunctionValues}: a
-     * reader asking what may be applied before the comparison asks it of those too, since a
-     * function value a run makes on the way may be applied before it.
-     */
-    private static List<Core> workedOutUpTo(Core root, Core comparison,
-                                            boolean onlyWhatAlwaysRuns,
-                                            boolean withFunctionValues) {
-        List<Core> way = wayDownTo(root, comparison);
+    private static Optional<BeforeAConstruction> workedOutBefore(Core root, Core comparison) {
+        List<Core> way = root == null ? null : wayDownTo(root, comparison);
         if (way == null) {
-            return null;
+            return Optional.empty();
         }
-        List<Core> out = new ArrayList<>();
+        List<WorkedOut> out = new ArrayList<>();
         for (int i = 0; i + 1 < way.size(); i++) {
-            Core child = way.get(i + 1);
             switch (way.get(i)) {
                 case Core.Block block -> {
-                    Core applying = i == 0 ? null : way.get(i - 1);
-                    if (applying == null || Within.argumentsOf(applying).stream()
-                            .noneMatch(arg -> Core.withoutStanding(arg) == block)) {
-                        return null;
+                    Core applying = applying(way, i, block);
+                    if (applying == null) {
+                        return Optional.empty();
                     }
-                    out.add(applying);
-                    out.add(comparison);
-                    return out;
+                    out.add(new WorkedOut(applying, true));
+                    return Optional.of(new BeforeAConstruction(out));
                 }
                 // Standing as a wider type works nothing out of its own.
                 case Core.Widen _ -> { }
-                case Core.LetIn let -> {
-                    if (child == let.body()) {
-                        workedOut(out, let.value(), withFunctionValues);
-                    }
-                }
-                // What an attempt works out before it is built is what the construction is built
-                // of, which the way meets one step down, at the construction.
-                case Core.IfConstructed attempt when child == attempt.construct() -> { }
-                case Core node -> {
-                    for (Evaluated.Step step : Evaluated.inOrder(node)) {
-                        if (step.expression() == child) {
-                            break;
-                        }
-                        if (!onlyWhatAlwaysRuns || step instanceof Evaluated.Step.Always) {
-                            workedOut(out, step.expression(), withFunctionValues);
-                        }
-                    }
-                }
+                case Core node -> out.addAll(workedOutGoingFrom(node, way.get(i + 1)));
             }
         }
-        out.add(comparison);
-        return out;
+        return Optional.of(new BeforeAConstruction(out));
+    }
+
+    /**
+     * What a run works out at {@code node} before it goes on into {@code child}, a part of it, in
+     * the order it does: every step of the node before the child, and every one where the child is
+     * no step — an arm, a branch, the body of a {@code let}.
+     */
+    private static List<WorkedOut> workedOutGoingFrom(Core node, Core child) {
+        return switch (node) {
+            // What an attempt works out before it is built is what the construction is built of,
+            // which the way meets one step down, at the construction.
+            case Core.IfConstructed attempt when child == attempt.construct() -> List.of();
+            // Standing as a wider type works nothing out of its own.
+            case Core.Widen _ -> List.of();
+            default -> workedOut(Evaluated.inOrder(node).stream()
+                    .takeWhile(step -> step.expression() != child));
+        };
+    }
+
+    /** The call that applies {@code block}, the {@code at}th node of {@code way}, which it is
+     *  written at as an argument — or null where it stands under anything else. */
+    private static Core applying(List<Core> way, int at, Core.Block block) {
+        Core above = at == 0 ? null : way.get(at - 1);
+        return above != null && Within.argumentsOf(above).stream()
+                .anyMatch(arg -> Core.withoutStanding(arg) == block) ? above : null;
     }
 
     /**
      * The function value on the way down from {@code root} to {@code node} that no call it is
-     * handed to applies ({@link #workedOutUpTo}), with the node it stands under, the outermost
+     * handed to applies ({@link #workedOutBefore}), with the node it stands under, the outermost
      * where there are several — or null where there is none, or {@code node} is not in the tree.
      */
     static NotHanded notHandedOnTheWay(Core root, Core node) {
@@ -329,10 +323,8 @@ final class WhatARunWorksOutBeforeACount {
         for (int i = 0; i < way.size(); i++) {
             switch (way.get(i)) {
                 case Core.Block block -> {
-                    Core above = i == 0 ? null : way.get(i - 1);
-                    if (above == null || Within.argumentsOf(above).stream()
-                            .noneMatch(arg -> Core.withoutStanding(arg) == block)) {
-                        return new NotHanded(block, above);
+                    if (applying(way, i, block) == null) {
+                        return new NotHanded(block, i == 0 ? null : way.get(i - 1));
                     }
                 }
                 // A value standing as a wider type is a step of the way of its own, and the
@@ -374,33 +366,21 @@ final class WhatARunWorksOutBeforeACount {
 
     /**
      * What a run works out going into another body at {@code at}, a node of {@code root}'s tree:
-     * everything it works out before {@code at} ({@link #workedOutUpTo}), and everything
+     * everything it works out before {@code at} ({@link #workedOutBefore}), and everything
      * {@code at} is handed but a function value, which a call works out before it applies the
      * function it is handed ({@link Evaluated#inOrder}); the body of such a function runs where it
      * is applied and is none of it. Empty where the way to {@code at} is not read.
      */
     static Optional<BeforeAConstruction> workedOutGoingIn(Core root, Core at) {
-        List<Core> some = root == null ? null : workedOutUpTo(root, at, false);
-        List<Core> every = root == null ? null : workedOutUpTo(root, at, true);
-        if (some == null || every == null) {
-            return Optional.empty();
-        }
-        List<Core> onSomeRun = new ArrayList<>(some.subList(0, some.size() - 1));
-        List<Core> onEveryRun = new ArrayList<>(every.subList(0, every.size() - 1));
-        for (Evaluated.Step step : Evaluated.inOrder(at)) {
-            workedOut(onSomeRun, step.expression());
-            if (step instanceof Evaluated.Step.Always) {
-                workedOut(onEveryRun, step.expression());
-            }
-        }
-        return Optional.of(new BeforeAConstruction(onSomeRun, onEveryRun));
+        return workedOutBefore(root, at).map(before ->
+                before.then(new BeforeAConstruction(workedOut(Evaluated.inOrder(at).stream()))));
     }
 
     /**
      * What a run works out before it takes the step of {@code site}, a node of {@code root}'s tree
-     * a run may stop at: everything before it on the way down from {@code root}
-     * ({@link #workedOutUpTo}), and then what the site itself is worked out of, which a run works
-     * out before the step — empty where that is not shown.
+     * a run may stop at: everything before it on the way down from {@code root}, and then what the
+     * site itself is worked out of, which a run works out before the step
+     * ({@link #workedOutGoingIn}) — empty where that is not shown.
      *
      * <p>Not where a function value stands above the site, whose body runs where it is applied and
      * not where it is written: what a run works out before an application is the call's, and the
@@ -418,49 +398,46 @@ final class WhatARunWorksOutBeforeACount {
                 return Optional.empty();
             }
         }
-        List<Core> some = workedOutUpTo(root, site, false);
-        List<Core> every = workedOutUpTo(root, site, true);
-        if (some == null || every == null) {
-            return Optional.empty();
-        }
-        List<Core> onSomeRun = new ArrayList<>(some.subList(0, some.size() - 1));
-        List<Core> onEveryRun = new ArrayList<>(every.subList(0, every.size() - 1));
-        for (Evaluated.Step step : Evaluated.inOrder(site)) {
-            workedOut(onSomeRun, step.expression());
-            if (step instanceof Evaluated.Step.Always) {
-                workedOut(onEveryRun, step.expression());
-            }
-        }
-        return Optional.of(new BeforeAConstruction(onSomeRun, onEveryRun));
+        return workedOutGoingIn(root, site);
     }
 
     /**
-     * What a run works out before a step it gets to ({@link #workedOutBeforeASite}), as two
-     * questions ask it.
+     * A part of what a run works out on its way to a step.
      *
-     * @param onSomeRun  every part a run getting to it may work out first, a part that runs only
-     *                   on some runs counted as running, and what it is made of: what may end a
-     *                   run before it is in these
-     * @param onEveryRun the parts every run getting to it works out first, and what it is made
-     *                   of: what a run that gets to it has got past is in these
+     * @param every whether every run getting to the step works it out, and not only some
      */
-    record BeforeAConstruction(List<Core> onSomeRun, List<Core> onEveryRun) {
+    record WorkedOut(Core node, boolean every) {}
+
+    /**
+     * What a run works out before a step it gets to ({@link #workedOutBeforeASite}), and what the
+     * step is made of, in the order it does.
+     */
+    record BeforeAConstruction(List<WorkedOut> parts) {
 
         BeforeAConstruction {
-            onSomeRun = List.copyOf(onSomeRun);
-            onEveryRun = List.copyOf(onEveryRun);
+            parts = List.copyOf(parts);
         }
 
         /** Nothing worked out first: a run starting here. */
-        static final BeforeAConstruction NOTHING = new BeforeAConstruction(List.of(), List.of());
+        static final BeforeAConstruction NOTHING = new BeforeAConstruction(List.of());
+
+        /** Every part a run getting to the step may work out first, a part that runs only on some
+         *  runs counted as running: what may end a run before it is in these. */
+        List<Core> onSomeRun() {
+            return parts.stream().map(WorkedOut::node).toList();
+        }
+
+        /** The parts every run getting to the step works out first: what a run that gets to it has
+         *  got past is in these. */
+        List<Core> onEveryRun() {
+            return parts.stream().filter(WorkedOut::every).map(WorkedOut::node).toList();
+        }
 
         /** What this says is worked out first, and then what {@code after} says. */
         BeforeAConstruction then(BeforeAConstruction after) {
-            List<Core> some = new ArrayList<>(onSomeRun);
-            some.addAll(after.onSomeRun());
-            List<Core> every = new ArrayList<>(onEveryRun);
-            every.addAll(after.onEveryRun());
-            return new BeforeAConstruction(some, every);
+            List<WorkedOut> both = new ArrayList<>(parts);
+            both.addAll(after.parts());
+            return new BeforeAConstruction(both);
         }
     }
 
@@ -483,8 +460,15 @@ final class WhatARunWorksOutBeforeACount {
      * closure.
      */
     static List<Core> alwaysWorkedOutUpTo(Core root, Core comparison) {
-        List<Core> worked = root == null ? null : workedOutUpTo(root, comparison, true);
-        return worked == null ? List.of() : worked;
+        return workedOutBefore(root, comparison)
+                .map(before -> andThen(before.onEveryRun(), comparison)).orElse(List.of());
+    }
+
+    /** {@code before} and then {@code step}, which a run gets to past them. */
+    private static List<Core> andThen(List<Core> before, Core step) {
+        List<Core> out = new ArrayList<>(before);
+        out.add(step);
+        return Collections.unmodifiableList(out);
     }
 
     /**
@@ -505,12 +489,10 @@ final class WhatARunWorksOutBeforeACount {
         List<Core> out = new ArrayList<>();
         List<Applying> entered = new ArrayList<>();
         for (int i = 0; i + 1 < way.size(); i++) {
-            Core child = way.get(i + 1);
             switch (way.get(i)) {
                 case Core.Block block -> {
-                    Core applying = i == 0 ? null : way.get(i - 1);
-                    if (applying == null || Within.argumentsOf(applying).stream()
-                            .noneMatch(arg -> Core.withoutStanding(arg) == block)) {
+                    Core applying = applying(way, i, block);
+                    if (applying == null) {
                         return null;
                     }
                     // Whole, a closure beside this one included: which of the closures a call is
@@ -525,22 +507,8 @@ final class WhatARunWorksOutBeforeACount {
                     entered.add(new Applying(applying, block));
                 }
                 case Core.Widen _ -> { }
-                case Core.LetIn let -> {
-                    if (child == let.body()) {
-                        workedOut(out, let.value());
-                    }
-                }
-                case Core.IfConstructed attempt when child == attempt.construct() -> { }
-                case Core node -> {
-                    for (Evaluated.Step step : Evaluated.inOrder(node)) {
-                        if (step.expression() == child) {
-                            break;
-                        }
-                        if (step instanceof Evaluated.Step.Always) {
-                            workedOut(out, step.expression());
-                        }
-                    }
-                }
+                case Core node -> workedOutGoingFrom(node, way.get(i + 1)).stream()
+                        .filter(WorkedOut::every).map(WorkedOut::node).forEach(out::add);
             }
         }
         out.add(comparison);
@@ -561,11 +529,9 @@ final class WhatARunWorksOutBeforeACount {
     record Applying(Core call, Core.Block closure) {}
 
     /**
-     * Files {@code e} as worked out on the way to a comparison, unless it is a function value.
-     * What a node evaluates before the part the way goes down through, and the value of a
-     * {@code let} the way goes into the body of, come through here, so what a closure written
-     * there is taken for is said once. The call a closure is handed to, and the arguments beside
-     * the closure, are filed whole where the way enters the closure.
+     * Each of {@code steps} as worked out on the way to a comparison, but the function values among
+     * them. The call a closure is handed to, and the arguments beside the closure, are filed whole
+     * where the way enters the closure.
      *
      * <p>Evaluating a closure makes the function and runs nothing of its body. The body runs
      * where a call applies the function, and a call handed the closure beside the argument the
@@ -573,15 +539,11 @@ final class WhatARunWorksOutBeforeACount {
      * A closure bound by a {@code let} is the same value: what its body does is the call that
      * applies the name, which is its own step where it comes.
      */
-    private static void workedOut(List<Core> out, Core e) {
-        workedOut(out, e, false);
-    }
-
-    /** The same, a function value filed as well where {@code withFunctionValues}. */
-    private static void workedOut(List<Core> out, Core e, boolean withFunctionValues) {
-        if (withFunctionValues || !Evaluated.makesAFunction(e)) {
-            out.add(e);
-        }
+    private static List<WorkedOut> workedOut(Stream<Evaluated.Step> steps) {
+        return steps.filter(step -> !Evaluated.makesAFunction(step.expression()))
+                .map(step -> new WorkedOut(step.expression(),
+                        step instanceof Evaluated.Step.Always))
+                .toList();
     }
 
     /** The nodes from {@code e} down to {@code node}, both included, by identity — or null where
