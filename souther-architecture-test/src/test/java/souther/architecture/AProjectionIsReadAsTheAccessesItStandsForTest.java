@@ -374,8 +374,8 @@ class AProjectionIsReadAsTheAccessesItStandsForTest {
                 "(" + core + "L" + c + "types/BindingId;)Z", Reading.STRUCTURE,
                 "asks whether a value is a parameter or a run of fields read off one, which the"
                         + " base answers");
-        row(out, c + "partition/WhatARunWorksOutBeforeACount", "wayDownTo",
-                "(" + core + core + ")Ljava/util/List;", Reading.STRUCTURE,
+        row(out, c + "partition/WayToAStep$Standing", "place",
+                "(" + core + ")V", Reading.STRUCTURE,
                 "finds the way down to one node by identity, which a projection's base is on");
         row(out, c + "partition/WhatARunWorksOutBeforeACount$Within", "letsThrough",
                 "(" + core + ")Z", Reading.EACH_SUBEXPRESSION, ASKS_EACH);

@@ -11,9 +11,9 @@ import souther.compiler.inputs.DeclaredInput;
 import souther.compiler.inputs.Distinctions;
 import souther.compiler.inputs.ElementsNamed;
 import souther.compiler.inputs.InputReading;
-import souther.compiler.inputs.InputWork;
 import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.NumericTerm;
+import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.inputs.Refinement;
 import souther.compiler.inputs.SearchRegion;
 import souther.compiler.inputs.TermOrders;
@@ -2089,7 +2089,7 @@ final class DemandReading {
          * or not it turns out closed, so a walk among closed ways stops where it is told to.
          */
         static List<AnElementsWay> eachWhole(List<List<AnElementsWay>> parts, InputReading read) {
-            return read.settled(new EachWhole(parts));
+            return read.settled(EachWhole.ASKED, new EachWhole(parts));
         }
 
         private static final AtomicLong WALKS = new AtomicLong();
@@ -2101,11 +2101,12 @@ final class DemandReading {
          * element. And the same parts are walked many times: a choice between statements is read
          * wherever a statement it names is asked, and each of those readings walks it.
          */
-        private record EachWhole(List<List<AnElementsWay>> parts)
-                implements InputWork<List<AnElementsWay>> {
+        private record EachWhole(List<List<AnElementsWay>> parts) {
 
-            @Override
-            public List<AnElementsWay> workedOut(InputReading.Answering by) {
+            static final ReadingQuestion<EachWhole, List<AnElementsWay>> ASKED =
+                    new ReadingQuestion<>(EachWhole::workedOut);
+
+            private List<AnElementsWay> workedOut(InputReading.Answering by) {
                 return walkedWhole(parts, by.read());
             }
         }

@@ -6,10 +6,10 @@ import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.Shape;
 import souther.compiler.check.TypeView;
 import souther.compiler.inputs.InputReading;
-import souther.compiler.inputs.InputWork;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.Position;
 import souther.compiler.inputs.Quantities;
+import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.inputs.TermOrders;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.numeric.Count;
@@ -105,14 +105,16 @@ final class HowManyCanMeet {
      * which would otherwise list the element's values and read each of them again.
      */
     static Optional<Count> of(CountedElements counted, InputReading read) {
-        return read.settled(new TheMost(counted));
+        return read.settled(TheMost.ASKED, new TheMost(counted));
     }
 
     /** The most {@code of} comes to, by which count it is. */
-    private record TheMost(CountedElements of) implements InputWork<Optional<Count>> {
+    private record TheMost(CountedElements of) {
 
-        @Override
-        public Optional<Count> workedOut(InputReading.Answering by) {
+        static final ReadingQuestion<TheMost, Optional<Count>> ASKED =
+                new ReadingQuestion<>(TheMost::workedOut);
+
+        private Optional<Count> workedOut(InputReading.Answering by) {
             return HowManyCanMeet.workedOut(of, by.read());
         }
 

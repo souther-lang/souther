@@ -9,10 +9,10 @@ import souther.compiler.inputs.CasesLeft;
 import souther.compiler.inputs.DeclaredInput;
 import souther.compiler.inputs.Distinctions;
 import souther.compiler.inputs.InputReading;
-import souther.compiler.inputs.InputWork;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.Position;
 import souther.compiler.inputs.Quantities;
+import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.inputs.Refinement;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.CountsWrittenOut;
@@ -77,11 +77,12 @@ public final class WhatTheDeclarationsLeave {
      * many times of one reading, since every arm of a {@code match} states the denial of the arms
      * before it, and the readers of a way through and of the branch count ask the same arm.
      */
-    private record WhetherLeft(Proposition stated, boolean want)
-            implements InputWork<AWayThrough> {
+    private record WhetherLeft(Proposition stated, boolean want) {
 
-        @Override
-        public AWayThrough workedOut(InputReading.Answering by) {
+        static final ReadingQuestion<WhetherLeft, AWayThrough> ASKED =
+                new ReadingQuestion<>(WhetherLeft::workedOut);
+
+        private AWayThrough workedOut(InputReading.Answering by) {
             return answer(stated, want, by.read());
         }
     }
@@ -109,7 +110,7 @@ public final class WhatTheDeclarationsLeave {
         // A statement no part of which is about the input is answered without one, and has nothing
         // to be kept with.
         return read == null ? answer(stated, want, null)
-                : read.settled(new WhetherLeft(stated, want));
+                : read.settled(WhetherLeft.ASKED, new WhetherLeft(stated, want));
     }
 
     private static AWayThrough answer(Proposition stated, boolean want, InputReading read) {

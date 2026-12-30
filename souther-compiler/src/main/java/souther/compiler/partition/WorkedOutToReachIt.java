@@ -27,10 +27,10 @@ import souther.compiler.inputs.Denotation;
 import souther.compiler.inputs.ElementProjection;
 import souther.compiler.inputs.InputNumber;
 import souther.compiler.inputs.InputReading;
-import souther.compiler.inputs.InputWork;
 import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.ReadMeaning;
+import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.inputs.RepresentationBounds;
 import souther.compiler.inputs.SearchRegion;
 import souther.compiler.inputs.TermPath;
@@ -386,7 +386,8 @@ final class WorkedOutToReachIt {
                 known = known.past;
             }
             RegionLeft here = known.last != null ? known.left
-                    : known.root != null ? known.root : read.settled(new WithNoArm());
+                    : known.root != null ? known.root
+                    : read.settled(WithNoArm.ASKED, new WithNoArm());
             for (ArmsTaken each : notYetAsked) {
                 here = here.past(each.last, read);
                 each.left = here;
@@ -452,7 +453,7 @@ final class WorkedOutToReachIt {
             if (holdsNoRow()) {
                 return this;
             }
-            return read.settled(new PastAnArm(this, arm));
+            return read.settled(PastAnArm.ASKED, new PastAnArm(this, arm));
         }
 
         private RegionLeft enteringToo(ArmTaken arm, InputReading read) {
@@ -481,20 +482,24 @@ final class WorkedOutToReachIt {
     }
 
     /** What a run that has entered no arm leaves. */
-    private record WithNoArm() implements InputWork<RegionLeft> {
+    private record WithNoArm() {
 
-        @Override
-        public RegionLeft workedOut(InputReading.Answering by) {
+        static final ReadingQuestion<WithNoArm, RegionLeft> ASKED =
+                new ReadingQuestion<>(WithNoArm::workedOut);
+
+        private RegionLeft workedOut(InputReading.Answering by) {
             return new RegionLeft(by.read().quantities().region());
         }
     }
 
     /** What a run leaves that entered {@code arm} where {@code before} was left, by which one of
      *  those it was. */
-    private record PastAnArm(RegionLeft before, ArmTaken arm) implements InputWork<RegionLeft> {
+    private record PastAnArm(RegionLeft before, ArmTaken arm) {
 
-        @Override
-        public RegionLeft workedOut(InputReading.Answering by) {
+        static final ReadingQuestion<PastAnArm, RegionLeft> ASKED =
+                new ReadingQuestion<>(PastAnArm::workedOut);
+
+        private RegionLeft workedOut(InputReading.Answering by) {
             return before.enteringToo(arm, by.read());
         }
     }

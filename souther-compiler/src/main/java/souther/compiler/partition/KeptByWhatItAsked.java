@@ -1,9 +1,9 @@
 package souther.compiler.partition;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Predicate;
 
 /**
@@ -17,8 +17,7 @@ import java.util.function.Predicate;
  * was asked is written down with the answer, and asked again of whoever wants it next, which is
  * as many questions as the work asked and none of the work.
  *
- * <p>What was asked is told apart by which object it is, as the work asked it of that one. Asked
- * from several threads.
+ * <p>What was asked is told apart by which object it is, as the work asked it of that one.
  *
  * @param <K> what an answer is asked for
  * @param <Q> what the work asks about on the way
@@ -28,7 +27,7 @@ final class KeptByWhatItAsked<K, Q, V> {
 
     private record Kept<Q, V>(Map<Q, Boolean> answered, V answer) {}
 
-    private final Map<K, List<Kept<Q, V>>> kept = new ConcurrentHashMap<>();
+    private final Map<K, List<Kept<Q, V>>> kept = new HashMap<>();
 
     /**
      * The answer kept for {@code asked} that was worked out under the answers {@code answers}
@@ -52,7 +51,7 @@ final class KeptByWhatItAsked<K, Q, V> {
      * {@code answered} and been given its value, and about nothing else.
      */
     void keep(K asked, Map<Q, Boolean> answered, V answer) {
-        kept.computeIfAbsent(asked, _ -> new CopyOnWriteArrayList<>())
+        kept.computeIfAbsent(asked, _ -> new ArrayList<>())
                 .add(new Kept<>(answered, answer));
     }
 }

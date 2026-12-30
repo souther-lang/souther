@@ -665,7 +665,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                     public void met(Core e, ConstructOccurrence occurrence,
                                     ClosureApplications applying, InputReads names, Body in) {
                         ModelOccurrence.statedAt(occurrence).filter(stops::isTold).ifPresent(
-                                stands -> BooleanMeaning.asAComparison(e).ifPresent(comparison ->
+                                stands -> Pullback.asAComparison(e, read).ifPresent(comparison ->
                                         stops.reading(stands,
                                                 Pullback.ofAComparisonOnTheInput(comparison, names,
                                                         read).stated()
@@ -1095,7 +1095,8 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         Core body = in.whole();
         if (in.context().equals(CallContext.OF_THE_BODY) && in.root() != null) {
             WhatARunWorksOutBeforeACount.NotHanded notHanded =
-                    WhatARunWorksOutBeforeACount.notHandedOnTheWay(in.root(), comparison);
+                    WhatARunWorksOutBeforeACount.notHandedOnTheWay(
+                            WayToAStep.to(in.root(), comparison, in.read()));
             return notHanded == null
                     ? new WaysIn(List.of(new AWayIn(List.of(), new Inner(in.root(), List.of(),
                             List.of(), ONCE, false, BY_ANY_APPLICATION), assumed)), true)
@@ -1209,7 +1210,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
             return new Chains(List.of(), false, false);
         }
         boolean every = true;
-        boolean once = builds.size() == 1 && builtOnce(builds.getFirst());
+        boolean once = builds.size() == 1 && builtOnce(builds.getFirst(), in.read());
         List<Chain> out = new ArrayList<>();
         for (Entry build : builds) {
             if (build.standsIn() == in.whole()) {
@@ -1244,9 +1245,10 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
      * ({@link ClosureApplications#oneMadeWhateverTheRow}). A build written once inside a closure is
      * made on each application of it, and one written once is not one made.
      */
-    private static boolean builtOnce(Entry build) {
-        return !WhatARunWorksOutBeforeACount.goesIntoAFunctionValue(build.standsIn(),
-                build.build()) || build.applying().oneMadeWhateverTheRow();
+    private static boolean builtOnce(Entry build, InputReading read) {
+        return !WhatARunWorksOutBeforeACount.goesIntoAFunctionValue(
+                WayToAStep.to(build.standsIn(), build.build(), read))
+                || build.applying().oneMadeWhateverTheRow();
     }
 
     /** The ways to a template ({@link #chainsInto}), whether they are every one, and whether a
@@ -1282,19 +1284,21 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         for (AWayIn way : ways.each()) {
             Inner inner = way.inner();
             boolean outside = way.through().stream().noneMatch(stretch ->
-                    WhatARunWorksOutBeforeACount.goesIntoAFunctionValue(stretch.root(),
-                            stretch.at()));
+                    WhatARunWorksOutBeforeACount.goesIntoAFunctionValue(
+                            WayToAStep.to(stretch.root(), stretch.at(), in.read())));
+            WayToAStep toTheSite = WayToAStep.to(inner.root(), site, in.read());
             Supplier<Boolean> read = () -> outside
-                    && (!(inner.inside() || WhatARunWorksOutBeforeACount.goesIntoAFunctionValue(
-                            inner.root(), site)) || inner.reached().wheneverTheWayIs(applying));
+                    && (!(inner.inside()
+                            || WhatARunWorksOutBeforeACount.goesIntoAFunctionValue(toTheSite))
+                            || inner.reached().wheneverTheWayIs(applying));
             Supplier<Optional<WhatARunWorksOutBeforeACount.BeforeAConstruction>> goingIn =
                     new Pullback.Once<>(() -> {
                         WhatARunWorksOutBeforeACount.BeforeAConstruction past =
                                 WhatARunWorksOutBeforeACount.BeforeAConstruction.NOTHING;
                         for (Stretch stretch : way.through()) {
                             Optional<WhatARunWorksOutBeforeACount.BeforeAConstruction> going =
-                                    in.constructions().workedOutGoingIn(stretch.root(),
-                                            stretch.at());
+                                    in.constructions().workedOutGoingIn(WayToAStep.to(
+                                            stretch.root(), stretch.at(), in.read()));
                             if (going.isEmpty()) {
                                 return Optional.empty();
                             }
@@ -1304,7 +1308,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                     });
             Supplier<Optional<WhatARunWorksOutBeforeACount.BeforeAConstruction>> before = () ->
                     !inner.once().once(applying) ? Optional.empty() : goingIn.get().flatMap(past ->
-                            WhatARunWorksOutBeforeACount.workedOutBeforeASite(inner.root(), site)
+                            WhatARunWorksOutBeforeACount.workedOutBeforeASite(toTheSite)
                                     .map(past::then));
             each.add(new WaysToASite.Reach(ElementsOnTheWay.keptToOneElementEach(
                     way.toTheComparison(), readsTheElements), new Pullback.Once<>(before),
@@ -1390,10 +1394,11 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         Set<Core> ofTheRelation = valuesTheComparisonReads(in.root(), comparison);
         Set<Core> made = callsMakingWhatTheComparisonReads(in.root(), comparison);
         made.addAll(ofTheRelation);
+        WayToAStep toIt = WayToAStep.to(in.root(), comparison, in.read());
         WhatARunWorksOutBeforeACount.FirstApplication first =
-                WhatARunWorksOutBeforeACount.workedOutAtTheFirstApplication(in.root(), comparison);
+                WhatARunWorksOutBeforeACount.workedOutAtTheFirstApplication(toIt);
         boolean afterApplications = first != null && !first.entered().isEmpty();
-        List<Core> whole = WhatARunWorksOutBeforeACount.alwaysWorkedOutUpTo(in.root(), comparison);
+        List<Core> whole = WhatARunWorksOutBeforeACount.alwaysWorkedOutUpTo(toIt);
         if (!afterApplications) {
             return workedOut(whole, comparison, ofTheRelation, made, in, reads);
         }
@@ -1802,7 +1807,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
             }
             stated = null;
         } else {
-            stated = statedAt(e, () -> WhatNamesStandFor.in(reads, in.read()), applying,
+            stated = statedAt(e, () -> WhatNamesStandFor.in(reads, in.read()), in.read(), applying,
                     in.stated());
         }
         if (stated != null) {
@@ -1823,8 +1828,9 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                             : Map::of;
             // Which elements the comparison reads, by the names that stand for them.
             ElementsNamed readsTheElements = reads.elementsNamedIn(e, in.newtypes());
+            Core inTheBody = in.context().equals(CallContext.OF_THE_BODY) ? in.root() : null;
             ComparisonWitnesses.AtAComparison witnesses = WhatARunWorksOutBeforeACount.past(
-                    in.context().equals(CallContext.OF_THE_BODY) ? in.root() : null, e, reads,
+                    WayToAStep.to(inTheBody, e, in.read()), reads,
                     readOff, in.read().domain().parameterReads(), in.witnesses().at(stands))
                     .madeOnEveryElementOf(madeOnEvery(applying, readsTheElements, in));
             // Read only where the policy admits it, and under the names in force here, which is
@@ -2587,8 +2593,8 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
      * where one of them is its own ({@link StatedHere#ofAnApplication}).
      */
     private static StatedAt statedAt(Core e, Supplier<WhatNamesStandFor> names,
-                                     StatedHere here) {
-        return statedAt(e, names, null, here);
+                                     InputReading read, StatedHere here) {
+        return statedAt(e, names, read, null, here);
     }
 
     /**
@@ -2597,12 +2603,13 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
      * only whether {@code e} states something.
      */
     private static StatedAt statedAt(Core e, Supplier<WhatNamesStandFor> names,
-                                     ClosureApplications applying, StatedHere here) {
+                                     InputReading read, ClosureApplications applying,
+                                     StatedHere here) {
         ConstructOccurrence written = mayState(e);
         if (written == null) {
             return null;
         }
-        Optional<StatedComparison> compared = BooleanMeaning.asAComparison(e);
+        Optional<StatedComparison> compared = Pullback.asAComparison(e, read);
         if (compared.isPresent()) {
             return here.carriesPast(e, compared.get(), names) ? null
                     : new StatedAt(written, new Stated.AComparison(compared.get()));
@@ -2908,7 +2915,8 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
      * read leaves that part where it was read off, as any other part is.
      */
     private static Atom statedElsewhere(Denotation atom, InputReading read, StatedHere here) {
-        StatedAt whole = statedAt(atom.value(), () -> WhatNamesStandFor.in(atom.at(), read), here);
+        StatedAt whole = statedAt(atom.value(), () -> WhatNamesStandFor.in(atom.at(), read), read,
+                here);
         List<WhyUnread> stoppedFor = List.of();
         if (whole != null) {
             switch (whole.statement()) {
@@ -2997,7 +3005,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         comparisonsIn(atom.value(), comparisons);
         boolean piecesAreTheirs = !pieces.containers().isEmpty() && !comparisons.isEmpty()
                 && comparisons.stream().allMatch(comparison -> statedAt(comparison,
-                        () -> WhatNamesStandFor.in(atom.at(), read), here) != null);
+                        () -> WhatNamesStandFor.in(atom.at(), read), read, here) != null);
         List<Denotation> left = new ArrayList<>();
         for (Denotation part : parts) {
             if (writtenByADeclaration(part.value())) {
@@ -3011,7 +3019,8 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                 continue;
             }
             // Which rule the part is, by the node; where it stands, in the reading it is written in.
-            if (statedAt(part.value(), () -> WhatNamesStandFor.in(part.at(), read), here) == null
+            if (statedAt(part.value(), () -> WhatNamesStandFor.in(part.at(), read), read, here)
+                    == null
                     && !(part.at().pathOf(part.value(), read.rules().newtypes())
                             instanceof ValuesAt.At)) {
                 left.add(part);

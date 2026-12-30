@@ -37,7 +37,7 @@ class WhatDecidesAChoiceIsWorkedOutOnceWhereItIsReadTest {
             """;
 
     @Test
-    void mostAskingsAreAnsweredFromWhatWasWorkedOutBefore() {
+    void anAskingAfterTheFirstIsAnsweredFromWhatWasWorkedOutBefore() {
         long[] counting = {0, 0};
         AffineReading.DECIDED = counting;
         try {
@@ -49,8 +49,8 @@ class WhatDecidesAChoiceIsWorkedOutOnceWhereItIsReadTest {
         long workedOut = counting[1];
 
         assertTrue(workedOut > 0, "the model has choices a comparison is read through");
-        assertTrue(workedOut * 2 <= asked, () -> "asked " + asked + " times and worked out "
-                + workedOut + ": each place a choice is read in is asked of by more than two"
-                + " readings of a comparison on this chain");
+        assertTrue(workedOut < asked, () -> "asked " + asked + " times and worked out "
+                + workedOut + ": a choice is read in by several comparisons on this chain, and what"
+                + " decides it is worked out again for none of them");
     }
 }

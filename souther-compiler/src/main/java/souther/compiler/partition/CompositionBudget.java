@@ -467,7 +467,10 @@ public enum CompositionBudget {
     /**
      * How many readings the reading of what one condition means makes in all: every case, value
      * and application it is split into, along every way down and under every rule tried, counted
-     * together.
+     * together. A part that reads the same standing alone — a side of a conjunction, what a name
+     * stands for — is a condition of its own here, held to the figure by itself: it is read once
+     * and handed to each condition it is a part of, so whether it is read to the end does not turn
+     * on what stands beside it.
      *
      * <p>Beside {@link #READINGS_OF_ONE_CONDITION} and not in place of it. That one is the product
      * along one way down, so ways that each stay under it can come to more than it in all — a

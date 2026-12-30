@@ -5,7 +5,7 @@ import souther.compiler.inputs.CasesLeft;
 import souther.compiler.inputs.DeclaredInput;
 import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.InputReads;
-import souther.compiler.inputs.InputWork;
+import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.inputs.Refinement;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.DecisionSubject;
@@ -49,14 +49,17 @@ record DividedInput(DecisionSubject.AnInput of, Set<CasesLeft> question,
      * <p>A fact of the whole fork, so asked of it and not of each arm.
      */
     static Optional<DividedInput> by(Core.Match fork, InputReads reads, InputReading read) {
-        return read.settled(new DividedBy(new NodeRead(fork, reads), fork.cases().size()));
+        return read.settled(DividedBy.ASKED,
+                new DividedBy(new NodeRead(fork, reads), fork.cases().size()));
     }
 
     /** What the {@code arms} arms of the fork at {@code at} divide. */
-    private record DividedBy(NodeRead at, int arms) implements InputWork<Optional<DividedInput>> {
+    private record DividedBy(NodeRead at, int arms) {
 
-        @Override
-        public Optional<DividedInput> workedOut(InputReading.Answering by) {
+        static final ReadingQuestion<DividedBy, Optional<DividedInput>> ASKED =
+                new ReadingQuestion<>(DividedBy::workedOut);
+
+        private Optional<DividedInput> workedOut(InputReading.Answering by) {
             return divided(at.node(), arms, at.reads(), by.read());
         }
     }

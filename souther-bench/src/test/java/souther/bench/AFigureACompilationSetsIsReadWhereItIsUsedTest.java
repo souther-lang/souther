@@ -2,6 +2,7 @@ package souther.bench;
 
 import org.junit.jupiter.api.Test;
 
+import souther.compiler.inputs.InputReading;
 import souther.compiler.meaning.WhyUnread;
 import souther.compiler.partition.Allowances;
 import souther.compiler.partition.CompositionBudget;
@@ -260,8 +261,15 @@ class AFigureACompilationSetsIsReadWhereItIsUsedTest {
             new Asks(Set.of(CompositionBudget.PARTS_A_DERIVATION_CONCLUDES),
                     "makes a concluding, which counts to the parts a derivation concludes with"));
 
+    /** What a method answering a question of a reading takes, and only a question being answered
+     *  hands on: a class naming such a method says how its question is answered, and nothing that
+     *  runs when a class is loaded has a reading to ask it of. */
+    private static final String IS_ANSWERING = InputReading.Answering.class.descriptorString();
+
     /** What each method runs, in the order its sites name them: every method of the class a
-     *  call names under that name, and the initializer of a class used. */
+     *  call names under that name, and the initializer of a class used. A method answering a
+     *  question ({@link #IS_ANSWERING}) is run by whoever calls it and not where it is referred
+     *  to. */
     private static Map<String, Set<String>> runsOf(Map<String, List<Compiled.Site>> doing,
                                                    Map<String, Map<String, Set<String>>>
                                                            methodsNamed) {
@@ -274,7 +282,10 @@ class AFigureACompilationSetsIsReadWhereItIsUsedTest {
                 }
                 Map<String, Set<String>> ofTheOwner =
                         methodsNamed.getOrDefault(site.owner(), Map.of());
-                run.addAll(ofTheOwner.getOrDefault(site.member(), Set.of()));
+                ofTheOwner.getOrDefault(site.member(), Set.of()).stream()
+                        .filter(each -> site.how() != Compiled.How.REFERS
+                                || !each.contains(IS_ANSWERING))
+                        .forEach(run::add);
                 run.addAll(ofTheOwner.getOrDefault("<clinit>", Set.of()));
             }
             runs.put(method, run);

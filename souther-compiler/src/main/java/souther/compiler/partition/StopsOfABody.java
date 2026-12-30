@@ -395,7 +395,8 @@ final class StopsOfABody {
             return false;
         }
         WhatARunWorksOutBeforeACount.FirstApplication first =
-                WhatARunWorksOutBeforeACount.workedOutAtTheFirstApplication(met.get().standsIn(), step);
+                WhatARunWorksOutBeforeACount.workedOutAtTheFirstApplication(
+                        WayToAStep.to(met.get().standsIn(), step, read));
         if (first == null || first.entered().size() != 1) {
             return false;
         }
@@ -421,7 +422,8 @@ final class StopsOfABody {
                                             WaysToASite.Reach reach,
                                             List<ClosureApplications.Application> made) {
         WhatARunWorksOutBeforeACount.FirstApplication first =
-                WhatARunWorksOutBeforeACount.workedOutAtTheFirstApplication(met.standsIn(), step);
+                WhatARunWorksOutBeforeACount.workedOutAtTheFirstApplication(
+                        WayToAStep.to(met.standsIn(), step, read));
         Core.Block closure = (first == null || first.entered().size() != 1) ? null
                 : first.entered().getFirst().closure();
         // One application standing for every element a container holds is no one application

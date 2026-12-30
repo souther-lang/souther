@@ -1,7 +1,7 @@
 package souther.compiler.partition;
 
 import souther.compiler.inputs.InputReading;
-import souther.compiler.inputs.InputWork;
+import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.meaning.Proposition;
 
 import java.util.Map;
@@ -37,14 +37,16 @@ final class RelationsAsked {
 
     /** What the comparisons over {@code read} ask of a row, kept for that reading. */
     static RelationsAsked of(InputReading read) {
-        return read.settled(new OfTheReading());
+        return read.settled(OfTheReading.ASKED, new OfTheReading());
     }
 
     /** The one of a reading of the input. */
-    private record OfTheReading() implements InputWork<RelationsAsked> {
+    private record OfTheReading() {
 
-        @Override
-        public RelationsAsked workedOut(InputReading.Answering by) {
+        static final ReadingQuestion<OfTheReading, RelationsAsked> ASKED =
+                new ReadingQuestion<>((asked, _) -> asked.workedOut());
+
+        private RelationsAsked workedOut() {
             return new RelationsAsked();
         }
     }

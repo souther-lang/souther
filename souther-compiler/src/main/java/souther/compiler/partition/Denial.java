@@ -1,7 +1,7 @@
 package souther.compiler.partition;
 
 import souther.compiler.inputs.InputReading;
-import souther.compiler.inputs.InputWork;
+import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.meaning.Proposition;
 
 /**
@@ -13,14 +13,16 @@ import souther.compiler.meaning.Proposition;
  * two values, and a reader matching one against the other compares them part by part, down every
  * condition inside.
  */
-record Denial(Proposition stated) implements InputWork<Proposition> {
+record Denial(Proposition stated) {
+
+    static final ReadingQuestion<Denial, Proposition> ASKED =
+            new ReadingQuestion<>((asked, _) -> asked.workedOut());
 
     static Proposition of(Proposition stated, InputReading read) {
-        return read.settled(new Denial(stated));
+        return read.settled(Denial.ASKED, new Denial(stated));
     }
 
-    @Override
-    public Proposition workedOut(InputReading.Answering by) {
+    private Proposition workedOut() {
         return stated.denied();
     }
 

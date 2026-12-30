@@ -27,6 +27,7 @@ import souther.compiler.inputs.ValuesAt;
 import souther.compiler.meaning.MeaningsOfABody;
 import souther.compiler.meaning.Proposition;
 import souther.compiler.partition.MeaningsOfABodyReading;
+import souther.compiler.partition.WayToAStep;
 import souther.compiler.partition.WhatTheDeclarationsLeave;
 import souther.compiler.types.TypeSymbol;
 
@@ -180,38 +181,51 @@ final class CoverageNaming implements Naming<Outcome> {
      * arm that reads it is entered.
      */
     Optional<Boolean> evaluates(Denotation from, Core part) {
-        Core here = Core.withoutStanding(from.value());
-        if (here == Core.withoutStanding(part)) {
-            return Optional.of(true);
-        }
-        for (Evaluated.Step step : Evaluated.inOrder(here)) {
-            if (Core.writes(step.expression(), part)) {
-                Denotation inside = new Denotation(step.expression(), from.at());
-                return step instanceof Evaluated.Step.OnlyWhere(Core asked, boolean comesOut, _)
-                        ? evaluatesWhere(new Denotation(asked, from.at()), comesOut, inside, part)
-                        : evaluates(inside, part);
-            }
-        }
-        if (here instanceof Core.LetIn let) {
-            return evaluates(new Denotation(let.body(), from.at().entering(
-                    new ScopeStep.Let(let), symbols, newtypes)), part);
-        }
-        if (here instanceof Core.If fork) {
-            boolean held = Core.writes(fork.then(), part);
-            return evaluatesWhere(new Denotation(fork.cond(), from.at()), held,
-                    new Denotation(held ? fork.then() : fork.els(), from.at().entering(
-                            new ScopeStep.Chosen(Choice.Decides.ofCondition(fork, held)),
-                            symbols, newtypes)), part);
-        }
-        return Optional.empty();
+        WayToAStep way = WayToAStep.to(from.value(), Core.withoutStanding(part),
+                numbers.reading());
+        return way.isThere() ? evaluates(way.nodes(), from.at()) : Optional.empty();
     }
 
-    /** The same of {@code inside}, which is worked out where {@code asked} comes out
+    /** Whether working out the first node of {@code way}, read in {@code at}, evaluates the last
+     *  of them, each being a part of the one before it. */
+    private Optional<Boolean> evaluates(List<Core> way, InputReads at) {
+        Core here = way.getFirst();
+        if (way.size() == 1) {
+            return Optional.of(true);
+        }
+        List<Core> below = way.subList(1, way.size());
+        // What a construction an attempt tests is built of is worked out by the attempt.
+        List<Core> into = Core.withoutStanding(here) instanceof Core.IfConstructed attempt
+                && below.getFirst() == attempt.construct() && below.size() > 1
+                ? below.subList(1, below.size()) : below;
+        for (Evaluated.Step step : Evaluated.inOrder(here)) {
+            if (step.expression() == into.getFirst()) {
+                return step instanceof Evaluated.Step.OnlyWhere(Core asked, boolean comesOut, _)
+                        ? evaluatesWhere(new Denotation(asked, at), comesOut, into, at)
+                        : evaluates(into, at);
+            }
+        }
+        return switch (here) {
+            // What stands as a wider type is worked out as what it is, a step taken above.
+            case Core.Widen _ -> Optional.empty();
+            case Core.LetIn let -> evaluates(below,
+                    at.entering(new ScopeStep.Let(let), symbols, newtypes));
+            case Core.If fork -> {
+                boolean held = below.getFirst() == fork.then();
+                yield evaluatesWhere(new Denotation(fork.cond(), at), held, below, at.entering(
+                        new ScopeStep.Chosen(Choice.Decides.ofCondition(fork, held)), symbols,
+                        newtypes));
+            }
+            default -> Optional.empty();
+        };
+    }
+
+    /** The same, of a first node which is worked out where {@code asked} comes out
      *  {@code comesOut}. */
-    private Optional<Boolean> evaluatesWhere(Denotation asked, boolean comesOut, Denotation inside,
-                                             Core part) {
+    private Optional<Boolean> evaluatesWhere(Denotation asked, boolean comesOut, List<Core> way,
+                                             InputReads at) {
         return settled(asked).flatMap(out ->
-                out == comesOut ? evaluates(inside, part) : Optional.of(false));
+                out == comesOut ? evaluates(way, at) : Optional.of(false));
     }
 
     /**

@@ -3,8 +3,8 @@ package souther.compiler.partition;
 import souther.compiler.inputs.Denotation;
 import souther.compiler.inputs.InputNumber;
 import souther.compiler.inputs.InputReading;
-import souther.compiler.inputs.InputWork;
 import souther.compiler.inputs.NumericTerm;
+import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.inputs.SearchRegion;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.numeric.Count;
@@ -67,15 +67,16 @@ final class WhatAWayLeavesOfAValue {
      * many places of one, stand on one way.
      */
     static WhatAWayLeavesOfAValue along(InputReading read, List<OnTheWay> onTheWay) {
-        return read.settled(new Along(List.copyOf(onTheWay))).orElse(null);
+        return read.settled(Along.ASKED, new Along(List.copyOf(onTheWay))).orElse(null);
     }
 
     /** What the way {@code way} leaves; nothing where no row takes it. */
-    private record Along(List<OnTheWay> way)
-            implements InputWork<Optional<WhatAWayLeavesOfAValue>> {
+    private record Along(List<OnTheWay> way) {
 
-        @Override
-        public Optional<WhatAWayLeavesOfAValue> workedOut(InputReading.Answering by) {
+        static final ReadingQuestion<Along, Optional<WhatAWayLeavesOfAValue>> ASKED =
+                new ReadingQuestion<>(Along::workedOut);
+
+        private Optional<WhatAWayLeavesOfAValue> workedOut(InputReading.Answering by) {
             return Reachability.of(new WayToTheBorder(way), by.read().quantities().region())
                     instanceof Reachability.Reaching reaching
                     ? Optional.of(new WhatAWayLeavesOfAValue(by.read(), reaching.region(), way))

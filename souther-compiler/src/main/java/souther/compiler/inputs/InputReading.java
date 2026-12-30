@@ -5,9 +5,12 @@ import souther.compiler.check.RuleReadingContext;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.Symbols;
 
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Set;
 
 /**
  * One behavior's input as it was read: where its positions are, what its rules leave the numbers at
@@ -35,7 +38,7 @@ public final class InputReading {
     private final InputDomain domain;
     private final Quantities quantities;
     private final RuleReadingSource rules;
-    private final Map<InputWork<?>, Object> settled = new ConcurrentHashMap<>();
+    private final Map<ReadingQuestion<?, ?>, Answers<?, ?>> settled = new IdentityHashMap<>();
 
     InputReading(InputDomain domain, Quantities quantities, RuleReadingSource rules) {
         if (domain == null || quantities == null) {
@@ -48,51 +51,82 @@ public final class InputReading {
     }
 
     /**
-     * What {@code work} comes to over this reading, answered the first time it is asked and handed
-     * to whoever asks after that ({@link InputWork}).
+     * What {@code asked} comes to over this reading by {@code question}, answered the first time it
+     * is asked and handed to whoever asks after that.
      *
-     * <p>A question is a record, which is what makes two askings of it one question; anything that
-     * compares by which object it is would be answered again at each asking.
+     * <p><b>Confined to the thread the reading is made and asked on.</b> Nothing here is
+     * synchronised, and neither is what an answer works out when it is first asked for it: a store
+     * answers its questions on the one thread holding it, and a reading of an input is one of them
+     * ({@link souther.compiler.revision.RevisionKnowledge}). So an answer is worked out once and
+     * not once for each of those that ask together.
      *
-     * <p>Answered and then kept, and not computed in place: answering one asks others of this, and
-     * several threads ask. Two threads that ask the same at once are handed the one answer that was
-     * kept first.
+     * @throws IllegalStateException where {@code asked} is being answered already: an answer that
+     *                               waits for itself comes to nothing
      */
-    public <A, W extends Record & InputWork<A>> A settled(W work) {
-        // Holds because an entry is only ever put by answering its key, and a key that is an
-        // InputWork<A> comes to an A.
+    public <K extends Record, A> A settled(ReadingQuestion<K, A> question, K asked) {
+        // Kept under the question by this method alone, with the types the question has.
         @SuppressWarnings("unchecked")
-        A known = (A) settled.get(work);
+        Answers<K, A> answers = (Answers<K, A>) settled.computeIfAbsent(question,
+                _ -> new Answers<K, A>());
+        A known = answers.known.get(asked);
         if (known != null) {
             return known;
         }
-        A made = Objects.requireNonNull(work.workedOut(new Answering(this)),
-                "a question comes to an answer, empty or not");
-        @SuppressWarnings("unchecked")
-        A before = (A) settled.putIfAbsent(work, made);
-        return before == null ? made : before;
+        if (!answers.underWay.add(asked)) {
+            throw new IllegalStateException("asked while it is being answered: " + asked);
+        }
+        Answering by = new Answering(this);
+        try {
+            A made = Objects.requireNonNull(question.answered(asked, by),
+                    "a question comes to an answer, empty or not");
+            answers.known.put(asked, made);
+            return made;
+        } finally {
+            by.over = true;
+            answers.underWay.remove(asked);
+        }
     }
 
-    /** How many questions of {@code kind} this has answered. */
+    /** What one question has come to, for each thing it was asked. */
+    private static final class Answers<K, A> {
+
+        private final Map<K, A> known = new HashMap<>();
+        private final Set<K> underWay = new HashSet<>();
+    }
+
+    /** How many things of {@code kind} this has been asked and has answered. */
     public long settledOf(Class<?> kind) {
-        return settled.keySet().stream().filter(kind::isInstance).count();
+        return settled.values().stream().flatMap(each -> each.known.keySet().stream())
+                .filter(kind::isInstance).count();
     }
 
     /**
      * That a question of {@link #read} is being answered, which is what the making of an analysis
-     * asks for: made by {@link #settled} and by nothing else, so whoever holds one was asked a
-     * question whose answer is kept.
+     * asks for: made by {@link #settled} and by nothing else, and good for as long as the question
+     * is being answered and no longer. So an analysis is made in answering a question, and one
+     * handed on out of the answer starts none.
+     *
+     * <p>It says that there is an answer kept, and not that no other question goes through the same
+     * analysis: that is for the questions to share ({@link ReadingQuestion}).
      */
     public static final class Answering {
 
         private final InputReading read;
+        private boolean over;
 
         private Answering(InputReading read) {
             this.read = read;
         }
 
-        /** The reading the question is asked of. */
+        /**
+         * The reading the question is asked of.
+         *
+         * @throws IllegalStateException where the question has been answered
+         */
         public InputReading read() {
+            if (over) {
+                throw new IllegalStateException("the question has been answered");
+            }
             return read;
         }
     }

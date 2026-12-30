@@ -3,7 +3,7 @@ package souther.compiler.partition;
 import souther.compiler.core.Core;
 import souther.compiler.core.Evaluated;
 import souther.compiler.inputs.InputReading;
-import souther.compiler.inputs.InputWork;
+import souther.compiler.inputs.ReadingQuestion;
 
 import java.util.Set;
 
@@ -15,7 +15,10 @@ import java.util.Set;
  * whether anything decides that the part runs. The parts of one tree are asked about one by one,
  * so the tree is walked for all of them and not for each.
  */
-record WhatRunsWhenever(Core root) implements InputWork<Set<Core>> {
+record WhatRunsWhenever(Core root) {
+
+    static final ReadingQuestion<WhatRunsWhenever, Set<Core>> ASKED =
+            new ReadingQuestion<>((asked, _) -> asked.workedOut());
 
     /** Whether a run that works {@code root} out works {@code part}, a node of its tree, out. */
     static boolean runs(Core part, Core root, InputReading read) {
@@ -25,11 +28,10 @@ record WhatRunsWhenever(Core root) implements InputWork<Set<Core>> {
     /** Every node, bare and told apart by identity, that a run working {@code root} out works out,
      *  {@code root} included. */
     static Set<Core> itself(Core root, InputReading read) {
-        return read.settled(new WhatRunsWhenever(root));
+        return read.settled(WhatRunsWhenever.ASKED, new WhatRunsWhenever(root));
     }
 
-    @Override
-    public Set<Core> workedOut(InputReading.Answering by) {
+    private Set<Core> workedOut() {
         return Evaluated.runningWhenever(root);
     }
 

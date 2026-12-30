@@ -29,11 +29,11 @@ import souther.compiler.core.Evaluated;
 import souther.compiler.inputs.Denotation;
 import souther.compiler.inputs.ElementProjection;
 import souther.compiler.inputs.ElementsMet;
+import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.inputs.WhatARelationLeavesUndivided;
 import souther.compiler.inputs.InputDomain;
 import souther.compiler.inputs.InputNumber;
 import souther.compiler.inputs.InputReading;
-import souther.compiler.inputs.InputWork;
 import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.NumericTerms;
@@ -3475,7 +3475,7 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
             counting[0]++;
         }
         KeptByWhatItAsked<NodeRead, Core, UndividedByARelation.Working> kept =
-                ofTheInput.settled(new WhatDecidingWorksOut());
+                ofTheInput.settled(WhatDecidingWorksOut.ASKED, new WhatDecidingWorksOut());
         NodeRead asked = new NodeRead(Core.withoutStanding(choice), at);
         UndividedByARelation.Working before = kept.of(asked, answersFor.saidOnItsWays());
         if (before != null) {
@@ -3495,14 +3495,14 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
      * said on its ways ({@link WhatTheAnalysisAnswersFor#saidOnItsWays}), what the analysis
      * answered. A reading given the same answers works out the same, whichever rule reads it and
      * whichever comparison is read through the choice; one given another answer reads it again.
-     * Asked by readings on several threads.
      */
-    private record WhatDecidingWorksOut()
-            implements InputWork<KeptByWhatItAsked<NodeRead, Core, UndividedByARelation.Working>> {
+    private record WhatDecidingWorksOut() {
 
-        @Override
-        public KeptByWhatItAsked<NodeRead, Core, UndividedByARelation.Working> workedOut(
-                InputReading.Answering by) {
+        static final ReadingQuestion<WhatDecidingWorksOut,
+                KeptByWhatItAsked<NodeRead, Core, UndividedByARelation.Working>> ASKED =
+                new ReadingQuestion<>((asked, _) -> asked.workedOut());
+
+        private KeptByWhatItAsked<NodeRead, Core, UndividedByARelation.Working> workedOut() {
             return new KeptByWhatItAsked<>();
         }
     }

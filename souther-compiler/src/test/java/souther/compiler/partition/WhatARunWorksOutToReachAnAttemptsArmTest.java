@@ -4,7 +4,10 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
 import souther.compiler.check.AnalysisBody;
+import souther.compiler.check.RuleReadings;
 import souther.compiler.core.Core;
+import souther.compiler.inputs.InputReading;
+import souther.compiler.query.Adequacy;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 import souther.compiler.types.BinOp;
@@ -40,15 +43,19 @@ class WhatARunWorksOutToReachAnAttemptsArmTest {
                 constructs Domain
             """;
 
+    /** A tree, and a reading of the input of the behavior it is of. */
+    private record Model(Core root, InputReading read) {}
+
     /** The tree of {@code pick}, written {@code body}. */
-    private static Core bodyOf(String body) {
+    private static Model modelOf(String body) {
         Compilation compilation = ACompiledModel.answered(HEAD + "\n" + body);
         String module = compilation.modules().getFirst();
         Bodies.Elaborated checked = compilation.db().ask(new Bodies.Checked(module)).value();
         assertNotNull(checked, "the model under test compiles");
         AnalysisBody analysis = checked.analysisBodies().get("pick");
         assertNotNull(analysis, "the model under test writes pick");
-        return analysis.core();
+        return new Model(analysis.core(), compilation.db().ask(new Adequacy.Inputs(module)).value()
+                .get("pick").reading(RuleReadings.of(compilation, module)));
     }
 
     /** The one comparison of equality the tree holds. */
@@ -67,8 +74,9 @@ class WhatARunWorksOutToReachAnAttemptsArmTest {
     }
 
     private static List<Core> workedOut(String body) {
-        Core root = bodyOf(body);
-        return WhatARunWorksOutBeforeACount.alwaysWorkedOutUpTo(root, theComparison(root));
+        Model model = modelOf(body);
+        return WhatARunWorksOutBeforeACount.alwaysWorkedOutUpTo(
+                WayToAStep.to(model.root(), theComparison(model.root()), model.read()));
     }
 
     private static boolean holdsAConstruction(List<Core> parts) {

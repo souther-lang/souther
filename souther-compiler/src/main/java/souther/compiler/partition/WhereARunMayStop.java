@@ -173,13 +173,14 @@ final class WhereARunMayStop {
         return once(handing.get(call));
     }
 
-    /** What a run works out going into another body at {@code at}, a node of {@code root}'s
+    /** What a run works out going into another body at {@code at}, a step of a
      *  tree ({@link WhatARunWorksOutBeforeACount#workedOutGoingIn}), once for each such node,
      *  however many steps a run goes on there to. */
-    Optional<WhatARunWorksOutBeforeACount.BeforeAConstruction> workedOutGoingIn(Core root,
-                                                                               Core at) {
-        return workedOutGoingIn.computeIfAbsent(at, _ ->
-                WhatARunWorksOutBeforeACount.workedOutGoingIn(root, at));
+    Optional<WhatARunWorksOutBeforeACount.BeforeAConstruction> workedOutGoingIn(
+            WayToAStep at) {
+        return !at.isThere() ? Optional.empty()
+                : workedOutGoingIn.computeIfAbsent(at.step(), _ ->
+                        WhatARunWorksOutBeforeACount.workedOutGoingIn(at));
     }
 
     private static <T> Optional<T> once(List<T> found) {
