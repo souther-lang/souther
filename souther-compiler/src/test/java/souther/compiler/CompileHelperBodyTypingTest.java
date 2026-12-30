@@ -463,6 +463,70 @@ class CompileHelperBodyTypingTest {
                 """, "demo"));
     }
 
+    /** Two parameters two unrelated calls leave open share nothing, so what nothing else ties to a
+     *  value is annotated and not taken for what the other holds. */
+    @Test
+    void parametersOfUnrelatedCallsShareNothing() {
+        ACompiledModel.refusedWith(List.of("E1811", "E1811"), Compilation.ofSource("""
+                module demo
+                let folded (r, q) =
+                    (List.length(r), q, List.fold((x, y) -> List.length(r), 1, List.map(v -> q, [1])))
+                let reversed (p, q) = (List.reverse([q]), Option.map(v -> 1, p))
+                """, "demo"));
+    }
+
+    private static final String A_SUM = """
+            module demo
+            data A = { n: Int }
+            data B = { n: Int }
+            data S = A | B
+            let isA (x: A): Bool = x.n > 0
+            let ofS (n: Int): S = if n > 0 then A { n = n } else B { n = n }
+            """;
+
+    /** A value the parameter is part of is asked for what the uses of what holds it take, whether a
+     *  {@code let} holds it or the parameter of a helper does. */
+    @Test
+    void aHelperAppliedAsksWhatItsBodyWrittenThereDoes() {
+        ACompiledModel.compiles(Compilation.ofSource(A_SUM + """
+                let orElse (d, o) = Option.withDefault(d, o)
+                let applied (p) = orElse(A { n = 1 }, List.get(1, p))
+                let written (p) = {
+                    let o = List.get(1, p)
+                    Option.withDefault(A { n = 1 }, o)
+                }
+                let uses (xs: List<A>) = (applied(xs), written(xs))
+                """, "demo"));
+    }
+
+    /** What a use of the helper decides parts from nothing the body states. */
+    @Test
+    void aVariableGoesWithWhatTheBodyStates() {
+        ACompiledModel.compiles(Compilation.ofSource(A_SUM + """
+                let found (p, q) = ({
+                    let z = if 1 > 0 then Some(1) else Some(1)
+                    Option.withDefault(1, z)
+                }, {
+                    let y = List.filter(isA, q)
+                    List.find(v -> p, y)
+                })
+                let uses (xs: List<A>) = found(true, xs)
+                """, "demo"));
+    }
+
+    /** What values the parameter stands beside say is all of them together, and all that the other
+     *  parameters turn out to say of them. */
+    @Test
+    void aParameterIsWhatEveryValueBesideItMayStandAs() {
+        ACompiledModel.compiles(Compilation.ofSource(A_SUM + """
+                let two (q) = (List.fold((x, y) -> y, q, [ B { n = 1 } ]),
+                               Option.withDefault(q, Some(ofS(1))))
+                let later (p, q) = (if 1 > 0 then p else [ ofS(1) ],
+                        List.fold((x, y) -> Option.withDefault(y, Some(B { n = 1 })), q, p))
+                let uses (s: S) = (two(s), later([ s ], s))
+                """, "demo"));
+    }
+
     @Test
     void aParameterNoOtherArgumentDeterminesIsStillAnnotated() {
         // The step hands back what it is handed, so nothing says what it accumulates.

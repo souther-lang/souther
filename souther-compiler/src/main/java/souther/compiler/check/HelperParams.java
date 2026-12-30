@@ -27,8 +27,10 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -212,14 +214,22 @@ final class HelperParams {
         if (found.isEmpty()) {
             return null;
         }
-        Map<Type.MetaVar, Type> generalized = new HashMap<>();
+        Map<Type.Open, Type> owned = new HashMap<>();
+        for (Hir.FnParam p : h.params()) {
+            if (p.type() != null) {
+                eachOpen(TypeOps.resolveParamType(p.type()), v -> {
+                    owned.put(v, v);
+                    return v;
+                });
+            }
+        }
         List<Hir.FnParam> params = new ArrayList<>();
         for (int i = 0; i < h.params().size(); i++) {
             Hir.FnParam p = h.params().get(i);
             Type t = found.get(i);
             params.add(t == null ? p
                     : new Hir.FnParam(p.binder(),
-                            Hir.RetType.of(generalize(t, generalized), p.pos()),
+                            Hir.RetType.of(generalize(t, owned, i), p.pos()),
                             Hir.ParameterTypeFrom.INFERRED));
         }
         return new Hir.FnDef(h.written(), h.declaredIn(), params, h.declaredReturn(), h.body(),
@@ -236,22 +246,27 @@ final class HelperParams {
      * now, not the expansion's. A variable of one application decides once, when that application is
      * typed; a variable of a declaration decides at each call of it, which is what {@code has} needs.
      *
-     * <p>One map for the whole helper, so a variable two parameters share stays one variable and
-     * {@code has([ 1 ], "x")} is still refused. The spelling keeps the application it came from, so
-     * two expansions the body made contribute two variables rather than colliding on {@code 'a}.
+     * <p>{@code owned} is one map for the whole helper, so a variable two parameters share stays one
+     * variable and {@code has([ 1 ], "x")} is still refused. It holds the variables the helper has
+     * already, each as itself. Any other is named for {@code param}, the first parameter found to
+     * hold it, and for nothing a reading of the body made: the body is read again with this written
+     * on the parameter, and a name that reading makes must not be one of these.
      */
-    private static Type generalize(Type t, Map<Type.MetaVar, Type> generalized) {
-        if (!Type.mentions(t, x -> x instanceof Type.MetaVar)) {
-            return t;
-        }
-        Type.mentions(t, x -> {
-            if (x instanceof Type.MetaVar m) {
-                generalized.computeIfAbsent(m,
-                        v -> Type.inferredVar(v.spelling() + "." + v.application()));
+    private static Type generalize(Type t, Map<Type.Open, Type> owned, int param) {
+        return eachOpen(t, v -> {
+            Type own = owned.get(v);
+            if (own == null) {
+                own = Type.inferredVar("of parameter " + param + "." + owned.size());
+                owned.put(v, own);
             }
-            return false;   // a collector, not a test: every position is visited
+            return own;
         });
-        return TypeOps.substituteMetas(t, generalized);
+    }
+
+    /** {@code t} with every variable in it as {@code at} answers for it. */
+    private static Type eachOpen(Type t, Function<Type.Open, Type> at) {
+        return t instanceof Type.Open v ? at.apply(v)
+                : Type.mapChildren(t, child -> eachOpen(child, at));
     }
 
     /**
@@ -292,24 +307,34 @@ final class HelperParams {
         // Every parameter still asked about is read against the same thing, what the rounds before
         // found. Weaker evidence is taken only where no stronger says anything more of any of them:
         // a type stated whole by what takes the parameter, then one stated by what it stands beside,
-        // then one that leaves what the parameter holds open. Only a parameter found so is asked
-        // about again, for what the others turn out to be may state it whole. Each round finds one
-        // or states one, so the rounds end.
+        // then one that leaves what the parameter holds open. One found by what takes it is not asked
+        // about again. One left open is, for what the others turn out to be may state it whole. One
+        // stated by what it stands beside is once no more of the others are found, for they may state
+        // a value beside it that is more: what it is only widens so, and the rounds end.
         Set<Integer> asked = new LinkedHashSet<>(value);
-        boolean learning = true;
-        while (learning) {
+        List<Integer> reading = value;
+        while (!reading.isEmpty()) {
+            boolean ofStated = states(found.get(reading.getFirst()));
             Map<Integer, Type> stated = new LinkedHashMap<>();
             Map<Integer, Type> leftOpenInside = new LinkedHashMap<>();
-            List<Integer> reading = List.copyOf(asked);
             for (Evidence evidence : Evidence.values()) {
                 List<Integer> withheld = new ArrayList<>();
                 for (int idx : reading) {
                     Hir.Binder param = h.params().get(idx).binder();
                     Scope beside = besideOf(h, idx, env, found);
-                    Type t = typing.typeOf(param, body, beside, answers, found.get(idx),
-                            othersOf(h, idx, beside), evidence);
+                    Type before = found.get(idx);
+                    // One stated is no reading of the parameter to go by, or it would bear itself out.
+                    Type t = typing.typeOf(param, body, beside, answers,
+                            states(before) ? null : before, othersOf(h, idx, beside), evidence);
                     if (states(t)) {
-                        stated.put(idx, t);
+                        boolean taken = evidence == Evidence.WHAT_TAKES_IT;
+                        if (taken) {
+                            asked.remove(idx);
+                        }
+                        if (!states(before)
+                                || (taken ? !t.equals(before) : typing.widens(before, t))) {
+                            stated.put(idx, t);
+                        }
                         continue;
                     }
                     if (typing.withheld()) {
@@ -317,7 +342,8 @@ final class HelperParams {
                     }
                     if (t != null) {
                         // What a call left open is a variable of the body to every reader after it.
-                        leftOpenInside.put(idx, generalize(t, new HashMap<>()));
+                        leftOpenInside.put(idx, eachOpen(t, v -> v instanceof Type.MetaVar
+                                ? Type.inferredVar(v.toString()) : v));
                     } else if (!found.containsKey(idx)) {
                         openUses.put(idx, typing.openUse());
                         why.put(param.id(), typing.why());
@@ -332,8 +358,11 @@ final class HelperParams {
             Map<Integer, Type> learned = stated.isEmpty() ? leftOpenInside : stated;
             learned.keySet().forEach(idx -> why.remove(h.params().get(idx).binder().id()));
             found.putAll(learned);
-            asked.removeAll(stated.keySet());
-            learning = !learned.isEmpty();
+            Map<Boolean, List<Integer>> next = asked.stream()
+                    .collect(Collectors.partitioningBy(idx -> states(found.get(idx))));
+            boolean more = !learned.isEmpty();
+            reading = (more && !next.get(false).isEmpty()) ? next.get(false)
+                    : (value.size() > 1 && (more || !ofStated)) ? next.get(true) : List.of();
         }
         for (int idx : value) {
             BindingId param = h.params().get(idx).binder().id();
@@ -851,17 +880,31 @@ final class HelperParams {
             return carried != null ? carried : determinesOuterType(expected) ? expected : null;
         }
 
-        /** The type one of {@code readings} answers that {@code takes} accepts, or null. */
+        /** What those of {@code readings} that answer a type {@code takes} accepts answer together,
+         *  or null where none does. */
         private Type answered(List<Reading> readings, BindingId target, Predicate<Type> takes) {
+            TypesSaid said = TypesSaid.NOTHING;
             for (Reading r : readings) {
                 if (!mentions(r.expr(), target)) {
                     Type t = typed(r.expr(), r.scope());
-                    if (takes.test(t)) {
-                        return t;
-                    }
+                    said = takes.test(t) ? withOne(said, t, false) : said;
                 }
             }
-            return null;
+            return said.type();
+        }
+
+        /** Whether a value of {@code to} may be more than one of {@code from}, which all are. */
+        private boolean widens(Type from, Type to) {
+            return TypeOps.assignable(from, to, kinds, sums)
+                    && !TypeOps.assignable(to, from, kinds, sums);
+        }
+
+        /** {@code said} and {@code t}, or {@code said} alone where they do not go together: of
+         *  several places that take a value what all of them take, {@code taken}, and otherwise of
+         *  several values what each of them may stand as. */
+        private TypesSaid withOne(TypesSaid said, Type t, boolean taken) {
+            TypesSaid all = said.and(TypesSaid.only(t), taken, kinds, sums);
+            return all.type() == null ? said : all;
         }
 
         /**
@@ -883,14 +926,22 @@ final class HelperParams {
             if (isParam(li.value(), target)) {
                 pin(demanded);
                 visitAsTheParameter(li.binder(), li.body(), env, target, expected);
-            } else if (demanded == null && mentions(li.value(), target)) {
-                demanded = taken(li.binder(), li.body(), env, expected, letsRead);
             }
-            visit(li.value(), env, target, demanded);
+            visit(li.value(), env, target, demanded != null ? demanded
+                    : askedByUses(li.binder(), li.value(), li.body(), env, target, expected));
             if (!answered() && mentions(li.body(), target)) {
-                visit(li.body(), bound(li, li.declaredType() == null ? null : demanded, env), target,
-                        expected);
+                visit(li.body(), bound(li, demanded, env), target, expected);
             }
+        }
+
+        /** What is asked of {@code value}, held by a binding that says nothing of it, whether a
+         *  {@code let} or an expanded call writes the binding: what its uses in {@code body} take.
+         *  Null where the parameter is no part of the value, or is all of it and its uses are the
+         *  parameter's. */
+        private Type askedByUses(Hir.Binder binding, Hir.Expr value, Hir.Expr body, Scope env,
+                                 BindingId target, Type expected) {
+            return (isParam(value, target) || !mentions(value, target)) ? null
+                    : taken(binding, body, env, expected, letsRead);
         }
 
         /** Reads {@code body} for {@code binding}, which holds the parameter and nothing else: what
@@ -947,7 +998,14 @@ final class HelperParams {
             List<Argument> arguments = Argument.of(ex);
             List<Type> demands = demanded(new Substitution(ex.application(), env.decisions()),
                     Elaborator.declaredResult(ex), arguments, env, target, expected);
-            visitArguments(arguments.stream().map(Argument::value).toList(), demands, env, target);
+            List<Type> asked = new ArrayList<>(demands);
+            for (Hir.Bound b : ex.bound()) {
+                if (demands.get(b.argument()) == null && mentions(b.value(), target)) {
+                    asked.set(b.argument(), askedByUses(b.binder(), b.value(), ex.body(),
+                            inForce(ex, demands, env, b), target, expected));
+                }
+            }
+            visitArguments(arguments.stream().map(Argument::value).toList(), asked, env, target);
             if (!declaresAll(ex)) {
                 for (Hir.Bound b : ex.bound()) {
                     if (!answered() && isParam(b.value(), target)) {
@@ -1423,27 +1481,28 @@ final class HelperParams {
 
         /**
          * {@code t} taken as the parameter's type. Of several places that state one outright the
-         * parameter is what they all take, and one that does not go with those before it is refused
-         * where it stands. One whose outer constructor the body decided and whose inside it left open
-         * is kept aside: a position further down may state the whole type, and a concrete answer is
-         * always preferred to an open one.
+         * parameter is what they all take, or what all the values it stands beside may stand as, and
+         * one that does not go with those before it is refused where it stands. One whose outer
+         * constructor the body decided and whose inside it left open is kept aside: a position
+         * further down may state the whole type, and a concrete answer is always preferred to an
+         * open one.
          */
         private void pin(Type t) {
             if (settles(t)) {
-                TypesSaid all = pinned.and(TypesSaid.only(t), true, kinds, sums);
-                pinned = all.type() == null ? pinned : all;
+                pinned = withOne(pinned, t, heard == Evidence.WHAT_TAKES_IT);
             } else if (determinesOuterType(t)) {
                 offer(t);
             }
         }
 
         /** Whether nothing read from here on says more: something stated a type, and no place takes
-         *  less than it. A value of it may be said to be less only where it holds a sum. */
+         *  less of it and no value is more. Either may be said only where it holds a declared type:
+         *  a sum is taken as less, and a case of one stands beside more. */
         private boolean answered() {
-            return pinned.type() != null && (heard == Evidence.WHAT_STANDS_BESIDE_IT_TOO
-                    || !Type.mentions(pinned.type(), t -> t instanceof Type.Union
-                            || (t instanceof Type.Ref(TypeSymbol.AtModule named)
-                                    && kinds.isSum(named.key()))));
+            return pinned.type() != null && !Type.mentions(pinned.type(), t ->
+                    t instanceof Type.Union || (t instanceof Type.Ref(TypeSymbol.AtModule named)
+                            && (heard == Evidence.WHAT_STANDS_BESIDE_IT_TOO
+                                    || kinds.isSum(named.key()))));
         }
 
         /**

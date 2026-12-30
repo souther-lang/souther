@@ -127,9 +127,39 @@ final class OneTypeForAVariable {
                         sums);
     }
 
-    /** The one type all of {@code readings} go together at, or null where they do not. One reading
-     *  alone goes together. */
+    /**
+     * The one type all of {@code readings} go together at, or null where they do not. One reading
+     * alone goes together.
+     *
+     * <p>A variable a use of the declaration decides says of a position that it is what the variable
+     * is elsewhere, and not what that is. So it parts from nothing that says what a value there is,
+     * and is what the position comes to only where nothing does.
+     */
     private static Type together(List<Reading> readings, DeclarationKinds kinds, SumCases sums) {
+        Type type = asTheyStand(readings, kinds, sums);
+        if (type != null || readings.stream().noneMatch(each -> Type.mentions(each.type(),
+                OneTypeForAVariable::isDecidedByAUse))) {
+            return type;
+        }
+        Type stated = asTheyStand(readings.stream().map(each -> new Reading(
+                whatIsStated(each.type()), each.taken(), each.argument())).toList(), kinds, sums);
+        for (Reading each : readings) {
+            stated = stated == null ? null : completed(stated, each.type());
+        }
+        return stated;
+    }
+
+    private static boolean isDecidedByAUse(Type t) {
+        return t instanceof Type.Var variable && variable.inferred();
+    }
+
+    /** {@code t} saying nothing at each position such a variable stands at. */
+    private static Type whatIsStated(Type t) {
+        return isDecidedByAUse(t) ? Type.NOTHING
+                : Type.mapChildren(t, OneTypeForAVariable::whatIsStated);
+    }
+
+    private static Type asTheyStand(List<Reading> readings, DeclarationKinds kinds, SumCases sums) {
         List<Type> given = types(readings, false);
         List<Type> taken = types(readings, true);
         Type type = atThisPosition(given, taken, kinds, sums);
