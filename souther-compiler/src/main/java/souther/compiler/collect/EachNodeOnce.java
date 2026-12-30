@@ -1,5 +1,7 @@
 package souther.compiler.collect;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +43,47 @@ public final class EachNodeOnce<N, R> {
     public R of(N node, Function<N, R> work) {
         R known = known(node);
         return known != null ? known : keep(node, work.apply(node));
+    }
+
+    /**
+     * What {@code work} says of {@code node}, worked out of every node inside it first: each is
+     * {@link #known} when the one holding it is asked.
+     *
+     * <p>In the order a recursion into the nodes would come back from them. Nothing of the walk is
+     * on the stack, so a node as deep as there are is worked out where {@code work} asks for what
+     * is known and does not go down for itself.
+     *
+     * @param inside what a node holds, in the lists it holds it in; none for one worked out by
+     *               itself
+     */
+    public R ofPartsFirst(N node, Function<N, List<List<N>>> inside, Function<N, R> work) {
+        R before = known(node);
+        if (before != null) {
+            return before;
+        }
+        Deque<N> left = new ArrayDeque<>();
+        left.push(node);
+        while (!left.isEmpty()) {
+            N next = left.peek();
+            if (known(next) != null) {
+                left.pop();
+                continue;
+            }
+            int waiting = left.size();
+            // The last first, so that the first is the one worked out next.
+            for (List<N> held : inside.apply(next).reversed()) {
+                for (N each : held.reversed()) {
+                    if (known(each) == null) {
+                        left.push(each);
+                    }
+                }
+            }
+            if (left.size() == waiting) {
+                left.pop();
+                keep(next, work.apply(next));
+            }
+        }
+        return known(node);
     }
 
     /**

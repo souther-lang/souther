@@ -7,6 +7,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
 
@@ -49,16 +50,42 @@ public final class EachPairOnce<N> {
      */
     public static <N> boolean alike(N one, N other, Function<N, List<List<N>>> inside,
                                     BiPredicate<N, N> beside) {
+        return walked(one, other, inside, beside, false);
+    }
+
+    /**
+     * Each pair of nodes at the same place under {@code one} and {@code other}, given to
+     * {@code visit} once: a node beside itself too, since what is told of the one side and of the
+     * other may differ where the nodes do not.
+     *
+     * @throws IllegalArgumentException where a node of the one holds as many nodes in as many lists
+     *                                  as the other does not
+     */
+    public static <N> void visit(N one, N other, Function<N, List<List<N>>> inside,
+                                 BiConsumer<N, N> visit) {
+        if (!walked(one, other, inside, (mine, theirs) -> {
+            visit.accept(mine, theirs);
+            return true;
+        }, true)) {
+            throw new IllegalArgumentException("two graphs gone down side by side are of one shape,"
+                    + " and these are not: " + one.getClass().getSimpleName() + " beside "
+                    + other.getClass().getSimpleName());
+        }
+    }
+
+    /** Whether every pair is one {@code goOn} says yes of, and holds alike. */
+    private static <N> boolean walked(N one, N other, Function<N, List<List<N>>> inside,
+                                      BiPredicate<N, N> goOn, boolean intoOneBesideItself) {
         EachPairOnce<N> pairs = new EachPairOnce<>();
         Deque<N> these = new ArrayDeque<>(List.of(one));
         Deque<N> those = new ArrayDeque<>(List.of(other));
         while (!these.isEmpty()) {
             N mine = these.pop();
             N theirs = those.pop();
-            if (mine == theirs || !pairs.first(mine, theirs)) {
+            if ((mine == theirs && !intoOneBesideItself) || !pairs.first(mine, theirs)) {
                 continue;
             }
-            if (!beside.test(mine, theirs)) {
+            if (!goOn.test(mine, theirs)) {
                 return false;
             }
             List<List<N>> held = inside.apply(mine);
@@ -66,12 +93,13 @@ public final class EachPairOnce<N> {
             if (held.size() != heldThere.size()) {
                 return false;
             }
-            for (int at = 0; at < held.size(); at++) {
+            // The last first, so that the first is the one come to next.
+            for (int at = held.size() - 1; at >= 0; at--) {
                 if (held.get(at).size() != heldThere.get(at).size()) {
                     return false;
                 }
-                held.get(at).forEach(these::push);
-                heldThere.get(at).forEach(those::push);
+                held.get(at).reversed().forEach(these::push);
+                heldThere.get(at).reversed().forEach(those::push);
             }
         }
         return true;

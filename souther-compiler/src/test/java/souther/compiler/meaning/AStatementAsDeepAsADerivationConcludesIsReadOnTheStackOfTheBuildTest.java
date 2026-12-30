@@ -177,21 +177,41 @@ class AStatementAsDeepAsADerivationConcludesIsReadOnTheStackOfTheBuildTest {
     private static void everyReaderAnswersOn(String label, ReadersOfAGraph.Making making,
                                              int length, Set<String> mustAnswer)
             throws IOException {
-        InputReading reading = CompoundSamples.reading();
-        ReadersOfAGraph.Chain chain = new ReadersOfAGraph.Chain(label, Proposition.class, making,
-                Map.of(DecisionSubject.class,
-                        () -> new DecisionSubject.AnInput(TermPath.of("a")),
-                        Proposition.class, () -> CompoundSamples.truth("beside"),
-                        InputReading.class, () -> reading,
-                        SearchRegion.class, () -> reading.quantities().region()));
-
-        ReadersOfAGraph.Depths found =
-                ReadersOfAGraph.askDeep(chain, length, STACK, NOT_FOR_THEIR_DEPTH);
+        ReadersOfAGraph.Depths found = ReadersOfAGraph.askDeep(chain(label, making), length,
+                STACK, NOT_FOR_THEIR_DEPTH);
 
         assertEquals(Set.of(), found.ranOut());
         assertEquals(List.of(), found.unanswered(mustAnswer), "readers that were to answer and did"
                 + " not (" + found.answered().size() + " answered, " + found.refused()
                 + " refused)");
+    }
+
+    private static ReadersOfAGraph.Chain chain(String label, ReadersOfAGraph.Making making) {
+        InputReading reading = CompoundSamples.reading();
+        return new ReadersOfAGraph.Chain(label, Proposition.class, making, Map.of(
+                DecisionSubject.class, () -> new DecisionSubject.AnInput(TermPath.of("a")),
+                Proposition.class, () -> CompoundSamples.truth("beside"),
+                InputReading.class, () -> reading,
+                SearchRegion.class, () -> reading.quantities().region()));
+    }
+
+    /** What a reader gathers of a part is not gathered again for each statement the part is
+     *  inside, which on a statement this deep is thousands of times. */
+    @Test
+    void noReaderGoesIntoAPartAgainForEachStatementItIsInside() throws IOException {
+        String held = "a count written out is charged with its parts again inside each count it is"
+                + " in, up to the figure its parts are held to and no further";
+        Map<String, String> notAsked = new LinkedHashMap<>(NOT_FOR_THEIR_DEPTH);
+        for (String each : List.of("CountsWrittenOut.of(Proposition)",
+                "CountsWrittenOut.of(Proposition, boolean, Map)",
+                "AnswerAsAnInput.ofTheRow(Proposition, Map)",
+                "DemandReading.asked(Proposition, InputReading)",
+                "WhatTheDeclarationsLeave.whetherRuledOut")) {
+            notAsked.put(each, held);
+        }
+
+        assertEquals(List.of(), ReadersOfAGraph.goingInAgain(chain("counts",
+                (mine, length) -> counts(mine, length)), notAsked));
     }
 
     /** The part innermost in the counts come out, which makes each count anew on the way back. */

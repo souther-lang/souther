@@ -64,6 +64,10 @@ public final class ReadersOfAGraph {
     /** The longer chain. */
     public static final int LONG = 22;
 
+    /** The longer chain of the two that tell a reader that goes into the values again for each value
+     *  they are inside. */
+    private static final int FOUR_TIMES_AS_LONG = 256;
+
     /** Two to {@code LONG - SHORT} is 256; a reader of the values is nowhere near this. */
     private static final long GROWTH_THAT_IS_THE_WAYS = 16;
 
@@ -474,6 +478,50 @@ public final class ReadersOfAGraph {
         Set<Asked> answered = new LinkedHashSet<>();
         answering.forEach(reader -> answered.add(reader.asked()));
         return new Findings(answered, refused, notAsked, slow);
+    }
+
+    /**
+     * The readers of {@code chain} that go into each value again for every value it is inside, which
+     * is the square of the chain and not the ways down it. A reader that goes down every way does
+     * not come back from a chain as long as these, so that is asked first ({@link #askEach}), or
+     * this of a chain with one way down it.
+     *
+     * @param but readers that are not asked, each named as {@link #theOneNamed} reads it, with why
+     */
+    public static List<String> goingInAgain(Chain chain, Map<String, String> but)
+            throws IOException {
+        try (Visits visits = Visits.into(List.of(chain.type()))) {
+            return goingInAgain(visits, List.copyOf(answeringOf(
+                    readersOf(List.of(chain), but, new LinkedHashMap<>()),
+                    new LinkedHashSet<>())));
+        }
+    }
+
+    /**
+     * What of {@code asks}, all of one chain, goes into what is inside a value again for each value
+     * it is inside, told apart by halves as {@link #past} does.
+     *
+     * <p>A walk that asks each value once goes into {@link #FOUR_TIMES_AS_LONG} four times as often
+     * as into the shorter chain, and one that gathers for each value from all that is inside it
+     * sixteen times. Among others that ask once, one such is a part of the growth, so a group is
+     * told apart from a lower figure on.
+     */
+    private static List<String> goingInAgain(Visits visits, List<Ask> asks) {
+        if (asks.isEmpty()) {
+            return List.of();
+        }
+        long shorter = visitsOf(visits, asks, FOUR_TIMES_AS_LONG / 4);
+        long longer = visitsOf(visits, asks, FOUR_TIMES_AS_LONG);
+        if (longer <= (asks.size() == 1 ? 8 : 5) * Math.max(shorter, VISITS_TOO_FEW_TO_TELL)) {
+            return List.of();
+        }
+        if (asks.size() == 1) {
+            return List.of(asks.getFirst().told());
+        }
+        int half = asks.size() / 2;
+        List<String> again = new ArrayList<>(goingInAgain(visits, asks.subList(0, half)));
+        again.addAll(goingInAgain(visits, asks.subList(half, asks.size())));
+        return Collections.unmodifiableList(again);
     }
 
     /**

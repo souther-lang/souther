@@ -126,5 +126,19 @@ class EveryReaderOfAWayAsksEachConditionOnceTest {
 
         assertEquals(List.of(), found.slow());
         assertEquals(List.of(), found.unanswered(MUST_ANSWER));
+        assertEquals(List.of(), ReadersOfAGraph.goingInAgain(
+                chain("counts", EveryReaderOfAWayAsksEachConditionOnceTest::counts), Map.of()));
+    }
+
+    /** Counts one inside another, as deep as the statements a derivation concludes are, on the
+     *  stack the compiler is run with. */
+    @Test
+    void everyReaderGoesAsDeepAsWhatADerivationConcludesAsks() throws Exception {
+        ReadersOfAGraph.Depths found = ReadersOfAGraph.askDeep(
+                chain("counts", EveryReaderOfAWayAsksEachConditionOnceTest::counts),
+                CompositionBudget.PARTS_A_DERIVATION_CONCLUDES.maximum() - 1, 4L << 20, Map.of());
+
+        assertEquals(Set.of(), found.ranOut());
+        assertEquals(List.of(), found.unanswered(Set.of("WayToTheBorder.turnsOn on counts")));
     }
 }

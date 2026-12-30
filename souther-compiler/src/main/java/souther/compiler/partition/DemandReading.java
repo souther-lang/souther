@@ -411,40 +411,33 @@ final class DemandReading {
         private final ModelOccurrences own;
         /** What each read of several was read off, put together from what its parts were: the
          *  same each time it is asked, and asked of every read on the way to the parts, so a read
-         *  inside many others would be put together again for each of them. Let go where
-         *  {@code each} is told more ({@link #told}), since an answer then is not the one before. */
-        private final Map<Read, ModelOccurrences> gathered = new IdentityHashMap<>();
+         *  inside many others would be put together again for each of them. */
+        private final EachNodeOnce<Read, ModelOccurrences> gathered = new EachNodeOnce<>();
 
+        /** What {@code each} tells of a read, and {@code own} of one it tells nothing of. Nothing
+         *  more is told to {@code each} once this is asked anything, so that what was put together
+         *  from it stays what it comes to. */
         ReadOff(Map<Read, ModelOccurrences> each, ModelOccurrences own) {
             this.each = each;
             this.own = own;
         }
 
-        /** What {@code each} came to is changed: what was put together from it is put together
-         *  again where it is asked. */
-        private void told() {
-            gathered.clear();
-        }
-
         /** The copies {@code read} was read off. */
         ModelOccurrences of(Read read) {
+            ModelOccurrences copies = each.get(read);
+            return copies != null ? copies : gathered.ofPartsFirst(read,
+                    one -> each.containsKey(one) ? List.of() : one.inside(), this::putTogether);
+        }
+
+        /** What {@code read} was read off, every read inside one nothing is told of known. */
+        private ModelOccurrences putTogether(Read read) {
             ModelOccurrences copies = each.get(read);
             if (copies != null) {
                 return copies;
             }
-            List<List<Read>> inside = read.inside();
-            if (inside.isEmpty()) {
-                return own;
-            }
-            ModelOccurrences known = gathered.get(read);
-            if (known != null) {
-                return known;
-            }
             ModelOccurrences.Gathering out = new ModelOccurrences.Gathering();
-            inside.forEach(held -> held.forEach(one -> out.add(of(one))));
-            ModelOccurrences made = out.isEmpty() ? own : out.gathered();
-            gathered.put(read, made);
-            return made;
+            read.inside().forEach(held -> held.forEach(one -> out.add(gathered.known(one))));
+            return out.isEmpty() ? own : out.gathered();
         }
 
         /**
@@ -465,13 +458,13 @@ final class DemandReading {
             }
             ModelOccurrences own = gathering.gathered();
             if (made instanceof Read.OneOf oneOf) {
-                ReadOff told = new ReadOff(each, own);
                 for (List<Read> kept : oneOf.alternatives()) {
                     for (List<Stated> part : parts) {
                         List<Read> asked = part.stream().map(Stated::read).toList();
                         if (asked.equals(kept)) {
                             for (int at = 0; at < kept.size(); at++) {
-                                joinedInto(kept.get(at), told, asked.get(at), told, each);
+                                ReadOff told = new ReadOff(each, own);
+                                each.putAll(ofBoth(kept.get(at), told, asked.get(at), told));
                             }
                         }
                     }
@@ -491,41 +484,25 @@ final class DemandReading {
          */
         ReadOff alike(Read kept, Read dropped, ReadOff its) {
             Map<Read, ModelOccurrences> both = new IdentityHashMap<>(each);
-            joinedInto(kept, this, dropped, its, both);
+            both.putAll(ofBoth(kept, this, dropped, its));
             return new ReadOff(both, own);
         }
 
-        private static void joinedInto(Read kept, ReadOff mine, Read dropped, ReadOff theirs,
-                                       Map<Read, ModelOccurrences> into) {
-            joinedInto(kept, mine, dropped, theirs, into, new EachPairOnce<>());
-        }
-
-        /** Each pair of a read kept and the one it stands for is told once however many
-         *  alternatives hold it: told again it is told what it was told. The two ask alike, so
-         *  each holds as many reads as the other at each place. */
-        private static void joinedInto(Read kept, ReadOff mine, Read dropped, ReadOff theirs,
-                                       Map<Read, ModelOccurrences> into,
-                                       EachPairOnce<Read> told) {
-            if (!told.first(kept, dropped)) {
-                return;
-            }
-            into.put(kept, mine.of(kept).and(theirs.of(dropped)));
-            mine.told();
-            theirs.told();
-            List<List<Read>> those = kept.inside();
-            List<List<Read>> these = dropped.inside();
-            if (!those.stream().map(List::size).toList()
-                    .equals(these.stream().map(List::size).toList())) {
-                throw new IllegalArgumentException("a read stands for one that asks what it asks: "
-                        + kept.getClass().getSimpleName() + " for "
-                        + dropped.getClass().getSimpleName());
-            }
-            for (int list = 0; list < those.size(); list++) {
-                for (int at = 0; at < those.get(list).size(); at++) {
-                    joinedInto(those.get(list).get(at), mine, these.get(list).get(at), theirs,
-                            into, told);
-                }
-            }
+        /**
+         * What {@code kept} and each read inside it were read off, as {@code mine} says, with what
+         * each read of {@code dropped} it stands for was, as {@code theirs} says. A read kept that
+         * stands for several, as one held in several places may, is told what every one of them
+         * was.
+         *
+         * <p>Told to nobody here, so that what the two say is the same for every read asked of
+         * them.
+         */
+        private static Map<Read, ModelOccurrences> ofBoth(Read kept, ReadOff mine, Read dropped,
+                                                          ReadOff theirs) {
+            Map<Read, ModelOccurrences> out = new IdentityHashMap<>();
+            EachPairOnce.visit(kept, dropped, Read::inside, (one, other) -> out.merge(one,
+                    mine.of(one).and(theirs.of(other)), ModelOccurrences::and));
+            return Collections.unmodifiableMap(out);
         }
 
         /** What {@code off} says {@code read} and every read inside an alternative of it were
@@ -628,7 +605,7 @@ final class DemandReading {
         private void alike(Read kept, Read dropped) {
             if (kept != dropped) {
                 ReadOff told = new ReadOff(readIn, own);
-                ReadOff.joinedInto(kept, told, dropped, told, readIn);
+                readIn.putAll(ReadOff.ofBoth(kept, told, dropped, told));
             }
         }
 

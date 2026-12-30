@@ -644,7 +644,12 @@ public record WayToTheBorder(List<OnTheWay> onTheWay) {
      */
     static Set<TermPath> positionsInside(OnTheWay entry) {
         Set<TermPath> out = new LinkedHashSet<>();
-        OnTheWay.eachOnce(List.of(entry), one -> out.addAll(positionsOf(one)));
+        OnTheWay.eachOnce(List.of(entry), one -> {
+            // A count places what the conditions inside it do, and each of those is met here.
+            if (!(one instanceof OnTheWay.Counted)) {
+                out.addAll(positionsOf(one));
+            }
+        });
         return out;
     }
 

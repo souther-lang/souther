@@ -91,17 +91,17 @@ class EveryReaderOfADerivationAsksEachStepOnceTest {
                 Conclusion.class, () -> new Conclusion(Optional.empty()),
                 Derivation.class, () -> new Derivation.WrittenOut(true));
         Supplier<Derivation> nothing = () -> new Derivation.WrittenOut(true);
-        ReadersOfAGraph.Findings found = ReadersOfAGraph.askEach(List.of(
-                chain("joins of comparisons read",
-                        length -> joins(length,
-                                EveryReaderOfADerivationAsksEachStepOnceTest::comparisonRead),
-                        made),
+        ReadersOfAGraph.Chain ofComparisons = chain("joins of comparisons read",
+                length -> joins(length,
+                        EveryReaderOfADerivationAsksEachStepOnceTest::comparisonRead), made);
+        ReadersOfAGraph.Findings found = ReadersOfAGraph.askEach(List.of(ofComparisons,
                 chain("joins of stops", length -> joins(length, Derivation.TheRunStopsHere::new),
                         made),
                 chain("joins with nothing to look for", length -> joins(length, nothing), made),
                 chain("ifs with nothing to look for", length -> ifs(length, nothing), made)),
                 NOT_ASKED);
 
+        assertEquals(List.of(), ReadersOfAGraph.goingInAgain(ofComparisons, NOT_ASKED));
         assertEquals(List.of(), found.slow(),"readers that take a growth of the ways down to "
                 + "the steps on a chain of " + ReadersOfAGraph.LONG + " names as on one of "
                 + ReadersOfAGraph.SHORT);

@@ -2,10 +2,12 @@ package souther.compiler.collect;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -75,6 +77,40 @@ class TwoGraphsAreComparedAPairAtATimeAndEachPairOnceTest {
                 new Node("n", List.of(List.of(leaf("b"), leaf("a"))))));
         assertFalse(alike(new Node("n", List.of(List.of(leaf, leaf))),
                 new Node("n", List.of(List.of(leaf("a"), leaf("b"))))));
+    }
+
+    /** What is told of a node on the one side may not be what is told of it on the other. */
+    @Test
+    void aWalkOfThePairsGoesIntoANodeBesideItself() {
+        Node top = shared("a");
+        List<String> met = new ArrayList<>();
+        EachPairOnce.visit(top, top, node -> node.inside, (mine, _) -> met.add(mine.says));
+        assertEquals(List.of("top", "middle", "a"), met);
+        assertThrows(IllegalArgumentException.class, () -> EachPairOnce.visit(top, leaf("a"),
+                node -> node.inside, (_, _) -> { }));
+    }
+
+    /** One graph worked out from the inside: each node once, after every node inside it, the ones
+     *  held first before the ones held after. */
+    @Test
+    void aNodeIsWorkedOutAfterWhatIsInsideItInTheOrderHeld() {
+        Node a = leaf("a");
+        Node b = leaf("b");
+        Node both = new Node("both", List.of(List.of(a, b)));
+        Node top = new Node("top", List.of(List.of(b, both), List.of(a, leaf("c"))));
+        List<String> order = new ArrayList<>();
+        EachNodeOnce<Node, String> once = new EachNodeOnce<>();
+
+        String made = once.ofPartsFirst(top, node -> node.inside, node -> {
+            order.add(node.says);
+            StringBuilder out = new StringBuilder(node.says);
+            node.inside.forEach(held -> held.forEach(each ->
+                    out.append('(').append(once.known(each)).append(')')));
+            return out.toString();
+        });
+
+        assertEquals("top(b)(both(a)(b))(a)(c)", made);
+        assertEquals(List.of("b", "a", "both", "c", "top"), order);
     }
 
     /** Two in one list are not one in each of two. */

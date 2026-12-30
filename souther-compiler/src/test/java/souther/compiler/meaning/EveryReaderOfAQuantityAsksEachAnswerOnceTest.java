@@ -50,10 +50,10 @@ class EveryReaderOfAQuantityAsksEachAnswerOnceTest {
     void noReaderOfAQuantityGoesDownEveryWayToItsAnswers() throws Exception {
         Map<Class<?>, Supplier<Object>> made = Map.of(
                 Quantity.class, () -> input("x"));
-        ReadersOfAGraph.Findings found = ReadersOfAGraph.askEach(List.of(
-                new ReadersOfAGraph.Chain("answers", Quantity.class,
-                        EveryReaderOfAQuantityAsksEachAnswerOnceTest::chainOf, made)),
-                BY_THEIR_NATURE);
+        ReadersOfAGraph.Chain chain = new ReadersOfAGraph.Chain("answers", Quantity.class,
+                EveryReaderOfAQuantityAsksEachAnswerOnceTest::chainOf, made);
+        ReadersOfAGraph.Findings found =
+                ReadersOfAGraph.askEach(List.of(chain), BY_THEIR_NATURE);
 
         assertEquals(List.of(), found.slow(),"readers that take a growth of the ways down to "
                 + "the answers on a chain of " + ReadersOfAGraph.LONG + " calls as on one of "
@@ -61,5 +61,6 @@ class EveryReaderOfAQuantityAsksEachAnswerOnceTest {
         assertTrue(found.answered().size() >= AT_LEAST_ASKED, found.answered()
                 + " answered, " + found.refused().size() + " refused, "
                 + found.notAsked() + " not asked");
+        assertEquals(List.of(), ReadersOfAGraph.goingInAgain(chain, BY_THEIR_NATURE));
     }
 }

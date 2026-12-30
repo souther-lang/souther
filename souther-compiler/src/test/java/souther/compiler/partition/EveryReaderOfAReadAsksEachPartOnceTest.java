@@ -41,8 +41,10 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 @ClosedWorldContract
 class EveryReaderOfAReadAsksEachPartOnceTest {
 
-    /** Readers whose work is the ways down, which is what they are for. */
-    private static final Map<String, String> BY_THEIR_NATURE = Map.of();
+    /** Readers that cannot be asked with a read alone. */
+    private static final Map<String, String> NOT_ASKED = Map.of(
+            "DemandReading$ReadOff.putTogether",
+            "it is handed a read whose parts were put together before it");
 
     /** Readers that answer on the chain of the kind named, so that finding none is not a pass. */
     private static final Set<String> MUST_ANSWER = Set.of(
@@ -87,16 +89,24 @@ class EveryReaderOfAReadAsksEachPartOnceTest {
 
     private static ReadersOfAGraph.Chain chain(String label, IntFunction<Object> of) {
         InputReading reading = CompoundSamples.reading();
+        ConditionOccurrence condition =
+                new ConditionOccurrence("f", ConditionOccurrence.Reading.DECIDING, 0);
         return new ReadersOfAGraph.Chain(label, DemandReading.Read.class,
-                (_, length) -> of.apply(length), Map.of(
-                DemandReading.Read.class, () -> new DemandReading.Read.Settled(true),
-                DemandReading.ReadOff.class, () -> new DemandReading.ReadOff(
-                        new IdentityHashMap<>(), ModelOccurrences.NONE),
-                Proposition.Some.class, () -> CompoundSamples.holding(Proposition.Some.class,
-                        CompoundSamples.truth("met"), null,
-                        new DecisionSubject.AnInput(TermPath.of("c"))),
-                InputReading.class, () -> reading,
-                SearchRegion.class, () -> reading.quantities().region()));
+                (_, length) -> of.apply(length), Map.ofEntries(
+                Map.entry(DemandReading.Read.class, () -> new DemandReading.Read.Settled(true)),
+                Map.entry(DemandReading.ReadOff.class, () -> new DemandReading.ReadOff(
+                        new IdentityHashMap<>(), ModelOccurrences.NONE)),
+                Map.entry(Proposition.Some.class, () -> CompoundSamples.holding(
+                        Proposition.Some.class, CompoundSamples.truth("met"), null,
+                        new DecisionSubject.AnInput(TermPath.of("c")))),
+                Map.entry(InputReading.class, () -> reading),
+                Map.entry(SearchRegion.class, () -> reading.quantities().region()),
+                Map.entry(ConditionOccurrence.class, () -> condition),
+                Map.entry(ConditionReportAnchor.class,
+                        () -> new ConditionReportAnchor.WhereTheReadingMetIt("m", condition)),
+                Map.entry(SaidOnTheWay.Filing.class, SaidOnTheWay.Filing::new),
+                Map.entry(Optional.class, Optional::empty),
+                Map.entry(NamedElements.class, () -> NamedElements.NONE)));
     }
 
     /** One statement read twice comes to two graphs that share no node and share each of their own
@@ -127,9 +137,24 @@ class EveryReaderOfAReadAsksEachPartOnceTest {
                 chain("choices of relations", length -> choices(length,
                         EveryReaderOfAReadAsksEachPartOnceTest::aRelation)),
                 chain("counts", EveryReaderOfAReadAsksEachPartOnceTest::counts)),
-                BY_THEIR_NATURE);
+                NOT_ASKED);
 
         assertEquals(List.of(), found.slow());
         assertEquals(List.of(), found.unanswered(MUST_ANSWER));
+        assertEquals(List.of(), ReadersOfAGraph.goingInAgain(
+                chain("counts", EveryReaderOfAReadAsksEachPartOnceTest::counts), NOT_ASKED));
+    }
+
+    /** Counts one inside another, as deep as the statements a derivation concludes are, on the
+     *  stack the compiler is run with. */
+    @Test
+    void everyReaderGoesAsDeepAsWhatADerivationConcludesAsks() throws Exception {
+        ReadersOfAGraph.Depths found = ReadersOfAGraph.askDeep(
+                chain("counts", EveryReaderOfAReadAsksEachPartOnceTest::counts),
+                CompositionBudget.PARTS_A_DERIVATION_CONCLUDES.maximum() - 1, 4L << 20,
+                NOT_ASKED);
+
+        assertEquals(Set.of(), found.ranOut());
+        assertEquals(List.of(), found.unanswered(Set.of("ReachingCuts.onTheWay on counts")));
     }
 }

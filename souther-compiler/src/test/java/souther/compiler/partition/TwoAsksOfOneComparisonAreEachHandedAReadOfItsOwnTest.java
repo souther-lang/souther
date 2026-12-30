@@ -32,8 +32,10 @@ import souther.compiler.types.SourceConstruct;
 import souther.compiler.types.SourceConstructOrigin;
 import souther.compiler.types.WrittenOwner;
 
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -83,6 +85,30 @@ class TwoAsksOfOneComparisonAreEachHandedAReadOfItsOwnTest {
         assertEquals(second, another.readOff().of(another.reads().getFirst()));
         assertEquals(second, another.readOff().of(another.reads().getFirst()),
                 "and the second ask is not told what the first said");
+    }
+
+    /** One read held in two alternatives, kept for one that holds a read of its own in each: it
+     *  stands for both of those, and is told what both were read off. */
+    @Test
+    void aReadKeptForTwoIsToldWhatBothWereReadOff() {
+        DemandReading.Read shared = new DemandReading.Read.Settled(true);
+        DemandReading.Read left = new DemandReading.Read.Settled(true);
+        DemandReading.Read right = new DemandReading.Read.Settled(true);
+        DemandReading.ReadOff ofKept =
+                new DemandReading.ReadOff(Map.of(), ModelOccurrences.of(copy(1)));
+        Map<DemandReading.Read, ModelOccurrences> apart = new IdentityHashMap<>();
+        apart.put(left, ModelOccurrences.of(copy(2)));
+        apart.put(right, ModelOccurrences.of(copy(3)));
+
+        DemandReading.ReadOff told = ofKept.alike(eitherOf(shared, shared), eitherOf(left, right),
+                new DemandReading.ReadOff(apart, ModelOccurrences.NONE));
+
+        assertEquals(List.of(copy(1), copy(2), copy(3)), told.of(shared).stream().toList());
+    }
+
+    private static DemandReading.Read eitherOf(DemandReading.Read one, DemandReading.Read other) {
+        return new DemandReading.Read.OneOf(List.of(List.of(one),
+                List.of(other, new DemandReading.Read.Settled(false))), Optional.empty());
     }
 
     private static TermPath pathOf(InputReading reading, String spelled) {

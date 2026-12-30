@@ -1076,37 +1076,28 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
      *
      * <p>And which copies of the model's code it was read off, filed into {@code by} as it is
      * made: what {@code readOff} says of the read, and of each read inside an alternative of it.
+     *
+     * <p>A read held in several places inside {@code read} is put on the way once and that one is
+     * what each place holds. Everything but the read is the same down the whole walk, and what a
+     * read is put on the way by is told once, with the entry.
      */
     private static OnTheWay onTheWay(ConditionOccurrence condition, ConditionReportAnchor at,
                                      DemandReading.Read read, InputReading input,
                                      DemandReading.ReadOff readOff,
                                      SaidOnTheWay.Filing by,
                                      Optional<EnteredArm> entered, NamedElements named) {
-        return onTheWay(condition, at, read, input, readOff, by, entered, named,
-                new EachNodeOnce<>());
+        EachNodeOnce<DemandReading.Read, OnTheWay> once = new EachNodeOnce<>();
+        return once.ofPartsFirst(read, DemandReading.Read::inside, node -> madeOnTheWay(condition,
+                at, node, input, readOff, by, entered, named, once));
     }
 
-    /**
-     * The same, where a read held in several places inside {@code read} is put on the way once and
-     * that one is what each place holds. Everything but the read is the same down the whole walk,
-     * and what a read is put on the way by is told once, with the entry.
-     */
-    private static OnTheWay onTheWay(ConditionOccurrence condition, ConditionReportAnchor at,
-                                     DemandReading.Read read, InputReading input,
-                                     DemandReading.ReadOff readOff,
-                                     SaidOnTheWay.Filing by,
-                                     Optional<EnteredArm> entered, NamedElements named,
-                                     EachNodeOnce<DemandReading.Read, OnTheWay> once) {
-        return once.of(read, node -> madeOnTheWay(condition, at, node, input, readOff, by,
-                entered, named, once));
-    }
-
+    /** {@code read} put on the way, every read inside it put there already ({@code inside}). */
     private static OnTheWay madeOnTheWay(ConditionOccurrence condition, ConditionReportAnchor at,
                                          DemandReading.Read read, InputReading input,
                                          DemandReading.ReadOff readOff,
                                          SaidOnTheWay.Filing by,
                                          Optional<EnteredArm> entered, NamedElements named,
-                                         EachNodeOnce<DemandReading.Read, OnTheWay> once) {
+                                         EachNodeOnce<DemandReading.Read, OnTheWay> inside) {
         OnTheWay made = switch (read) {
             case DemandReading.Read.Demands(var demand) -> new OnTheWay.TakenIn(at, demand, named);
             case DemandReading.Read.Settled(var thisWay) ->
@@ -1114,18 +1105,14 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
             case DemandReading.Read.Narrows(TermPath position, CasesLeft cases) ->
                     narrowing(condition, at, position, cases, input, named);
             case DemandReading.Read.OneOf oneOf -> OnTheWay.OneOf.of(
-                    condition, at, oneOf.alternatives().stream().map(each -> each.stream()
-                            .map(one -> onTheWay(condition, at, one, input, readOff, by, entered,
-                                    named, once))
-                            .toList()).toList(),
+                    condition, at, oneOf.alternatives().stream()
+                            .map(each -> each.stream().map(inside::known).toList()).toList(),
                     oneOf.stated());
             case DemandReading.Read.Counted counted -> new OnTheWay.Counted(condition, at,
                     counted.statements().stream().map(each -> new OnTheWay.Counted.Statement(
                             each.weight(),
-                            each.holding().stream().map(one -> onTheWay(condition, at, one, input,
-                                    readOff, by, entered, named, once)).toList(),
-                            each.failing().stream().map(one -> onTheWay(condition, at, one, input,
-                                    readOff, by, entered, named, once)).toList())).toList(),
+                            each.holding().stream().map(inside::known).toList(),
+                            each.failing().stream().map(inside::known).toList())).toList(),
                     counted.admitted(), counted.stated());
             case DemandReading.Read.Unread(var whys, var besideAnAnswer) ->
                     new OnTheWay.Declined(condition, at, whys, entered, besideAnAnswer);
