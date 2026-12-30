@@ -1075,12 +1075,14 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
      * of such statements. Anything else is taken to say something of one.
      */
     private static boolean saysNothingOfAnElement(Proposition stated) {
+        return StatementReading.<Boolean>over(Cutting::saysNothingOfAnElementAt).read(stated);
+    }
+
+    private static boolean saysNothingOfAnElementAt(Proposition stated,
+                                                    StatementReading<Boolean> again) {
         return switch (stated) {
             case Proposition.Always _ -> true;
-            case Proposition.All(var parts, var _, var _) ->
-                    parts.stream().allMatch(Cutting::saysNothingOfAnElement);
-            case Proposition.Any(var parts, var _, var _) ->
-                    parts.stream().allMatch(Cutting::saysNothingOfAnElement);
+            case Proposition.All _, Proposition.Any _ -> stated.everyPart(again);
             case Proposition.Some(var _, var ofTheElement, var _, var _) ->
                     ofTheElement instanceof Proposition.Always(boolean holds) && holds;
             case Proposition.Compared(Relation.Affine(var form, var _), var _, var _, var _) ->
@@ -2727,6 +2729,32 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
     private static boolean relatesAt(Proposition stated, List<FilingCoordinate> out,
                                      StatementReading<Boolean> again) {
         return switch (stated) {
+            case Proposition.Any any -> everyArmRelates(any, again);
+            case Proposition.All _, Proposition.SoManyHold _, Proposition.WhereItAnswers _,
+                 Proposition.Some _ -> stated.everyPart(again);
+            default -> relatesAlone(stated, out);
+        };
+    }
+
+    /** Whether each arm of {@code any} relates two values, where it is a choice of arms, and
+     *  whether each part does where it is none.
+     *
+     *  <p>The cases an arm is chosen by say which arm's relation holds and relate nothing of their
+     *  own: the match chooses them, and dividing its subject by case is its rule. So of the arms
+     *  of one choice it is the relation of each that is asked. */
+    private static boolean everyArmRelates(Proposition.Any any, StatementReading<Boolean> again) {
+        List<Proposition> arms = armsOfAChoice(any);
+        for (Proposition each : arms == null ? any.parts() : arms) {
+            if (!again.read(each)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Whether a statement that holds none relates two values, their places put in {@code out}. */
+    private static boolean relatesAlone(Proposition stated, List<FilingCoordinate> out) {
+        return switch (stated) {
             // What a sameness relates is the places of its subjects: against a value written, the
             // place of the one alone.
             case Proposition.SameValue same when same.one() instanceof DecisionSubject.AnInput
@@ -2756,28 +2784,9 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
                 }
                 yield true;
             }
-            case Proposition.Some some -> again.read(some.ofTheElement());
             // Which of the elements holding a value is the one meant names no place beside the
             // value's own, which the sameness has already filed.
             case Proposition.LastToHold _ -> true;
-            case Proposition.All _ -> stated.everyPart(again);
-            // The cases an arm is chosen by say which arm's relation holds and relate nothing of
-            // their own: the match chooses them, and dividing its subject by case is its rule. So
-            // of the arms of one choice it is the relation of each that is asked.
-            case Proposition.Any any -> {
-                List<Proposition> arms = armsOfAChoice(any);
-                if (arms == null) {
-                    yield any.everyPart(again);
-                }
-                boolean every = true;
-                for (Proposition arm : arms) {
-                    every = every && again.read(arm);
-                }
-                yield every;
-            }
-            case Proposition.SoManyHold _ -> stated.everyPart(again);
-            case Proposition.WhereItAnswers where ->
-                    again.read(where.answers()) && again.read(where.states());
             default -> false;
         };
     }

@@ -19,10 +19,12 @@ import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
+import souther.compiler.types.ModelOccurrences;
 import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 
 import java.math.BigInteger;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
  * A case of where a line decides whose statements only a run checks hold its element to one
@@ -174,6 +177,42 @@ class AStatementHoldingAnElementToOneClassSaysWhatRemaindersARunLeavesTest {
                 List.of(List.of(sunday(N, 7)), List.of(forTheRun(remainder(sundayForm(N), 6, 7),
                         Rel.EQ, 2, true))), Optional.empty());
         assertClosed(way(List.of(turn(N, 5), neither), inputLeaves(7, 2)));
+    }
+
+    /** A statement held in both alternatives of a choice held in both of another, and so on out, is
+     *  put at the class once, and who put what follows is said without going down every way to it. */
+    @Test
+    void aStatementHeldByManyAlternativesIsPutAtTheClassOnce() {
+        OnTheWay turn = turn(N, 5);
+        OnTheWay held = sunday(N, 7);
+        for (int at = 1; at <= 40; at++) {
+            held = OnTheWay.OneOf.of(
+                    new ConditionOccurrence("f", ConditionOccurrence.Reading.DIVIDING, at), WHERE,
+                    List.of(List.of(held), List.of(held, inputLeaves(5, at % 5))),
+                    Optional.empty());
+        }
+        OnTheWay choices = held;
+        List<Proposition> stated = new ArrayList<>();
+        statementsIn(turn, stated);
+        statementsIn(sunday(N, 7), stated);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            ReachingCuts.Stating asked = ReachingCuts.whereItDecides(null, Proposition.all(stated),
+                    null, part -> ReachingCuts.Stating.of(
+                            List.of(part.equals(stated.getFirst()) ? turn : choices),
+                            ModelOccurrences.NONE), new RemaindersOfAnElement.Kept());
+
+            assertNotNull(asked.by());
+            List<RowDemand> follows = new ArrayList<>();
+            OnTheWay.eachOnce(asked.entries(), each -> {
+                if (each instanceof OnTheWay.TakenIn(var _, RowDemand.OnARemainder one, var _,
+                        var _) && !one.from().isEmpty()) {
+                    follows.add(one);
+                }
+            });
+            assertEquals(2, follows.size(), "put beside the statement in each alternative of the"
+                    + " choice that holds it, and in no copy of that choice");
+        });
     }
 
     /** What a point of a line on the input's remainder is searched at along the way: the way

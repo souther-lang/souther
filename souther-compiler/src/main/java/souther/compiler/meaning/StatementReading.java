@@ -19,10 +19,12 @@ import java.util.function.BiFunction;
  *
  * <p>The only way down the parts of a statement ({@link Proposition#anyPart},
  * {@link Proposition#everyPart}, {@link Proposition#eachPart}, {@link Proposition#sumOverParts},
- * {@link Proposition#overParts}, {@link Proposition#foldParts}) is handed an {@link EachOnce}, so a
- * reader that goes down them is one of these. It is made for one question and let go: what it
- * keeps is what that reading came to under the premises it was asked with, and a reading under
- * other premises is a reading of its own — or one {@linkplain InContext in a context}.
+ * {@link Proposition#overParts}, {@link Proposition#foldParts}, {@link Proposition#withEachPart},
+ * {@link Proposition#whereEachPartIs}) is handed an {@link EachOnce}: one of these, or
+ * {@link CountsWrittenOut}'s own, which keeps what it comes to as well. A reading here is made for
+ * one question and let go: what it keeps is what that reading came to under the premises it was
+ * asked with, and a reading under other premises is a reading of its own — or one
+ * {@linkplain InContext in a context}.
  *
  * <p>A reading that has an effect — one that gathers what it meets into a collection — has it once
  * for each statement, which is what gathering is: it adds what a statement says to a set, and a
@@ -67,7 +69,8 @@ public final class StatementReading<R> implements EachOnce<R> {
     /** What the reading comes to for {@code stated}, worked out the first time it is asked. */
     @Override
     public R read(Proposition stated) {
-        return worked.of(stated, each -> at.of(each, this));
+        R known = worked.known(stated);
+        return known != null ? known : worked.keep(stated, at.of(stated, this));
     }
 
     /**

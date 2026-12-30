@@ -226,6 +226,17 @@ public final class PositionsAStatementReads {
     private boolean readsAt(Proposition stated, boolean inAnApplication,
                             StatementReading.InContext<Boolean, Boolean> again) {
         return switch (stated) {
+            case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
+                 Proposition.SoManyHold _, Proposition.OfTheWays _ ->
+                    stated.everyPart(again.in(inAnApplication));
+            default -> readsAlone(stated, again);
+        };
+    }
+
+    /** Whether a statement that is not read as its parts are names nothing but what is read. */
+    private boolean readsAlone(Proposition stated,
+                               StatementReading.InContext<Boolean, Boolean> again) {
+        return switch (stated) {
             case Proposition.Always _ -> true;
             case Proposition.Carried _, Proposition.Unread _, Proposition.SomeReachable _ -> false;
             case Proposition.Compared compared -> switch (compared.relation()) {
@@ -256,7 +267,7 @@ public final class PositionsAStatementReads {
             }
             case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
                  Proposition.SoManyHold _, Proposition.OfTheWays _ ->
-                    stated.everyPart(again.in(inAnApplication));
+                    throw new IllegalArgumentException("a join is read as its parts are");
             case Proposition.Some some -> reads(some.container()) && reads(some.ofTheElement());
         };
     }

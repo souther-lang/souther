@@ -1,10 +1,22 @@
 package souther.compiler.meaning;
 
+import souther.compiler.DefaultStdlib;
+import souther.compiler.TestDay;
+import souther.compiler.carrier.Membership;
+import souther.compiler.check.RuleReadingContext;
+import souther.compiler.check.RuleReadingSource;
+import souther.compiler.check.RuleReadings;
+import souther.compiler.check.Symbols;
+import souther.compiler.check.TypeCardinality;
+import souther.compiler.inputs.InputDomain;
+import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.Rel;
+import souther.compiler.query.ReadAs;
+import souther.compiler.types.Type;
 
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -110,6 +122,18 @@ public final class CompoundSamples {
     /** A truth of the input at {@code at}, which a row answers. */
     public static Proposition truth(String at) {
         return new Proposition.Truth(new DecisionSubject.AnInput(TermPath.of(at)), true);
+    }
+
+    /** The reading of an input of a truth, {@code a}, and a whole number, {@code n}, that no rule
+     *  is declared for. */
+    public static InputReading reading() {
+        RuleReadingSource symbols =
+                RuleReadings.ofNoClauseFiled(Symbols.none(DefaultStdlib.get()));
+        RuleReadingContext context =
+                RuleReadingContext.unshared(symbols, ReadAs.THE_COMPILATION_DOES, TestDay.TODAY);
+        return InputDomain.of(List.of(new InputDomain.Parameter("a", null, Type.BOOL),
+                new InputDomain.Parameter("n", null, Type.INT)), context,
+                TypeCardinality.Counts.workedOutIn(context), Membership.none()).reading(symbols);
     }
 
     /** The {@code ordinal}th statement nothing read, which no row is asked. */

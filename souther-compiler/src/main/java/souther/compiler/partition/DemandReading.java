@@ -2,6 +2,8 @@ package souther.compiler.partition;
 
 import souther.compiler.check.NumericMeasures;
 import souther.compiler.check.TypeView;
+import souther.compiler.collect.EachNodeOnce;
+import souther.compiler.collect.EachPairOnce;
 import souther.compiler.core.Core;
 import souther.compiler.inputs.Case;
 import souther.compiler.inputs.CasesLeft;
@@ -58,11 +60,14 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
  * What one condition coming out one way asks of a row, and nothing about where it stood.
@@ -101,6 +106,35 @@ final class DemandReading {
      * was shown impossible is the search's answer and is never written here.
      */
     sealed interface Read {
+
+        /**
+         * The reads this holds, in the lists it holds them in: each alternative of several things,
+         * and what each statement counted asks on either side; none for any other.
+         *
+         * <p>The one place that says where a read is inside another. A read used twice is held in
+         * two, so the reads are a graph, and a reader goes down it by {@link EachNodeOnce} or, down
+         * two at once, by {@link EachPairOnce}.
+         */
+        default List<List<Read>> inside() {
+            return List.of();
+        }
+
+        /** Each of {@code reads} and each read inside one, given to {@code visit} once. */
+        static void eachOnce(List<Read> reads, Consumer<Read> visit) {
+            EachNodeOnce.visit(reads, Collections.newSetFromMap(new IdentityHashMap<>()),
+                    Read::inside, visit);
+        }
+
+        private static boolean alike(Read one, Read other) {
+            return EachPairOnce.alike(one, other, Read::inside, (mine, theirs) -> switch (mine) {
+                case OneOf each -> theirs instanceof OneOf that && each.hash == that.hash
+                        && each.stated.equals(that.stated);
+                case Counted each -> theirs instanceof Counted that && each.hash == that.hash
+                        && each.weights().equals(that.weights())
+                        && each.admitted.equals(that.admitted) && each.stated.equals(that.stated);
+                case Demands _, Settled _, Narrows _, Unread _ -> mine.equals(theirs);
+            });
+        }
 
         /** What a condition asks of a row, said in a row's words. */
         sealed interface Taken extends Read {}
@@ -166,6 +200,11 @@ final class DemandReading {
                 return alternatives;
             }
 
+            @Override
+            public List<List<Read>> inside() {
+                return alternatives;
+            }
+
             Optional<Proposition> stated() {
                 return stated;
             }
@@ -173,7 +212,7 @@ final class DemandReading {
             @Override
             public boolean equals(Object other) {
                 return this == other || (other instanceof OneOf that && hash == that.hash
-                        && alternatives.equals(that.alternatives) && stated.equals(that.stated));
+                        && alike(this, that));
             }
 
             @Override
@@ -240,21 +279,20 @@ final class DemandReading {
                 return stated;
             }
 
-            /** Every read of every statement, on either side. */
-            List<Read> parts() {
-                List<Read> out = new ArrayList<>();
-                for (Statement each : statements) {
-                    out.addAll(each.holding());
-                    out.addAll(each.failing());
-                }
-                return out;
+            private List<Integer> weights() {
+                return statements.stream().map(Statement::weight).toList();
+            }
+
+            @Override
+            public List<List<Read>> inside() {
+                return statements.stream()
+                        .flatMap(each -> Stream.of(each.holding(), each.failing())).toList();
             }
 
             @Override
             public boolean equals(Object other) {
                 return this == other || (other instanceof Counted that && hash == that.hash
-                        && statements.equals(that.statements) && admitted.equals(that.admitted)
-                        && stated.equals(that.stated));
+                        && alike(this, that));
             }
 
             @Override
@@ -373,44 +411,33 @@ final class DemandReading {
         private final ModelOccurrences own;
         /** What each read of several was read off, put together from what its parts were: the
          *  same each time it is asked, and asked of every read on the way to the parts, so a read
-         *  inside many others would be put together again for each of them. Let go where
-         *  {@code each} is told more ({@link #told}), since an answer then is not the one before. */
-        private final Map<Read, ModelOccurrences> gathered = new IdentityHashMap<>();
+         *  inside many others would be put together again for each of them. */
+        private final EachNodeOnce<Read, ModelOccurrences> gathered = new EachNodeOnce<>();
 
+        /** What {@code each} tells of a read, and {@code own} of one it tells nothing of. Nothing
+         *  more is told to {@code each} once this is asked anything, so that what was put together
+         *  from it stays what it comes to. */
         ReadOff(Map<Read, ModelOccurrences> each, ModelOccurrences own) {
             this.each = each;
             this.own = own;
         }
 
-        /** What {@code each} came to is changed: what was put together from it is put together
-         *  again where it is asked. */
-        private void told() {
-            gathered.clear();
-        }
-
         /** The copies {@code read} was read off. */
         ModelOccurrences of(Read read) {
+            ModelOccurrences copies = each.get(read);
+            return copies != null ? copies : gathered.ofPartsFirst(read,
+                    one -> each.containsKey(one) ? List.of() : one.inside(), this::putTogether);
+        }
+
+        /** What {@code read} was read off, every read inside one nothing is told of known. */
+        private ModelOccurrences putTogether(Read read) {
             ModelOccurrences copies = each.get(read);
             if (copies != null) {
                 return copies;
             }
-            if (!(read instanceof Read.OneOf) && !(read instanceof Read.Counted)) {
-                return own;
-            }
-            ModelOccurrences known = gathered.get(read);
-            if (known != null) {
-                return known;
-            }
             ModelOccurrences.Gathering out = new ModelOccurrences.Gathering();
-            if (read instanceof Read.OneOf oneOf) {
-                oneOf.alternatives().forEach(alternative -> alternative.forEach(one ->
-                        out.add(of(one))));
-            } else if (read instanceof Read.Counted counted) {
-                counted.parts().forEach(one -> out.add(of(one)));
-            }
-            ModelOccurrences made = out.isEmpty() ? own : out.gathered();
-            gathered.put(read, made);
-            return made;
+            read.inside().forEach(held -> held.forEach(one -> out.add(gathered.known(one))));
+            return out.isEmpty() ? own : out.gathered();
         }
 
         /**
@@ -431,13 +458,13 @@ final class DemandReading {
             }
             ModelOccurrences own = gathering.gathered();
             if (made instanceof Read.OneOf oneOf) {
-                ReadOff told = new ReadOff(each, own);
                 for (List<Read> kept : oneOf.alternatives()) {
                     for (List<Stated> part : parts) {
                         List<Read> asked = part.stream().map(Stated::read).toList();
                         if (asked.equals(kept)) {
                             for (int at = 0; at < kept.size(); at++) {
-                                joinedInto(kept.get(at), told, asked.get(at), told, each);
+                                ReadOff told = new ReadOff(each, own);
+                                each.putAll(ofBoth(kept.get(at), told, asked.get(at), told));
                             }
                         }
                     }
@@ -457,80 +484,38 @@ final class DemandReading {
          */
         ReadOff alike(Read kept, Read dropped, ReadOff its) {
             Map<Read, ModelOccurrences> both = new IdentityHashMap<>(each);
-            joinedInto(kept, this, dropped, its, both);
+            both.putAll(ofBoth(kept, this, dropped, its));
             return new ReadOff(both, own);
         }
 
-        private static void joinedInto(Read kept, ReadOff mine, Read dropped, ReadOff theirs,
-                                       Map<Read, ModelOccurrences> into) {
-            joinedInto(kept, mine, dropped, theirs, into, new IdentityHashMap<>());
-        }
-
-        /** Each pair of a read kept and the one it stands for is told once however many
-         *  alternatives hold it: told again it is told what it was told. */
-        private static void joinedInto(Read kept, ReadOff mine, Read dropped, ReadOff theirs,
-                                       Map<Read, ModelOccurrences> into,
-                                       Map<Read, Set<Read>> told) {
-            if (!told.computeIfAbsent(kept, _ -> Collections.newSetFromMap(
-                    new IdentityHashMap<>())).add(dropped)) {
-                return;
-            }
-            into.put(kept, mine.of(kept).and(theirs.of(dropped)));
-            mine.told();
-            theirs.told();
-            if (kept instanceof Read.OneOf one && dropped instanceof Read.OneOf other) {
-                for (int alternative = 0; alternative < one.alternatives().size(); alternative++) {
-                    List<Read> those = one.alternatives().get(alternative);
-                    List<Read> these = other.alternatives().get(alternative);
-                    for (int at = 0; at < those.size(); at++) {
-                        joinedInto(those.get(at), mine, these.get(at), theirs, into, told);
-                    }
-                }
-            }
-            if (kept instanceof Read.Counted one && dropped instanceof Read.Counted other
-                    && one.statements().size() == other.statements().size()) {
-                for (int each = 0; each < one.statements().size(); each++) {
-                    Read.Counted.Statement those = one.statements().get(each);
-                    Read.Counted.Statement these = other.statements().get(each);
-                    if (those.holding().size() == these.holding().size()
-                            && those.failing().size() == these.failing().size()) {
-                        for (int at = 0; at < those.holding().size(); at++) {
-                            joinedInto(those.holding().get(at), mine, these.holding().get(at),
-                                    theirs, into, told);
-                        }
-                        for (int at = 0; at < those.failing().size(); at++) {
-                            joinedInto(those.failing().get(at), mine, these.failing().get(at),
-                                    theirs, into, told);
-                        }
-                    }
-                }
-            }
+        /**
+         * What {@code kept} and each read inside it were read off, as {@code mine} says, with what
+         * each read of {@code dropped} it stands for was, as {@code theirs} says. A read kept that
+         * stands for several, as one held in several places may, is told what every one of them
+         * was.
+         *
+         * <p>Told to nobody here, so that what the two say is the same for every read asked of
+         * them.
+         */
+        private static Map<Read, ModelOccurrences> ofBoth(Read kept, ReadOff mine, Read dropped,
+                                                          ReadOff theirs) {
+            Map<Read, ModelOccurrences> out = new IdentityHashMap<>();
+            EachPairOnce.visit(kept, dropped, Read::inside, (one, other) -> out.merge(one,
+                    mine.of(one).and(theirs.of(other)), ModelOccurrences::and));
+            return Collections.unmodifiableMap(out);
         }
 
         /** What {@code off} says {@code read} and every read inside an alternative of it were
          *  read off, into {@code into}: told by the half that read them. */
         private static void resolved(Read read, ReadOff off,
                                      Map<Read, ModelOccurrences> into) {
-            resolved(read, off, into, Collections.newSetFromMap(new IdentityHashMap<>()));
-        }
-
-        /** Each read once however many alternatives hold it: what it was read off is told by the
-         *  one half, and told again it is told alike. */
-        private static void resolved(Read read, ReadOff off, Map<Read, ModelOccurrences> into,
-                                     Set<Read> told) {
-            if (!told.add(read)) {
-                return;
-            }
-            into.merge(read, off.of(read), ModelOccurrences::and);
-            if (read instanceof Read.OneOf oneOf) {
-                oneOf.alternatives().forEach(alternative ->
-                        alternative.forEach(one -> resolved(one, off, into, told)));
-            }
-            if (read instanceof Read.Counted counted) {
-                counted.parts().forEach(one -> resolved(one, off, into, told));
-            }
+            Read.eachOnce(List.of(read),
+                    each -> into.merge(each, off.of(each), ModelOccurrences::and));
         }
     }
+
+    /** What a statement a count is of asks where it holds and where it fails. */
+    private record BothWays(List<Read> holding, List<Read> failing) {}
 
     /**
      * One projection of a statement: what some element meeting each statement already asked, and
@@ -543,6 +528,10 @@ final class DemandReading {
 
         /** What some element meeting each statement already asked, by the statement's key. */
         final Map<Spelling,List<Read>> met = new HashMap<>();
+        /** What each statement counted asks both ways. A count and its denial are of the same
+         *  statements, and a count is asked both ways where another is of it, so asked afresh each
+         *  time a count inside others would be asked twice for each of them. */
+        final Map<Proposition, BothWays> bothWays = new IdentityHashMap<>();
         /** The copy each part was read off, by the part's key either way round. */
         private final Map<Spelling,ModelOccurrences> byPart;
         /** What a read of a part read off nothing else was read off: the copy of the code that
@@ -616,7 +605,7 @@ final class DemandReading {
         private void alike(Read kept, Read dropped) {
             if (kept != dropped) {
                 ReadOff told = new ReadOff(readIn, own);
-                ReadOff.joinedInto(kept, told, dropped, told, readIn);
+                readIn.putAll(ReadOff.ofBoth(kept, told, dropped, told));
             }
         }
 
@@ -984,23 +973,16 @@ final class DemandReading {
     /** The places a disjunction of relations names, or none where any part of it is something
      *  else, which names no place a stop could be told by. */
     private static Optional<Set<TermPath>> placesOfRelations(Read each) {
-        if (each instanceof Read.Demands(RowDemand.Relational(TakenConstraint constraint))) {
-            return Optional.of(RowDemand.placesReadOff(constraint.terms()));
-        }
-        if (!(each instanceof Read.OneOf oneOf)) {
-            return Optional.empty();
-        }
         Set<TermPath> places = new LinkedHashSet<>();
-        for (List<Read> alternative : oneOf.alternatives()) {
-            for (Read part : alternative) {
-                Optional<Set<TermPath>> named = placesOfRelations(part);
-                if (named.isEmpty()) {
-                    return Optional.empty();
-                }
-                places.addAll(named.get());
+        AtomicBoolean everyPart = new AtomicBoolean(true);
+        Read.eachOnce(List.of(each), part -> {
+            if (part instanceof Read.Demands(RowDemand.Relational(TakenConstraint constraint))) {
+                places.addAll(RowDemand.placesReadOff(constraint.terms()));
+            } else if (!(part instanceof Read.OneOf)) {
+                everyPart.set(false);
             }
-        }
-        return Optional.of(places);
+        });
+        return everyPart.get() ? Optional.of(places) : Optional.empty();
     }
 
     /**
@@ -1021,21 +1003,42 @@ final class DemandReading {
      */
     static boolean heldBy(Proposition answers, InputReading read, SearchRegion region) {
         List<Read> reads = projected(answers, read);
-        return !reads.isEmpty() && reads.stream().allMatch(each -> heldOver(each, region));
+        return !reads.isEmpty() && eachHeldOver(reads, region, new EachNodeOnce<>());
+    }
+
+    private static boolean eachHeldOver(List<Read> reads, SearchRegion region,
+                                        EachNodeOnce<Read, Boolean> once) {
+        for (Read each : reads) {
+            if (!heldOver(each, region, once)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Whether every row {@code region} leaves meets {@code each}: a relation it proves, or a
      *  disjunction of which some alternative it proves whole. */
     static boolean heldOver(Read each, SearchRegion region) {
-        return switch (each) {
+        return heldOver(each, region, new EachNodeOnce<>());
+    }
+
+    private static boolean heldOver(Read each, SearchRegion region,
+                                    EachNodeOnce<Read, Boolean> once) {
+        Boolean known = once.known(each);
+        return known != null ? known : once.keep(each, switch (each) {
             case Read.Settled(boolean thisWay) -> thisWay;
             case Read.Demands(RowDemand.Relational(TakenConstraint constraint)) ->
                     heldOver(constraint, region);
-            case Read.OneOf oneOf -> oneOf.alternatives().stream()
-                    .anyMatch(alternative -> alternative.stream()
-                            .allMatch(part -> heldOver(part, region)));
+            case Read.OneOf oneOf -> {
+                for (List<Read> alternative : oneOf.alternatives()) {
+                    if (eachHeldOver(alternative, region, once)) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
             default -> false;
-        };
+        });
     }
 
     /**
@@ -1765,9 +1768,14 @@ final class DemandReading {
         List<Read.Counted.Statement> each = new ArrayList<>(counted.statements().size());
         for (int at = 0; at < counted.statements().size(); at++) {
             Proposition statement = counted.statements().get(at);
-            each.add(new Read.Counted.Statement(counted.weights().get(at),
-                    projected(statement, read, projection),
-                    projected(statement.denied(), read, projection)));
+            BothWays asked = projection.bothWays.get(statement);
+            if (asked == null) {
+                asked = new BothWays(projected(statement, read, projection),
+                        projected(statement.denied(), read, projection));
+                projection.bothWays.put(statement, asked);
+            }
+            each.add(new Read.Counted.Statement(counted.weights().get(at), asked.holding(),
+                    asked.failing()));
         }
         return new Read.Counted(each, counted.admitted(), counted);
     }
@@ -1788,8 +1796,64 @@ final class DemandReading {
      */
     private static List<Read> projected(Proposition stated, InputReading read,
                                         Projection projection) {
+        if (stated instanceof Proposition.SoManyHold count) {
+            return projection.readOff(List.of(counted(count, read, projection)), stated);
+        }
+        List<Proposition> parts = switch (stated) {
+            case Proposition.All all -> all.parts();
+            case Proposition.Any any -> any.parts();
+            case Proposition.WhereItAnswers where -> List.of(where.answers(), where.states());
+            case Proposition.OnAnApplication applications -> applications.each();
+            default -> null;
+        };
+        if (parts == null) {
+            return projection.readOff(projectedAlone(stated, read, projection), stated);
+        }
+        // Read here and joined there, so that what stands on the stack for each join inside
+        // another is this and not the locals of every kind there is.
+        List<List<Read>> asked = new ArrayList<>(parts.size());
+        for (Proposition part : parts) {
+            asked.add(projected(part, read, projection));
+        }
+        return projection.readOff(joined(stated, asked, projection), stated);
+    }
+
+    /** What {@code stated}, a statement joining parts, asks where each part asks what
+     *  {@code parts} says, in the order it keeps them. */
+    private static List<Read> joined(Proposition stated, List<List<Read>> parts,
+                                     Projection projection) {
+        return switch (stated) {
+            // What each part asks, joined in order and nothing besides: a conjunction is asked
+            // part by part on that ({@link #askedPartByPart}). A row past a statement read where
+            // an operation answers is one it answered at and came out this way at: both are asked.
+            case Proposition.All _, Proposition.WhereItAnswers _ ->
+                    parts.stream().flatMap(List::stream).toList();
+            case Proposition.Any any -> projection.joinedAlike(oneOf(parts, each -> each,
+                    (each, _) -> each, Optional.of(any)), parts);
+            // One of several statements, which one turning on which application a run meets the
+            // condition on: one alternative per statement that can hold, as a disjunction is. A
+            // statement of an application no run makes is an alternative too many and never one
+            // too few, so a row is held to none of them alone — and one that holds of every row
+            // settles nothing, since the application may not be one a run makes.
+            case Proposition.OnAnApplication applications -> {
+                List<List<Read>> open = parts.stream()
+                        .filter(asked -> Settling.of(asked) != Settling.NEVER).toList();
+                yield switch ((int) open.stream().distinct().count()) {
+                    case 0 -> List.of(new Read.Settled(false));
+                    case 1 -> projection.joinedAlike(open.getFirst(), open);
+                    default -> projection.joinedAlike(
+                            List.of(new Read.OneOf(open, Optional.of(applications))), open);
+                };
+            }
+            default -> throw new IllegalArgumentException("joins no parts: " + stated);
+        };
+    }
+
+    /** What {@code stated}, which joins no parts and counts none, asks of a row. */
+    private static List<Read> projectedAlone(Proposition stated, InputReading read,
+                                             Projection projection) {
         Map<Spelling,List<Read>> met = projection.met;
-        List<Read> made = switch (stated) {
+        return switch (stated) {
             case Proposition.Always(boolean holds) -> List.of(new Read.Settled(holds));
             // A relation over anything an answer holds, a count of a list it holds among them, is
             // one a row writes no value toward. Asked once here and not of each kind of number a
@@ -1858,47 +1922,10 @@ final class DemandReading {
             case Proposition.Unread unread -> List.of(new Read.Unread(
                     new WhyNotTaken.MeaningUnread(unread.why())));
             case Proposition.Carried carried -> throw carried.handedToAReader();
-            // What each part asks, joined in order and nothing besides: a conjunction is asked
-            // part by part on that ({@link #askedPartByPart}).
-            case Proposition.All all -> {
-                List<Read> out = new ArrayList<>();
-                all.parts().forEach(part -> out.addAll(projected(part, read, projection)));
-                yield List.copyOf(out);
-            }
-            // A row past it is one it answered at and came out this way at: both are asked.
-            case Proposition.WhereItAnswers where -> {
-                List<Read> out = new ArrayList<>(projected(where.answers(), read, projection));
-                out.addAll(projected(where.states(), read, projection));
-                yield List.copyOf(out);
-            }
-            case Proposition.Any any -> {
-                List<List<Read>> parts = any.parts().stream()
-                        .map(part -> projected(part, read, projection)).toList();
-                yield projection.joinedAlike(oneOf(parts, each -> each, (each, _) -> each,
-                        Optional.of(any)), parts);
-            }
-            case Proposition.SoManyHold counted -> List.of(counted(counted, read, projection));
+            case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
+                 Proposition.OnAnApplication _, Proposition.SoManyHold _ ->
+                    throw new IllegalArgumentException("a join asks what its parts ask");
             case Proposition.OfTheWays ways -> projected(ways.written(), read, projection);
-            // One of several statements, which one turning on which application a run meets the
-            // condition on: one alternative per statement that can hold, as a disjunction is. A
-            // statement of an application no run makes is an alternative too many and never one
-            // too few, so a row is held to none of them alone — and one that holds of every row
-            // settles nothing, since the application may not be one a run makes.
-            case Proposition.OnAnApplication applications -> {
-                List<List<Read>> open = new ArrayList<>();
-                for (Proposition each : applications.each()) {
-                    List<Read> asked = projected(each, read, projection);
-                    if (Settling.of(asked) != Settling.NEVER) {
-                        open.add(asked);
-                    }
-                }
-                yield switch ((int) open.stream().distinct().count()) {
-                    case 0 -> List.of(new Read.Settled(false));
-                    case 1 -> projection.joinedAlike(open.getFirst(), open);
-                    default -> projection.joinedAlike(
-                            List.of(new Read.OneOf(open, Optional.of(applications))), open);
-                };
-            }
             // The elements of a container a dependency answered are what a row stands the
             // dependency in with and writes no value at, as the answer's own numbers are.
             case Proposition.Some some
@@ -1923,7 +1950,6 @@ final class DemandReading {
                         Optional.of(reached)), parts);
             }
         };
-        return projection.readOff(made, stated);
     }
 
     /**
@@ -2203,9 +2229,18 @@ final class DemandReading {
     private static List<AnElementsWay> waysOf(List<Read> reads, List<TermPath> element,
                                               boolean everyElement, Proposition.Some whole,
                                               InputReading read) {
+        return waysOf(reads, element, everyElement, whole, read, new EachNodeOnce<>());
+    }
+
+    /** The same, a read held in several alternatives asked once. */
+    private static List<AnElementsWay> waysOf(List<Read> reads, List<TermPath> element,
+                                              boolean everyElement, Proposition.Some whole,
+                                              InputReading read,
+                                              EachNodeOnce<Read, List<AnElementsWay>> once) {
         List<List<AnElementsWay>> choices = new ArrayList<>();
         for (Read each : reads) {
-            choices.add(choicesOf(each, element, everyElement, whole, read));
+            choices.add(once.of(each,
+                    _ -> choicesOf(each, element, everyElement, whole, read, once)));
         }
         return AnElementsWay.eachWhole(choices, read);
     }
@@ -2220,7 +2255,8 @@ final class DemandReading {
      */
     private static List<AnElementsWay> choicesOf(Read each, List<TermPath> element,
                                                  boolean everyElement, Proposition.Some whole,
-                                                 InputReading read) {
+                                                 InputReading read,
+                                                 EachNodeOnce<Read, List<AnElementsWay>> once) {
         return switch (each) {
             case Read.Unread _ -> List.of(AnElementsWay.ofTheRow(each));
             // Met by every element whatever it is, which holds the element to nothing.
@@ -2297,7 +2333,7 @@ final class DemandReading {
             case Read.OneOf oneOf -> {
                 List<List<AnElementsWay>> ofEach = new ArrayList<>();
                 for (List<Read> alternative : oneOf.alternatives()) {
-                    ofEach.add(waysOf(alternative, element, everyElement, whole, read));
+                    ofEach.add(waysOf(alternative, element, everyElement, whole, read, once));
                 }
                 yield AnElementsWay.oneOfEach(ofEach);
             }

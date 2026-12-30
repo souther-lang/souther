@@ -489,7 +489,13 @@ public final class Conclusion {
         }
         // Its parts, and the statements a count or a sum in it is taken over, which a reader of the
         // number walks as much as a part.
-        long out = 1 + stated.sumOverParts(again) + switch (stated) {
+        return Math.min(1 + stated.sumOverParts(again) + partsTakenOver(shared, stated),
+                shared.mostParts + 1L);
+    }
+
+    /** The parts the statements a count or a sum in {@code stated} is taken over come to. */
+    private static long partsTakenOver(Shared shared, Proposition stated) {
+        return switch (stated) {
             case Proposition.Compared compared -> switch (compared.relation()) {
                 case Relation.Affine affine -> {
                     long held = 0;
@@ -509,7 +515,6 @@ public final class Conclusion {
                  Proposition.Carried _, Proposition.SoManyHold _,
                  Proposition.WhereItAnswers _, Proposition.OfTheWays _ -> 0;
         };
-        return Math.min(out, shared.mostParts + 1L);
     }
 
     /** The parts the statements {@code quantity} is a count or a sum over come to. */

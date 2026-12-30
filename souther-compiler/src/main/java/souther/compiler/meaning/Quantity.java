@@ -3,6 +3,7 @@ package souther.compiler.meaning;
 import souther.compiler.check.Carrier;
 import souther.compiler.check.DefaultBoundOperationFacts;
 import souther.compiler.check.Extreme;
+import souther.compiler.collect.EachPairOnce;
 import souther.compiler.core.EnteredArm;
 import souther.compiler.hash.ValueHash;
 import souther.compiler.identity.DecidedByTheRest;
@@ -315,43 +316,24 @@ public sealed interface Quantity permits DecisionAtom, Quantity.OfABinding,
          */
         @Override
         public boolean equals(Object other) {
-            if (this == other) {
-                return true;
+            return this == other || (other instanceof WhatAnOperationAnswers that
+                    && derivation.state == that.derivation.state
+                    && EachPairOnce.<Quantity>alike(this, that, WhatAnOperationAnswers::inside,
+                            WhatAnOperationAnswers::saysTheSame));
+        }
+
+        private static List<List<Quantity>> inside(Quantity quantity) {
+            return quantity instanceof WhatAnOperationAnswers answers ? List.of(answers.of)
+                    : List.of();
+        }
+
+        private static boolean saysTheSame(Quantity one, Quantity other) {
+            if (one instanceof WhatAnOperationAnswers left
+                    && other instanceof WhatAnOperationAnswers right) {
+                return left.operation.equals(right.operation)
+                        && left.derivation.state == right.derivation.state;
             }
-            if (!(other instanceof WhatAnOperationAnswers that)
-                    || derivation.state != that.derivation.state) {
-                return false;
-            }
-            Map<WhatAnOperationAnswers, Set<WhatAnOperationAnswers>> compared =
-                    new IdentityHashMap<>();
-            Deque<WhatAnOperationAnswers[]> pending = new ArrayDeque<>();
-            pending.push(new WhatAnOperationAnswers[] {this, that});
-            while (!pending.isEmpty()) {
-                WhatAnOperationAnswers[] pair = pending.pop();
-                WhatAnOperationAnswers left = pair[0];
-                WhatAnOperationAnswers right = pair[1];
-                if (left == right
-                        || !compared.computeIfAbsent(left,
-                                _ -> Collections.newSetFromMap(new IdentityHashMap<>()))
-                                .add(right)) {
-                    continue;
-                }
-                if (!left.operation.equals(right.operation) || left.of.size() != right.of.size()
-                        || left.derivation.state != right.derivation.state) {
-                    return false;
-                }
-                for (int i = 0; i < left.of.size(); i++) {
-                    Quantity one = left.of.get(i);
-                    Quantity another = right.of.get(i);
-                    if (one instanceof WhatAnOperationAnswers inner
-                            && another instanceof WhatAnOperationAnswers otherInner) {
-                        pending.push(new WhatAnOperationAnswers[] {inner, otherInner});
-                    } else if (!one.equals(another)) {
-                        return false;
-                    }
-                }
-            }
-            return true;
+            return one.equals(other);
         }
 
         /**

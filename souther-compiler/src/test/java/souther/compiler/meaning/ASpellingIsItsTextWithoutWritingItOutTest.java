@@ -6,6 +6,7 @@ import souther.compiler.inputs.TermPath;
 import souther.test.Allocated;
 import souther.test.OnItsOwnStack;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -13,6 +14,7 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -185,6 +187,24 @@ class ASpellingIsItsTextWithoutWritingItOutTest {
                     + beside.spelledOut() + "]", nested.spelledOut());
         }
         assertEquals(List.of(), copied);
+    }
+
+    /** Each spelling is the one before it written twice, so the text is as long as the ways down to
+     *  its pieces, and two of them put together apart share no piece. */
+    @Test
+    void twoSpellingsPutTogetherApartAreComparedByTheirPiecesAndNotByTheirText() {
+        assertTimeoutPreemptively(Duration.ofSeconds(1), () -> {
+            assertEquals(writtenTwice("a", "b", 28), writtenTwice("a", "b", 28));
+            assertTrue(writtenTwice("a", "c", 28).compareTo(writtenTwice("a", "b", 28)) > 0);
+        });
+    }
+
+    private static Spelling writtenTwice(String first, String second, int times) {
+        Spelling out = Spelling.joined(List.of(Spelling.of(first), Spelling.of(second)));
+        for (int i = 0; i < times; i++) {
+            out = Spelling.joined(List.of(out, out));
+        }
+        return out;
     }
 
     private static final int ASKS = 2_000;

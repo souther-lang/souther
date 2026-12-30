@@ -8,7 +8,6 @@ import souther.compiler.numeric.Rel;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -39,32 +38,23 @@ public final class OnOneElement {
      */
     public static Optional<Quantity.OfABinding> theElementOf(Proposition stated) {
         Set<Quantity.OfABinding> found = new LinkedHashSet<>();
-        elementsIn(stated, found, Collections.newSetFromMap(new IdentityHashMap<>()));
+        StatementReading.<Boolean>over((each, again) -> elementsAt(each, found, again))
+                .read(stated);
         return found.size() == 1 ? Optional.of(found.iterator().next()) : Optional.empty();
     }
 
-    /** The elements {@code stated} weighs, put in {@code into}; a part met before, as a
-     *  statement shares its parts, is walked once ({@code walked}). */
-    private static void elementsIn(Proposition stated, Set<Quantity.OfABinding> into,
-                                   Set<Proposition> walked) {
-        if (!walked.add(stated)) {
-            return;
-        }
+    /** The elements {@code stated} weighs, put in {@code into}. */
+    private static boolean elementsAt(Proposition stated, Set<Quantity.OfABinding> into,
+                                      StatementReading<Boolean> again) {
         switch (stated) {
-            case Proposition.All(var parts, var _, var _) ->
-                    parts.forEach(each -> elementsIn(each, into, walked));
-            case Proposition.Any(var parts, var _, var _) ->
-                    parts.forEach(each -> elementsIn(each, into, walked));
-            case Proposition.WhereItAnswers(var answers, var states, var _) -> {
-                elementsIn(answers, into, walked);
-                elementsIn(states, into, walked);
-            }
-            case Proposition.Some(var _, var ofTheElement, var _, var _) ->
-                    elementsIn(ofTheElement, into, walked);
-            case Proposition.Compared(Relation.Affine affine, var _, var _, var _) ->
+            case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
+                 Proposition.Some _ -> stated.eachPart(again);
+            case Proposition.Compared compared
+                    when compared.relation() instanceof Relation.Affine affine ->
                     elementsIn(affine.form(), into);
             default -> { }
         }
+        return true;
     }
 
     private static void elementsIn(LinearForm<Quantity> form, Set<Quantity.OfABinding> into) {
@@ -85,7 +75,7 @@ public final class OnOneElement {
      */
     public static Proposition at(Proposition stated, Quantity.OfABinding element,
                                  LinearForm<Quantity> there) {
-        return new Putting(element, there, true, new IdentityHashMap<>()).at(stated);
+        return new Putting(element, there, true).in(stated);
     }
 
     /**
@@ -96,92 +86,50 @@ public final class OnOneElement {
      */
     public static Proposition inItsRemainders(Proposition stated, Quantity.OfABinding element,
                                               LinearForm<Quantity> there) {
-        return new Putting(element, there, false, new IdentityHashMap<>()).at(stated);
+        return new Putting(element, there, false).in(stated);
     }
 
     /**
      * One putting of {@code element} at {@code there}, in remainders and, where {@code itself},
-     * wherever it is weighed itself.
-     *
-     * @param put what each part met so far came to, or {@link #CANNOT} where the exact arithmetic
-     *            could not hold the element there: a part a statement holds in several places is
-     *            put once, and a part that does not weigh the element is itself
+     * wherever it is weighed itself. A part that does not weigh the element is itself.
      */
     private record Putting(Quantity.OfABinding element, LinearForm<Quantity> there,
-                           boolean itself, Map<Proposition, Proposition> put) {
+                           boolean itself)
+            implements StatementReading.At<Optional<Proposition>> {
 
-        Proposition at(Proposition stated) {
-            Proposition had = put.get(stated);
-            if (had == null) {
-                Proposition made = atOnce(stated);
-                had = made == null ? CANNOT : made;
-                put.put(stated, had);
-            }
-            return had == CANNOT ? null : had;
+        /** {@code stated} with the element put, or null where the exact arithmetic cannot hold it
+         *  there. */
+        Proposition in(Proposition stated) {
+            return StatementReading.over(this).read(stated).orElse(null);
         }
 
-        private Proposition atOnce(Proposition stated) {
+        @Override
+        public Optional<Proposition> of(Proposition stated,
+                                        StatementReading<Optional<Proposition>> again) {
             return switch (stated) {
-                case Proposition.Always _ -> stated;
-                case Proposition.All(var parts, var _, var _) -> {
-                    List<Proposition> each = at(parts);
-                    yield each == null ? null : each == parts ? stated : Proposition.all(each);
-                }
-                case Proposition.Any(var parts, var _, var _) -> {
-                    List<Proposition> each = at(parts);
-                    yield each == null ? null : each == parts ? stated : Proposition.any(each);
-                }
-                case Proposition.WhereItAnswers(var answers, var states, var _) -> {
-                    Proposition answering = at(answers);
-                    Proposition stating = at(states);
-                    yield answering == null || stating == null ? null
-                            : answering == answers && stating == states ? stated
-                            : Proposition.whereItAnswers(answering, stating);
-                }
-                case Proposition.Some(var container, var ofTheElement, var holds, var _) -> {
-                    Proposition met = at(ofTheElement);
-                    yield met == null ? null : met == ofTheElement ? stated
-                            : new Proposition.Some(container, met, holds);
-                }
+                case Proposition.Always _ -> Optional.of(stated);
+                case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
+                     Proposition.Some _ -> stated.whereEachPartIs(again);
                 case Proposition.Compared(Relation.Affine affine, boolean holds, var _, var _) -> {
                     LinearForm<Quantity> on = formAt(affine.form(), element, there, itself);
                     if (on == null) {
-                        yield null;
+                        yield Optional.empty();
                     }
                     if (on.equals(affine.form())) {
-                        yield stated;
+                        yield Optional.of(stated);
                     }
                     if (on.coefs().isEmpty()) {
-                        yield new Proposition.Always(
-                                holds == affine.proposition().holds(on.constant().signum()));
+                        yield Optional.of(new Proposition.Always(
+                                holds == affine.proposition().holds(on.constant().signum())));
                     }
                     Relation.OneWay<Quantity> one = Relation.OneWay.of(on, affine.proposition());
-                    yield new Proposition.Compared(new Relation.Affine(one.form(),
-                            one.proposition()), holds == one.holds());
+                    yield Optional.of(new Proposition.Compared(new Relation.Affine(one.form(),
+                            one.proposition()), holds == one.holds()));
                 }
-                default -> stated;
+                default -> Optional.of(stated);
             };
         }
-
-        /** Each of {@code parts} put, the same parts where none changed — or null where one
-         *  cannot be. */
-        private List<Proposition> at(List<Proposition> parts) {
-            List<Proposition> out = new ArrayList<>();
-            boolean changed = false;
-            for (Proposition part : parts) {
-                Proposition on = at(part);
-                if (on == null) {
-                    return null;
-                }
-                changed |= on != part;
-                out.add(on);
-            }
-            return changed ? out : parts;
-        }
     }
-
-    /** What a part that cannot be put comes to, told apart from every part by identity. */
-    private static final Proposition CANNOT = new Proposition.Always(false);
 
     /**
      * {@code form} with {@code element} at {@code there} in every remainder and, where

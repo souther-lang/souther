@@ -2,6 +2,7 @@ package souther.compiler.partition;
 
 import souther.compiler.core.Core;
 import souther.compiler.meaning.Proposition;
+import souther.compiler.meaning.StatementReading;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -141,27 +142,45 @@ final class TruthOutcomes {
      * at a position may or may not.
      */
     static Outcomes of(Proposition stated) {
+        return StatementReading.<Outcomes>over(TruthOutcomes::at).read(stated);
+    }
+
+    private static Outcomes at(Proposition stated, StatementReading<Outcomes> again) {
         return switch (stated) {
+            case Proposition.All _ ->
+                    stated.foldParts(Outcomes.ONLY_TRUE, Outcomes::and, again);
+            case Proposition.Any _ ->
+                    stated.foldParts(Outcomes.ONLY_FALSE, Outcomes::or, again);
+            case Proposition.SoManyHold counted -> ofACount(counted, again);
+            default -> besideAJoin(stated, again);
+        };
+    }
+
+    /** {@link #of} a statement that joins no parts and counts none. */
+    private static Outcomes besideAJoin(Proposition stated, StatementReading<Outcomes> again) {
+        return switch (stated) {
+            case Proposition.All _, Proposition.Any _, Proposition.SoManyHold _ ->
+                    throw new IllegalArgumentException("a join comes out as its parts do");
             case Proposition.Always(boolean holds) -> Outcomes.only(holds);
             case Proposition.Compared _, Proposition.Truth _, Proposition.InCases _,
                  Proposition.Present _, Proposition.InTheStrings _, Proposition.SameValue _,                 Proposition.StringInside _, Proposition.LastToHold _ -> Outcomes.EITHER;
             case Proposition.Unread unread ->
                     unread.fixed() ? Outcomes.FIXED_UNNAMED : Outcomes.EITHER;
             case Proposition.Carried carried -> throw carried.handedToAReader();
-            case Proposition.All all -> all.parts().stream().map(TruthOutcomes::of)
-                    .reduce(Outcomes.ONLY_TRUE, Outcomes::and);
-            case Proposition.Any any -> any.parts().stream().map(TruthOutcomes::of)
-                    .reduce(Outcomes.ONLY_FALSE, Outcomes::or);
-            case Proposition.OnAnApplication applications -> Outcomes.onSomeApplication(
-                    applications.each().stream().map(TruthOutcomes::of).toList());
-            case Proposition.SoManyHold counted -> ofACount(counted);
-            case Proposition.OfTheWays ways -> of(ways.written());
+            case Proposition.OnAnApplication _ -> {
+                List<Outcomes> each = new ArrayList<>();
+                for (Outcomes one : stated.overParts(again)) {
+                    each.add(one);
+                }
+                yield Outcomes.onSomeApplication(each);
+            }
+            case Proposition.OfTheWays ways -> again.read(ways.written());
             // Where it can answer, it comes out as what it states can; where it never can, it
             // comes out no way at all, which is no answer this can name.
-            case Proposition.WhereItAnswers where -> of(where.answers()) == Outcomes.ONLY_FALSE
-                    ? Outcomes.UNKNOWN : of(where.states());
+            case Proposition.WhereItAnswers where -> again.read(where.answers())
+                    == Outcomes.ONLY_FALSE ? Outcomes.UNKNOWN : again.read(where.states());
             case Proposition.Some some -> {
-                Outcomes found = switch (of(some.ofTheElement())) {
+                Outcomes found = switch (again.read(some.ofTheElement())) {
                     case ONLY_FALSE -> Outcomes.ONLY_FALSE;
                     case ONLY_TRUE, EITHER -> Outcomes.EITHER;
                     case FIXED_UNNAMED, UNKNOWN -> Outcomes.UNKNOWN;
@@ -171,7 +190,7 @@ final class TruthOutcomes {
             // The node it starts at is one it reaches, and one with nothing below reaches no
             // other: what that node can give, the search can.
             case Proposition.SomeReachable reached -> {
-                Outcomes atANode = of(reached.atANode());
+                Outcomes atANode = again.read(reached.atANode());
                 Outcomes found = atANode == Outcomes.FIXED_UNNAMED ? Outcomes.UNKNOWN : atANode;
                 yield reached.holds() ? found : found.denied();
             }
@@ -183,11 +202,12 @@ final class TruthOutcomes {
      * ({@link Proposition.SoManyHold#comesOut}). A statement fixed at an answer nobody named, or
      * one this cannot say, leaves the counts unknown, and so the count.
      */
-    private static Outcomes ofACount(Proposition.SoManyHold counted) {
+    private static Outcomes ofACount(Proposition.SoManyHold counted,
+                                     StatementReading<Outcomes> again) {
         List<Boolean> mayHold = new ArrayList<>();
         List<Boolean> mayFail = new ArrayList<>();
         for (Proposition statement : counted.statements()) {
-            Outcomes each = of(statement);
+            Outcomes each = again.read(statement);
             if (each == Outcomes.FIXED_UNNAMED || each == Outcomes.UNKNOWN) {
                 return Outcomes.UNKNOWN;
             }

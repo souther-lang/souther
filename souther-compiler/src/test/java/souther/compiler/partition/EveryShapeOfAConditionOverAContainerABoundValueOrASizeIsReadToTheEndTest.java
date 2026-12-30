@@ -165,13 +165,10 @@ class EveryShapeOfAConditionOverAContainerABoundValueOrASizeIsReadToTheEndTest {
 
     /** Adds where {@code asked}, or an alternative inside it, was declined. */
     private static void declined(OnTheWay asked, String what, List<String> into) {
-        switch (asked) {
-            case OnTheWay.Declined declined -> into.add(what + " was declined: " + declined.whys());
-            case OnTheWay.OneOf oneOf -> oneOf.alternatives()
-                    .forEach(each -> each.forEach(one -> declined(one, what, into)));
-            case OnTheWay.Counted counted -> counted.parts()
-                    .forEach(one -> declined(one, what, into));
-            case OnTheWay.TakenIn _, OnTheWay.Narrowed _, OnTheWay.Settled _ -> { }
-        }
+        OnTheWay.eachOnce(List.of(asked), each -> {
+            if (each instanceof OnTheWay.Declined declined) {
+                into.add(what + " was declined: " + declined.whys());
+            }
+        });
     }
 }

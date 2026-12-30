@@ -125,10 +125,6 @@ public final class WhatTheDeclarationsLeave {
 
     private static AWayThrough answer(Proposition stated, boolean want, InputReading read) {
         return switch (stated) {
-            case Proposition.Always always -> always.holds() == want ? LEFT
-                    : new AWayThrough.RuledOut(new WhyRuledOut.ItNeverComesOutSo());
-            case Proposition.Compared compared ->
-                    leaves(compared.relation(), compared.holds() == want, read.quantities());
             case Proposition.All all -> want ? every(all.parts(), true, read)
                     : some(all.parts(), false, read);
             case Proposition.Any any -> want ? some(any.parts(), true, read)
@@ -139,9 +135,23 @@ public final class WhatTheDeclarationsLeave {
             // On some application, either way: each statement is denied where it stands.
             case Proposition.OnAnApplication applications ->
                     some(applications.each(), want, read);
+            case Proposition.OfTheWays ways -> answer(ways.written(), want, read);
+            default -> answerAlone(stated, want, read);
+        };
+    }
+
+    /** {@link #answer} of a statement that is not answered as its parts are. */
+    private static AWayThrough answerAlone(Proposition stated, boolean want, InputReading read) {
+        return switch (stated) {
+            case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
+                 Proposition.OnAnApplication _, Proposition.OfTheWays _ ->
+                    throw new IllegalArgumentException("a join is answered as its parts are");
+            case Proposition.Always always -> always.holds() == want ? LEFT
+                    : new AWayThrough.RuledOut(new WhyRuledOut.ItNeverComesOutSo());
+            case Proposition.Compared compared ->
+                    leaves(compared.relation(), compared.holds() == want, read.quantities());
             case Proposition.SoManyHold _ -> throw new IllegalArgumentException(
                     "a count reaches the declarations written out as its choices: " + stated);
-            case Proposition.OfTheWays ways -> answer(ways.written(), want, read);
             case Proposition.Unread unread ->
                     notAsked(new WhyNotTaken.MeaningUnread(unread.why()));
             case Proposition.Carried carried -> throw carried.handedToAReader();

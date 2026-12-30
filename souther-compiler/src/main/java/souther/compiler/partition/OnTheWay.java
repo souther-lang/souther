@@ -1,5 +1,7 @@
 package souther.compiler.partition;
 
+import souther.compiler.collect.EachNodeOnce;
+import souther.compiler.collect.EachPairOnce;
 import souther.compiler.core.EnteredArm;
 import souther.compiler.identity.DecidedByTheRest;
 import souther.compiler.inputs.CasesLeft;
@@ -25,6 +27,7 @@ import java.util.WeakHashMap;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * One condition on the way to a comparison, and what became of it.
@@ -73,26 +76,37 @@ public sealed interface OnTheWay {
      */
     static void eachOnce(List<OnTheWay> entries, Set<OnTheWay> met, Consumer<OnTheWay> visit,
                          Predicate<OnTheWay> inside) {
-        for (OnTheWay each : entries) {
-            if (!met.add(each)) {
-                continue;
-            }
-            visit.accept(each);
-            if (!inside.test(each)) {
-                continue;
-            }
-            switch (each) {
-                case OneOf several -> several.alternatives()
-                        .forEach(one -> eachOnce(one, met, visit, inside));
-                case Counted counted -> counted.statements().forEach(one -> {
-                    eachOnce(one.holding(), met, visit, inside);
-                    eachOnce(one.failing(), met, visit, inside);
-                });
-                // A narrowing's alternatives are the cases it leaves, each made afresh as a
-                // narrowing to that case; they state nothing the narrowing did not.
-                case Narrowed _, Declined _, TakenIn _, Settled _ -> { }
-            }
-        }
+        EachNodeOnce.visit(entries, met, each -> inside.test(each) ? each.inside() : List.of(),
+                visit);
+    }
+
+    /**
+     * The conditions this holds, in the lists it holds them in: each alternative of one of several
+     * ways, and what each statement counted asks on either side; none for any other.
+     *
+     * <p>The one place that says where a condition is inside another. Not {@link #alternatives},
+     * which a narrowing has as well: those are the cases it leaves, each made afresh as a narrowing
+     * to that case, and state nothing the narrowing did not.
+     */
+    default List<List<OnTheWay>> inside() {
+        return List.of();
+    }
+
+    /** Whether two conditions are equal, each pair inside them compared once ({@link
+     *  EachPairOnce}). */
+    private static boolean alike(OnTheWay one, OnTheWay other) {
+        return EachPairOnce.alike(one, other, OnTheWay::inside, (mine, theirs) -> switch (mine) {
+            case OneOf each -> theirs instanceof OneOf that && each.hash == that.hash
+                    && each.condition.equals(that.condition)
+                    && Objects.equals(each.anchor, that.anchor)
+                    && each.stated.equals(that.stated);
+            case Counted each -> theirs instanceof Counted that && each.hash == that.hash
+                    && each.condition.equals(that.condition)
+                    && Objects.equals(each.anchor, that.anchor)
+                    && each.weights().equals(that.weights())
+                    && each.admitted.equals(that.admitted) && each.stated.equals(that.stated);
+            case Narrowed _, Declined _, TakenIn _, Settled _ -> mine.equals(theirs);
+        });
     }
 
     /** {@link #eachOnce(List, Set, Consumer, Predicate)} going down into every condition. */
@@ -419,10 +433,7 @@ public sealed interface OnTheWay {
             this.alternatives = alternatives.stream().map(List::copyOf).toList();
             this.stated = stated;
             this.hash = Objects.hash(condition, anchor, this.alternatives, stated);
-            List<ElementsNamed> inside = new ArrayList<>();
-            this.alternatives.forEach(one -> one.forEach(each ->
-                    inside.add(ElementsOnTheWay.namedIn(each))));
-            this.elementsNamed = ElementsNamed.allOf(inside);
+            this.elementsNamed = ElementsOnTheWay.namedInside(this);
         }
 
         /** The elements the names inside every alternative stood for
@@ -445,15 +456,19 @@ public sealed interface OnTheWay {
             return alternatives;
         }
 
+        @Override
+        public List<List<OnTheWay>> inside() {
+            return alternatives;
+        }
+
         public Optional<Proposition> stated() {
             return stated;
         }
 
         @Override
         public boolean equals(Object other) {
-            return this == other || (other instanceof OneOf that && hash == that.hash
-                    && condition.equals(that.condition) && Objects.equals(anchor, that.anchor)
-                    && alternatives.equals(that.alternatives) && stated.equals(that.stated));
+            return this == other
+                    || (other instanceof OneOf that && hash == that.hash && alike(this, that));
         }
 
         @Override
@@ -513,6 +528,9 @@ public sealed interface OnTheWay {
         private final List<Integer> admitted;
         private final Proposition stated;
         private final int hash;
+        /** The elements the names inside every statement stood for, worked out once as those of
+         *  {@link OneOf} are. */
+        private final ElementsNamed elementsNamed;
 
         /**
          * The condition {@code condition}, a count of {@code statements} that is one of
@@ -538,6 +556,7 @@ public sealed interface OnTheWay {
             this.admitted = List.copyOf(admitted);
             this.stated = stated;
             this.hash = Objects.hash(condition, anchor, this.statements, this.admitted, stated);
+            this.elementsNamed = ElementsOnTheWay.namedInside(this);
         }
 
         public ConditionOccurrence condition() {
@@ -566,22 +585,26 @@ public sealed interface OnTheWay {
             return stated;
         }
 
-        /** Every entry of every statement, on either side, in the order the statements are kept. */
-        public List<OnTheWay> parts() {
-            List<OnTheWay> out = new ArrayList<>();
-            for (Statement each : statements) {
-                out.addAll(each.holding());
-                out.addAll(each.failing());
-            }
-            return out;
+        private List<Integer> weights() {
+            return statements.stream().map(Statement::weight).toList();
+        }
+
+        @Override
+        public List<List<OnTheWay>> inside() {
+            return statements.stream()
+                    .flatMap(each -> Stream.of(each.holding(), each.failing())).toList();
+        }
+
+        /** The elements the names inside every statement stood for
+         *  ({@link ElementsOnTheWay#namedIn}). */
+        ElementsNamed elementsNamed() {
+            return elementsNamed;
         }
 
         @Override
         public boolean equals(Object other) {
-            return this == other || (other instanceof Counted that && hash == that.hash
-                    && condition.equals(that.condition) && Objects.equals(anchor, that.anchor)
-                    && statements.equals(that.statements) && admitted.equals(that.admitted)
-                    && stated.equals(that.stated));
+            return this == other
+                    || (other instanceof Counted that && hash == that.hash && alike(this, that));
         }
 
         @Override

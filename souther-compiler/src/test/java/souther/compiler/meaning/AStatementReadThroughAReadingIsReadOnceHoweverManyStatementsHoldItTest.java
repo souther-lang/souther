@@ -102,7 +102,8 @@ class AStatementReadThroughAReadingIsReadOnceHoweverManyStatementsHoldItTest {
         parts.next();
 
         assertEquals(1, read.size(), "the rest are not read where the first settles it");
-        assertEquals(2, both.allOverParts(reading).size());
+        parts.next();
+        assertEquals(2, read.size());
     }
 
     @Test

@@ -41,9 +41,7 @@ public final class TruthTable {
             return false;
         }
         for (long assignment = 0; assignment < 1L << parts.size(); assignment++) {
-            long chosen = assignment;
-            if (StatementReading.<Boolean>over((each, again) -> valueAt(each, parts, chosen, again))
-                    .read(stated) != answer) {
+            if (StatementReading.over(new Under(parts, assignment)).read(stated) != answer) {
                 return false;
             }
         }
@@ -67,36 +65,44 @@ public final class TruthTable {
             case Proposition.Compared _, Proposition.Truth _, Proposition.InCases _,
                  Proposition.Present _, Proposition.InTheStrings _, Proposition.SameValue _,                 Proposition.StringInside _, Proposition.LastToHold _, Proposition.Some _,
                  Proposition.Carried _, Proposition.SomeReachable _, Proposition.OnAnApplication _,
-                 Proposition.SoManyHold _ -> {
-                into.putIfAbsent(spelledAs(stated), into.size());
-                yield true;
-            }
+                 Proposition.SoManyHold _ -> aPart(stated, into);
         };
     }
 
-    /** What {@code stated} comes out as under {@code assignment}, its parts read through
-     *  {@code again}: one reading is for one assignment. */
-    private static boolean valueAt(Proposition stated, Map<Spelling, Integer> parts,
-                                   long assignment, StatementReading<Boolean> again) {
-        return switch (stated) {
-            case Proposition.Always(boolean holds) -> holds;
-            case Proposition.All _ -> stated.everyPart(again);
-            case Proposition.Any _ -> stated.anyPart(again);
-            // Holds where it answers and states what it does; its denial is the same answering
-            // with the statement denied, and comes out that way here as any other part does.
-            case Proposition.WhereItAnswers where -> again.read(where.answers())
-                    && again.read(where.states());
-            case Proposition.OfTheWays ways -> again.read(ways.written());
-            case Proposition.Compared _, Proposition.Truth _, Proposition.InCases _,
-                 Proposition.Present _, Proposition.InTheStrings _, Proposition.SameValue _,                 Proposition.StringInside _, Proposition.LastToHold _, Proposition.Some _,
-                 Proposition.Carried _, Proposition.SomeReachable _, Proposition.Unread _,
-                 Proposition.OnAnApplication _,
-                 Proposition.SoManyHold _ -> {
-                Spelling spelled = spelledAs(stated);
-                boolean set = (assignment >> parts.get(spelled) & 1L) == 1L;
-                yield spelled.equals(stated.spelling()) == set;
-            }
-        };
+    /** {@code stated} gathered into {@code into} as a free part, which it always is. */
+    private static boolean aPart(Proposition stated, Map<Spelling, Integer> into) {
+        into.putIfAbsent(spelledAs(stated), into.size());
+        return true;
+    }
+
+    /** What a statement comes out as under {@code assignment}, which says of each of
+     *  {@code parts} by its number whether it holds. */
+    private record Under(Map<Spelling, Integer> parts, long assignment)
+            implements StatementReading.At<Boolean> {
+
+        @Override
+        public Boolean of(Proposition stated, StatementReading<Boolean> again) {
+            return switch (stated) {
+                case Proposition.Always(boolean holds) -> holds;
+                // One that says where it answers holds where it answers and states what it does;
+                // its denial is the same answering with the statement denied, and comes out that
+                // way here as any other part does.
+                case Proposition.All _, Proposition.WhereItAnswers _, Proposition.OfTheWays _ ->
+                        stated.everyPart(again);
+                case Proposition.Any _ -> stated.anyPart(again);
+                case Proposition.Compared _, Proposition.Truth _, Proposition.InCases _,
+                     Proposition.Present _, Proposition.InTheStrings _, Proposition.SameValue _,
+                     Proposition.StringInside _, Proposition.LastToHold _, Proposition.Some _,
+                     Proposition.Carried _, Proposition.SomeReachable _, Proposition.Unread _,
+                     Proposition.OnAnApplication _, Proposition.SoManyHold _ -> aPart(stated);
+            };
+        }
+
+        private boolean aPart(Proposition stated) {
+            Spelling spelled = spelledAs(stated);
+            boolean set = (assignment >> parts.get(spelled) & 1L) == 1L;
+            return spelled.equals(stated.spelling()) == set;
+        }
     }
 
     /**

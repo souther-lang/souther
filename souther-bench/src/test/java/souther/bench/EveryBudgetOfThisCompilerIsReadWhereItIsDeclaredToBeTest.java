@@ -1356,14 +1356,19 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + "Lsouther/compiler/meaning/CountsWrittenOut$Handed;",
                     "the figure the readings of one condition are held to, which what is kept of"
                             + " a statement written out is kept for"),
-            Map.entry("souther.compiler.meaning.CountsWrittenOut#writtenOut("
+            Map.entry("souther.compiler.meaning.CountsWrittenOut$Writing#read("
                             + "Lsouther/compiler/meaning/Proposition;)"
-                            + "Lsouther/compiler/meaning/Proposition;",
+                            + "Lsouther/compiler/meaning/CountsWrittenOut$Handed;",
                     "the stop where what is written out comes to more parts than a reader is"
                             + " handed, which holds the figure it was held to"),
-            Map.entry("souther.compiler.meaning.CountsWrittenOut#writtenOutAfresh("
-                            + "Lsouther/compiler/meaning/Proposition;)"
-                            + "Lsouther/compiler/meaning/Proposition;",
+            Map.entry("souther.compiler.meaning.CountsWrittenOut#choicesOf("
+                            + "Lsouther/compiler/meaning/Proposition$SoManyHold;)"
+                            + "Lsouther/compiler/meaning/CountsWrittenOut$Handed;",
+                    "the stop where the choices of a count come to more parts than a reader is"
+                            + " handed, which holds the figure it was held to"),
+            Map.entry("souther.compiler.meaning.CountsWrittenOut#casesOf("
+                            + "Lsouther/compiler/meaning/Proposition$OfTheWays;)"
+                            + "Lsouther/compiler/meaning/CountsWrittenOut$Handed;",
                     "the stop where what is written out comes to more parts than a reader is"
                             + " handed, which holds the figure it was held to"),
             Map.entry("souther.compiler.meaning.SharedPropositions#choices("

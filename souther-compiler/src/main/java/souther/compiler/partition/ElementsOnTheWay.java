@@ -139,22 +139,12 @@ final class ElementsOnTheWay {
      */
     private static void carried(OnTheWay now, OnTheWay was, SaidOnTheWay said,
                                 SaidOnTheWay.Filing into) {
-        ModelOccurrences by = said.entries().get(was);
-        if (by != null) {
-            into.alone(now, by);
-        }
         if (now != was) {
+            into.alone(now, said.entries().getOrDefault(was, ModelOccurrences.NONE));
             return;
         }
-        switch (now) {
-            case OnTheWay.OneOf several -> several.alternatives().forEach(
-                    one -> one.forEach(each -> carried(each, each, said, into)));
-            case OnTheWay.Counted counted -> counted.statements().forEach(one -> {
-                one.holding().forEach(each -> carried(each, each, said, into));
-                one.failing().forEach(each -> carried(each, each, said, into));
-            });
-            default -> { }
-        }
+        OnTheWay.eachOnce(List.of(now), each ->
+                into.alone(each, said.entries().getOrDefault(each, ModelOccurrences.NONE)));
     }
 
     /** Whether every element {@code named} reads is read through the name kept for it: none
@@ -178,12 +168,17 @@ final class ElementsOnTheWay {
         return switch (entry) {
             case OnTheWay.TakenIn taken -> taken.named().elements();
             case OnTheWay.Narrowed narrowed -> narrowed.named().elements();
-            // Worked out once, where the condition of several ways was made.
+            // Worked out once, where the condition holding others was made.
             case OnTheWay.OneOf several -> several.elementsNamed();
-            case OnTheWay.Counted counted -> ElementsNamed.allOf(
-                    counted.parts().stream().map(ElementsOnTheWay::namedIn).toList());
+            case OnTheWay.Counted counted -> counted.elementsNamed();
             case OnTheWay.Settled _, OnTheWay.Declined _ -> ElementsNamed.NONE;
         };
+    }
+
+    /** The elements the names in every condition inside {@code entry} stood for. */
+    static ElementsNamed namedInside(OnTheWay entry) {
+        return ElementsNamed.allOf(entry.inside().stream().flatMap(List::stream)
+                .map(ElementsOnTheWay::namedIn).toList());
     }
 
     /** {@code entry}, which reads an element through another name than the way holds it by,

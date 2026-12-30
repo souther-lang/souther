@@ -42,7 +42,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.StringJoiner;
 
 /**
  * What a border is a border <em>of</em>: the quantity a rule cuts.
@@ -1018,14 +1018,38 @@ public sealed interface BorderQuantity
 
         /** A statement over the input's own numbers, written the way a comparison is. */
         private static String said(Proposition stated) {
+            // What holds a statement here and the rest apart, so that what stands on the stack for
+            // each statement inside another is this and not the locals of every kind there is.
             return switch (stated) {
-                case Proposition.Always(boolean holds) -> String.valueOf(holds);
-                case Proposition.All all -> all.parts().stream().map(HowMany::grouped)
-                        .collect(Collectors.joining(" && "));
-                case Proposition.Any any -> any.parts().stream().map(HowMany::grouped)
-                        .collect(Collectors.joining(" || "));
+                case Proposition.All all -> joined(all.parts(), " && ");
+                case Proposition.Any any -> joined(any.parts(), " || ");
                 case Proposition.Some some -> (some.holds() ? "some " : "no ") + some.container()
                         + " [" + said(some.ofTheElement()) + "]";
+                case Proposition.SoManyHold counted -> howManyOf(counted);
+                case Proposition.OfTheWays ways -> said(ways.written());
+                default -> saidAlone(stated);
+            };
+        }
+
+        /** How many of the statements hold, each as many times as it was written, and the counts
+         *  that holds at. */
+        private static String howManyOf(Proposition.SoManyHold counted) {
+            StringJoiner each = new StringJoiner(", ", "#[", "] ");
+            for (int one = 0; one < counted.statements().size(); one++) {
+                String statement = said(counted.statements().get(one));
+                Collections.nCopies(counted.weights().get(one), statement).forEach(each::add);
+            }
+            return each + (counted.admitted().size() == 1 ? "== " + counted.admitted().getFirst()
+                    : "in " + counted.admitted());
+        }
+
+        private static String saidAlone(Proposition stated) {
+            return switch (stated) {
+                case Proposition.Always(boolean holds) -> String.valueOf(holds);
+                case Proposition.All _, Proposition.Any _, Proposition.Some _,
+                     Proposition.SoManyHold _, Proposition.OfTheWays _ ->
+                        throw new IllegalArgumentException("what holds a statement is said as what"
+                                + " it holds is");
                 case Proposition.Compared compared -> switch (compared.relation()) {
                     case Relation.Affine affine -> {
                         LinearForm<NumericTerm> form =
@@ -1064,25 +1088,20 @@ public sealed interface BorderQuantity
                                     : ordered.proposition().denied()).written()
                             + " " + ordered.at().spelled();
                 };
-                // How many of the statements hold, each as many times as it was written, and the
-                // counts that holds at.
-                case Proposition.SoManyHold counted -> {
-                    List<String> each = new ArrayList<>();
-                    for (int one = 0; one < counted.statements().size(); one++) {
-                        each.addAll(Collections.nCopies(counted.weights().get(one),
-                                said(counted.statements().get(one))));
-                    }
-                    yield "#[" + String.join(", ", each) + "] " + (counted.admitted().size() == 1
-                            ? "== " + counted.admitted().getFirst()
-                            : "in " + counted.admitted());
-                }
-                case Proposition.OfTheWays ways -> said(ways.written());
                 case Proposition.Truth _, Proposition.InCases _, Proposition.Present _,
                      Proposition.InTheStrings _, Proposition.SameValue _,                     Proposition.StringInside _, Proposition.LastToHold _,
                      Proposition.Carried _, Proposition.SomeReachable _, Proposition.Unread _,
                      Proposition.OnAnApplication _, Proposition.WhereItAnswers _ ->
                         stated.spelledOut();
             };
+        }
+
+        private static String joined(List<Proposition> parts, String by) {
+            StringJoiner out = new StringJoiner(by);
+            for (Proposition part : parts) {
+                out.add(grouped(part));
+            }
+            return out.toString();
         }
 
         /** A part of a joined statement, bracketed where it is a join itself. */

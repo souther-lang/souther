@@ -1,6 +1,7 @@
 package souther.compiler.meaning;
 
 import souther.compiler.check.DefaultBoundOperationFacts;
+import souther.compiler.collect.EachPairOnce;
 import souther.compiler.identity.DecidedByTheRest;
 import souther.compiler.inputs.CasesLeft;
 import souther.compiler.inputs.NumericTerm;
@@ -26,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -37,7 +39,6 @@ import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.function.BinaryOperator;
 import java.util.function.Function;
-import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -230,18 +231,28 @@ public sealed interface Proposition {
      * stops there and does not read the rest.
      */
     default <R> Iterable<R> overParts(EachOnce<R> again) {
-        return () -> partsHeld().stream().map(again::read).iterator();
+        return () -> new ReadPartByPart<>(partsHeld().iterator(), again);
     }
 
-    /** What {@code again} comes to of every part, in the order the parts are kept: for a reading
-     *  that makes a statement of what it comes to of all of them. */
-    default <R> List<R> allOverParts(EachOnce<R> again) {
-        List<Proposition> parts = partsHeld();
-        List<R> out = new ArrayList<>(parts.size());
-        for (Proposition part : parts) {
-            out.add(again.read(part));
+    /**
+     * The parts of a statement, each read as it is asked for.
+     *
+     * <p>Written out and not a stream of the parts: a reading asks for a part from inside the
+     * reading of the statement holding it, so whatever stands between the two stands on the stack
+     * once for every statement inside another.
+     */
+    record ReadPartByPart<R>(Iterator<Proposition> parts, EachOnce<R> again)
+            implements Iterator<R> {
+
+        @Override
+        public boolean hasNext() {
+            return parts.hasNext();
         }
-        return out;
+
+        @Override
+        public R next() {
+            return again.read(parts.next());
+        }
     }
 
     /**
@@ -288,6 +299,161 @@ public sealed interface Proposition {
     }
 
     /**
+     * Whether {@code one} and {@code other} are one statement: the same kind saying the same beside
+     * its parts, of parts that are one statement in turn.
+     *
+     * <p>What every kind holding parts is equal by. A part held in several places is compared once
+     * with what stands in its place in the other ({@link EachPairOnce}), so two statements made
+     * apart are compared in what they hold and not in the ways down to it. The hash of what each
+     * spells is asked first: two that differ almost always differ there. What they spell is not
+     * read, since it is spelled from what is compared here.
+     */
+    private static boolean alike(Proposition one, Proposition other) {
+        return EachPairOnce.alike(one, other, Proposition::comparedInside, (mine, theirs) ->
+                switch (mine) {
+                    case All _ -> theirs instanceof All && hashAlike(mine, theirs);
+                    case Any _ -> theirs instanceof Any && hashAlike(mine, theirs);
+                    case OnAnApplication _ -> theirs instanceof OnAnApplication
+                            && hashAlike(mine, theirs);
+                    case WhereItAnswers _ -> theirs instanceof WhereItAnswers
+                            && hashAlike(mine, theirs);
+                    case SoManyHold each -> theirs instanceof SoManyHold that
+                            && hashAlike(mine, theirs) && each.weights.equals(that.weights)
+                            && each.admitted.equals(that.admitted);
+                    case Some each -> theirs instanceof Some that && hashAlike(mine, theirs)
+                            && each.holds == that.holds && each.container.equals(that.container);
+                    case SomeReachable each -> theirs instanceof SomeReachable that
+                            && hashAlike(mine, theirs) && each.holds == that.holds
+                            && each.at.equals(that.at) && each.writtenAt.equals(that.writtenAt)
+                            && each.through.equals(that.through);
+                    case OfTheWays _, Always _, Compared _, Truth _, InCases _, Present _,
+                         InTheStrings _, SameValue _, StringInside _, LastToHold _, Unread _,
+                         Carried _ -> mine.equals(theirs);
+                });
+    }
+
+    private static boolean hashAlike(Proposition one, Proposition other) {
+        return one.hashCode() == other.hashCode();
+    }
+
+    /** What {@link #alike} goes on to compare inside this. A statement over the ways is what it is
+     *  written out from, and the cases that comes to are not written out to compare it. */
+    private List<List<Proposition>> comparedInside() {
+        return this instanceof OfTheWays ? List.of() : List.of(partsHeld());
+    }
+
+    /** The denial of each of {@code parts}, in their order. Gone through one after another here,
+     *  as {@link ReadPartByPart} does and for the reason it does. */
+    private static List<Proposition> eachDenied(List<Proposition> parts) {
+        List<Proposition> out = new ArrayList<>(parts.size());
+        for (Proposition part : parts) {
+            out.add(part.denied());
+        }
+        return out;
+    }
+
+    /**
+     * This statement with each part it holds put as what {@code again} comes to of it, and this
+     * one itself where that is the part itself of every one ({@link OfOtherParts}): for a reading
+     * that comes to a statement whatever it is asked of.
+     */
+    default Proposition withEachPart(EachOnce<Proposition> again) {
+        OfOtherParts made = new OfOtherParts(this);
+        for (Proposition part : made.held) {
+            made.put(again.read(part));
+        }
+        return made.statement();
+    }
+
+    /**
+     * The same, for a reading that may come to no statement and has nothing to say of why: nothing
+     * where it comes to nothing of some part, the first of which is the last one read.
+     */
+    default Optional<Proposition> whereEachPartIs(EachOnce<Optional<Proposition>> again) {
+        OfOtherParts made = new OfOtherParts(this);
+        for (Proposition part : made.held) {
+            Optional<Proposition> now = again.read(part);
+            if (now.isEmpty()) {
+                return now;
+            }
+            made.put(now.get());
+        }
+        return Optional.of(made.statement());
+    }
+
+    /**
+     * What a statement is once its parts are others. Handed what each part is now, in the order
+     * the statement keeps them, it is the statement its kind makes of those — and the statement it
+     * was, where each is the part it was handed for.
+     *
+     * <p>What a statement says once its parts say something else is the kind's to say and turns on
+     * nothing else, so a reader that changes statements says what becomes of the ones it changes
+     * and asks this of the rest. How the parts are read is not here, and neither is what a reading
+     * that comes to no statement comes to instead: a reading goes down the parts itself
+     * ({@link #overParts}), and one that stops at a part answers why in its own words.
+     *
+     * <p>A statement none of whose parts changed is not put together again, and nothing is
+     * gathered for it: joining parts orders them, which is no small thing to do for each statement
+     * read, and most statements are read to no change.
+     */
+    final class OfOtherParts {
+
+        private final Proposition was;
+        private final List<Proposition> held;
+        /** What the parts so far are now, or null while each is the part it was. */
+        private List<Proposition> now;
+        private int handed;
+
+        OfOtherParts(Proposition was) {
+            this.was = was;
+            this.held = was.partsHeld();
+        }
+
+        /** The next part is {@code part} now. */
+        void put(Proposition part) {
+            if (now == null && part != held.get(handed)) {
+                now = new ArrayList<>(held.size());
+                now.addAll(held.subList(0, handed));
+            }
+            if (now != null) {
+                now.add(part);
+            }
+            handed++;
+        }
+
+        /** The statement holding what was put, once every part was. */
+        Proposition statement() {
+            if (handed != held.size()) {
+                throw new IllegalStateException(handed + " of the " + held.size() + " parts of "
+                        + was + " were put");
+            }
+            return now == null ? was : was.holding(now);
+        }
+    }
+
+    /** This statement holding {@code parts} in place of {@link #partsHeld}, one for each of them
+     *  in that order ({@link OfOtherParts}). */
+    private Proposition holding(List<Proposition> parts) {
+        return switch (this) {
+            case All _ -> all(parts);
+            case Any _ -> any(parts);
+            case OnAnApplication _ -> onAnApplication(parts);
+            case SoManyHold counted ->
+                    SoManyHold.counting(parts, counted.weights(), counted.admitted());
+            // The ways are only another writing of the one statement they come to.
+            case OfTheWays _ -> parts.getFirst();
+            case Some some -> new Some(some.container(), parts.getFirst(), some.holds());
+            case WhereItAnswers _ -> whereItAnswers(parts.getFirst(), parts.getLast());
+            case SomeReachable reached -> new SomeReachable(reached.at(), reached.writtenAt(),
+                    reached.through(), parts.getFirst(),
+                    reached.noneBelow().map(_ -> parts.getLast()), reached.holds());
+            case Always _, Compared _, Truth _, InCases _, Present _, InTheStrings _,
+                 SameValue _, StringInside _, LastToHold _, Unread _, Carried _ ->
+                    throw new IllegalStateException("holds no part to put another for: " + this);
+        };
+    }
+
+    /**
      * This statement with each place held to a string or a number the source wrote put as the
      * comparison of the place with it ({@link SameValue#asAComparison}), or this statement where
      * none is.
@@ -319,49 +485,9 @@ public sealed interface Proposition {
                     ? compared : this;
             case Unread unread -> unread.couldBe().isPresent()
                     ? unread.couldBe().get().on(unread.holds()) : this;
-            case All all -> {
-                List<Proposition> parts = comparedEach(all.parts(), again);
-                yield parts == null ? this : all(parts);
-            }
-            case Any any -> {
-                List<Proposition> parts = comparedEach(any.parts(), again);
-                yield parts == null ? this : any(parts);
-            }
-            case OnAnApplication applications -> {
-                List<Proposition> each = comparedEach(applications.each(), again);
-                yield each == null ? this : onAnApplication(each);
-            }
-            case WhereItAnswers where -> {
-                Proposition answers = again.read(where.answers());
-                Proposition states = again.read(where.states());
-                yield answers == where.answers() && states == where.states() ? this
-                        : whereItAnswers(answers, states);
-            }
-            case Some some -> {
-                Proposition element = again.read(some.ofTheElement());
-                yield element == some.ofTheElement() ? this
-                        : new Some(some.container(), element, some.holds());
-            }
+            case All _, Any _, OnAnApplication _, WhereItAnswers _, Some _ -> withEachPart(again);
             default -> this;
         };
-    }
-
-    /** {@code parts}, each read so ({@link #withTheValuesItHoldsCompared}) through {@code again}
-     *  — or null where none of them is read as anything else. */
-    private static List<Proposition> comparedEach(List<Proposition> parts,
-                                                  StatementReading<Proposition> again) {
-        List<Proposition> out = null;
-        for (int at = 0; at < parts.size(); at++) {
-            Proposition part = parts.get(at);
-            Proposition compared = again.read(part);
-            if (out == null && compared != part) {
-                out = new ArrayList<>(parts.subList(0, at));
-            }
-            if (out != null) {
-                out.add(compared);
-            }
-        }
-        return out;
     }
 
     /**
@@ -382,6 +508,21 @@ public sealed interface Proposition {
      *  {@code again}. */
     private boolean mayTurnOnAnElementOfAt(DecisionSubject container,
                                            StatementReading<Boolean> again) {
+        return switch (this) {
+            case All _, Any _, OnAnApplication _, SoManyHold _, WhereItAnswers _, OfTheWays _ ->
+                    anyPart(again);
+            case Some some -> isAnElementOf(some.container(), container) || anyPart(again);
+            // What it is written over is not what it is about, so it is taken to turn on an element
+            // wherever it might, as a part nothing sees into is.
+            case SomeReachable reached ->
+                    isAnElementOf(new DecisionSubject.AnInput(reached.at()), container)
+                            || anyPart(again);
+            default -> mayTurnOnAnElementOfAlone(container);
+        };
+    }
+
+    /** {@link #mayTurnOnAnElementOf}, of a statement that holds none. */
+    private boolean mayTurnOnAnElementOfAlone(DecisionSubject container) {
         return switch (this) {
             case Always _, Carried _ -> false;
             case Unread unread -> !unread.fixed();
@@ -405,15 +546,9 @@ public sealed interface Proposition {
             case StringInside inside -> mayBeAnElementOf(inside.inner(), container)
                     || mayBeAnElementOf(inside.outer(), container);
             case LastToHold last -> isAnElementOf(last.position(), container);
-            case All _, Any _, OnAnApplication _, SoManyHold _, WhereItAnswers _ ->
-                    anyPart(again);
-            case OfTheWays ways -> again.read(ways.written());
-            case Some some -> isAnElementOf(some.container(), container) || anyPart(again);
-            // What it is written over is not what it is about, so it is taken to turn on an element
-            // wherever it might, as a part nothing sees into is.
-            case SomeReachable reached ->
-                    isAnElementOf(new DecisionSubject.AnInput(reached.at()), container)
-                            || anyPart(again);
+            case All _, Any _, OnAnApplication _, SoManyHold _, WhereItAnswers _, OfTheWays _,
+                 Some _, SomeReachable _ ->
+                    throw new IllegalStateException("a join is asked of its parts");
         };
     }
 
@@ -934,6 +1069,11 @@ public sealed interface Proposition {
             return spelling.hashCode();
         }
 
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Proposition that && alike(this, that);
+        }
+
         public WhereItAnswers(Proposition answers, Proposition states) {
             this(answers, states, null);
         }
@@ -1154,16 +1294,9 @@ public sealed interface Proposition {
             return spelling.hashCode();
         }
 
-        /**
-         * Both components, the spelling first. The parts are a tree as deep as the conjunctions
-         * inside one another, and two propositions that differ almost always differ in what they
-         * spell, which a string's hash says before a character is compared.
-         */
         @Override
         public boolean equals(Object other) {
-            return this == other || (other instanceof All that
-                    && spelling.hashCode() == that.spelling.hashCode()
-                    && spelling.equals(that.spelling) && parts.equals(that.parts));
+            return other instanceof Proposition that && alike(this, that);
         }
 
         private static final Spelling OPENING = Spelling.of("all[");
@@ -1184,7 +1317,7 @@ public sealed interface Proposition {
         @Override
         public Proposition denied() {
             return denial.of(this,
-                    stated -> any(stated.parts.stream().map(Proposition::denied).toList()));
+                    stated -> any(eachDenied(stated.parts)));
         }
     }
 
@@ -1202,12 +1335,9 @@ public sealed interface Proposition {
             return spelling.hashCode();
         }
 
-        /** Both components, the spelling first, as {@link All} compares them. */
         @Override
         public boolean equals(Object other) {
-            return this == other || (other instanceof Any that
-                    && spelling.hashCode() == that.spelling.hashCode()
-                    && spelling.equals(that.spelling) && parts.equals(that.parts));
+            return other instanceof Proposition that && alike(this, that);
         }
 
         private static final Spelling OPENING = Spelling.of("any[");
@@ -1230,7 +1360,7 @@ public sealed interface Proposition {
         @Override
         public Proposition denied() {
             return denial.of(this,
-                    stated -> all(stated.parts.stream().map(Proposition::denied).toList()));
+                    stated -> all(eachDenied(stated.parts)));
         }
     }
 
@@ -1337,6 +1467,11 @@ public sealed interface Proposition {
         @Override
         public int hashCode() {
             return spelling.hashCode();
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Proposition that && alike(this, that);
         }
 
         public Some(DecisionSubject container, Proposition ofTheElement, boolean holds) {
@@ -1544,6 +1679,11 @@ public sealed interface Proposition {
         @Override
         public int hashCode() {
             return spelling.hashCode();
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Proposition that && alike(this, that);
         }
 
         public SomeReachable(TermPath at, TermPath writtenAt, List<String> through,
@@ -1775,12 +1915,9 @@ public sealed interface Proposition {
             return spelling.hashCode();
         }
 
-        /** Both components, the spelling first, as {@link All} compares them. */
         @Override
         public boolean equals(Object other) {
-            return this == other || (other instanceof OnAnApplication that
-                    && spelling.hashCode() == that.spelling.hashCode()
-                    && spelling.equals(that.spelling) && each.equals(that.each));
+            return other instanceof Proposition that && alike(this, that);
         }
 
         private static final Spelling OPENING = Spelling.of("on an application[");
@@ -1801,8 +1938,7 @@ public sealed interface Proposition {
 
         @Override
         public Proposition denied() {
-            return denial.of(this, stated ->
-                    onAnApplication(stated.each.stream().map(Proposition::denied).toList()));
+            return denial.of(this, stated -> onAnApplication(eachDenied(stated.each)));
         }
     }
 
@@ -1842,14 +1978,9 @@ public sealed interface Proposition {
             return spelling.hashCode();
         }
 
-        /** Every component, the spelling first, as {@link All} compares them. */
         @Override
         public boolean equals(Object other) {
-            return this == other || (other instanceof SoManyHold that
-                    && spelling.hashCode() == that.spelling.hashCode()
-                    && spelling.equals(that.spelling)
-                    && statements.equals(that.statements) && weights.equals(that.weights)
-                    && admitted.equals(that.admitted));
+            return other instanceof Proposition that && alike(this, that);
         }
 
         public SoManyHold(List<Proposition> statements, List<Integer> weights,
@@ -1990,22 +2121,6 @@ public sealed interface Proposition {
                 }
             }
             return (some && other) ? null : some;
-        }
-
-        /**
-         * This count over {@code each} of its statements instead — itself where none changed. What
-         * a statement is replaced by is the count's to count, so a statement that comes out the
-         * same as another is weighed with it ({@link #counting}).
-         */
-        public Proposition mapped(UnaryOperator<Proposition> each) {
-            List<Proposition> out = new ArrayList<>(statements.size());
-            boolean changed = false;
-            for (Proposition statement : statements) {
-                Proposition replaced = each.apply(statement);
-                changed |= replaced != statement;
-                out.add(replaced);
-            }
-            return changed ? counting(out, weights, admitted) : this;
         }
 
         @Override
@@ -2713,9 +2828,7 @@ public sealed interface Proposition {
         return switch (stated) {
             case WhereItAnswers(Proposition answers, Proposition states, Spelling _) ->
                     all(List.of(again.read(answers), again.read(states)));
-            case All _ -> all(stated.allOverParts(again));
-            case Any _ -> any(stated.allOverParts(again));
-            case OnAnApplication _ -> onAnApplication(stated.allOverParts(again));
+            case All _, Any _, OnAnApplication _ -> stated.withEachPart(again);
             case OfTheWays ways -> again.read(ways.written());
             // What one of these holds of is read on every row, by its constructor.
             case SoManyHold _, Some _, SomeReachable _ -> throw new IllegalStateException(

@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
 
@@ -40,8 +39,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 @ClosedWorldContract
 class EveryReaderOfADerivationAsksEachStepOnceTest {
 
-    /** Readers whose work is the ways down, which is what they are for. */
-    private static final Map<String, String> BY_THEIR_NATURE = Map.of();
+    private static final Map<String, String> NOT_ASKED = Map.of(
+            ReadersOfAGraph.equalityOf(Derivation.class), "nothing compares two derivations or files"
+                    + " anything under one: a reader tells them apart by identity");
 
     /** Readers that answer on the chain of the kind named. */
     private static final Set<String> MUST_ANSWER = Set.of(
@@ -78,9 +78,11 @@ class EveryReaderOfADerivationAsksEachStepOnceTest {
         return held;
     }
 
+    /** A step carries no name, and nothing is kept by what a step is equal to. */
     private static ReadersOfAGraph.Chain chain(String label, IntFunction<Object> of,
                                                Map<Class<?>, Supplier<Object>> made) {
-        return new ReadersOfAGraph.Chain(label, Derivation.class, of, made);
+        return new ReadersOfAGraph.Chain(label, Derivation.class, (_, length) -> of.apply(length),
+                made);
     }
 
     @Test
@@ -89,23 +91,21 @@ class EveryReaderOfADerivationAsksEachStepOnceTest {
                 Conclusion.class, () -> new Conclusion(Optional.empty()),
                 Derivation.class, () -> new Derivation.WrittenOut(true));
         Supplier<Derivation> nothing = () -> new Derivation.WrittenOut(true);
-        ReadersOfAGraph.Findings found = ReadersOfAGraph.askEach(List.of(
-                chain("joins of comparisons read",
-                        length -> joins(length,
-                                EveryReaderOfADerivationAsksEachStepOnceTest::comparisonRead),
-                        made),
+        ReadersOfAGraph.Chain ofComparisons = chain("joins of comparisons read",
+                length -> joins(length,
+                        EveryReaderOfADerivationAsksEachStepOnceTest::comparisonRead), made);
+        ReadersOfAGraph.Findings found = ReadersOfAGraph.askEach(List.of(ofComparisons,
                 chain("joins of stops", length -> joins(length, Derivation.TheRunStopsHere::new),
                         made),
                 chain("joins with nothing to look for", length -> joins(length, nothing), made),
                 chain("ifs with nothing to look for", length -> ifs(length, nothing), made)),
-                BY_THEIR_NATURE);
+                NOT_ASKED);
 
-        assertEquals(Set.of(), found.slow(), "readers that take a growth of the ways down to "
+        assertEquals(List.of(), ReadersOfAGraph.goingInAgain(ofComparisons, NOT_ASKED));
+        assertEquals(List.of(), found.slow(),"readers that take a growth of the ways down to "
                 + "the steps on a chain of " + ReadersOfAGraph.LONG + " names as on one of "
                 + ReadersOfAGraph.SHORT);
-        Set<String> notAnswered = new TreeSet<>(MUST_ANSWER);
-        notAnswered.removeAll(found.answered());
-        assertEquals(Set.of(), notAnswered, "readers that were to answer and did not ("
+        assertEquals(List.of(), found.unanswered(MUST_ANSWER), "readers that were to answer and did not ("
                 + found.answered().size() + " answered, " + found.refused().size() + " refused, "
                 + found.notAsked().size() + " not asked)");
     }

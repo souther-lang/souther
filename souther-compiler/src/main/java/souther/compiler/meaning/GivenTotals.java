@@ -61,26 +61,16 @@ public final class GivenTotals {
             StatementReading<ExactAnswer<Proposition>> again) {
         return switch (stated) {
             case Proposition.Compared compared -> comparedGiven(compared, totals);
-            case Proposition.All _ -> switch (given(stated.overParts(again))) {
-                case ExactAnswer.Held<List<Proposition>>(var parts) ->
-                        ExactAnswer.held(Proposition.all(parts));
-                case ExactAnswer.Unheld<List<Proposition>>(var why) -> ExactAnswer.unheld(why);
-            };
-            case Proposition.Any _ -> switch (given(stated.overParts(again))) {
-                case ExactAnswer.Held<List<Proposition>>(var parts) ->
-                        ExactAnswer.held(Proposition.any(parts));
-                case ExactAnswer.Unheld<List<Proposition>>(var why) -> ExactAnswer.unheld(why);
-            };
-            case Proposition.WhereItAnswers where -> switch (again.read(where.answers())) {
-                case ExactAnswer.Held<Proposition>(var answers) ->
-                        switch (again.read(where.states())) {
-                            case ExactAnswer.Held<Proposition>(var states) ->
-                                    ExactAnswer.held(Proposition.whereItAnswers(answers, states));
-                            case ExactAnswer.Unheld<Proposition>(var why) ->
-                                    ExactAnswer.unheld(why);
-                        };
-                case ExactAnswer.Unheld<Proposition>(var why) -> ExactAnswer.unheld(why);
-            };
+            case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _ -> {
+                Proposition.OfOtherParts given = new Proposition.OfOtherParts(stated);
+                for (ExactAnswer<Proposition> part : stated.overParts(again)) {
+                    if (!(part instanceof ExactAnswer.Held<Proposition>(var one))) {
+                        yield part;
+                    }
+                    given.put(one);
+                }
+                yield ExactAnswer.held(given.statement());
+            }
             case Proposition.Always _, Proposition.Truth _, Proposition.InCases _,
                  Proposition.Present _, Proposition.SameValue _, Proposition.InTheStrings _,
                  Proposition.StringInside _, Proposition.LastToHold _ ->
@@ -91,20 +81,6 @@ public final class GivenTotals {
                     throw new IllegalArgumentException("a total is given to a statement of"
                             + " relations and their joins: " + stated);
         };
-    }
-
-    /** The parts as given, or why the first that could not be is not. */
-    private static ExactAnswer<List<Proposition>> given(Iterable<ExactAnswer<Proposition>> parts) {
-        List<Proposition> out = new ArrayList<>();
-        for (ExactAnswer<Proposition> part : parts) {
-            switch (part) {
-                case ExactAnswer.Held<Proposition>(var one) -> out.add(one);
-                case ExactAnswer.Unheld<Proposition>(var why) -> {
-                    return ExactAnswer.unheld(why);
-                }
-            }
-        }
-        return ExactAnswer.held(out);
     }
 
     private static ExactAnswer<Proposition> comparedGiven(
