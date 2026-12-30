@@ -69,13 +69,13 @@ public final class NamedModules {
     public static List<Reference> by(Part part, Ast.Module m, WrittenModules beside) {
         NamedModules walk = new NamedModules(m, beside);
         switch (part) {
-            case THE_MODEL -> walk.model();
-            case THE_ROWS -> walk.rows();
+            case THE_MODEL -> walk.theModel();
+            case THE_ROWS -> walk.theRows();
         }
         return Collections.unmodifiableList(walk.out);
     }
 
-    private void model() {
+    private void theModel() {
         for (Ast.Import line : module.imports()) {
             out.add(new Reference(line.module(), line.pos()));
         }
@@ -85,7 +85,7 @@ public final class NamedModules {
         definitions(true);
     }
 
-    private void rows() {
+    private void theRows() {
         definitions(false);
         for (Ast.Example example : module.examples()) {
             for (Ast.ExampleRow row : example.rows()) {
