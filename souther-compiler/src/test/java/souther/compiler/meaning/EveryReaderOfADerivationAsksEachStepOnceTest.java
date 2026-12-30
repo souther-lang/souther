@@ -78,9 +78,11 @@ class EveryReaderOfADerivationAsksEachStepOnceTest {
         return held;
     }
 
+    /** A step carries no name, and nothing is kept by what a step is equal to. */
     private static ReadersOfAGraph.Chain chain(String label, IntFunction<Object> of,
                                                Map<Class<?>, Supplier<Object>> made) {
-        return new ReadersOfAGraph.Chain(label, Derivation.class, of, made);
+        return new ReadersOfAGraph.Chain(label, Derivation.class, (_, length) -> of.apply(length),
+                made);
     }
 
     @Test

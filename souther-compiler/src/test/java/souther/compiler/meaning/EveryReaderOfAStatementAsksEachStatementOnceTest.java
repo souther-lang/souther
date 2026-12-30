@@ -9,7 +9,6 @@ import souther.test.ClosedWorldContract;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -30,11 +29,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class EveryReaderOfAStatementAsksEachStatementOnceTest {
 
     /**
-     * Readers whose work is the ways down, which is what they are for: a text of a statement is as
-     * long as the ways down to its parts, and what a truth table is worked through for is every way
-     * its distinct parts can come out.
+     * Readers that are not asked, with why. The work of most is the ways down, which is what they
+     * are for: a text of a statement is as long as the ways down to its parts, and what a truth
+     * table is worked through for is every way its distinct parts can come out. The rest cannot be
+     * asked with the statement alone.
      */
-    private static final Map<String, String> BY_THEIR_NATURE = Map.of(
+    private static final Map<String, String> NOT_ASKED = Map.of(
+            "TheCaseALineDecidesIn$LaidOut.of", "it is handed the place of every part beside it",
+            "TheCaseALineDecidesIn$LaidOut.lay", "it is handed the place of every part beside it",
             "BorderQuantity$HowMany.said", "the text of the statement",
             "BorderQuantity$HowMany.grouped", "the text of the statement",
             "Proposition.spelledOut", "the text of the statement",
@@ -63,8 +65,7 @@ class EveryReaderOfAStatementAsksEachStatementOnceTest {
      * Each statement holds the one before it twice: beside a statement of {@code kind} that holds
      * it, which is every kind that holds a statement in turn.
      */
-    private static Proposition chainOf(Class<? extends Proposition> kind, int length) {
-        String mine = UUID.randomUUID().toString();
+    private static Proposition chainOf(Class<? extends Proposition> kind, String mine, int length) {
         Proposition held = CompoundSamples.truth(mine + "0");
         for (int at = 1; at <= length; at++) {
             Proposition beside = CompoundSamples.truth(mine + at);
@@ -84,7 +85,7 @@ class EveryReaderOfAStatementAsksEachStatementOnceTest {
     void noReaderOfAStatementGoesDownEveryWayToItsParts() throws Exception {
         List<ReadersOfAGraph.Chain> chains = CompoundSamples.COMPOUNDS.stream()
                 .map(kind -> new ReadersOfAGraph.Chain(kind.getSimpleName(), Proposition.class,
-                        length -> chainOf(kind, length), Map.of(
+                        (mine, length) -> chainOf(kind, mine, length), Map.of(
                                 DecisionSubject.class,
                                 () -> new DecisionSubject.AnInput(TermPath.of("c1")),
                                 TermPath.class, () -> TermPath.of("c1"),
@@ -92,7 +93,7 @@ class EveryReaderOfAStatementAsksEachStatementOnceTest {
                                 String.class, () -> "f")))
                 .toList();
 
-        ReadersOfAGraph.Findings found = ReadersOfAGraph.askEach(chains, BY_THEIR_NATURE);
+        ReadersOfAGraph.Findings found = ReadersOfAGraph.askEach(chains, NOT_ASKED);
 
         assertEquals(Set.of(), found.slow(), "readers that take a growth of the ways down to "
                 + "the parts on a chain of " + ReadersOfAGraph.LONG + " names as on one of "

@@ -33,7 +33,8 @@ class EveryReaderOfAReadAsksEachPartOnceTest {
     /** How many readers are asked at least, so that finding none is not a pass. */
     private static final int AT_LEAST_ASKED = 5;
 
-    /** Each read holds the one before it in both alternatives, and a way of its own in one. */
+    /** Each read holds the one before it in both alternatives, and a way of its own in one. A read
+     *  carries no name, and nothing is kept by what a read is equal to. */
     private static DemandReading.Read chainOf(int length) {
         DemandReading.Read held = new DemandReading.Read.Settled(true);
         for (int at = 1; at <= length; at++) {
@@ -48,7 +49,7 @@ class EveryReaderOfAReadAsksEachPartOnceTest {
     void noReaderOfWhatAConditionAsksGoesDownEveryWayToItsParts() throws Exception {
         ReadersOfAGraph.Findings found = ReadersOfAGraph.askEach(List.of(
                 new ReadersOfAGraph.Chain("reads", DemandReading.Read.class,
-                        EveryReaderOfAReadAsksEachPartOnceTest::chainOf, Map.of(
+                        (_, length) -> chainOf(length), Map.of(
                         DemandReading.Read.class, () -> new DemandReading.Read.Settled(true),
                         DemandReading.ReadOff.class, () -> new DemandReading.ReadOff(
                                 new IdentityHashMap<>(), ModelOccurrences.NONE)))),

@@ -34,25 +34,27 @@ class EveryReaderOfAWayAsksEachConditionOnceTest {
     /** How many readers are asked at least, so that finding none is not a pass. */
     private static final int AT_LEAST_ASKED = 5;
 
-    private static ConditionOccurrence condition(int which) {
-        return new ConditionOccurrence("f", ConditionOccurrence.Reading.DECIDING, which);
+    private static ConditionOccurrence condition(String mine, int which) {
+        return new ConditionOccurrence(mine, ConditionOccurrence.Reading.DECIDING, which);
     }
 
-    private static ConditionReportAnchor anchor(int which) {
-        return new ConditionReportAnchor.WhereTheReadingMetIt("example.ruled", condition(which));
+    private static ConditionReportAnchor anchor(String mine, int which) {
+        return new ConditionReportAnchor.WhereTheReadingMetIt("example.ruled",
+                condition(mine, which));
     }
 
-    private static OnTheWay.Declined declined(int which) {
-        return new OnTheWay.Declined(condition(which), anchor(which),
+    private static OnTheWay.Declined declined(String mine, int which) {
+        return new OnTheWay.Declined(condition(mine, which), anchor(mine, which),
                 new WhyNotTaken.OutsideDomain(WhyNotTaken.DomainLimit.A_QUANTITY_ON_NO_ORDER));
     }
 
-    /** Each condition holds the one before it in both alternatives, and its own in one. */
-    private static OnTheWay chainOf(int length) {
-        OnTheWay held = declined(0);
+    /** Each condition of {@code mine} holds the one before it in both alternatives, and its own in
+     *  one. */
+    private static OnTheWay chainOf(String mine, int length) {
+        OnTheWay held = declined(mine, 0);
         for (int at = 1; at <= length; at++) {
-            held = OnTheWay.OneOf.of(condition(at), anchor(at),
-                    List.of(List.of(held), List.of(held, declined(at))), Optional.empty());
+            held = OnTheWay.OneOf.of(condition(mine, at), anchor(mine, at),
+                    List.of(List.of(held), List.of(held, declined(mine, at))), Optional.empty());
         }
         return held;
     }
@@ -63,7 +65,7 @@ class EveryReaderOfAWayAsksEachConditionOnceTest {
                 new ReadersOfAGraph.Chain("conditions", OnTheWay.class,
                         EveryReaderOfAWayAsksEachConditionOnceTest::chainOf),
                 new ReadersOfAGraph.Chain("a way of conditions", WayToTheBorder.class,
-                        length -> new WayToTheBorder(List.of(chainOf(length))))),
+                        (mine, length) -> new WayToTheBorder(List.of(chainOf(mine, length))))),
                 BY_THEIR_NATURE);
 
         assertEquals(Set.of(), found.slow());

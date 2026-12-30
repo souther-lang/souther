@@ -67,8 +67,11 @@ class AStatementAsDeepAsADerivationConcludesIsReadOnTheStackOfTheBuildTest {
             "MeaningAssumptions.comparesOnlyNumbers on joins", "DemandReading.projected on joins",
             "DemandReading.heldBy on joins");
 
-    /** Readers whose time on a statement this deep goes elsewhere than into reading it down. */
+    /** Readers that are not asked, with why: their time on a statement this deep goes elsewhere than
+     *  into reading it down, or they cannot be asked with the statement alone. */
     private static final Map<String, String> NOT_FOR_THEIR_DEPTH = Map.of(
+            "TheCaseALineDecidesIn$LaidOut.of", "it is handed the place of every part beside it",
+            "TheCaseALineDecidesIn$LaidOut.lay", "it is handed the place of every part beside it",
             "WhereEachLineDecides.held", "the message of the error it throws names the statement",
             "DecisionCondition$AStatement.of", "it denies over and over, and denying is asked",
             "WhereEachLineDecides.heldAgainstItsDenial",
@@ -88,10 +91,11 @@ class AStatementAsDeepAsADerivationConcludesIsReadOnTheStackOfTheBuildTest {
         ways.put("foldParts", stated -> deepest(stated, (each, again) ->
                 each.foldParts(1, Math::max, again), 1));
         ways.put("overParts", stated -> deepest(stated, (each, again) -> {
-            for (Boolean _ : each.overParts(again)) {
-                continue;
+            boolean all = true;
+            for (boolean part : each.overParts(again)) {
+                all &= part;
             }
-            return true;
+            return all;
         }, true));
         ways.put("withEachPart", stated -> deepest(stated, Proposition::withEachPart, stated));
         ways.put("whereEachPartIs", stated -> deepest(stated, Proposition::whereEachPartIs,
@@ -116,7 +120,7 @@ class AStatementAsDeepAsADerivationConcludesIsReadOnTheStackOfTheBuildTest {
     void onlyTheReadingAndTheWayDownStandBetweenAStatementAndItsPart() {
         Map<String, Integer> past = new LinkedHashMap<>();
         waysDown().forEach((way, framesAt) -> {
-            int each = framesAt.applyAsInt(joins(4)) - framesAt.applyAsInt(joins(3));
+            int each = framesAt.applyAsInt(joins("s", 4)) - framesAt.applyAsInt(joins("s", 3));
             // A join of each kind is one level of this.
             if (each > 2 * FRAMES_OF_ONE_STATEMENT) {
                 past.put(way, each);
@@ -126,22 +130,21 @@ class AStatementAsDeepAsADerivationConcludesIsReadOnTheStackOfTheBuildTest {
         assertEquals(Map.of(), past, "frames for a conjunction in a disjunction");
     }
 
-    private static Proposition inJoins(Proposition held) {
-        return new Proposition.All(List.of(
-                new Proposition.Any(List.of(held, CompoundSamples.truth("b"))),
-                CompoundSamples.truth("c")));
+    /** Joins one inside another, of statements named {@code mine}. */
+    private static Proposition joins(String mine, int times) {
+        return inside(mine, times, held -> new Proposition.All(List.of(
+                new Proposition.Any(List.of(held, CompoundSamples.truth(mine + "b"))),
+                CompoundSamples.truth(mine + "c"))));
     }
 
-    private static Proposition inACount(Proposition held) {
-        return new Proposition.SoManyHold(List.of(held), List.of(1), List.of(1));
+    /** Counts one inside another, of a statement named {@code mine}. */
+    private static Proposition counts(String mine, int times) {
+        return inside(mine, times, held ->
+                new Proposition.SoManyHold(List.of(held), List.of(1), List.of(1)));
     }
 
-    private static Proposition joins(int times) {
-        return inside(times, held -> inJoins(held));
-    }
-
-    private static Proposition inside(int times, UnaryOperator<Proposition> around) {
-        Proposition held = CompoundSamples.truth("a");
+    private static Proposition inside(String mine, int times, UnaryOperator<Proposition> around) {
+        Proposition held = CompoundSamples.truth(mine);
         for (int at = 0; at < times; at++) {
             held = around.apply(held);
         }
@@ -153,21 +156,21 @@ class AStatementAsDeepAsADerivationConcludesIsReadOnTheStackOfTheBuildTest {
     void everyReaderGoesAsDeepIntoJoinsAsADerivationConcludes() throws IOException {
         InputReading reading = reading();
         ReadersOfAGraph.Chain joins = new ReadersOfAGraph.Chain("joins", Proposition.class,
-                length -> joins(length), Map.of(
+                (mine, length) -> joins(mine, length), Map.of(
                         DecisionSubject.class,
                         () -> new DecisionSubject.AnInput(TermPath.of("a")),
                         Proposition.class, () -> CompoundSamples.truth("beside"),
                         InputReading.class, () -> reading,
                         SearchRegion.class, () -> reading.quantities().region()));
 
-        Set<String> answered = new TreeSet<>();
-        Set<String> ranOut = ReadersOfAGraph.runningOutOn(joins, DEPTH / 2, STACK,
-                NOT_FOR_THEIR_DEPTH, answered);
+        ReadersOfAGraph.Depths found =
+                ReadersOfAGraph.askDeep(joins, DEPTH / 2, STACK, NOT_FOR_THEIR_DEPTH);
 
-        assertEquals(Set.of(), ranOut);
+        assertEquals(Set.of(), found.ranOut());
         Set<String> notAnswered = new TreeSet<>(MUST_ANSWER);
-        notAnswered.removeAll(answered);
-        assertEquals(Set.of(), notAnswered, "of the " + answered.size() + " that answered");
+        notAnswered.removeAll(found.answered());
+        assertEquals(Set.of(), notAnswered, "readers that were to answer and did not ("
+                + found.answered().size() + " answered, " + found.refused() + " refused)");
     }
 
     private static InputReading reading() {
@@ -187,19 +190,22 @@ class AStatementAsDeepAsADerivationConcludesIsReadOnTheStackOfTheBuildTest {
         readers.put("counts written out", CountsWrittenOut::writesNothingOutOf);
         readers.put("quantifiers lifted", WhereEachLineDecides::lifted);
         readers.put("a part come out", stated ->
-                WhereEachLineDecides.with(stated, CompoundSamples.truth("a"), true));
+                WhereEachLineDecides.with(stated, CompoundSamples.truth("a part come out"), true));
         readers.put("a subject assumed", stated ->
                 WhereEachLineDecides.assuming(stated, subject, List.of()));
         readers.put("told at the positions", ReadThroughNames::atThePositions);
-        Proposition counts = inside(DEPTH, held -> inACount(held));
 
-        Set<String> ranOut = new TreeSet<>();
+        Map<String, Throwable> threw = new LinkedHashMap<>();
         readers.forEach((reader, read) -> {
-            if (OnItsOwnStack.run(reader, STACK, () -> read.accept(counts)) != null) {
-                ranOut.add(reader);
+            // Named by the reader, so that none is answered from what another left. The statement
+            // innermost in the counts is so named, which is the part that comes out.
+            Proposition counts = counts(reader, DEPTH);
+            Throwable thrown = OnItsOwnStack.run(reader, STACK, () -> read.accept(counts));
+            if (thrown != null) {
+                threw.put(reader, thrown);
             }
         });
 
-        assertEquals(Set.of(), ranOut);
+        assertEquals(Map.of(), threw);
     }
 }

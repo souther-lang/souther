@@ -16,7 +16,7 @@ import java.util.function.IntFunction;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -155,13 +155,15 @@ class DeepSyntaxTest {
         assertEquals(shape.source(), text.get(), "the parse dropped part of the source it refused");
     }
 
+    /** The formatter refuses such a source for what the parse said of it. Coming to the end of the
+     *  stack is refused too, as a {@code CompileException}, so what it throws is held to the one. */
     @ParameterizedTest
     @MethodSource("shapes")
-    void formattingSuchASourceDoesNotOverflow(Shape shape) throws InterruptedException {
+    void formattingSuchASourceIsRefusedForWhatTheParseSaid(Shape shape) {
         Throwable thrown = onSmallStack(() -> Formatter.format(shape.source()));
 
-        assertFalse(thrown instanceof StackOverflowError,
-                "formatting a source the parser already refused reached the end of the stack");
+        assertInstanceOf(IllegalArgumentException.class, thrown);
+        assertTrue(thrown.getMessage().startsWith("source this cannot read"), thrown.getMessage());
     }
 
     /**

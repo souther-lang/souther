@@ -16,10 +16,9 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.IntFunction;
+import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -32,13 +31,17 @@ import java.util.stream.Stream;
  * reader of the values goes into each of them a few times; one that goes down every way goes into a
  * chain of {@link #LONG} two to that many times, which is what it is told by ({@link Visits}). What
  * it goes into is counted and time is not, so this does not turn on how fast a machine is, and a
- * reader that allocates nothing is told as one that does. A chain of {@link #SHORT} is asked first
- * and without counting, for whether the reader answers or refuses.
+ * reader that allocates nothing is told as one that does.
  *
  * <p>Asked of every static method of the compiler whose first parameter is the value, and of the
- * methods the value (or what wraps it) has. A method that refuses — throws — is said of apart ({@link Findings}): what it
- * costs to say so, a message naming the value, is not what a reader of the values costs. The
- * methods are found and not listed, so a reader written later is asked as the rest are.
+ * methods the value (or what wraps it) has. The methods are found and not listed, so a reader
+ * written later is asked as the rest are.
+ *
+ * <p>A chain of {@link #SHORT} is asked first, and says whether the reader reads values of this
+ * kind. One that refuses them there is said of apart ({@link Findings}): what it costs to say so, a
+ * message naming the value, is not what a reader of the values costs. One that answers
+ * there has a longer chain of the same kind to answer, so what it throws on that is a failure of the
+ * test asking, named with the reader, and is never read as an answer.
  */
 public final class ReadersOfAGraph {
 
@@ -75,29 +78,68 @@ public final class ReadersOfAGraph {
      * @param label  what the chain is, said beside a reader it is slow on
      * @param type   the type whose static readers take the chain as the first argument, and whose
      *               methods have it as the receiver
-     * @param ofLength the chain of that many values
+     * @param making how a chain of a length is made
      * @param made   what to give a parameter of a type that is not made here: a map, a list, a
      *               boolean and a number are
      */
-    public record Chain(String label, Class<?> type, IntFunction<Object> ofLength,
+    public record Chain(String label, Class<?> type, Making making,
                         Map<Class<?>, Supplier<Object>> made) {
 
-        public Chain(String label, Class<?> type, IntFunction<Object> ofLength) {
-            this(label, type, ofLength, Map.of());
+        public Chain(String label, Class<?> type, Making making) {
+            this(label, type, making, Map.of());
         }
+
+        /** A chain of {@code length} that nothing has been asked of, under a name of its own. */
+        Object anew(int length) {
+            return making.of(UUID.randomUUID().toString(), length);
+        }
+    }
+
+    /** How a chain is made. */
+    @FunctionalInterface
+    public interface Making {
+
+        /**
+         * The chain of {@code length} values.
+         *
+         * @param mine a name no other chain is made with, for the values to carry where they carry
+         *             one: the compiler keeps some values and what it worked out of them by what
+         *             they are equal to, and a chain equal to one already asked of is answered from
+         *             that without being gone down
+         */
+        Object of(String mine, int length);
     }
 
     /**
      * What was asked, and what came of it, each by the name of the class, the method and the chain.
      *
      * @param answered a reader that answered on both chains, which is what it costs is told of
-     * @param refused  a reader that threw on one of them, which a chain of this kind may be one
+     * @param refused  a reader that refused the shorter, which a chain of this kind may be one
      *                 for: nothing is said of what it costs
      * @param notAsked a reader with a parameter that is not made, so that it was not asked
      * @param slow     a reader that goes down every way
      */
     public record Findings(Set<String> answered, Set<String> refused, Set<String> notAsked,
                            Set<String> slow) {}
+
+    /**
+     * What came of a chain as deep as is asked, each by the name of the class, the method and the
+     * chain.
+     *
+     * @param answered a reader that answered on it
+     * @param refused  a reader that refused a chain of {@link #SHORT}, which was asked no more
+     * @param ranOut   a reader that came to the end of the stack
+     */
+    public record Depths(Set<String> answered, Set<String> refused, Set<String> ranOut) {}
+
+    /** What a reader did with the chain it was handed. */
+    private sealed interface Outcome {
+
+        /** It came back with {@code answer}, which may be null. */
+        record Answered(Object answer) implements Outcome {}
+
+        record Threw(Throwable why) implements Outcome {}
+    }
 
     private static Object other(Class<?> type, Chain chain) {
         Supplier<Object> made = chain.made().get(type);
@@ -174,31 +216,6 @@ public final class ReadersOfAGraph {
     }
 
     /**
-     * What the reader answers on a chain of {@code length}, or nothing where it refuses.
-     *
-     * <p>The chain and the arguments are made for this asking: a reader that gathers into the
-     * collection it is handed, or that the compiler keeps something of by what a statement is equal
-     * to, is asked of nothing a previous asking left. What it answers is wrapped, so that an answer
-     * of nothing is told from a refusal.
-     */
-    private static Optional<Optional<Object>> answerOn(Method method, boolean aMethodOfIt,
-                                                       Supplier<Object[]> others, Chain of,
-                                                       int length) {
-        Object chain = of.ofLength().apply(length);
-        Object[] args = others.get();
-        if (!aMethodOfIt) {
-            args[0] = chain;
-        }
-        try {
-            return Optional.of(Optional.ofNullable(method.invoke(aMethodOfIt ? chain : null, args)));
-        } catch (InvocationTargetException refusing) {
-            return Optional.empty();
-        } catch (IllegalAccessException notAllowed) {
-            throw new IllegalStateException(method.toString(), notAllowed);
-        }
-    }
-
-    /**
      * What of {@code asks} goes into the values more than {@link #VISITS_THAT_ARE_THE_WAYS} times.
      *
      * <p>The asks are counted together and told apart only where the count says one of them is past
@@ -257,81 +274,109 @@ public final class ReadersOfAGraph {
      * Every reader of {@code chains} that goes down every way, by the name of the class and the
      * method and the chain it was slow on; and how many readers were asked.
      *
-     * @param byTheirNature readers whose work is the ways down, which is what they are for, by the
-     *                      name of the class and the method, with why
+     * @param but readers that are not asked, by the name of the class and the method, with why: one
+     *            whose work is the ways down, which is what it is for, or one that cannot be asked
+     *            with the values alone
      */
-    public static Findings askEach(List<Chain> chains, Map<String, String> byTheirNature)
+    public static Findings askEach(List<Chain> chains, Map<String, String> but)
             throws IOException {
         try (Visits visits = Visits.into(chains.stream().<Class<?>>map(Chain::type).toList())) {
-            return askEach(visits, chains, byTheirNature);
+            return askEach(visits, chains, but);
         }
     }
 
-    private static Findings askEach(Visits visits, List<Chain> chains,
-                                    Map<String, String> byTheirNature) throws IOException {
+    private static Findings askEach(Visits visits, List<Chain> chains, Map<String, String> but)
+            throws IOException {
         Map<String, Ask> asks = new LinkedHashMap<>();
         for (Chain chain : chains) {
-            asks.put("making " + chain.label(), new Ask(() -> chain.ofLength().apply(SHORT),
-                    () -> chain.ofLength().apply(LONG)));
+            asks.put("making " + chain.label(), new Ask(() -> chain.anew(SHORT),
+                    () -> chain.anew(LONG)));
         }
-        Set<String> answered = new TreeSet<>();
         Set<String> refused = new TreeSet<>();
         Set<String> notAsked = new TreeSet<>();
-        for (Reader reader : readersOf(chains, byTheirNature, notAsked)) {
-            if (reader.on(SHORT).isPresent()) {
-                answered.add(reader.told());
-                asks.put(reader.told(), new Ask(() -> reader.on(SHORT), () -> reader.on(LONG)));
-            } else {
-                refused.add(reader.told());
-            }
+        Set<String> answered = new TreeSet<>();
+        for (Reader reader : answeringOf(readersOf(chains, but, notAsked), refused)) {
+            answered.add(reader.told());
+            asks.put(reader.told(), new Ask(() -> reader.answerOn(SHORT),
+                    () -> reader.answerOn(LONG)));
         }
         return new Findings(answered, refused, notAsked, past(visits, asks));
+    }
+
+    /**
+     * The {@code readers} that answer on a chain of {@link #SHORT}, and into {@code refused} those
+     * that say the values are not theirs to read, which the compiler says with an argument or a
+     * state that is not allowed. Whatever else one throws says nothing of the values: it failed, or
+     * was handed arguments it cannot be asked with, and that is said and not passed over.
+     */
+    private static List<Reader> answeringOf(List<Reader> readers, Set<String> refused) {
+        List<Reader> answering = new ArrayList<>();
+        for (Reader reader : readers) {
+            switch (reader.of(reader.chain().anew(SHORT))) {
+                case Outcome.Answered _ -> answering.add(reader);
+                case Outcome.Threw(IllegalArgumentException _) -> refused.add(reader.told());
+                case Outcome.Threw(IllegalStateException _) -> refused.add(reader.told());
+                case Outcome.Threw(Throwable why) -> throw new AssertionError(reader.told()
+                        + " neither answered nor refused what it was handed", why);
+            }
+        }
+        return Collections.unmodifiableList(answering);
     }
 
     /** A method that reads the values, and the chain it is asked of. */
     private record Reader(String told, Method method, boolean aMethodOfIt, Chain chain) {
 
-        Optional<Optional<Object>> on(int length) {
-            return answerOn(method, aMethodOfIt, () -> argumentsOf(method, aMethodOfIt, chain),
-                    chain, length);
+        /** What it does with {@code read}. The other arguments are made for this asking, so that a
+         *  reader that gathers into a collection it is handed is handed an empty one. */
+        Outcome of(Object read) {
+            Object[] args = argumentsOf(method, aMethodOfIt, chain);
+            if (!aMethodOfIt) {
+                args[0] = read;
+            }
+            try {
+                return new Outcome.Answered(method.invoke(aMethodOfIt ? read : null, args));
+            } catch (InvocationTargetException threw) {
+                return new Outcome.Threw(threw.getCause());
+            } catch (IllegalAccessException notAllowed) {
+                throw new IllegalStateException(method.toString(), notAllowed);
+            }
+        }
+
+        /** What it answers on a chain of {@code length}, of a reader that answers on the shorter. */
+        Object answerOn(int length) {
+            return switch (of(chain.anew(length))) {
+                case Outcome.Answered(Object answer) -> answer;
+                case Outcome.Threw(Throwable why) -> throw failedOn(length, why);
+            };
+        }
+
+        AssertionError failedOn(int length, Throwable why) {
+            return new AssertionError(told + " answers on a chain of " + SHORT
+                    + " and threw on one of " + length, why);
         }
     }
 
     /**
-     * Every reader of {@code chain} that runs out of {@code stackBytes} of stack on one of
-     * {@code length}, by the name of the class and the method; and how many answered, a reader
-     * that refuses a chain of {@link #SHORT} being asked no more.
+     * What every reader of {@code chain} does with one of {@code length} on a stack of
+     * {@code stackBytes}.
      *
-     * @param but      readers that are not asked, by the name of the class and the method, with why
-     * @param answered where the readers that answered are put
+     * @param but readers that are not asked, by the name of the class and the method, with why
      */
-    public static Set<String> runningOutOn(Chain chain, int length, long stackBytes,
-                                           Map<String, String> but, Set<String> answered)
+    public static Depths askDeep(Chain chain, int length, long stackBytes, Map<String, String> but)
             throws IOException {
-        Object deep = chain.ofLength().apply(length);
+        Set<String> answered = new TreeSet<>();
+        Set<String> refused = new TreeSet<>();
         Set<String> ranOut = new TreeSet<>();
-        for (Reader reader : readersOf(List.of(chain), but, new TreeSet<>())) {
-            if (reader.on(SHORT).isEmpty()) {
-                continue;
+        for (Reader reader : answeringOf(readersOf(List.of(chain), but, new TreeSet<>()), refused)) {
+            // Made on the stack of the test, which is not the one asked about.
+            Object deep = chain.anew(length);
+            switch (OnItsOwnStack.ask(reader.told(), stackBytes, () -> reader.of(deep))) {
+                case Outcome.Answered _ -> answered.add(reader.told());
+                case Outcome.Threw(StackOverflowError _) -> ranOut.add(reader.told());
+                case Outcome.Threw(Throwable why) -> throw reader.failedOn(length, why);
             }
-            Object[] args = argumentsOf(reader.method(), reader.aMethodOfIt(), chain);
-            if (!reader.aMethodOfIt()) {
-                args[0] = deep;
-            }
-            Throwable thrown = OnItsOwnStack.run(reader.told(), stackBytes, () -> {
-                try {
-                    reader.method().invoke(reader.aMethodOfIt() ? deep : null, args);
-                } catch (InvocationTargetException refusing) {
-                    if (refusing.getCause() instanceof StackOverflowError ranOutOfIt) {
-                        throw ranOutOfIt;
-                    }
-                } catch (IllegalAccessException notAllowed) {
-                    throw new IllegalStateException(reader.told(), notAllowed);
-                }
-            });
-            (thrown == null ? answered : ranOut).add(reader.told());
         }
-        return Collections.unmodifiableSet(ranOut);
+        return new Depths(answered, refused, ranOut);
     }
 
     /** The readers of {@code chains} but those {@code but} names, and into {@code notAsked} those
