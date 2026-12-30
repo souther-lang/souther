@@ -88,6 +88,13 @@ sealed interface Derivation {
         boolean forms(LinearForm<FactSubject> a, LinearForm<FactSubject> b);
 
         boolean extents(DivisorExtent a, DivisorExtent b);
+
+        /** Whether the two are one statement. A relation is written from either of its sides, and
+         *  {@code p - q > 0} and {@code q - p < 0} say one thing of one pair of values. */
+        default boolean relations(NumericConstraint a, NumericConstraint b) {
+            return (a.rel() == b.rel() && forms(a.form(), b.form()))
+                    || (a.rel() == b.rel().turned() && forms(a.form(), b.form().negate()));
+        }
     }
 
 
@@ -206,9 +213,7 @@ sealed interface Derivation {
                     return false;
                 }
                 for (int j = 0; j < mine.settles().size(); j++) {
-                    NumericConstraint a = mine.settles().get(j);
-                    NumericConstraint b = theirs.settles().get(j);
-                    if (a.rel() != b.rel() || !same.forms(a.form(), b.form())) {
+                    if (!same.relations(mine.settles().get(j), theirs.settles().get(j))) {
                         return false;
                     }
                 }
@@ -534,10 +539,8 @@ sealed interface Derivation {
             for (int i = 0; i < guarantees.size(); i++) {
                 ConditionalConstraint mine = guarantees.get(i);
                 ConditionalConstraint theirs = it.guarantees().get(i);
-                if (mine.premise().rel() != theirs.premise().rel()
-                        || !same.forms(mine.premise().form(), theirs.premise().form())
-                        || mine.consequence().rel() != theirs.consequence().rel()
-                        || !same.forms(mine.consequence().form(), theirs.consequence().form())) {
+                if (!same.relations(mine.premise(), theirs.premise())
+                        || !same.relations(mine.consequence(), theirs.consequence())) {
                     return false;
                 }
             }

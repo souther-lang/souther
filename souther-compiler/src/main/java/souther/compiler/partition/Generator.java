@@ -14700,7 +14700,7 @@ public final class Generator {
                 new Composing(p, plan, subject.inputs(), subject.ruleReading(), check,
                         handed.asked(), here, found, rules, fixed.keySet());
         through[0] = composing;
-        Outcome product = walk(choices, composing, taking, subject.ruleReading());
+        Outcome product = walk(choices, composing, taking, subject);
         // A value taken is the answer, and so is every value composed being passed over or the
         // caller stopping: what the pass below is for is values the walk could not compose, and
         // these were composed.
@@ -15400,7 +15400,7 @@ public final class Generator {
          * value the rules allow more readily. Asked of every search, this would be a reading of
          * every position's rules for the one search that wants it.
          */
-        List<List<FixtureTemplate>> displaced(RuleReadingContext reading) {
+        List<List<FixtureTemplate>> displaced(MeasuredInput subject) {
             List<List<FixtureTemplate>> out = new ArrayList<>();
             for (int i = 0; i < values.size(); i++) {
                 Displacing slot = displacing.get(i);
@@ -15411,8 +15411,8 @@ public final class Generator {
                 List<FixtureTemplate> here = new ArrayList<>(values.get(i));
                 // What building these met is what building the position's offer met, which
                 // {@link #met} already holds.
-                for (FixtureTemplate each : Partitions.displacedRepresentativesOf(slot.type(),
-                        reading, slot.limits()).values()) {
+                for (FixtureTemplate each : subject.displacedRepresentativesOf(slot.type(),
+                        slot.limits()).values()) {
                     if (here.stream().noneMatch(had -> had.text().equals(each.text()))) {
                         here.add(each);
                     }
@@ -15849,7 +15849,7 @@ public final class Generator {
      * position would otherwise take rows away from the rest.
      */
     private static Outcome walk(Choices choices, Composing composing, ValueTaking taking,
-                                RuleReadingContext reading) {
+                                MeasuredInput subject) {
         Outcome walked = ordinarily(choices, composing, taking);
         // And where every value composed was passed over, once more with each position displaced
         // to the value its rules leave next to its first. What was looked for is a different value,
@@ -15857,7 +15857,7 @@ public final class Generator {
         if (!(walked instanceof Outcome.PassedOver)) {
             return walked;
         }
-        Outcome displaced = over(choices.at(), choices.displaced(reading), null, composing,
+        Outcome displaced = over(choices.at(), choices.displaced(subject), null, composing,
                 taking);
         return displaced instanceof Outcome.Unresolved(UnresolvedCombination.Reason why, SearchMessage _)
                 && why == UnresolvedCombination.Reason.ALL_CANDIDATES_REJECTED ? walked : displaced;

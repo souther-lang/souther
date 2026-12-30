@@ -157,9 +157,10 @@ final class KeptElements {
         boolean valueMatters = Meetings.combinesItsElements(call);
         return switch (ElementEvaluations.of(each.asWritten(), contributing(call, valueMatters),
                 valueMatters, !valueMatters && compared,
-                truth -> names.folded(new ElementsWrittenOut.Stood<>(truth.value(), truth.at())),
+                naming::settled,
                 truth -> truth.at().madeOfWhatIsWritten(truth.value(), symbols, newtypes),
-                value -> ValueChoices.of(value, names, newtypes))) {
+                value -> ValueChoices.of(value, names, newtypes, naming::settled),
+                naming::evaluates)) {
             case ElementEvaluations.Result.NothingToJoin _ -> null;
             case ElementEvaluations.Result.NotJoined(var why) -> new Read.NotJoined(why);
             case ElementEvaluations.Result.Matched(var joined) ->
@@ -222,8 +223,8 @@ final class KeptElements {
                 if (decision.evaluation().isEmpty()) {
                     return new Read.NotJoined(WhyNotJoined.A_VALUE_CHOICE_NOT_NUMBERED);
                 }
-                // The evaluation is the application's place among the elements the closure was
-                // handed, which a recording keeps only so far: a claim about a later one is a
+                // The evaluation is which application of the closure a run counts it as, and a
+                // recording keeps count only so far: a claim about a later one is a
                 // question nothing observed can answer, so it is not made.
                 if (decision.evaluation().getAsInt() >= RecordedVisit.MOST) {
                     return new Read.NotJoined(WhyNotJoined.MORE_VISITS_THAN_ARE_RECORDED);

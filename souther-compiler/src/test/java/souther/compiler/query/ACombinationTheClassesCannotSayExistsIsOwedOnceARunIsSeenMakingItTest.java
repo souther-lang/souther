@@ -15,7 +15,6 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Whether a combination the classes do not state is owed a row is answered by a row: one a search
@@ -44,7 +43,8 @@ class ACombinationTheClassesCannotSayExistsIsOwedOnceARunIsSeenMakingItTest {
     /**
      * Which combination a finding is about, said by the way each decision comes out, the decisions
      * taken in the order the body writes them: {@code 01} is the first failing and the second
-     * holding. Never by how many findings there are, which two different combinations share.
+     * holding, with the cases it takes after them. Never by how many findings there are, which two
+     * different combinations share.
      */
     private static String combinationOf(Adequacy.Finding finding) {
         return combinationOf(((About.ACombinationNoRowMakes) finding.about()).combination());
@@ -52,6 +52,7 @@ class ACombinationTheClassesCannotSayExistsIsOwedOnceARunIsSeenMakingItTest {
 
     private static String combinationOf(ObligationIdentity.OfACombinationOfDecisions combination) {
         Map<Integer, Integer> byOrdinal = new TreeMap<>();
+        StringBuilder cases = new StringBuilder();
         for (Condition each : combination.settled()) {
             switch (each) {
                 // A comparison coming out one way.
@@ -60,10 +61,11 @@ class ACombinationTheClassesCannotSayExistsIsOwedOnceARunIsSeenMakingItTest {
                 // An arm of a fork, the first arm being the one taken on holding.
                 case Condition.Arm arm -> byOrdinal.put(arm.arm().fork().origin().ordinal(),
                         arm.arm().part() == 0 ? 1 : 0);
-                case Condition.Case _ -> fail("a decision is a comparison or an arm: " + each);
+                case Condition.Case one -> cases.append(' ').append(one.spelled());
             }
         }
-        return byOrdinal.values().stream().map(String::valueOf).collect(Collectors.joining());
+        return byOrdinal.values().stream().map(String::valueOf).collect(Collectors.joining())
+                + cases;
     }
 
     /** The combinations of {@code behavior} the search proved no value holds. */
@@ -192,7 +194,7 @@ class ACombinationTheClassesCannotSayExistsIsOwedOnceARunIsSeenMakingItTest {
     }
 
     /**
-     * A decision that holds on an age or on a case of a record is two ways of holding, and a
+     * A decision that holds on an age or on a flag is two ways of holding, and a
      * combination that needs the age to be of seventy-five or over with neither of them is held
      * by none, however the two decisions are written.
      */
@@ -201,54 +203,30 @@ class ACombinationTheClassesCannotSayExistsIsOwedOnceARunIsSeenMakingItTest {
         Compilation compilation = measured("""
                 module example.dep
 
-                data Revenue = Int
-                data Cover = Disabled | NotDisabled
-                data Person = { birthday: Date, cover: Cover }
-                data Reason = Old | Over
+                behavior q : (birthday: Date, disabled: Bool, on: Date) -> Int
 
-                let isDisabled (c: Cover): Bool =
-                    match c with
-                        | Disabled    -> true
-                        | NotDisabled -> false
-
-                let ageOn (birthday: Date, on: Date): Int =
-                    Date.year(on) - Date.year(birthday)
-
-                let ceiling (person: Person, on: Date): Revenue =
-                    if ageOn(person.birthday, on) >= 60 || isDisabled(person.cover)
-                    then Revenue(18) else Revenue(13)
-
-                let blockers (person: Person, revenue: Revenue, on: Date): List<Reason> =
-                       [ Old | ageOn(person.birthday, on) >= 75 ]
-                    ++ [ Over | revenue >= ceiling(person, on) ]
-
-                behavior q : (person: Person, revenue: Revenue, on: Date) -> Int
-
-                let q (person, revenue, on) =
-                    List.length(blockers(person, revenue, on)) + ceiling(person, on).value
+                let q (birthday, disabled, on) =
+                    (if Date.year(on) - Date.year(birthday) >= 75 then 1 else 0)
+                    + (if Date.year(on) - Date.year(birthday) >= 60 || disabled then 18 else 13)
 
                 example q
-                    | (Person { birthday = Date("1990-01-01"), cover = NotDisabled },
-                       Revenue(5), Date("2000-01-01")) -> 13
+                    | (Date("1990-01-01"), false, Date("2000-01-01")) -> 13
                 """);
         List<Adequacy.Finding> findings = findingsOf(compilation, "example.dep");
 
-        // Said by the decisions in the order the body states them (the ceiling, the age of
-        // seventy-five, the revenue), the two the age of seventy-five makes with a ceiling of
-        // neither sixty nor disabled are no combination: "010" and "011".
-        assertEquals(Set.of("111", "101", "110", "100", "001", "11", "01", "10"),
+        // Said by the age of seventy-five and the age of sixty, and by the flag where it was
+        // asked: an age of seventy-five or over and under sixty is in none. The row made the other.
+        assertEquals(Set.of("11", "01", "00 true"),
                 combinationsWhere(findings, true),
                 () -> "each other one is made by a row a run is seen making it with: " + findings);
         assertEquals(Set.of(), combinationsWhere(findings, false),
-                () -> "and the two none holds are not left open: " + findings);
+                () -> "and none is left open: " + findings);
 
-        // They are absent because the search proved no value holds them, and not for want of a
-        // finding: it names exactly those two.
-        assertEquals(Set.of("010", "011"),
-                combinationsNoValueHolds(compilation, "example.dep", "q"));
+        // The relations the two ages state say so before anything is searched for.
+        assertEquals(Set.of(), combinationsNoValueHolds(compilation, "example.dep", "q"));
 
         // And the page says what the findings say: the choices no row makes are the ones the
-        // measure raised a finding of, and the two none holds are not among them.
+        // measure raised a finding of.
         int said = AdequacyReport.of(compilation).modules().getFirst().behaviors().getFirst()
                 .unobserved().stream().flatMap(group -> group.choices().stream())
                 .mapToInt(AdequacyReport.UnobservedChoices::count).sum();

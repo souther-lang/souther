@@ -243,9 +243,13 @@ final class Terms {
      *  something is recorded about an atom they were made from. */
     final DerivedNumericFacts.Plans derivationPlans = new DerivedNumericFacts.Plans();
 
-    /** The subject each evaluation this could not name is, made once per occurrence. Identity-keyed:
-     * an occurrence is a node, and two nodes are two evaluations however alike they are written. */
-    private final IdentityHashMap<Core, EvaluationId> evaluations = new IdentityHashMap<>();
+    /** The subject each evaluation this could not name is, made once per occurrence: a node, on the
+     * application of the function value it is written in ({@link MadeOnce}), so two nodes are two
+     * evaluations however alike they are written, and one node is one on each application. */
+    private final MadeOnce outsideEveryApplication = MadeOnce.outside();
+
+    /** How many evaluations have been named. */
+    private int evaluationsNamed;
 
     /** What each node a rewrite built stands for, so an occurrence keeps its identity through one. */
     private final IdentityHashMap<Core, Core> builtFrom = new IdentityHashMap<>();
@@ -2190,8 +2194,9 @@ final class Terms {
 
         @Override
         public Denotations handing(Denotations at, BindingId element,
-                                   ElementsWrittenOut.Stood<Denotations> value) {
-            return entering(element, value.value(), value.at(), at);
+                                   ElementsWrittenOut.Stood<Denotations> value,
+                                   ElementsWrittenOut.Place.Applied<Denotations> on) {
+            return entering(element, value.value(), value.at(), at.on(theOne(on)));
         }
 
         @Override
@@ -2224,9 +2229,9 @@ final class Terms {
 
         @Override
         public Denotations holding(Denotations at, BindingId parameter,
-                                   ElementsWrittenOut.Stood<Denotations> handed) {
-            return handed == null ? at
-                    : entering(parameter, handed.value(), handed.at(), at);
+                                   ElementsWrittenOut.Stood<Denotations> handed,
+                                   ElementsWrittenOut.Place.Applied<Denotations> on) {
+            return handed == null ? at.on(theOne(on)) : handing(at, parameter, handed, on);
         }
 
         @Override
@@ -2249,7 +2254,7 @@ final class Terms {
      */
     List<ElementsWrittenOut.Stood<Denotations>> writtenElements(Core container, Denotations at) {
         List<PlacedElement> placed = placedElements(container, at);
-        return placed == null ? null : placed.stream().map(PlacedElement::value).toList();
+        return placed == null ? null : placed.stream().map(each -> each.one().value()).toList();
     }
 
     /**
@@ -2260,7 +2265,7 @@ final class Terms {
      * decided by whoever reads them, and two readers deciding apart would number one element two
      * ways.
      */
-    record PlacedElement(int written, ElementsWrittenOut.Stood<Denotations> value) {}
+    record PlacedElement(int written, ElementsWrittenOut.Occurrence<Denotations> one) {}
 
     /** The same as {@link #writtenElements}, each element with its place ({@link PlacedElement}). */
     private List<PlacedElement> placedElements(Core container, Denotations at) {
@@ -2276,7 +2281,7 @@ final class Terms {
                 return null;
             }
             if (kept) {
-                there.add(new PlacedElement(written, one.value()));
+                there.add(new PlacedElement(written, one));
             }
         }
         return there;
@@ -2598,8 +2603,7 @@ final class Terms {
             return false;
         }
         for (int i = 0; i < a.size(); i++) {
-            if (a.get(i).rel() != b.get(i).rel()
-                    || !AffineForms.sameForm(a.get(i).form(), b.get(i).form())) {
+            if (!SAME_NUMBERS.relations(a.get(i), b.get(i))) {
                 return false;
             }
         }
@@ -4190,20 +4194,43 @@ final class Terms {
     }
 
     /**
-     * The subject one evaluation of {@code e} is — the same one every time this occurrence is asked
-     * about, and one no other occurrence can be given.
+     * The subject one evaluation of {@code e} is, read in {@code at} — the same one every time this
+     * occurrence is asked about, and one no other occurrence can be given.
      *
      * <p>Kept in a table rather than made afresh, because a subject made twice is two subjects and a
-     * fact filed under the first is then about neither. The table is keyed by the node, which is what
-     * an occurrence is here: two writings of one call are two nodes and so two evaluations, which is
-     * the answer for a value nothing may share and the safe answer for one that may.
+     * fact filed under the first is then about neither. The table is keyed by the node and by the
+     * application {@code at} reads it on, which is what an occurrence is here: two writings of one
+     * call are two nodes and so two evaluations, which is the answer for a value nothing may share
+     * and the safe answer for one that may — and one writing in the body of a function value is
+     * worked out once for each value the function is applied to, which are as many values.
      */
-    private EvaluationId evaluationIdOf(Core e) {
+    private EvaluationId evaluationIdOf(Core e, Denotations at) {
         if (e == null) {
             return null;
         }
-        return evaluations.computeIfAbsent(asWritten(e),
-                node -> new EvaluationId(shapeOf(node), node.pos(), evaluations.size()));
+        return applicationOf(at).evaluationOf(asWritten(e),
+                node -> new EvaluationId(shapeOf(node), node.pos(), evaluationsNamed++));
+    }
+
+    private MadeOnce applicationOf(Denotations at) {
+        return at.application() == null ? outsideEveryApplication : at.application();
+    }
+
+    /** What {@code place} is, as the one object it is on every reading that comes to it. */
+    private MadeOnce theOne(ElementsWrittenOut.Place<Denotations> place) {
+        return switch (place) {
+            case ElementsWrittenOut.Place.Held<Denotations>(var by, int index) ->
+                    applicationOf(by.at()).holding(writtenAs(by), index);
+            case ElementsWrittenOut.Place.Applied<Denotations>(var step, var to) ->
+                    applicationOf(step.at()).over(writtenAs(step), theOne(to));
+            case ElementsWrittenOut.Place.Among<Denotations>(var made, var inside) ->
+                    theOne(made).over(writtenAs(made.step()), theOne(inside));
+        };
+    }
+
+    /** The node {@code stood} was written as, whatever type it stands as. */
+    private Core writtenAs(ElementsWrittenOut.Stood<Denotations> stood) {
+        return asWritten(Core.withoutStanding(stood.value()));
     }
 
     /**
@@ -4216,9 +4243,9 @@ final class Terms {
      * arrives as a different object in each reading. Left unrecorded, each reading would give it an
      * evaluation of its own, and a fact taken in one would be about nothing in the next.
      *
-     * <p>A rebuild is not a second evaluation. Something that really does evaluate twice — two calls
-     * written out, one call inside a fold — is two nodes and never comes through here, so the two
-     * stay apart.
+     * <p>A rebuild is not a second evaluation. Two calls written out are two nodes and never come
+     * through here, and one call in the body of a function value is told apart by the application it
+     * is read on ({@link MadeOnce}), so what really is evaluated twice stays apart.
      */
     void rebuilt(Core made, Core from) {
         if (made != from) {
@@ -4365,9 +4392,9 @@ final class Terms {
 
     /** The naming to answer with where the grammar runs out, which is nothing or the evaluation
      * itself. */
-    private Naming ranOut(Core raw, Leaf leaf, Naming absent) {
+    private Naming ranOut(Core raw, Denotations at, Leaf leaf, Naming absent) {
         return leaf == Leaf.AN_EVALUATION
-                ? new Naming.Named(interned.evaluated(evaluationIdOf(raw))) : absent;
+                ? new Naming.Named(interned.evaluated(evaluationIdOf(raw, at))) : absent;
     }
 
     /**
@@ -4610,7 +4637,7 @@ final class Terms {
             case Core.Call c -> switch (c.fn()) {
                 case Core.Reached reached -> switch (answersOf(reached.denotes())) {
                     case Naming.OfAName.AnswersNothing none ->
-                            ranOut(raw, leaf, new Naming.Opaque(none.reason()));
+                            ranOut(raw, at, leaf, new Naming.Opaque(none.reason()));
                     case Naming.OfAName.Answers _ -> over(c.args(), at, bound, depth, leaf,
                             ps -> calledUnder(c.settlement() instanceof Core.CallSettlement.AtKernel(
                                     var _, Core.KernelFact fact) ? fact
@@ -4619,9 +4646,10 @@ final class Terms {
                 // A walk this compiler minted for a shape the backend lowers as a whole. The reading
                 // this check is given keeps no such call, so one arriving is a pass having run over a
                 // tree it was not written for rather than a value nothing can be said of.
-                case Core.Emitted emitted -> ranOut(raw, leaf, unsupported(emitted.rendered()));
+                case Core.Emitted emitted ->
+                        ranOut(raw, at, leaf, unsupported(emitted.rendered()));
             };
-            case Core.Apply _ -> ranOut(raw, leaf,
+            case Core.Apply _ -> ranOut(raw, at, leaf,
                     new Naming.Opaque(Naming.Reason.A_FUNCTION_VALUE_WAS_APPLIED));
             case Core.Unreachable _ -> new Naming.Opaque(Naming.Reason.NOTHING_IS_ANSWERED);
         };
@@ -4865,7 +4893,7 @@ final class Terms {
             case Core.Read r -> {
                 FactSubject subject = at.subject(r.binding());
                 yield subject != null ? subject.identity()
-                        : interned.evaluated(evaluationIdOf(e));
+                        : interned.evaluated(evaluationIdOf(e, at));
             }
             case Core.FieldAccess fa ->
                     Location.isStep(fa.target().type(), fa.field(), newtypes())
@@ -4875,7 +4903,7 @@ final class Terms {
             // The steps are read off together: a term read on by one name and then another is the
             // term read on by both, and building each one between is a term per name.
             case Core.FieldProjection p -> readOff(subjectKey(p.base(), at), stepsOf(p));
-            default -> interned.evaluated(evaluationIdOf(e));
+            default -> interned.evaluated(evaluationIdOf(e, at));
         };
     }
 

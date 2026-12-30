@@ -211,10 +211,9 @@ public sealed interface ReadMeaning {
      * a filter around that one to the element it was handed in turn. Read in any other names, the
      * same truth would be about another value.
      *
-     * @param answered which application of the step that made {@code value} this is, where that is
-     *                 also the run's own count of the step's applications
-     *                 ({@link ElementsWrittenOut.Occurrence#answered})
-     * @param within   the applications that wrote it out, outermost first
+     * @param answered which application of the step that made {@code value} this is, as a run counts
+     *                 them ({@link ElementsWrittenOut.Occurrence#answered})
+     * @param within   the applications that wrote it out
      *                 ({@link ElementsWrittenOut.Occurrence#within})
      * @param written  which of the elements a walk of its container writes out this is, counting
      *                 from nought and counting those dropped on every row too: kept as it was by a
@@ -222,7 +221,7 @@ public sealed interface ReadMeaning {
      *                 reader is asked, and two written alike are two
      */
     record Occurrence(Denotation value, List<Kept> keptWhere, OptionalInt answered,
-                      List<ElementsWrittenOut.Applied> within, int written) {
+                      List<ElementsWrittenOut.Application> within, int written) {
 
         public Occurrence {
             Objects.requireNonNull(value, "an occurrence is of some value");

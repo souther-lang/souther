@@ -144,7 +144,7 @@ public final class GivenTotals {
                 case ExactAnswer.Unheld<LinearForm<Quantity>>(var why) -> unheld.add(why);
             }
         });
-        return unheld.isEmpty() ? LinearForm.sum(parts)
+        return unheld.isEmpty() ? FormsReadApart.sum(parts)
                 : ExactAnswer.unheld(UnheldNumber.ofAll(unheld));
     }
 }

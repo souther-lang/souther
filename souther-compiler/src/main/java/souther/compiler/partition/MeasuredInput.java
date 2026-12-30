@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * One behavior's input as it was read, and where the model divides it.
@@ -126,6 +127,9 @@ public final class MeasuredInput {
      * builds do.
      */
     private final Map<Offered, Proposals> offered = new ConcurrentHashMap<>();
+    /** What has been offered with a position displaced as well
+     *  ({@link #displacedRepresentativesOf}), kept as {@link #offered} is. */
+    private final Map<Offered, Proposals> displaced = new ConcurrentHashMap<>();
     /**
      * Which values' rules name each position, as {@link #ruleRoots} answers it.
      *
@@ -455,13 +459,28 @@ public final class MeasuredInput {
      * reading may count on.
      */
     Proposals representativesHolding(Type type, FieldDomains.ConstructionLimits limits) {
-        Offered at = new Offered(type, limits);
-        Proposals already = offered.get(at);
+        return keptIn(offered, new Offered(type, limits),
+                () -> Partitions.representativesHolding(type, ruleReading(), limits));
+    }
+
+    /**
+     * The same position's values with the one its rules leave next to the first beside them —
+     * {@link Partitions#displacedRepresentativesOf}, read once for this input. For a position the
+     * rules leave some value.
+     */
+    Proposals displacedRepresentativesOf(Type type, FieldDomains.ConstructionLimits limits) {
+        return keptIn(displaced, new Offered(type, limits),
+                () -> Partitions.displacedRepresentativesOf(type, ruleReading(), limits));
+    }
+
+    private static Proposals keptIn(Map<Offered, Proposals> kept, Offered at,
+                                    Supplier<Proposals> making) {
+        Proposals already = kept.get(at);
         if (already != null) {
             return already;
         }
-        Proposals made = Partitions.representativesHolding(type, ruleReading(), limits);
-        Proposals raced = offered.putIfAbsent(at, made);
+        Proposals made = making.get();
+        Proposals raced = kept.putIfAbsent(at, made);
         return raced != null ? raced : made;
     }
 

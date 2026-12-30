@@ -1,5 +1,6 @@
 package souther.compiler.reading;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
@@ -181,9 +182,7 @@ class AComparisonOnANumberTakenOfALocationSteersARowTest {
         String reversed = TAKEN.replace("module example.taken", "module example.reversed")
                 .replace("guard String.length(slot.c) <= 3", "guard 3 >= String.length(slot.c)");
 
-        assertEquals(armsAnsweredIn(TAKEN), armsAnsweredIn(reversed));
-        assertEquals(read(TAKEN).sides().stream().map(Condition.Side::at).toList(),
-                read(reversed).sides().stream().map(Condition.Side::at).toList());
+        assertEquals(stated(read(TAKEN)), stated(read(reversed)));
     }
 
     /**
@@ -266,15 +265,14 @@ class AComparisonOnANumberTakenOfALocationSteersARowTest {
     }
 
     /**
-     * A rule over a number no one position answers is no decision of any position, as before.
+     * A rule over a number no one position answers holds none against a place.
      *
-     * <p>The other side of what admission is now asked of. {@code Date.daysBetween} is a number of
-     * two locations, so no position holds the value it varies over and no class of one is what a row
-     * would be steered to. Nothing here widened that: what a comparison is about is the same reading
-     * it always was, and this is the case where that reading answers with nothing.
+     * <p>{@code Date.daysBetween} is a number of two locations, so the decision relates them, as
+     * one that compares them with each other does, and no class of either is what a row would be
+     * steered to.
      */
     @Test
-    void aRuleOverANumberNoOnePositionAnswersIsNoDecision() {
+    void aRuleOverANumberNoOnePositionAnswersIsHeldAgainstNoPlace() {
         String spread = """
                 module example.spread
 
@@ -291,8 +289,10 @@ class AComparisonOnANumberTakenOfALocationSteersARowTest {
                 }
                 """;
 
-        assertEquals(List.of(), read(spread).sides(),
-                "no position answers the number, so no decision is said of one");
+        assertEquals(List.of(false, false),
+                read(spread).sides().stream().map(side -> side.states().orElse(null)
+                        instanceof Condition.Side.Stated.AtAPlace).toList(),
+                "no position answers the number, so neither way of it is a side of a line on one");
     }
 
     /**
@@ -311,8 +311,26 @@ class AComparisonOnANumberTakenOfALocationSteersARowTest {
                 .sorted().toList();
     }
 
+    /** What each decision is of, which way it came out and what that states. */
+    private static List<List<Object>> stated(Read read) {
+        return read.sides().stream()
+                .map(side -> List.<Object>of(side.at(), side.held(), side.states())).toList();
+    }
+
+    /** Some models are asked about by more than one question, and none changes the answers. */
+    private static final ACompiledModel.Shared MODELS = new ACompiledModel.Shared();
+
+    @AfterAll
+    static void release() {
+        MODELS.release();
+    }
+
     private static Adequacy.Filling generated(String source) {
-        Compilation compilation = ACompiledModel.measured(source, Adequacy.Asked.fullReport());
+        Compilation compilation = MODELS.compiles(source, () -> {
+            Compilation model = Compilation.ofSource(source, "Main");
+            model.measure(Adequacy.Asked.fullReport());
+            return model;
+        });
         Map<String, Adequacy.Filling> all =
                 Adequacy.generatedOf(compilation.db(), compilation.modules().get(0));
         assertNotNull(all, "the model under test compiles");

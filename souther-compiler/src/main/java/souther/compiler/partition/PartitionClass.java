@@ -4,6 +4,7 @@ import souther.compiler.diag.msg.SearchMessage;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.Refinement;
 import souther.compiler.numeric.Place;
+import souther.compiler.numeric.Rel;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.values.ValueSet;
 
@@ -124,22 +125,16 @@ public record PartitionClass(String id, String label, Recognition recognises,
     }
 
     /**
-     * Whether this class holds the number at {@code place}, which is on the order of the number the
-     * axis this is a class of measures.
+     * Whether this class may hold a number standing in {@code rel} to {@code place}, which is on
+     * the order of the number the axis this is a class of measures ({@link Recognitions#mayStand}).
      *
      * <p>Beside {@link #classifier()} and not through it. That one is handed a row's value and reads
      * the class's number out of it; this one is handed the number, which is what a line is. Answered
      * by turning the place back into a value, a class about a minute of a time would be handed the
      * minute where it expects a time, and no class would hold the line at all.
      */
-    public boolean holdsTheNumberAt(souther.compiler.numeric.Place place) {
-        return Recognitions.holdsTheNumberAt(recognises, place);
-    }
-
-    /** Whether the number at {@code place} is the only one this class holds
-     *  ({@link Recognitions#holdsOnlyTheNumberAt}). */
-    public boolean holdsOnlyTheNumberAt(Place place) {
-        return Recognitions.holdsOnlyTheNumberAt(recognises, place);
+    public boolean mayStand(Rel rel, Place place) {
+        return Recognitions.mayStand(recognises, rel, place);
     }
 
     /**

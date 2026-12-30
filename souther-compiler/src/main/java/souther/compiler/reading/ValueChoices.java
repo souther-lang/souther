@@ -11,7 +11,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * What decides the value an element is worth, as against whether the element is there.
@@ -92,10 +94,14 @@ final class ValueChoices {
     /** A value followed to what it comes to, and the reading its names are read in there. */
     private record Comes(Core core, InputReads at, boolean viaNames) { }
 
-    /** What decides {@code value}, followed to what it comes to by {@code names}. */
+    /**
+     * What decides {@code value}, followed to what it comes to by {@code names}.
+     *
+     * @param settled the one way a truth comes out on every run, where it comes out one
+     */
     static Of of(Denotation value, ElementsWrittenOut.Reading<InputReads> names,
-                 DeclarationNewtypes newtypes) {
-        Comes comes = followed(value, names, newtypes);
+                 DeclarationNewtypes newtypes, Function<Denotation, Optional<Boolean>> settled) {
+        Comes comes = followed(value, names, newtypes, settled);
         if (comes == null) {
             return new Of.Unread(List.of(new Origin(null, true, true)));
         }
@@ -125,10 +131,11 @@ final class ValueChoices {
         return new Of.Unread(origins);
     }
 
-    /** {@code value} under its {@code let}s and past the names that stand for something else, or
-     *  null where that is more steps than are taken. */
+    /** {@code value} under its {@code let}s, past the names that stand for something else and down
+     *  the arm of a fork every run takes, or null where that is more steps than are taken. */
     private static Comes followed(Denotation value, ElementsWrittenOut.Reading<InputReads> names,
-                                  DeclarationNewtypes newtypes) {
+                                  DeclarationNewtypes newtypes,
+                                  Function<Denotation, Optional<Boolean>> settled) {
         Core e = value.value();
         InputReads at = value.at();
         boolean viaNames = false;
@@ -153,6 +160,10 @@ final class ValueChoices {
                 e = stands.value();
                 at = stands.at();
                 viaNames = viaNames || !writtenHere.contains(Core.withoutStanding(e));
+            } else if (Core.withoutStanding(e) instanceof Core.If fork
+                    && settled.apply(new Denotation(fork.cond(), at)).orElse(null)
+                            instanceof Boolean holds) {
+                e = holds ? fork.then() : fork.els();
             } else {
                 return new Comes(e, at, viaNames);
             }

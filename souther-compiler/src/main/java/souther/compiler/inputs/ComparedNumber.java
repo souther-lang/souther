@@ -10,42 +10,15 @@ import souther.compiler.numeric.Place;
 import java.util.Optional;
 
 /**
- * One binary of a body, said as the number it is about and what its operator places on that number.
+ * The number of the input a comparison of a body is about.
  *
- * <p>The one reading of a comparison. Which number is compared, which side of it the comparison
- * keeps, and where the other side falls on that number's order are one answer and not three — a
- * reader that worked out any of them for itself would be reading the comparison a second time, and
- * two readings of one comparison are two answers as soon as they are asked under different bindings.
- *
- * <p><b>The place is on the number's order, and never on the position's.</b>
- * {@code Time.minute(slot.at) >= 30} names thirty on the order minutes are counted on; what stands
- * at {@code slot.at} is a time, and half past midnight is what that thirty would be there. The two
- * coincide only where the number is what the position holds.
- *
- * @param term   the number the comparison is about. A number over a run of values is one of these
- *               too: it is what the comparison is about, and it is answered by no single position
- * @param orders the order the number is written on and the one it is counted on, or null where
- *               nothing puts an order under it
- * @param placed what the comparison says of the values either side of {@link #at}, turned round
- *               where the number was written on the right. The wide classification, because what
- *               reaches this reading is any binary a walk met: an arithmetic operator names numbers
- *               too and places nothing on them
- * @param at     where the other side falls on the number's order, or null where it is not a value
- *               that order writes — another position, a value this compiler does not place
- * @param against the number of this input the other side names, where it names one: the second
- *                of two positions held against each other. Null where the other side is a value
- *                or names no number here
+ * <p>Which number, and not where the comparison puts it: that is what the comparison states, read
+ * once for every reader of it, and a place worked out here off the other operand would be a second
+ * account of it that finds less.
  */
-public record ComparedNumber(NumericTerm term, TermOrders orders, ComparisonPlacement placed,
-                             Place at, NumericTerm against) {
+public final class ComparedNumber {
 
-    public ComparedNumber {
-        // The orders say which number they are of, and the number is held here as well because a
-        // comparison may name one this reading puts no order under. Where there are orders, the two
-        // are one thing said twice, and the second is refused here.
-        if (orders != null) {
-            orders.areOf(term);
-        }
+    private ComparedNumber() {
     }
 
     /**
@@ -75,7 +48,8 @@ public record ComparedNumber(NumericTerm term, TermOrders orders, ComparisonPlac
     }
 
     /**
-     * What {@code binary} says, or null where it names no number of this input at all.
+     * The number {@code binary} is about, or null where it is no comparison or names no number of
+     * this input at all.
      *
      * <p><b>The way in for a reader of any binary a walk met.</b> Not for one holding a recognised
      * comparison: it would arrive with what the operator placed and leave through a door that reads
@@ -83,28 +57,13 @@ public record ComparedNumber(NumericTerm term, TermOrders orders, ComparisonPlac
      * time. Such a reader asks {@link #lineOf}. Kept to this package so that the difference is
      * javac's to enforce rather than a habit — {@link ComparedNumbers} is the one way in from
      * outside, and what it reads is a body's binaries.
-     *
-     * <p>What is answered here is layered: the number always, and the place and the side only where
-     * the other operand is a value the number's order writes. A reader wanting a line asks for one
-     * ({@link #line}); a reader wanting to know what the decision is about takes the number and
-     * needs no more.
      */
-    static ComparedNumber of(Core.Binary binary, InputReading read, InputReads reads) {
-        ComparisonPlacement placed = ComparisonPlacement.of(binary.op());
-        OnASide side = sideOf(binary.left(), binary.right(), placed, read, reads);
-        if (side == null) {
+    static NumericTerm of(Core.Binary binary, InputReading read, InputReads reads) {
+        if (!(ComparisonPlacement.of(binary.op()) instanceof ComparisonClaim claim)) {
             return null;
         }
-        // The other side as a number only where it is no value the order writes: a value placed
-        // on the order is the line, and asked as a number it would be the same side twice.
-        Named other = side.at() != null ? null
-                : namedBy(side.turned() ? binary.left() : binary.right(), read, reads);
-        // Turned round as what it states and not as the operator it would have been written with:
-        // which side a number stands on is how the source was spelled, and what the rule places is
-        // read off the operator once.
-        return new ComparedNumber(side.named().term(), side.named().orders(),
-                side.turned() ? placed.turned() : placed, side.at(),
-                other == null ? null : other.term());
+        OnASide side = sideOf(binary.left(), binary.right(), claim, read, reads);
+        return side == null ? null : side.named().term();
     }
 
     /**
@@ -201,32 +160,6 @@ public record ComparedNumber(NumericTerm term, TermOrders orders, ComparisonPlac
     /** One side's number, where the other side falls on its order, and whether reading it this way
      *  put the two round the other way. */
     private record OnASide(Named named, Place at, boolean turned) { }
-
-    /** The number this is about where one position answers it, and null where none does. */
-    public NumericTerm.FromOnePosition atOnePosition() {
-        return term.atOnePosition();
-    }
-
-    /**
-     * Where this says a line falls, or null where it says no line falls anywhere.
-     *
-     * <p>All of it together, because a line is all of it. A comparison naming a number over a run
-     * divides no position; one whose other side is another position states how far two of them
-     * stand apart and is read elsewhere; one whose other side is a value the order does not write
-     * is a rule this compiler did not read; and an operator that placed nothing drew nothing.
-     *
-     * <p><b>The one narrowing, and it hands over what it established.</b> This is where a reading
-     * of any binary a walk met becomes a line, so it is where an operator that places nothing stops
-     * — and every reader below takes {@link DrawnLine}, which has no case for one.
-     */
-    public DrawnLine line() {
-        NumericTerm.FromOnePosition position = atOnePosition();
-        if (at == null || orders == null || position == null) {
-            return null;
-        }
-        return placed instanceof ComparisonClaim claim
-                ? new DrawnLine(position, at, orders, claim) : null;
-    }
 
     /** The number an expression names together with the orders it is read and counted on, or null
      *  where it names none. */

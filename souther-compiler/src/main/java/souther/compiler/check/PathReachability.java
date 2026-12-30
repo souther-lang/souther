@@ -1295,7 +1295,10 @@ public final class PathReachability {
                 MeaningsOfABody onIt = by.flatMap(model -> meanings.onTheApplication(
                         new AnApplicationOfACall(model, handedHere.written()))).orElse(meanings);
                 Walked body = new PathReachability(this, onIt).walk(block.body(), from,
-                        engine.terms().elementsReading().handing(at, element, handedHere.value()),
+                        engine.terms().elementsReading().handing(at, element,
+                                handedHere.one().value(), new ElementsWrittenOut.Place.Applied<>(
+                                        new ElementsWrittenOut.Stood<>(argument, at),
+                                        handedHere.one().place())),
                         inside);
                 if (nothingReaches(body.known())) {
                     int handed = i;

@@ -114,6 +114,11 @@ class AStateOfChoicesIsStatedExactlyAsPatternsTest {
     }
 
     @Test
+    void aChoiceAloneNamesAFactorOfOneOutcomeToo() {
+        assertEquals(List.of("[1, 0]x1"), patterns(List.of(2, 1), List.of(MADE, MISSING)));
+    }
+
+    @Test
     void patternsOfDifferentStatesAreNotJoinedAtAFactor() {
         List<String> states = List.of("hedged", MISSING);
 

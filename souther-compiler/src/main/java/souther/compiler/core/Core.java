@@ -2395,6 +2395,18 @@ public sealed interface Core {
         forEachChild(e, child -> bindersIn(child, out));
     }
 
+    /** Whether {@code part} is {@code e} or stands somewhere in it: that node, by identity, and
+     *  not one written alike. */
+    static boolean writes(Core e, Core part) {
+        Core sought = withoutStanding(part);
+        if (withoutStanding(e) == sought) {
+            return true;
+        }
+        boolean[] found = {false};
+        forEachChild(e, child -> found[0] = found[0] || writes(child, sought));
+        return found[0];
+    }
+
     /**
      * Applies {@code f} to each direct child of {@code e} — the read-only counterpart of
      * {@link #mapChildren}. Every slot is a child whatever kind it is, so a pass that asks what a

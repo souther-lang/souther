@@ -2187,7 +2187,8 @@ public sealed interface ElementValue {
 
             @Override
             public Map<BindingId, Core> handing(Map<BindingId, Core> at, BindingId parameter,
-                    ElementsWrittenOut.Stood<Map<BindingId, Core>> value) {
+                    ElementsWrittenOut.Stood<Map<BindingId, Core>> value,
+                    ElementsWrittenOut.Place.Applied<Map<BindingId, Core>> on) {
                 Map<BindingId, Core> wider = new LinkedHashMap<>(at);
                 wider.put(parameter, value.value());
                 return wider;
@@ -2226,7 +2227,8 @@ public sealed interface ElementValue {
 
             @Override
             public Map<BindingId, Core> holding(Map<BindingId, Core> at, BindingId parameter,
-                                                Core handed) {
+                                                Core handed,
+                    ElementsWrittenOut.Place.Applied<Map<BindingId, Core>> on) {
                 return at;
             }
 

@@ -96,6 +96,30 @@ class ACombinationTheClassesCannotSayExistsIsUndeterminedUntilARowMakesItTest {
                 "and none is owed");
     }
 
+    /** A run is held to the evaluations it makes: an element the comparison is not reached for is
+     *  none of them, and the rows are credited with what the later ones came to. */
+    @Test
+    void aRowIsCreditedPastAnElementThatDoesNotReachTheComparison() {
+        InteractionEvidence meetings = behaviorOf("""
+                module example.reached
+
+                behavior fee : (p: Int) -> Int
+
+                let fee (p) =
+                    List.sum(List.map(x -> if x > 0 then (if p > x then 1 else 2) else 2,
+                        [-1, 1, 2]))
+
+                example fee
+                    | (1) -> 6
+                    | (2) -> 5
+                    | (3) -> 4
+                """).evidence().interaction();
+
+        assertEquals(3, meetings.made().made().orElseThrow().met().size(),
+                "neither is above, the first is, or both are");
+        assertTrue(meetings.notMadeByRows().isEmpty(), "and there is no other");
+    }
+
     /**
      * The else of a conjunction is placed. A run is seen at the arm whichever of the two ways it
      * came, and the classes state both: it is a union of two cells and every combination is

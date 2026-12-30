@@ -52,8 +52,8 @@ record ComparedLine(NumericTerm.FromOnePosition term, Place value,
     /**
      * What {@code comparison} draws, or null where it draws nothing.
      *
-     * <p>Read once, by the reading every reader of a comparison shares
-     * ({@link ComparedNumber}): which number is compared, which side of it
+     * <p>Read once, off the two sides ({@link ComparedNumber#lineOf}): which number is compared,
+     * which side of it
      * the comparison keeps, and where the other side falls on that number's order. What is left
      * here is turning that into a line.
      *

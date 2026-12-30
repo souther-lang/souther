@@ -30,8 +30,13 @@ import java.util.function.Function;
  * <p>Nothing here is ever taken away. A binding is what it is, and a second binding of the same
  * spelling is a second binding, so a fact about the first stays true of the first and nothing
  * reads it under the second.
+ *
+ * @param bound       what each binding means
+ * @param application the application of a function value this is read on, or null outside every one
+ * @param outside     where that application is made, which is what is read of a name bound there;
+ *                    null outside every application
  */
-record Denotations(Map<BindingId, Means> bound) {
+record Denotations(Map<BindingId, Means> bound, MadeOnce application, Denotations outside) {
 
     /**
      * What a binding means to this check: the questions asked of it, each with an answer of its own.
@@ -97,8 +102,18 @@ record Denotations(Map<BindingId, Means> bound) {
         bound = BindingMap.from(bound);
     }
 
+    /** What {@code bound} means, outside every application. */
+    Denotations(Map<BindingId, Means> bound) {
+        this(bound, null, null);
+    }
+
     static Denotations none() {
         return new Denotations(Map.of());
+    }
+
+    /** The same bindings, read on {@code application}, which is made here. */
+    Denotations on(MadeOnce application) {
+        return new Denotations(bound, application, this);
     }
 
     /** What a fact about {@code binding} is about, or null where nothing entered it. */
@@ -152,7 +167,17 @@ record Denotations(Map<BindingId, Means> bound) {
         Means given = bound.get(binding);
         return given == null || given.value() == null ? null
                 : new ValueStanding.ReadThrough<>(given.value(),
-                        given.readIn() != null ? given.readIn() : this);
+                        given.readIn() != null ? given.readIn() : whereEntered(binding, given));
+    }
+
+    /** This, or where {@code binding} was entered outside the application this is read on: a value
+     *  bound there is evaluated there, once, however many applications read its name. */
+    private Denotations whereEntered(BindingId binding, Means given) {
+        Denotations at = this;
+        while (at.outside != null && at.outside.bound.get(binding) == given) {
+            at = at.outside;
+        }
+        return at;
     }
 
     /** {@code binding} entered as a place: somewhere the seeding can write about, standing for no
@@ -210,14 +235,17 @@ record Denotations(Map<BindingId, Means> bound) {
     }
 
     /**
-     * Whether {@code other} holds the same bindings meaning the same things, so that a name read in
-     * either is read the same.
+     * Whether {@code other} holds the same bindings meaning the same things on the same
+     * application, so that an expression read in either is read the same.
      *
      * <p>The same entry and not an equal one: a binding entered again replaces what it meant, and
      * the two entries may read equal by shape while one of them is read where the other is not.
      * The keys alone say which names exist and nothing of what they mean.
      */
     boolean meansWhatItMeansIn(Denotations other) {
+        if (application != other.application) {
+            return false;
+        }
         if (bound == other.bound) {
             return true;
         }
@@ -233,6 +261,6 @@ record Denotations(Map<BindingId, Means> bound) {
     }
 
     private Denotations with(BindingId binding, Means means) {
-        return new Denotations(BindingMap.from(bound).with(binding, means));
+        return new Denotations(BindingMap.from(bound).with(binding, means), application, outside);
     }
 }

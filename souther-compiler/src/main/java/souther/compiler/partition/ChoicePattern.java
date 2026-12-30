@@ -172,9 +172,9 @@ public record ChoicePattern(List<Integer> fixed, int count) {
         }
         if (one) {
             Integer[] taken = fixed.clone();
-            for (int factor = depth; factor < taken.length; factor++) {
-                taken[factor] = null;
-            }
+            // A choice alone below here is one whatever is left to branch on: each factor left has
+            // the one outcome, and a pattern of one choice names it.
+            Arrays.fill(taken, depth, taken.length, offsets.length == 1 ? 0 : null);
             out.add(new Found<>(new ChoicePattern(Arrays.asList(taken), offsets.length), first));
             return;
         }
