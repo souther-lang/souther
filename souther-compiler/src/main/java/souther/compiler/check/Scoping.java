@@ -382,12 +382,18 @@ public final class Scoping {
      * about here and not about them. A reader of another module never asks what that module may
      * write bare, and a universe that answered it anyway would put every importer's scope behind an
      * edit to a library import line in a module it imports from.
+     *
+     * @param declaredForTheRows the names an attached file declares for this module's rows, whether
+     *                           or not the module is read with them: a name of the model that means
+     *                           nothing else is told what it is the name of
      */
     public record Subject(Ast.Module module, Registry.Declared<Ast.Def> declared,
-                          List<Claim> libraryClaims) {
+                          List<Claim> libraryClaims, Set<String> declaredForTheRows) {
 
         public Subject {
             libraryClaims = List.copyOf(libraryClaims);
+            declaredForTheRows =
+                    Collections.unmodifiableSet(new LinkedHashSet<>(declaredForTheRows));
         }
     }
 
@@ -585,17 +591,9 @@ public final class Scoping {
         // there.
         Set<String> behaviorNames = behaviorNames(m);
         Map<String, ValueName.Helper> helpers = new LinkedHashMap<>();
-        // Which of them an attached file declares, read off the definition rather than off which
-        // file's text it arrived in. The `let`s of an attached file join the module its rows join,
-        // so they are reachable under the same names as the module's own, and this is what says
-        // which of those names only the rows may write.
-        Set<String> attached = new LinkedHashSet<>();
         for (Ast.FnDef fn : m.fns()) {
             if (HelperInliner.isHelperName(behaviorNames, fn.name())) {
                 helpers.put(fn.name(), new ValueName.Helper(m.name(), fn.name()));
-                if (!fn.role().isTheModels()) {
-                    attached.add(fn.name());
-                }
             }
         }
         Map<String, ValueName.Behavior> behaviors = new LinkedHashMap<>();
@@ -618,6 +616,20 @@ public final class Scoping {
                 case Reach.NotInScope _ -> { }
             }
         });
+        // Which spellings are those of what an attached file declares, which only the rows may
+        // write. Read last and only where the spelling means nothing else here, so what the model
+        // means by a name is what it means with no attached file at all.
+        Set<String> attached = new LinkedHashSet<>();
+        for (String declared : subject.declaredForTheRows()) {
+            ValueName.Helper named = new ValueName.Helper(m.name(), declared);
+            if (!behaviors.containsKey(declared) && !library.containsKey(declared)
+                    && !nothing.contains(declared)) {
+                helpers.putIfAbsent(declared, named);
+            }
+            if (named.equals(helpers.get(declared))) {
+                attached.add(declared);
+            }
+        }
         boolean whole = true;
         for (Ast.Import imp : m.imports()) {
             if (!(universe.module(imp.module()) instanceof ModuleUniverse.InSight.Read)) {

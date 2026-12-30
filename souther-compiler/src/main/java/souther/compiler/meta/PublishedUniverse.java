@@ -194,7 +194,7 @@ public final class PublishedUniverse {
         // what the universe answers about it: a neighbour is settled facts, and only the module
         // being scoped is read from.
         Scoping.Scoped scoped = Scoping.of(carried, new Scoping.Subject(readable.module(),
-                declaredBy(readable), readable.libraryClaims()));
+                declaredBy(readable), readable.libraryClaims(), Set.of()));
         if (!scoped.refused().isEmpty()) {
             return new Readback.NotReady.Unreadable<>(module,
                     ScopeRefusals.of(scoped.refused()));

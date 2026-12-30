@@ -38,7 +38,7 @@ class WhatAModuleMustEmitIsWhatItsExpansionsCouldNotRemoveTest {
 
     private static SequencedSet<String> required(Db db, String module) {
         Answer<List<souther.compiler.types.ReachName.Declaration>> answer =
-                db.ask(new Bodies.RequiredRecursiveDefs(module));
+                db.ask(new Bodies.RequiredRecursiveDefs(module, ModuleReading.WITH_ITS_ROWS));
         assertTrue(answer.present(), "required of " + module + ": " + answer.reports());
         SequencedSet<String> rendered = new java.util.LinkedHashSet<>();
         answer.value().forEach(reference -> rendered.add(reference.rendered()));

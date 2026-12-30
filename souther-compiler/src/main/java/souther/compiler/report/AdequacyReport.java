@@ -157,6 +157,7 @@ import souther.compiler.query.Offering;
 import souther.compiler.query.InputOfARowForALine;
 import souther.compiler.query.Sites;
 import souther.compiler.query.Measurement;
+import souther.compiler.query.ModuleReading;
 import souther.compiler.query.RuleRequirement;
 import souther.compiler.query.RuleSearch;
 import souther.compiler.query.RuleSettlement;
@@ -2140,7 +2141,8 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
 
     /** Where this compilation numbered the places a run through each construct is recorded. */
     private static CoverageSites.Plan placesOf(Db db, String module) {
-        Bodies.Elaborated checked = db.ask(new Bodies.Observable(module)).value();
+        Bodies.Elaborated checked =
+                db.ask(new Bodies.Observable(module, ModuleReading.WITH_ITS_ROWS)).value();
         return checked == null ? CoverageSites.Plan.NONE : checked.plan();
     }
 

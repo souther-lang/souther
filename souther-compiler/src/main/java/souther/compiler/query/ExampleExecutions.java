@@ -70,13 +70,15 @@ public final class ExampleExecutions {
         if (!Front.declaredHere(db, module)) {
             return null;
         }
-        Answer<Prepared> prepared = db.ask(new Shapes.Prepared(module));
+        Answer<Prepared> prepared =
+                db.ask(new Shapes.Prepared(module, ModuleReading.WITH_ITS_ROWS));
         Answer<DerivedSymbols> scope = Names.derivedSymbols(db, module);
         // Every behavior the rows may name, keyed by the declaration it is. A row targets one of
         // this module's own and a stand-in may name one another module declares, and both are asked
         // of this one answer — the narrower question, this module's own signatures under their bare
         // names, cannot tell a borrowed dependency from a namesake declared here.
-        Answer<Map<ValueName.Behavior, Sig>> sigs = db.ask(new Bodies.Reachable(module));
+        Answer<Map<ValueName.Behavior, Sig>> sigs =
+                db.ask(new Bodies.Reachable(module, ModuleReading.WITH_ITS_ROWS));
         if (!prepared.present() || !scope.present() || !sigs.present()) {
             return null;
         }
@@ -84,7 +86,8 @@ public final class ExampleExecutions {
         // not come out has nothing to ship, and the rest of its bodies came out all the same — so
         // the condition here is that there is an image to run against, and which rows that image
         // can answer for is each row's own question, asked where the row is run.
-        Answer<Bodies.Elaborated> observable = db.ask(new Bodies.Observable(module));
+        Answer<Bodies.Elaborated> observable =
+                db.ask(new Bodies.Observable(module, ModuleReading.WITH_ITS_ROWS));
         if (!observable.present()) {
             return null;   // nothing of this module can be emitted, so nothing of it can be run
         }
@@ -96,7 +99,8 @@ public final class ExampleExecutions {
         // declaration it belongs to. A stand-in for a dependency another module declares is held to
         // that module's clause, by the check that module emitted.
         Map<ValueName.Behavior, CheckedEnsures> declared =
-                db.ask(new Bodies.ReachableContracts(module)).value();
+                db.ask(new Bodies.ReachableContracts(module, ModuleReading.WITH_ITS_ROWS))
+                        .value();
         if (requirements == null || declared == null) {
             return null;
         }
@@ -109,7 +113,8 @@ public final class ExampleExecutions {
         }
         // The one part that may be empty rather than missing. A module defining no value of its own
         // reaches none by name, which is a module rather than an unanswered question.
-        Map<String, Hir.FnDef> values = db.ask(new Bodies.ModuleDefinitions(module)).value();
+        Map<String, Hir.FnDef> values =
+                db.ask(new Bodies.ModuleDefinitions(module, ModuleReading.WITH_ITS_ROWS)).value();
         return new ExampleExecution(prepared.value(), scope.value(),
                 Shapes.sumCases(db), Shapes.declarationKinds(db),
                 checkedFieldTypes(db), sigs.value(),

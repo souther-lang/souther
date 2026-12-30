@@ -351,16 +351,22 @@ public final class Front {
      * namespace.
      *
      * <p>Both halves from one reading. What a bare name means is decided against the table, and the
-     * module the table is about is the one the rows of every {@code examples for} file naming it
-     * have joined — a value an attached file declares collides with an import of that spelling the
-     * same way one in the model file does. Read a second time from the model file alone, the table
-     * would answer for a module nothing else in this compilation holds.
+     * table is about the module it came out with: read with its rows, a value an attached file
+     * declares collides with an import of that spelling the same way one in the model file does.
      *
-     * <p>The rows themselves join here for the same reason: a module's examples are its examples
-     * wherever they were written. Which file a row came from is {@link Names.Examples}' business,
-     * not this one's.
+     * <p>This is where a module is read with its rows or without ({@link ModuleReading}). A module's
+     * examples are its examples wherever they were written, so the rows of every {@code examples for}
+     * file naming it join the ones its own source writes, and neither is in the module read without
+     * them. Every question below is asked of one of the two modules this answers, and none of them
+     * tells the rows' part from the model's.
      */
-    public record Checked(String name) implements Key<Exposing.Checked> {
+    public record Checked(String name, ModuleReading reading) implements Key<Exposing.Checked> {
+
+        /** Of the module without its rows. */
+        public Checked(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -392,9 +398,12 @@ public final class Front {
             // name in the model file does, so an import of that spelling collides with it the same
             // way. They bring no imports of their own — an attached file writes none — so what is
             // read here is still the model file's lines.
-            Ast.Module joined = withAttachedRows(db, raw, layout.exampleFilesOf()
-                    .getOrDefault(name, List.of()));
-            Exposing.Checked checked = Exposing.check(joined,
+            Ast.Module read = switch (reading) {
+                case THE_MODEL -> with(raw, raw.fns(), List.of(), List.of());
+                case WITH_ITS_ROWS -> withAttachedRows(db, raw, layout.exampleFilesOf()
+                        .getOrDefault(name, List.of()));
+            };
+            Exposing.Checked checked = Exposing.check(read,
                     db.ask(new Library()).value().names());
             if (checked.refused().isEmpty()) {
                 return Answer.of(checked);
@@ -446,9 +455,42 @@ public final class Front {
             // An attached file writes rows and the definitions they name, which are declarations of
             // the target module. What that module takes on to emit is worked out further down and is
             // nothing an attached file adds to.
+            return with(m, fns, examples, fakes);
+        }
+
+        private static Ast.Module with(Ast.Module m, List<Ast.FnDef> fns,
+                                       List<Ast.Example> examples, List<Ast.Fake> fakes) {
             return new Ast.Module(m.name(), m.exposing(), m.exposedOutputs(), m.imports(), m.defs(),
                     m.behaviors(), fns, m.takenOn(), examples, fakes, m.exampleFileTarget(),
                     m.pos());
+        }
+    }
+
+    /**
+     * The names the files attached to one module declare for its rows.
+     *
+     * <p>What a model naming one is told by, and nothing the model is read as: with the name in no
+     * file at all it names nothing just the same, and only the sentence differs. The names and not
+     * the definitions, so what a fixture is written as reaches no reading of the model.
+     */
+    record DeclaredForTheRows(String name) implements Key<Set<String>> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<Set<String>> compute(Db db) {
+            Set<String> declared = new LinkedHashSet<>();
+            Ast.Module m = db.ask(new Exposed(name, ModuleReading.WITH_ITS_ROWS)).value();
+            if (m != null) {
+                for (Ast.FnDef fn : m.fns()) {
+                    if (!fn.role().isTheModels()) {
+                        declared.add(fn.name());
+                    }
+                }
+            }
+            return Answer.of(Ordered.set(declared));
         }
     }
 
@@ -528,7 +570,13 @@ public final class Front {
      * kept the reports to itself would say a module with a refused import line was read cleanly.
      * The reports are the same reports, so a compilation collecting them sees one of each.
      */
-    public record Exposed(String name) implements Key<Ast.Module> {
+    public record Exposed(String name, ModuleReading reading) implements Key<Ast.Module> {
+
+        /** Of the module without its rows. */
+        public Exposed(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -536,7 +584,7 @@ public final class Front {
 
         @Override
         public Answer<Ast.Module> compute(Db db) {
-            Answer<Exposing.Checked> checked = db.ask(new Checked(name));
+            Answer<Exposing.Checked> checked = db.ask(new Checked(name, reading));
             return checked.present()
                     ? Answer.of(checked.value().module(), checked.reports())
                     : Answer.absent(checked.reports());
@@ -544,17 +592,14 @@ public final class Front {
     }
 
     /**
-     * Where {@code part} of one module a source declares names others ({@link NamedModules}).
-     * Nothing where the module did not come out.
+     * Where one module a source declares names others ({@link NamedModules}). Nothing where the
+     * module did not come out.
      *
      * <p>Its own question because what reads it reads it of every module there is: which modules
      * the path is read for, and which close a cycle. An edit walks the module it is in again and no
      * other, and one that names what was named before leaves both of those as they were.
-     *
-     * <p>Asked of the model and of the rows apart, so what rests on the model alone is not behind
-     * the rows.
      */
-    public record ModulesNamed(String name, NamedModules.Part part)
+    public record ModulesNamed(String name, ModuleReading reading)
             implements Key<List<NamedModules.Reference>> {
         @Override
         public String module() {
@@ -563,9 +608,8 @@ public final class Front {
 
         @Override
         public Answer<List<NamedModules.Reference>> compute(Db db) {
-            Ast.Module m = db.ask(new Exposed(name)).value();
-            return Answer.of(m == null ? List.of()
-                    : NamedModules.by(part, m, asWritten(db)));
+            Ast.Module m = db.ask(new Exposed(name, reading)).value();
+            return Answer.of(m == null ? List.of() : NamedModules.by(m, asWritten(db)));
         }
     }
 
@@ -730,11 +774,9 @@ public final class Front {
                 // What the rows name as well: they are run by the compile this is. The first place
                 // in the module is where a reader is sent.
                 Map<String, SourcePos> first = new LinkedHashMap<>();
-                for (NamedModules.Part part : NamedModules.Part.values()) {
-                    for (NamedModules.Reference each
-                            : db.ask(new ModulesNamed(declared, part)).value()) {
-                        first.putIfAbsent(each.module(), each.pos());
-                    }
+                for (NamedModules.Reference each : db.ask(
+                        new ModulesNamed(declared, ModuleReading.WITH_ITS_ROWS)).value()) {
+                    first.putIfAbsent(each.module(), each.pos());
                 }
                 first.forEach((reach, where) -> {
                     if (where != null) {
@@ -824,7 +866,13 @@ public final class Front {
      * assembled ({@link souther.compiler.check.Scoping#importsOf}), so nothing between a module
      * being read and being answered here rewrites what it says.
      */
-    public record Available(String name) implements Key<Ast.Module> {
+    public record Available(String name, ModuleReading reading) implements Key<Ast.Module> {
+
+        /** Of the module without its rows. */
+        public Available(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -832,7 +880,7 @@ public final class Front {
 
         @Override
         public Answer<Ast.Module> compute(Db db) {
-            Answer<Ast.Module> exposed = db.ask(new Exposed(name));
+            Answer<Ast.Module> exposed = db.ask(new Exposed(name, reading));
             if (exposed.present()) {
                 return Answer.of(exposed.value());
             }
@@ -849,7 +897,14 @@ public final class Front {
      * carried; a module off the path carries it the same way, and answering an empty table there
      * left every bare name in a published invariant denoting nothing.
      */
-    public record LibraryClaims(String name) implements Key<List<Scoping.Claim>> {
+    public record LibraryClaims(String name, ModuleReading reading)
+            implements Key<List<Scoping.Claim>> {
+
+        /** Of the module without its rows. */
+        public LibraryClaims(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -857,7 +912,7 @@ public final class Front {
 
         @Override
         public Answer<List<Scoping.Claim>> compute(Db db) {
-            Answer<Exposing.Checked> checked = db.ask(new Checked(name));
+            Answer<Exposing.Checked> checked = db.ask(new Checked(name, reading));
             if (checked.present()) {
                 return Answer.of(List.copyOf(checked.value().claims()));
             }
@@ -1534,7 +1589,7 @@ public final class Front {
         String own = read.module().name();
         SequencedSet<String> names = new LinkedHashSet<>();
         List<String> named = new ArrayList<>();
-        NamedModules.by(NamedModules.Part.THE_MODEL, read.module(), asWritten(db))
+        NamedModules.by(read.module(), asWritten(db))
                 .forEach(each -> named.add(each.module()));
         for (List<ValueName.Behavior> required : read.behaviorRequirements().values()) {
             for (ValueName.Behavior each : required) {

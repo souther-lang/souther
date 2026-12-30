@@ -1,8 +1,6 @@
 package souther.compiler.jvm;
 
 import java.lang.reflect.Method;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * Entering a class this compilation emitted, from Java.
@@ -20,38 +18,6 @@ public final class GeneratedClasses {
     /** The class {@code generated} was emitted as, loaded from {@code loader}. */
     public static Class<?> load(ClassLoader loader, GeneratedClass generated) throws ClassNotFoundException {
         return loader.loadClass(SoutherJvmAbi.nameOf(generated).binaryName());
-    }
-
-    /**
-     * The methods an evaluated module's definitions run as, by name: what is on the class handed
-     * in and on every class it extends, made callable once.
-     *
-     * <p>Filed once per class rather than looked up per operand. Finding a method by name walks all
-     * of them: asked for every operand of every row, that is the module's size again for each value
-     * a row writes. The class is the loader's, and the loader is shared by every row of the module,
-     * so one filing serves them all and goes when the loader does.
-     */
-    private static final ClassValue<Map<String, Method>> METHODS = new ClassValue<>() {
-        @Override
-        protected Map<String, Method> computeValue(Class<?> rows) {
-            Map<String, Method> out = new HashMap<>();
-            for (Class<?> each = rows; each != Object.class; each = each.getSuperclass()) {
-                for (Method method : each.getDeclaredMethods()) {
-                    method.setAccessible(true);   // package-private in every module
-                    out.putIfAbsent(method.getName(), method);
-                }
-            }
-            return Map.copyOf(out);
-        }
-    };
-
-    /**
-     * The method {@code name} of the evaluated module {@code module}, whether the model or its rows
-     * are what it was emitted for, or null where none was emitted under that name.
-     */
-    public static Method method(ClassLoader loader, String module, String name)
-            throws ClassNotFoundException {
-        return METHODS.get(load(loader, new GeneratedClass.RowMethods(module))).get(name);
     }
 
     /**

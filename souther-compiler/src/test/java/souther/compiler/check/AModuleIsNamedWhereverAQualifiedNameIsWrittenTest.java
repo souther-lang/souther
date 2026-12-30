@@ -1,7 +1,6 @@
 package souther.compiler.check;
 
 import souther.compiler.ast.Ast;
-import souther.compiler.check.NamedModules.Part;
 import souther.compiler.frontend.CstFrontend;
 import souther.compiler.types.TypeKey;
 
@@ -51,7 +50,7 @@ class AModuleIsNamedWhereverAQualifiedNameIsWrittenTest {
                         "stated", "opened", "parted",
                         "scrutinee", "matched", "unwrapped", "branch", "attempted", "otherwise",
                         "inblock", "operand", "listed", "paired")),
-                named(Part.THE_MODEL, EVERY_MODULE, """
+                named(EVERY_MODULE, """
                         module app exposing ( pipe : exposed.T )
 
                         import line ( X )
@@ -85,21 +84,17 @@ class AModuleIsNamedWhereverAQualifiedNameIsWrittenTest {
 
     @Test
     void inWhatOnlyTheRowsAreRunWith() {
-        String rows = """
-                module app
-
-                example spec
-                    | "row" : (input.x) with supplied.b = supply.x -> expected.x
-
-                fake target.b
-                    | (asked.x) -> answered.x
-                """;
-
         assertEquals(new TreeSet<>(Set.of("input", "supplied", "supply", "expected",
                         "target", "asked", "answered")),
-                named(Part.THE_ROWS, EVERY_MODULE, rows));
-        assertEquals(Set.of(), named(Part.THE_MODEL, EVERY_MODULE, rows),
-                "and the model names none of them");
+                named(EVERY_MODULE, """
+                        module app
+
+                        example spec
+                            | "row" : (input.x) with supplied.b = supply.x -> expected.x
+
+                        fake target.b
+                            | (asked.x) -> answered.x
+                        """));
     }
 
     @Test
@@ -183,29 +178,29 @@ class AModuleIsNamedWhereverAQualifiedNameIsWrittenTest {
     /** A module that imports itself is a cycle, and one that writes its own name out is not. */
     @Test
     void theModuleItselfOnlyOnAnImportLine() {
-        assertEquals(Set.of("app"), named(Part.THE_MODEL, EVERY_MODULE, """
+        assertEquals(Set.of("app"), named(EVERY_MODULE, """
                 module app
 
                 import app ( X )
                 """));
-        assertEquals(Set.of(), named(Part.THE_MODEL, EVERY_MODULE, """
+        assertEquals(Set.of(), named(EVERY_MODULE, """
                 module app
 
                 data X = { y: app.Y }
                 """));
     }
 
-    private static Set<String> named(Part part, WrittenModules beside, String source) {
-        return modules(NamedModules.by(part, CstFrontend.parse(source), beside));
+    private static Set<String> named(WrittenModules beside, String source) {
+        return modules(NamedModules.by(CstFrontend.parse(source), beside));
     }
 
-    /** What the model of {@code source} names, written beside the modules of {@code beside}. */
+    /** What {@code source} names, written beside the modules of {@code beside}. */
     private static Set<String> named(String source, String... beside) {
         List<Ast.Module> all = new ArrayList<>(List.of(CstFrontend.parse(source)));
         for (String each : beside) {
             all.add(CstFrontend.parse(each));
         }
-        return modules(NamedModules.by(Part.THE_MODEL, all.getFirst(),
+        return modules(NamedModules.by(all.getFirst(),
                 WrittenModules.of(all.toArray(Ast.Module[]::new))));
     }
 

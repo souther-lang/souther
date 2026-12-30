@@ -45,11 +45,11 @@ public record CompilationUniverse(Db db) implements ModuleUniverse {
      * the module being scoped and about no other: read of every module named, an edit to a library
      * import line anywhere would be a reason to assemble every importing module's scope again.
      */
-    public static Scoping.Subject subject(Db db, String name) {
+    public static Scoping.Subject subject(Db db, String name, ModuleReading reading) {
         // The module itself, which only the module being scoped is read from. A neighbour is what
         // was settled about it, asked one name at a time; a universe that handed its text over
         // would let every walk work the same facts out again.
-        Ast.Module m = db.ask(new Front.Available(name)).value();
+        Ast.Module m = db.ask(new Front.Available(name, reading)).value();
         if (m == null) {
             return null;
         }
@@ -57,11 +57,12 @@ public record CompilationUniverse(Db db) implements ModuleUniverse {
         if (declared == null) {
             return null;
         }
-        List<Scoping.Claim> library = db.ask(new Front.LibraryClaims(name)).value();
+        List<Scoping.Claim> library = db.ask(new Front.LibraryClaims(name, reading)).value();
         // The three are one reading. A module whose table this compilation cannot answer is not one
         // a scope can be assembled for: answered emptily instead, every bare name its import lines
         // brought in would denote nothing.
-        return library == null ? null : new Scoping.Subject(m, declared, library);
+        return library == null ? null : new Scoping.Subject(m, declared, library,
+                db.ask(new Front.DeclaredForTheRows(name)).value());
     }
 
     /**

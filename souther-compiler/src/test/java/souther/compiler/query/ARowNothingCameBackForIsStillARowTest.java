@@ -207,6 +207,6 @@ class ARowNothingCameBackForIsStillARowTest {
         Acceptance.of(compilation);
         ACompiledModel.compiles(compilation);
         Db db = compilation.db();
-        return new Read(db.ask(new Shapes.Prepared("demo")).value(), db, "demo");
+        return new Read(compilation.module("demo"), db, "demo");
     }
 }

@@ -123,11 +123,8 @@ public interface ModuleUniverse {
                 Set<String> values = new LinkedHashSet<>();
                 Set<String> published = new LinkedHashSet<>();
                 for (Ast.FnDef fn : module.fns()) {
-                    // A behavior's `let` is its implementation, not a name of its own, and an attached
-                    // file's is for the rows and no declaration of the module (spec
-                    // §an-attached-files-values-are-for-its-rows).
-                    if (!HelperInliner.isHelperName(behaviors, fn.name())
-                            || !fn.role().isTheModels()) {
+                    // A behavior's `let` is its implementation, not a name of its own.
+                    if (!HelperInliner.isHelperName(behaviors, fn.name())) {
                         continue;
                     }
                     values.add(fn.name());

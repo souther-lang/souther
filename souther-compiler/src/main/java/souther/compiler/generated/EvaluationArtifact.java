@@ -2,11 +2,8 @@ package souther.compiler.generated;
 
 import souther.compiler.jvm.ClassFileImage;
 
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 
 /**
  * What an example run is given to run against: the classes it loads, and what the compile that
@@ -36,37 +33,17 @@ import java.util.Set;
  * because a number addresses something either way.
  *
  * @param classes         binary name to class file, for this module and the ones its rows reach
- * @param forTheRows      which of those only the rows of the module being evaluated are run by: no
- *                        other class names one, so the rest are the program without its rows
  * @param implementations what the module being evaluated generated an implementation for
  * @param probes          whether these classes record where a run goes, and in whose numbers
  */
 public record EvaluationArtifact(Map<String, ClassFileImage> classes,
-                                 Set<String> forTheRows,
                                  GeneratedImplementations implementations,
                                  ProbeImage probes) {
 
     public EvaluationArtifact {
         Objects.requireNonNull(classes, "a run says what classes it loads");
-        Objects.requireNonNull(forTheRows, "a run says which classes are its rows'");
         Objects.requireNonNull(implementations,
                 "a run says what the compile generated an implementation for");
         Objects.requireNonNull(probes, "a run says whether its classes record where it goes");
-    }
-
-    /** The classes there are without the rows. */
-    public Map<String, ClassFileImage> model() {
-        Map<String, ClassFileImage> out = new LinkedHashMap<>();
-        classes.forEach((name, image) -> {
-            if (!forTheRows.contains(name)) {
-                out.put(name, image);
-            }
-        });
-        return Collections.unmodifiableMap(out);
-    }
-
-    /** The same evaluation, loading {@code all}: these classes and the ones they reach. */
-    public EvaluationArtifact loading(Map<String, ClassFileImage> all) {
-        return new EvaluationArtifact(all, forTheRows, implementations, probes);
     }
 }

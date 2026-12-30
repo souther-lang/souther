@@ -306,7 +306,7 @@ class WhereARowStopsIsDecidedByWhichHalfOfTheSeamItReachedTest {
         souther.compiler.generated.EvaluationArtifact artifact = c.db()
                 .ask(new Output.EvaluationLinked(name, ArmObservation.OMIT)).value();
         return ExampleVerifier.check(
-                c.db().ask(new Shapes.Prepared(name)).value().forExamples(),
+                c.module(name).forExamples(),
                 Scopes.derived(c.db(), name).value(),
                 Shapes.sumCases(c.db()),
                 Shapes.declarationKinds(c.db()),

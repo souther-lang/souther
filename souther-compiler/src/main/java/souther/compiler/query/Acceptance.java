@@ -8,6 +8,7 @@ import souther.compiler.diag.ReportContext;
 import souther.compiler.diag.ExampleDiagnostics;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -79,7 +80,7 @@ public final class Acceptance {
             throw structural;
         }
 
-        db.ask(new Output.All());
+        compilation.checkEverything();
         CompileException failed = compilation.failure();
         if (failed != null) {
             throw failed;
@@ -100,7 +101,8 @@ public final class Acceptance {
         // same path its declarations were read from.
         List<Located> refused = new ArrayList<>();
         for (String module : compilation.modules()) {
-            if (!db.ask(new Output.ConstConstructions(module)).present()
+            if (!Arrays.stream(ModuleReading.values()).allMatch(reading ->
+                            db.ask(new Output.ConstConstructions(module, reading)).present())
                     || !db.ask(new Output.BuiltValues(module)).present()) {
                 CompileException bad = compilation.failure();
                 if (bad != null) {

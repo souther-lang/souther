@@ -71,8 +71,8 @@ public final class WhatIsBeingMeasured implements Answering {
     public static Map<String, List<String>> toBeMeasuredIn(Compilation compilation) {
         Map<String, List<String>> out = new LinkedHashMap<>();
         for (String module : compilation.modules()) {
-            CheckSurface surface =
-                    compilation.db().ask(new Shapes.CheckSurface(module)).value();
+            CheckSurface surface = compilation.db()
+                    .ask(new Shapes.CheckSurface(module, ModuleReading.WITH_ITS_ROWS)).value();
             if (surface == null) {
                 continue;
             }

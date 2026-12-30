@@ -76,12 +76,13 @@ class ARowExpandsWhatItNamesAndTakesOnOnlyWhatItCannotTest {
         Db db = ACompiledModel.compiles(Compilation.ofDocuments(
                 Map.of("rules.sou", rules, "app.sou", app(imported, row)),
                 Set.of(), ModulePath.EMPTY)).db();
-        Answer<Prepared> answer = db.ask(new Shapes.Prepared("app"));
+        Answer<Prepared> answer =
+                db.ask(new Shapes.Prepared("app", ModuleReading.WITH_ITS_ROWS));
         assertTrue(answer.present(), "prepared of app: " + answer.reports());
         Prepared state = answer.value();
 
         Set<String> beyond = new LinkedHashSet<>();
-        db.ask(new Bodies.RequiredRecursiveDefs("app")).value()
+        db.ask(new Bodies.RequiredRecursiveDefs("app", ModuleReading.WITH_ITS_ROWS)).value()
                 .forEach(reference -> beyond.add(reference.rendered()));
         beyond.removeAll(HelperInliner.helpersOf(db.ask(new Bodies.Settled("app")).value()).keySet());
         beyond.removeAll(state.operandMethods().values());

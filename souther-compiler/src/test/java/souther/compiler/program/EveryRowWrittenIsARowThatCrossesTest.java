@@ -8,7 +8,6 @@ import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Acceptance;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.Db;
-import souther.compiler.query.Shapes;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -127,7 +126,7 @@ class EveryRowWrittenIsARowThatCrossesTest {
         Db db = compilation.db();
         int rows = 0;
         for (String module : compilation.modules()) {
-            Prepared prepared = db.ask(new Shapes.Prepared(module)).value();
+            Prepared prepared = compilation.module(module);
             for (Prepared.Example block : prepared.forExamples().examples()) {
                 rows += block.read().rows().size();
             }

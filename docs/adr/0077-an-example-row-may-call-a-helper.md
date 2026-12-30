@@ -25,7 +25,7 @@ taxed(Amount(100))
 
 **An operand is run, and its result is re-materialised.** These are two steps and are kept apart:
 
-1. The value a row writes at a position is compiled as a definition of the module — taking nothing, answering with that value — and emitted into the same program the behavior is applied in, where it is run as a static method (ADR-0038), on a class of the rows' own beside the module's `$Fns`. Everything the operand writes is inside it, the helpers it calls among them.
+1. The value a row writes at a position is compiled as a definition of the module — taking nothing, answering with that value — and emitted into the same program the behavior is applied in, where it is run as a static method on `$Fns` (ADR-0038). Everything the operand writes is inside it, the helpers it calls among them.
 2. The value it answers with is re-materialised into the neutral form a fixture is written in, and the row's reading continues around it.
 
 No runtime value travels into a fixture build around the call. That is what keeps a helper from putting its internal representation into a fixture, and it is now the same fact as the operand being one definition: there is no build around the call to travel into.
@@ -76,6 +76,6 @@ A row that states, on its expected side, the very rule the behavior under test a
 
 A row may now fail because of a helper rather than because of the behavior. That is the point — the alternative was a row that could not fail at all when the rule changed — but it puts the helper in the row's failure, so the diagnostic names it.
 
-A row operand's method is emitted for an evaluation and never shipped. It is written by the one emission every method of the module is written by, onto `$Rows`, a class that extends `$Fns`: a row calls what the model has as well as what is there, and the model names nothing of the rows. So a module is the same classes with its rows and without, and another module's evaluation loads it without them. The methods emitted per helper and per kernel instance a row named, which nothing has called since #681, went with #743.
+The generated `$Fns` carries a method per row operand, which nothing in the shipped module calls. A compile-time-only class already ships (`$Ctfe`, ADR-0032), and the alternative is a second emission path for methods that are the same methods. It also carried one per helper and per kernel instance a row named, which nothing has called since #681 — those went with #743.
 
 `Backend.BOUNDARY_VERSION` does not move, and did not move when the emitted methods went away either. What an importing module reads out of a jar — declarations, published bodies, descriptors — is unchanged; the methods are package-private and no reader resolves them.

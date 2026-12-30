@@ -6,7 +6,6 @@ import souther.compiler.copied.CopyContract;
 import souther.compiler.generated.ProbeImage;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.jvm.GeneratedClass;
-import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbols;
 
@@ -61,17 +60,6 @@ class WhatIsSealedIsNoLongerWrittenTest {
                 out.seal());
     }
 
-    /** Said twice, the classes emitted for the rows in between would be taken for the model's. */
-    @Test
-    void theModelIsWholeOnce() {
-        Emissions out = written();
-        out.theModelIsWhole();
-        out.put(LAMBDA, EmittedBytes.of(LAMBDA));
-
-        assertThrows(IllegalStateException.class, out::theModelIsWhole);
-        assertEquals(Set.of(SoutherJvmAbi.nameOf(LAMBDA).binaryName()), out.forTheRows());
-    }
-
     /**
      * Every way of writing, each asked after the sealing.
      *
@@ -96,8 +84,6 @@ class WhatIsSealedIsNoLongerWrittenTest {
         // The class a module's behaviors are members of is one more class.
         ways.put("nested", emissions -> emissions.nested(
                 new LinkageReader("demo", Map.of(), _ -> null, Map.of())));
-        // Which classes are the rows' is handed over with them.
-        ways.put("theModelIsWhole", Emissions::theModelIsWhole);
         // What the classes offer and what they were built against is published with them, so it is
         // said before they are handed over or not at all.
         ways.put("linked", out -> out.linked(new TreeMap<>(), new TreeMap<>()));
@@ -109,15 +95,14 @@ class WhatIsSealedIsNoLongerWrittenTest {
 
     /**
      * What this holds beside writing: what it was written for, whose numbers a run through it
-     * leaves, which of its classes are the rows', what its classes offer and were built against, and
-     * the sealing itself.
+     * leaves, what its classes offer and were built against, and the sealing itself.
      *
      * <p>{@code probes} is settled when the classes are first asked for and never afterwards — it is
      * what the generation numbered, and a generation numbers once. So there is no write for the
      * sealing to refuse, and no order of calls under which two readers are told different things.
      */
     private static final Set<String> WHICH_DO_NOT_WRITE =
-            Set.of("implemented", "probes", "forTheRows", "provides", "requires", "copies", "seal");
+            Set.of("implemented", "probes", "provides", "requires", "copies", "seal");
 
     @TestFactory
     Stream<DynamicTest> everyWayOfWritingIsRefusedAfterwards() {

@@ -93,18 +93,21 @@ class EveryTreeAnExpansionIsGivenIsStillWellFoundedTest {
         Map<String, Key<Hir.Module>> stages = new LinkedHashMap<>();
         // Resolution answers with the tree and the claim that it has been read, which the stages
         // below it hand on as an ordinary module.
-        Answer<Hir.Module> resolved = db.ask(new Names.Resolved(name));
+        ModuleReading rows = ModuleReading.WITH_ITS_ROWS;
+        Answer<Hir.Module> resolved = db.ask(new Names.Resolved(name, rows));
         assertTrue(resolved.present(), "resolved of " + name + ": " + resolved.reports());
         // The derived stage answers with the module where every declaration came out; what is asked
         // about here is the tree it holds, which is a question about the payload and not about that.
-        Answer<souther.compiler.check.Derived.Module> derived = db.ask(new Shapes.Derived(name));
+        Answer<souther.compiler.check.Derived.Module> derived =
+                db.ask(new Shapes.Derived(name, rows));
         assertTrue(derived.present(), "derived of " + name + ": " + derived.reports());
         Answer<souther.compiler.check.Desugared.Module> desugared =
-                db.ask(new Shapes.Desugared(name));
+                db.ask(new Shapes.Desugared(name, rows));
         assertTrue(desugared.present(), "desugared of " + name + ": " + desugared.reports());
-        Answer<souther.compiler.check.Prepared> prepared = db.ask(new Shapes.Prepared(name));
+        Answer<souther.compiler.check.Prepared> prepared =
+                db.ask(new Shapes.Prepared(name, rows));
         assertTrue(prepared.present(), "prepared of " + name + ": " + prepared.reports());
-        stages.put("settled", new Bodies.Settled(name));
+        stages.put("settled", new Bodies.Settled(name, rows));
         Map<String, Hir.Module> out = new LinkedHashMap<>();
         out.put("resolved", resolved.value());
         out.put("derived", derived.value().tree());

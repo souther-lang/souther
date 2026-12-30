@@ -21,6 +21,7 @@ import souther.compiler.execute.ExampleExecution;
 import souther.compiler.execute.RowTrials;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.GeneratedClasses;
+import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.observe.Observations;
 import souther.compiler.observe.RowRun;
 import souther.compiler.observe.StatementReading;
@@ -31,6 +32,7 @@ import souther.runtime.InvariantFailure;
 
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -286,10 +288,12 @@ public final class JvmProgramExecution implements ProgramExecution {
     /** The value as the method the module emits for it answers it, given what it is handed. */
     private static Object invoked(String module, String name, Object[] handed, ClassLoader loader)
             throws ReflectiveOperationException {
-        Method method = GeneratedClasses.method(loader, module, Backend.helperMethod(name));
-        if (method == null) {
-            throw new NoSuchMethodException("no method was emitted as `" + name + "`");
-        }
+        Class<?> fns = Class.forName(SoutherJvmAbi.nameOf(
+                new GeneratedClass.Helpers(module)).binaryName(), true, loader);
+        Class<?>[] taken = new Class<?>[handed.length];
+        Arrays.fill(taken, Object.class);
+        Method method = fns.getDeclaredMethod(Backend.helperMethod(name), taken);
+        method.setAccessible(true);
         return method.invoke(null, handed);
     }
 

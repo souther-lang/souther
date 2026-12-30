@@ -83,13 +83,18 @@ public final class Linkages {
     }
 
     /**
-     * The modules one module depends on: what its model imports or writes as a qualifier, and, for
-     * a module off the path, what it carries beside its text as reaching.
+     * The modules one module depends on: what it imports or writes as a qualifier, and, for a
+     * module off the path, what it carries beside its text as reaching.
      *
      * <p>Its own question so that what asks is behind which modules those are, and not behind where
      * they are named.
      */
-    public record Named(String name) implements Key<List<String>> {
+    public record Named(String name, ModuleReading reading) implements Key<List<String>> {
+
+        public Named(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -102,31 +107,10 @@ public final class Linkages {
                 return Answer.of(List.copyOf(
                         Front.reaches(db, onThePath)));
             }
-            return Answer.of(namedBy(db, name, NamedModules.Part.THE_MODEL));
+            return Answer.of(db.ask(new Front.ModulesNamed(name, reading)).value().stream()
+                    .map(NamedModules.Reference::module)
+                    .filter(module -> !module.equals(name)).distinct().toList());
         }
-    }
-
-    /**
-     * The modules the rows of one module name. No part of what the module depends on: a module is
-     * the same module with its rows and without (spec §example-placement), so this is read where
-     * its rows are run and by nothing asking about it from another module.
-     */
-    public record NamedByTheRows(String name) implements Key<List<String>> {
-        @Override
-        public String module() {
-            return name;
-        }
-
-        @Override
-        public Answer<List<String>> compute(Db db) {
-            return Answer.of(namedBy(db, name, NamedModules.Part.THE_ROWS));
-        }
-    }
-
-    private static List<String> namedBy(Db db, String name, NamedModules.Part part) {
-        return db.ask(new Front.ModulesNamed(name, part)).value().stream()
-                .map(NamedModules.Reference::module)
-                .filter(module -> !module.equals(name)).distinct().toList();
     }
 
     /**
@@ -150,17 +134,8 @@ public final class Linkages {
      * What each declaration offers is asked one declaration at a time where it is read
      * ({@link #reading}).
      */
-    static boolean everyModuleInSightOffers(Db db, String name) {
-        return everyOneOffers(db, name, db.ask(new Named(name)).value());
-    }
-
-    /** The same of the modules its rows name, which what runs them is built against as well. */
-    static boolean everyModuleTheRowsNameOffers(Db db, String name) {
-        return everyOneOffers(db, name, db.ask(new NamedByTheRows(name)).value());
-    }
-
-    private static boolean everyOneOffers(Db db, String name, List<String> modules) {
-        for (String module : modules) {
+    static boolean everyModuleInSightOffers(Db db, String name, ModuleReading reading) {
+        for (String module : db.ask(new Named(name, reading)).value()) {
             if (!module.equals(name) && !Reserved.isNamespace(module) && held(db, module)
                     && !db.ask(new Offers(module)).present()) {
                 return false;
@@ -248,7 +223,7 @@ public final class Linkages {
             if (onThePath != null && !db.ask(new Held(name)).present()) {
                 return Answer.absent();
             }
-            if (!everyModuleInSightOffers(db, name)) {
+            if (!everyModuleInSightOffers(db, name, ModuleReading.THE_MODEL)) {
                 return Answer.absent();
             }
             LinkageReader reader = new LinkageReader(name, reading(db));

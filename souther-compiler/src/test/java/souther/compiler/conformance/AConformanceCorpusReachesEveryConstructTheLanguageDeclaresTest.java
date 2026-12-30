@@ -10,7 +10,6 @@ import souther.compiler.check.Prepared;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
-import souther.compiler.query.Shapes;
 import souther.compiler.types.ValueName;
 import souther.compiler.stdlib.Stdlib;
 import souther.compiler.cst.CstLexer;
@@ -215,7 +214,7 @@ class AConformanceCorpusReachesEveryConstructTheLanguageDeclaresTest {
             Compilation compiled = ACompiledModel.refusedWith(corpus.refusedWith(),
                     Compilation.ofSources(corpus.sources(), ModulePath.EMPTY));
             for (String name : compiled.modules()) {
-                Prepared prepared = compiled.db().ask(new Shapes.Prepared(name)).value();
+                Prepared prepared = compiled.module(name);
                 Map<String, List<BehaviorRequirement>> requirements =
                         compiled.db().ask(new Bodies.Requirements(name)).value();
                 if (prepared == null || requirements == null) {

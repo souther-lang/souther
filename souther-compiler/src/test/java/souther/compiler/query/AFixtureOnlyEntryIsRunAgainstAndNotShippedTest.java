@@ -14,12 +14,9 @@ import org.junit.jupiter.api.Test;
 import java.lang.classfile.ClassFile;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -49,25 +46,22 @@ class AFixtureOnlyEntryIsRunAgainstAndNotShippedTest {
         Compilation compilation = ACompiledModel.checks(Compilation.ofSource(MODEL, "Main"));
 
         Map<String, ClassFileImage> ships = compilation.db().ask(new Output.Classes("demo")).value();
-        EvaluationArtifact runs =
-                compilation.db().ask(new Output.Evaluated("demo", ArmObservation.OMIT)).value();
+        EvaluationArtifact runs = compilation.db().ask(new Output.Evaluated("demo",
+                ArmObservation.OMIT, ModuleReading.WITH_ITS_ROWS)).value();
         assertNotNull(ships, "the model under test compiles");
         assertNotNull(runs, "the model under test compiles");
 
         String fns = SoutherJvmAbi.nameOf(new GeneratedClass.Helpers("demo")).binaryName();
-        String rows = SoutherJvmAbi.nameOf(new GeneratedClass.RowMethods("demo")).binaryName();
         // The source-level name stays the address `FixtureReader` looks the entry up by; what it
         // becomes on the method table is the backend's helper name for it.
         String entry = Backend.helperMethod(FixtureValueEntries.methodFor("demo.baseline"));
 
-        assertTrue(methodNamesOf(runs.classes().get(rows)).contains(entry),
+        assertTrue(methodNamesOf(runs.classes().get(fns)).contains(entry),
                 "the fixture entry runs where a row's own operand does: "
-                        + methodNamesOf(runs.classes().get(rows)));
+                        + methodNamesOf(runs.classes().get(fns)));
         assertFalse(methodNamesOf(ships.get(fns)).contains(entry),
                 "and does not ship, the same as a row's own operand does not: "
                         + methodNamesOf(ships.get(fns)));
-        assertEquals(Set.of(rows), runs.forTheRows(), "which is the class only the rows are run by");
-        assertNull(ships.get(rows), "nor does the class the rows are run by");
     }
 
     private static List<String> methodNamesOf(ClassFileImage image) {

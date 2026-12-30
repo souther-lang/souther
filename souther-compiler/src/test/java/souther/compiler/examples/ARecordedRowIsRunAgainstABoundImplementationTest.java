@@ -429,7 +429,7 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
         Object bound = builtElsewhere(c.db().ask(new Output.All()).value(), implementation);
         ClassLoader parent = ExampleVerifier.class.getClassLoader();
         return ExampleVerifier.check(
-                c.db().ask(new Shapes.Prepared(name)).value().forExamples(),
+                c.module(name).forExamples(),
                 Scopes.derived(c.db(), name).value(),
                 Shapes.sumCases(c.db()),
                 Shapes.declarationKinds(c.db()),

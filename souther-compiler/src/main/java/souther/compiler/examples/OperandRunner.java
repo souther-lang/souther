@@ -3,13 +3,17 @@ package souther.compiler.examples;
 import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.codegen.Backend;
+import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.GeneratedClasses;
 
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
- * Runs the method a row's operand was emitted as: a {@code static} method of the evaluated module's
- * taking nothing and answering with the value that operand is ({@link GeneratedClasses#method}).
+ * Runs the method a row's operand was emitted as: a {@code static} method on the module's
+ * {@code $Fns} (ADR-0038) taking nothing and answering with the value that operand is.
  *
  * <p>This is where an {@code example} meets the JVM — the class, the method name, the reflection and
  * what a failure inside it means — so the reading that builds a row does not have to know any of it.
@@ -32,6 +36,30 @@ final class OperandRunner {
     }
 
     /**
+     * The methods of a {@code $Fns} an operand can be emitted as — static, taking nothing — by
+     * name, made callable once.
+     *
+     * <p>Filed once per class rather than looked up per operand. Every helper of the module is a
+     * method of the one class, and finding one by name walks all of them: asked for every operand
+     * of every row, that is the module's size again for each value a row writes. The class is the
+     * loader's, and the loader is shared by every row of the module, so one filing serves them all
+     * and goes when the loader does.
+     */
+    private static final ClassValue<Map<String, Method>> OPERANDS = new ClassValue<>() {
+        @Override
+        protected Map<String, Method> computeValue(Class<?> fns) {
+            Map<String, Method> out = new HashMap<>();
+            for (Method each : fns.getDeclaredMethods()) {
+                if (each.getParameterCount() == 0 && Modifier.isStatic(each.getModifiers())) {
+                    each.setAccessible(true);   // `$Fns` is package-private in every module
+                    out.put(each.getName(), each);
+                }
+            }
+            return Map.copyOf(out);
+        }
+    };
+
+    /**
      * Runs the method emitted under {@code emittedAs}, answering with the value it computed.
      *
      * @throws GeneratedClassDefect where the method is not there or cannot be called. The operand
@@ -41,7 +69,8 @@ final class OperandRunner {
     Object run(String emittedAs) {
         Method method;
         try {
-            method = GeneratedClasses.method(loader, module, Backend.helperMethod(emittedAs));
+            Class<?> fns = GeneratedClasses.load(loader, new GeneratedClass.Helpers(module));
+            method = OPERANDS.get(fns).get(Backend.helperMethod(emittedAs));
         } catch (ClassNotFoundException e) {
             throw new GeneratedClassDefect("the values `" + module + "` computes are in no class", e);
         }

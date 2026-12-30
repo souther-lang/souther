@@ -780,7 +780,7 @@ final class CodegenContext {
         return JvmClassNames.bridgedMembers(pkg, out, kinds, sums);
     }
 
-    /** The method name for a definition the module emits: the domain's entry for it
+    /** The {@code $Fns} method name for a definition the module emits: the domain's entry for it
      * ({@link #inside(String)}), since what it takes is what generated code hands it and a host is
      * to name no way to hand it anything. A module-own helper is entered by its bare name; one
      * reached under a qualified name ({@code List.foldFrom}) has the dot mangled to {@code $}, since
@@ -879,26 +879,8 @@ final class CodegenContext {
         synthClasses.put(lambda, bytes);
     }
 
-    /** The synthetic classes made since this was last asked, for merging into the module output. */
-    Map<GeneratedClass, byte[]> takeSynthClasses() {
-        Map<GeneratedClass, byte[]> made = new LinkedHashMap<>(synthClasses);
-        synthClasses.clear();
-        return Collections.unmodifiableMap(made);
-    }
-
-    /** The class the methods being emitted call one another on: the model's
-     *  ({@link GeneratedClass.Helpers}) until the rows are what is being emitted. */
-    private GeneratedClass methodsOn;
-
-    void setMethodsOn(GeneratedClass methodsOn) {
-        this.methodsOn = methodsOn;
-    }
-
-    GeneratedClass holdingMethods() {
-        return methodsOn;
-    }
-
-    ClassDesc methodsOn() {
-        return cd(methodsOn);
+    /** The synthetic classes accumulated so far, for merging into the module output. */
+    Map<GeneratedClass, byte[]> synthClasses() {
+        return synthClasses;
     }
 }

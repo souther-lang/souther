@@ -57,8 +57,6 @@ public final class Emissions {
     private record Emission(GeneratedClass generated, byte[] bytes) {}
 
     private final Map<JvmClassName, Emission> byName = new LinkedHashMap<>();
-    /** The names of the classes emitted for the rows, or null while it is the model being emitted. */
-    private Set<String> forTheRows;
     /** The behaviors whose implementation was this emission's to make and was not made. */
     private final Set<String> leftOut = new LinkedHashSet<>();
     /** Which module these were emitted for, so a set with nothing of a kind in it still says whose
@@ -117,30 +115,6 @@ public final class Emissions {
         }
         declares(generated, name, bytes);
         byName.put(name, new Emission(generated, bytes));
-        if (forTheRows != null) {
-            forTheRows.add(name.binaryName());
-        }
-    }
-
-    /**
-     * That every class of the model is emitted, so what is emitted from here on is what its rows
-     * are run by.
-     *
-     * <p>The model first, so nothing of it is numbered or written after something of the rows: its
-     * classes are the same bytes whatever the rows are.
-     */
-    void theModelIsWhole() {
-        stillOpen("saying the model is whole");
-        if (forTheRows != null) {
-            throw new IllegalStateException("the model of " + module + " is already whole, and "
-                    + forTheRows + " were emitted for its rows since");
-        }
-        forTheRows = new LinkedHashSet<>();
-    }
-
-    /** The binary names of the classes only the module's rows are run by. */
-    public Set<String> forTheRows() {
-        return forTheRows == null ? Set.of() : Collections.unmodifiableSet(forTheRows);
     }
 
     /**

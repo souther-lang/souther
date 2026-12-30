@@ -71,7 +71,7 @@ class AComposedStandInIsHeldToWhatTheBehaviorDeclaresTest {
     /** The written row, its {@code with} included, as a composed row is handed to a run. */
     private static RowToRun written(Compilation compilation) {
         String module = compilation.modules().get(0);
-        Prepared prepared = compilation.db().ask(new Shapes.Prepared(module)).value();
+        Prepared prepared = compilation.module(module);
         ValueName.Behavior target = new ValueName.Behavior(module, "top");
         Hir.ExampleRow row = prepared.examples().stream()
                 .filter(block -> block.isOf(target))

@@ -21,6 +21,7 @@ import souther.compiler.observe.WorkFigure;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
+import souther.compiler.query.ModuleReading;
 import souther.compiler.query.ReadAs;
 import souther.compiler.query.Shapes;
 import souther.compiler.reading.CoverageRead;
@@ -267,8 +268,9 @@ class ARewriteSearchedWhereNothingRunsSaysNothingRanTest {
                                                        AnswersStoodIn stood) {
         Compilation compilation = ACompiledModel.answered(source);
         String module = compilation.modules().getFirst();
-        Prepared prepared = compilation.db().ask(new Shapes.Prepared(module)).value();
-        Bodies.Elaborated checked = compilation.db().ask(new Bodies.Checked(module)).value();
+        Prepared prepared = compilation.module(module);
+        Bodies.Elaborated checked = compilation.db()
+                .ask(new Bodies.Checked(module, ModuleReading.WITH_ITS_ROWS)).value();
         assertNotNull(prepared);
         assertNotNull(checked);
         Hir.SpecBehavior spec = (Hir.SpecBehavior) prepared.behaviors().stream()
@@ -284,7 +286,8 @@ class ARewriteSearchedWhereNothingRunsSaysNothingRanTest {
         CoverageRead.Read read = CoverageRead.of(spec.name(), checked.run(spec.name()),
                 inputs.reading(rules));
         ReplacementOwed owed = asking.apply(read);
-        CheckSurface surface = compilation.db().ask(new Shapes.CheckSurface(module)).value();
+        CheckSurface surface = compilation.db()
+                .ask(new Shapes.CheckSurface(module, ModuleReading.WITH_ITS_ROWS)).value();
         assertNotNull(surface);
         List<Generator.Baseline> stated = surface.typedFixtureValues()
                 .getOrDefault(Type.INT, List.of()).stream()

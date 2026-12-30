@@ -344,9 +344,10 @@ public final class Compilation {
     }
 
     /** A module as everything below the check reads it — derived, desugared, and carrying the
-     * recursive prelude helpers it reaches. Null where it did not get that far. */
+     * recursive prelude helpers it reaches — with what is written for its rows. Null where it did
+     * not get that far. */
     public Prepared module(String name) {
-        return db.ask(new Shapes.Prepared(name)).value();
+        return db.ask(new Shapes.Prepared(name, ModuleReading.WITH_ITS_ROWS)).value();
     }
 
     /**
@@ -385,9 +386,11 @@ public final class Compilation {
      */
     public void answerEverything() {
         structuralReports();
-        db.ask(new Output.All());
+        checkEverything();
         for (String module : modules()) {
-            db.ask(new Output.ConstConstructions(module));
+            for (ModuleReading reading : ModuleReading.values()) {
+                db.ask(new Output.ConstConstructions(module, reading));
+            }
             db.ask(new Output.BuiltValues(module));
             for (SourceId id : exampleSourcesOf(module)) {
                 db.ask(new Front.RowNames(id));
@@ -396,6 +399,17 @@ public final class Compilation {
             }
             db.ask(new Output.SaidDisagreements(module));
             answerWarnings(module);
+        }
+    }
+
+    /**
+     * Generates every module and checks what is written for the rows of each, which is everything
+     * a module can be refused for before anything of it is run.
+     */
+    void checkEverything() {
+        db.ask(new Output.All());
+        for (String module : modules()) {
+            db.ask(new Bodies.Checked(module, ModuleReading.WITH_ITS_ROWS));
         }
     }
 

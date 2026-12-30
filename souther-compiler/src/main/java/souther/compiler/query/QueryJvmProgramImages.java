@@ -90,23 +90,28 @@ final class QueryJvmProgramImages implements JvmProgramImages {
             return null;
         }
         // Each as its own rows are evaluated, which is what holds everything they name: a module
-        // only they reach is in no program but that one.
+        // only they reach is in no program but that one. Of each module whose rows are read the
+        // classes that hold what they are run by have to stand, this one's among them, and of every
+        // other the model, which is one answer in all of these.
         Map<String, ClassFileImage> classes = new LinkedHashMap<>();
+        Map<String, ClassFileImage> withTheirRows = new LinkedHashMap<>();
         Set<String> of = new LinkedHashSet<>();
         for (String each : declaring) {
             EvaluationArtifact theirs =
                     db.ask(new Output.EvaluationLinked(each, ArmObservation.OMIT)).value();
             if (theirs != null) {
                 classes.putAll(theirs.classes());
+                withTheirRows.putAll(db.ask(
+                        new Output.Evaluated(each, ArmObservation.OMIT,
+                                ModuleReading.WITH_ITS_ROWS)).value().classes());
                 of.add(each);
             }
         }
         if (of.isEmpty()) {
             return new RowsBeside(image.loader(), of);
         }
-        // This module's own last, so that what records its arms is what stands. A model two of
-        // these hold is one answer in both.
         classes.putAll(image.program().classes());
+        classes.putAll(withTheirRows);
         return new RowsBeside(new MemoryClassLoader(Collections.unmodifiableMap(classes),
                 Output.evaluationLoader(db)), of);
     }

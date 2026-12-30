@@ -231,7 +231,7 @@ class AnAnswererInAnotherLoaderRunsARowTest {
         answerer.hereNamed = "example.crossing.倍額";
         answerer.hereLoaded = loaded(new MemoryClassLoader(classes, parent), answerer.hereNamed);
         return ExampleVerifier.check(
-                c.db().ask(new Shapes.Prepared(name)).value().forExamples(),
+                c.module(name).forExamples(),
                 Scopes.derived(c.db(), name).value(),
                 Shapes.sumCases(c.db()),
                 Shapes.declarationKinds(c.db()),

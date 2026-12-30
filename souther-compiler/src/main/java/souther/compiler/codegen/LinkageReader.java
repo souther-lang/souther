@@ -202,7 +202,7 @@ public final class LinkageReader implements DeclarationReads {
             case GeneratedClass.BehaviorStandIn f -> named(f.of());
             case GeneratedClass.BridgeCase _, GeneratedClass.Values _, GeneratedClass.Behaviors _,
                  GeneratedClass.ModuleDeclarations _, GeneratedClass.Helpers _,
-                 GeneratedClass.RowMethods _, GeneratedClass.Lambda _ -> { }
+                 GeneratedClass.Lambda _ -> { }
         }
     }
 

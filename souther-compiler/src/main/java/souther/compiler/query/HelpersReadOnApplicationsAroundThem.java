@@ -123,7 +123,8 @@ public record HelpersReadOnApplicationsAroundThem(String name, String behavior)
             if (module != null && !module.equals(name)) {
                 continue;
             }
-            CheckSurface surface = compilation.db().ask(new Shapes.CheckSurface(name)).value();
+            CheckSurface surface = compilation.db()
+                    .ask(new Shapes.CheckSurface(name, ModuleReading.WITH_ITS_ROWS)).value();
             if (surface == null) {
                 continue;
             }

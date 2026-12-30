@@ -22,9 +22,9 @@ import java.util.Set;
  * <p>Read off what the modules write, before any name is resolved. Which modules a compile reads,
  * and which of them close a cycle, is settled before there is a scope to resolve a name in.
  *
- * <p>Two answers and not one. A module is the same module with its rows and without (spec
- * §example-placement), so what only its rows name is something the rows are run with and nothing
- * the module depends on.
+ * <p>All of what the module handed over writes. What only its rows name is something the rows are run
+ * with and nothing the module depends on (spec §example-placement), and which of the two is asked
+ * about is whether the module read has its rows in it.
  */
 public final class NamedModules {
 
@@ -35,9 +35,6 @@ public final class NamedModules {
      *               that imports itself is a cycle, and one that writes its own name out is not
      */
     public record Reference(String module, SourcePos pos) {}
-
-    /** Whose names are read: the model's, or those only the rows write. */
-    public enum Part { THE_MODEL, THE_ROWS }
 
     private final Ast.Module module;
     private final WrittenModules beside;
@@ -60,33 +57,30 @@ public final class NamedModules {
     }
 
     /**
-     * What {@code part} of {@code m} names. The model's are its import lines, its declarations and
-     * the definitions that are the model's; the rows' are the examples, the fakes, and the
-     * definitions an attached file declares for them.
+     * What {@code m} names: on its import lines, in its declarations and definitions, and in the
+     * examples and fakes it has.
      *
      * @param beside the modules {@code m} is written beside, and {@code m}
      */
-    public static List<Reference> by(Part part, Ast.Module m, WrittenModules beside) {
+    public static List<Reference> by(Ast.Module m, WrittenModules beside) {
         NamedModules walk = new NamedModules(m, beside);
-        switch (part) {
-            case THE_MODEL -> walk.theModel();
-            case THE_ROWS -> walk.theRows();
-        }
+        walk.declared();
+        walk.statements();
         return Collections.unmodifiableList(walk.out);
     }
 
-    private void theModel() {
+    private void declared() {
         for (Ast.Import line : module.imports()) {
             out.add(new Reference(line.module(), line.pos()));
         }
         module.exposedOutputs().values().forEach(this::type);
         module.defs().forEach(this::declaration);
         module.behaviors().forEach(this::behavior);
-        definitions(true);
+        definitions();
     }
 
-    private void theRows() {
-        definitions(false);
+    /** What the examples and the fakes name. */
+    private void statements() {
         for (Ast.Example example : module.examples()) {
             for (Ast.ExampleRow row : example.rows()) {
                 all(row.inputs(), Set.of());
@@ -250,11 +244,8 @@ public final class NamedModules {
         }
     }
 
-    private void definitions(boolean theModels) {
+    private void definitions() {
         for (Ast.FnDef fn : module.fns()) {
-            if (fn.role().isTheModels() != theModels) {
-                continue;
-            }
             Set<String> params = new HashSet<>();
             for (Ast.FnParam param : fn.params()) {
                 type(param.type());

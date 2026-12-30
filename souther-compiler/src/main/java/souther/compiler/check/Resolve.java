@@ -270,16 +270,12 @@ public final class Resolve {
                 behaviors.put(b.name(), new ValueName.Behavior(m.name(), b.name()));
             }
             Map<String, ValueName.Helper> helpers = new LinkedHashMap<>();
-            Set<String> attached = new LinkedHashSet<>();
             for (Ast.FnDef fn : m.fns()) {
                 if (HelperInliner.isHelperName(behaviors.keySet(), fn.name())) {
                     helpers.put(fn.name(), new ValueName.Helper(m.name(), fn.name()));
-                    if (!fn.role().isTheModels()) {
-                        attached.add(fn.name());
-                    }
                 }
             }
-            return new Reachable(m.name(), helpers, behaviors, Set.of(), true, Map.of(), attached);
+            return new Reachable(m.name(), helpers, behaviors, Set.of(), true, Map.of(), Set.of());
         }
     }
 
@@ -1516,11 +1512,11 @@ public final class Resolve {
      * which is reported here.
      *
      * <p>An attached file holds the rows, the fakes they run against, and the {@code let}s those rows
-     * use (spec §example-placement). Those join the module its rows join, so from resolution
-     * onwards they are reachable under the same names as the model's own — and the model reaching
-     * one is a model whose invariants, clauses and bodies are held up by a file of fixtures. The
-     * module then does not compile without it, and a clause carrying such a name travels to an
-     * importer naming something the jar has no source for.
+     * use (spec §example-placement). The model is the same with that file and without, so the
+     * name means nothing in it: a model that could reach one is a model whose invariants, clauses
+     * and bodies are held up by a file of fixtures, and a clause carrying such a name would travel
+     * to an importer naming something the jar has no source for. What is known of the spelling is
+     * what the author is told.
      *
      * <p>Here rather than in a walk over the declarations that can name a value, because this is
      * the one place a name written anywhere in an expression is answered. Written as a list of the

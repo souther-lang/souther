@@ -5,7 +5,6 @@ import souther.compiler.check.FakeTables;
 import souther.compiler.check.Prepared;
 import souther.compiler.ACompiledModel;
 import souther.compiler.query.Compilation;
-import souther.compiler.query.Shapes;
 import souther.compiler.types.ValueName;
 import org.junit.jupiter.api.Test;
 
@@ -139,7 +138,7 @@ class WhatStandsInForARequirementIsAskedInOnePlaceTest {
     private static Model modelOf(String source) {
         Compilation compilation = ACompiledModel.answered(source);
         String module = compilation.modules().get(0);
-        Prepared prepared = compilation.db().ask(new Shapes.Prepared(module)).value();
+        Prepared prepared = compilation.module(module);
         assertNotNull(prepared, "the model under test compiles");
         Hir.ExampleRow row = prepared.examples().get(0).read().rows().get(0);
         return new Model(module, row, prepared.forExamples().fakes());

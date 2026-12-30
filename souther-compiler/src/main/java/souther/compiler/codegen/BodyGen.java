@@ -1614,8 +1614,8 @@ final class BodyGen {
                         recursiveHelperCall(call);
                     }
                 }
-                // A value runs as a method of this module, beside its recursions, and is called the
-                // way one of them is.
+                // A value runs as a method of this module's `$Fns`, beside its recursions, and is
+                // called the way one of them is.
                 case Core.Reaches.AValue _ -> recursiveHelperCall(call);
                 // Which of the two it is, is where the value of the behavior stands in this frame:
                 // one supplied to the class being emitted is read off it, one implemented elsewhere
@@ -1643,8 +1643,7 @@ final class BodyGen {
             code.invokestatic(cd, "parse", MethodTypeDesc.of(cd, CD_CharSequence));
         }
 
-        /** Calls a recursive helper as a static method on the class the methods being emitted reach
-         * each other through ({@link CodegenContext#methodsOn}, spec §fn-declaration): each argument is
+        /** Calls a recursive helper as a static method on {@code $Fns} (spec §fn-declaration): each argument is
          * evaluated and boxed, the {@code invokestatic} returns {@code Object}, and the result is cast
          * back to the helper's declared return type. A self- or mutual call reaches here the same way.
          * A function parameter is passed as a first-class {@code Fn} value (a closure): the argument
@@ -1986,7 +1985,7 @@ final class BodyGen {
         private void invokeRecursiveHelper(Core.Call call) {
             ClassDesc[] params = new ClassDesc[call.args().size()];
             java.util.Arrays.fill(params, CD_Object);
-            code.invokestatic(ctx.methodsOn(), CodegenContext.helperMethod(call.name()),
+            code.invokestatic(ctx.cd(new GeneratedClass.Helpers(pkg)), CodegenContext.helperMethod(call.name()),
                     MethodTypeDesc.of(CD_Object, params));
         }
 

@@ -39,6 +39,7 @@ import souther.compiler.check.EmittedDefinition;
 import souther.compiler.check.Lower;
 import souther.compiler.check.Sig;
 import souther.compiler.check.DerivedSymbols;
+import souther.compiler.check.InliningPolicy;
 import souther.compiler.check.InvariantHeader;
 import souther.compiler.check.TypeOps;
 import souther.compiler.core.EnsuresEnforcement;
@@ -76,7 +77,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Predicate;
 
 /**
  * The bytecode a module comes to, and the two things that can only be asked once it exists: whether
@@ -107,7 +107,7 @@ public final class Output {
 
         @Override
         public Answer<Map<String, ClassFileImage>> compute(Db db) {
-            Inputs in = inputs(db, name, Elaboration.WHOLE);
+            Inputs in = inputs(db, name, Elaboration.WHOLE, ModuleReading.THE_MODEL);
             if (in == null) {
                 return Answer.absent();
             }
@@ -134,7 +134,7 @@ public final class Output {
             }
             try {
                 Emissions emitted = Backend.generate(
-                        in.model(), in.scope(), in.published(), in.kinds(),
+                        in.lowered(), in.scope(), in.published(), in.kinds(),
                         in.scope().library().kernelSignatures(),
                         in.typePackages(), in.sigs(),
                         in.requirements(), in.checked(), in.compositions(),
@@ -154,11 +154,6 @@ public final class Output {
                     || !db.ask(new Bodies.PublishedBodiesRunElsewhere(module)).present();
         }
 
-        /** Those of {@code defs} whose name {@code names} says is wanted. */
-        private static List<Hir.FnDef> among(List<Hir.FnDef> defs, Predicate<String> names) {
-            return defs.stream().filter(fn -> names.test(fn.name())).toList();
-        }
-
         /**
          * The parts of a generation both {@link Classes} and {@link Evaluated} need, asked once.
          *
@@ -171,13 +166,8 @@ public final class Output {
          * sameness is a property of a module whose implementations are all runnable rather than of
          * every compile, and which of the two elaborations an artifact reads is the one thing asked
          * apart ({@link Elaboration}).
-         *
-         * @param model the module with the methods its model needs and none emitted for running its
-         *              rows, which is all of it that ships and all of it another module reaches.
-         *              Which methods those are is {@link Bodies.ShippedMethods}' to say
-         * @param rowMethods every other definition the module emits: what only its rows are run by
          */
-        record Inputs(Hir.Module model, List<Hir.FnDef> rowMethods, DerivedSymbols scope,
+        record Inputs(Hir.Module lowered, DerivedSymbols scope,
                       souther.compiler.check.PublishedDeclarations published,
                       souther.compiler.check.DeclarationKinds kinds,
                       Map<String, String> typePackages,
@@ -199,9 +189,9 @@ public final class Output {
                 }
             }
 
-            /** The classes this module is run as here, its rows' beside its model's. */
+            /** The classes this module is run as here. */
             Emissions evaluated(Db db, Instrumentation instrumentation) {
-                return Backend.generate(model, rowMethods, scope, published, kinds,
+                return Backend.generate(lowered, scope, published, kinds,
                         scope.library().kernelSignatures(), typePackages, sigs, requirements,
                         checked, compositions, shapes, checks, standingCalls,
                         new TheTextsThisCompileHolds(db), linkage, instrumentation);
@@ -231,7 +221,7 @@ public final class Output {
             OBSERVABLE
         }
 
-        static Inputs inputs(Db db, String name, Elaboration of) {
+        static Inputs inputs(Db db, String name, Elaboration of, ModuleReading reading) {
             // A module read off the path was generated where it was compiled. What it published
             // declares its behaviors and carries none of their bodies, so there is nothing here to
             // generate it from.
@@ -239,23 +229,23 @@ public final class Output {
                 return null;
             }
             Answer<Bodies.Elaborated> checked = switch (of) {
-                case WHOLE -> db.ask(new Bodies.Checked(name));
-                case OBSERVABLE -> db.ask(new Bodies.Observable(name));
+                case WHOLE -> db.ask(new Bodies.Checked(name, reading));
+                case OBSERVABLE -> db.ask(new Bodies.Observable(name, reading));
             };
             // What each composed behavior routes, settled where the composition was checked. The
             // emitter used to walk the declaration for it a second time.
             Answer<Map<ValueName.Behavior, souther.compiler.core.Composition>> compositions =
                     db.ask(new Compositions.Of(name));
-            Answer<Lower.Lowered> lowering = db.ask(new Bodies.Lowering(name));
-            Answer<Bodies.ShippedMethods.Shipped> shipped =
-                    db.ask(new Bodies.ShippedMethods(name));
+            Answer<Lower.Lowered> lowering = db.ask(new Bodies.Lowering(name, reading));
             // The same answer the check read. The backend replays the composition walk and emits
             // the codecs a signature says are needed, so building its own would be the boundary's
             // question answered a third time.
             // The behaviors this module can name, each under the declaration it belongs to: what
             // the check typed the compositions against, so the emitter routes over the same ones.
-            Answer<Map<ValueName.Behavior, Sig>> signatures = db.ask(new Bodies.Reachable(name));
-            Answer<souther.compiler.check.Prepared> prepared = db.ask(new Shapes.Prepared(name));
+            Answer<Map<ValueName.Behavior, Sig>> signatures =
+                    db.ask(new Bodies.Reachable(name, reading));
+            Answer<Prepared>prepared =
+                    db.ask(new Shapes.Prepared(name, reading));
             Answer<Map<String, List<BehaviorRequirement>>> requirements =
                     db.ask(new Bodies.Requirements(name));
             // Whether this module's clauses could be expanded into the representation their rules
@@ -280,9 +270,9 @@ public final class Output {
             // signature table of its own would be a second reading of what a name means, and the two
             // would agree only until one of them was edited.
             Answer<Map<String, StandingSignature>> standing =
-                    db.ask(new Bodies.RecursiveCallSigs(name, souther.compiler.check.InliningPolicy.FULL));
+                    db.ask(new Bodies.RecursiveCallSigs(name, InliningPolicy.FULL, reading));
             if (!checked.present() || !compositions.present()
-                    || !lowering.present() || !shipped.present()
+                    || !lowering.present()
                     || !signatures.present()
                     || !prepared.present() || !requirements.present() || !expandable.present()
                     || !checks.present() || !standing.present() || !shapes.present()) {
@@ -292,9 +282,7 @@ public final class Output {
             // module's own among them, and where reading another module's is recorded. What working
             // out this module's own projections read is part of what its classes are built against.
             Answer<Linkages.Of> own = db.ask(new Linkages.Provided(name));
-            if (!own.present() || !Linkages.everyModuleInSightOffers(db, name)
-                    || (of == Elaboration.OBSERVABLE
-                            && !Linkages.everyModuleTheRowsNameOffers(db, name))) {
+            if (!own.present() || !Linkages.everyModuleInSightOffers(db, name, reading)) {
                 return null;
             }
             LinkageReader linkage = new LinkageReader(name, own.value().provides(),
@@ -313,14 +301,7 @@ public final class Output {
                     ownSignatures.put(behavior, sig);
                 }
             });
-            Hir.Module lowered = lowering.value().lowered();
-            Predicate<String> theModels = shipped.value().names()::contains;
-            List<Hir.FnDef> rowMethods =
-                    new ArrayList<>(among(lowered.fns(), theModels.negate()));
-            rowMethods.addAll(among(lowered.takenOn(), theModels.negate()));
-            return new Inputs(lowered.withFns(among(lowered.fns(), theModels))
-                            .withTakenOn(among(lowered.takenOn(), theModels)),
-                    Collections.unmodifiableList(rowMethods), scope.value(),
+            return new Inputs(lowering.value().lowered(), scope.value(),
                     linkage.readingPublished(Shapes.publishedDeclarations(db)),
                     linkage.readingKinds(Shapes.declarationKinds(db)),
                     prepared.value().importedFrom(), Map.copyOf(ownSignatures),
@@ -417,19 +398,25 @@ public final class Output {
     }
 
     /**
-     * Every module whose classes the model of a module can load: itself, and what it depends on
+     * Every module whose classes a module can load: itself, and what it depends on
      * ({@link Linkages.Named}), transitively.
      *
      * <p>A class names what its module names, however that was written — an import line brought it
      * in, or the name says its module — so what the modules name is the bound on what running one
-     * loads. What its own rows name beside that is {@link ReachedByTheRows}.
+     * loads. Of every other module it is the model that is met, so only what the rows of the one
+     * asked about name can be here, and that where it is read with them.
      *
      * <p>The walk is iterative rather than a question asking itself about the module it reached,
      * because two modules naming each other would then be a question that depends on itself. That is
      * already an error, and it is found before any of this is asked, but this key is asked while the
      * error is on screen too.
      */
-    public record Reaches(String name) implements Key<List<String>> {
+    public record Reaches(String name, ModuleReading reading) implements Key<List<String>> {
+
+        public Reaches(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -445,31 +432,17 @@ public final class Output {
                 if (!reached.add(module)) {
                     continue;
                 }
-                pending.addAll(db.ask(new Linkages.Named(module)).value());
+                pending.addAll(db.ask(new Linkages.Named(module,
+                        readAlongside(name, reading, module))).value());
             }
             return Answer.of(List.copyOf(reached));
         }
     }
 
-    /**
-     * Every module whose classes the rows of a module can load: what the module reaches, and what
-     * each module only its rows name reaches. Of every other module it is the model a row meets, so
-     * what the rows of those name is not here.
-     */
-    public record ReachedByTheRows(String name) implements Key<List<String>> {
-        @Override
-        public String module() {
-            return name;
-        }
-
-        @Override
-        public Answer<List<String>> compute(Db db) {
-            Set<String> reached = new LinkedHashSet<>(db.ask(new Reaches(name)).value());
-            for (String module : db.ask(new Linkages.NamedByTheRows(name)).value()) {
-                reached.addAll(db.ask(new Reaches(module)).value());
-            }
-            return Answer.of(List.copyOf(reached));
-        }
+    /** How {@code module} is read where {@code of} is read as {@code reading}: a module is met by
+     *  every other one as its model. */
+    private static ModuleReading readAlongside(String of, ModuleReading reading, String module) {
+        return module.equals(of) ? reading : ModuleReading.THE_MODEL;
     }
 
     /**
@@ -513,7 +486,8 @@ public final class Output {
         @Override
         public Answer<Map<String, ClassFileImage>> compute(Db db) {
             Map<String, ClassFileImage> linked = new LinkedHashMap<>();
-            for (String reached : generatedOf(db, db.ask(new ReachedByTheRows(name)).value())) {
+            for (String reached : generatedOf(db,
+                    db.ask(new Reaches(name, ModuleReading.WITH_ITS_ROWS)).value())) {
                 Map<String, ClassFileImage> classes = db.ask(new Classes(reached)).value();
                 if (classes != null) {
                     linked.putAll(classes);
@@ -543,8 +517,13 @@ public final class Output {
      * — is neither, and answering with the first for it would report a module with no arms to read
      * exactly as a module whose arms were all read. So it is not caught here.
      */
-    public record Evaluated(String name, ArmObservation arms)
+    public record Evaluated(String name, ArmObservation arms, ModuleReading reading)
             implements Key<EvaluationArtifact> {
+
+        public Evaluated(String name, ArmObservation arms) {
+            this(name, arms, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -552,7 +531,8 @@ public final class Output {
 
         @Override
         public Answer<EvaluationArtifact> compute(Db db) {
-            Classes.Inputs in = Classes.inputs(db, name, Classes.Elaboration.OBSERVABLE);
+            Classes.Inputs in =
+                    Classes.inputs(db, name, Classes.Elaboration.OBSERVABLE, reading);
             if (in == null) {
                 return Answer.absent();
             }
@@ -560,36 +540,13 @@ public final class Output {
                     ? Instrumentation.COUNTING.measuring() : Instrumentation.COUNTING;
             try {
                 Emissions emitted = in.evaluated(db, instrumentation);
-                // The classes, which of them are the rows', what they implement and whose numbers a
-                // run through them leaves, from the one emission that decided all four.
-                return Answer.of(new EvaluationArtifact(emitted.seal(), emitted.forTheRows(),
-                        emitted.implemented(), emitted.probes()));
+                // The classes, what they implement and whose numbers a run through them leaves,
+                // from the one emission that decided all three.
+                return Answer.of(new EvaluationArtifact(emitted.seal(), emitted.implemented(),
+                        emitted.probes()));
             } catch (CompileException e) {
                 return Answer.absent(e);
             }
-        }
-    }
-
-    /**
-     * The classes a run in another module meets {@code name} as: its model, counted, and nothing
-     * its own rows are run by.
-     *
-     * <p>A module is the same module with its rows and without (spec §example-placement), so this
-     * is every class a module importing it can reach. Its own question so that the importer's
-     * answers rest on the model alone: an edit of what the rows are written with works the classes
-     * of {@link Evaluated} out again and leaves this answer as it was.
-     */
-    public record EvaluatedModel(String name) implements Key<Map<String, ClassFileImage>> {
-        @Override
-        public String module() {
-            return name;
-        }
-
-        @Override
-        public Answer<Map<String, ClassFileImage>> compute(Db db) {
-            Answer<EvaluationArtifact> whole = db.ask(new Evaluated(name, ArmObservation.OMIT));
-            return whole.present() ? Answer.of(whole.value().model())
-                    : Answer.absent(whole.reports());
         }
     }
 
@@ -612,8 +569,10 @@ public final class Output {
         @Override
         public Answer<Map<String, ClassFileImage>> compute(Db db) {
             Map<String, ClassFileImage> linked = new LinkedHashMap<>();
-            for (String reached : generatedOf(db, db.ask(new ReachedByTheRows(name)).value())) {
-                Classes.Inputs in = Classes.inputs(db, reached, Classes.Elaboration.OBSERVABLE);
+            for (String reached : generatedOf(db,
+                    db.ask(new Reaches(name, ModuleReading.WITH_ITS_ROWS)).value())) {
+                Classes.Inputs in = Classes.inputs(db, reached, Classes.Elaboration.OBSERVABLE,
+                        readAlongside(name, ModuleReading.WITH_ITS_ROWS, reached));
                 if (in == null) {
                     return Answer.absent();
                 }
@@ -653,31 +612,32 @@ public final class Output {
         @Override
         public Answer<EvaluationArtifact> compute(Db db) {
             Map<String, ClassFileImage> linked = new LinkedHashMap<>();
-            for (String reached : generatedOf(db, db.ask(new ReachedByTheRows(name)).value())) {
-                if (reached.equals(name)) {
-                    continue;
-                }
-                Answer<Map<String, ClassFileImage>> model = db.ask(new EvaluatedModel(reached));
+            EvaluationArtifact own = null;
+            for (String reached : generatedOf(db,
+                    db.ask(new Reaches(name, ModuleReading.WITH_ITS_ROWS)).value())) {
+                Answer<EvaluationArtifact> classes = db.ask(new Evaluated(reached,
+                        reached.equals(name) ? arms : ArmObservation.OMIT,
+                        readAlongside(name, ModuleReading.WITH_ITS_ROWS, reached)));
                 // A module this compilation declares and could not generate makes this absent rather
                 // than making the set one class short. Evaluating against a set with a hole in it
                 // produces a class that will not load, or a stale one found further up the loader
                 // chain, or an example that fails for neither reason — and all three read as a fault
                 // in the model.
-                if (!model.present()) {
-                    return Answer.absent(model.reports());
+                if (!classes.present()) {
+                    return Answer.absent(classes.reports());
                 }
-                linked.putAll(model.value());
+                linked.putAll(classes.value().classes());
+                if (reached.equals(name)) {
+                    own = classes.value();
+                }
             }
-            // The module being evaluated, whole: its rows, what applies its behaviors and the probes
-            // are its own, and the ones it reaches were asked to record nothing. Absent where it was
-            // not generated here, for the reason the loop above is absent one class short: a run
-            // given no manifest for it would read every one of its rows as one nothing applies.
-            Answer<EvaluationArtifact> own = db.ask(new Evaluated(name, arms));
-            if (!own.present()) {
-                return Answer.absent(own.reports());
-            }
-            linked.putAll(own.value().classes());
-            return Answer.of(own.value().loading(Ordered.map(linked)));
+            // What applies the behaviors and the probes are the evaluated module's own; the ones it
+            // reaches were asked to record nothing. Absent where it was not generated here, for the
+            // reason the loop above is absent one class short: a run given no manifest for it would
+            // read every one of its rows as one nothing applies.
+            return own == null ? Answer.absent()
+                    : Answer.of(new EvaluationArtifact(Ordered.map(linked),
+                            own.implementations(), own.probes()));
         }
     }
 
@@ -760,12 +720,22 @@ public final class Output {
         return said == null ? souther.compiler.execute.EvaluationPolicy.DEFAULT : said;
     }
 
+    /** The definitions of {@code prepared} no narrower reading than {@code reading} holds, so that
+     *  what is run to be checked is run once. */
+    private static List<Desugared.Fn> onlyThereFor(ModuleReading reading, Prepared prepared) {
+        return prepared.fns().stream()
+                .filter(fn -> ModuleReading.holding(fn.read().role()) == reading).toList();
+    }
+
     /**
      * Whether each constant newtype construction in a module satisfies its invariant, by running the
      * same bytecode a run-time construction would. A check that cannot be loaded or run here is left
      * to the run-time check.
+     *
+     * <p>Of the definitions that are there for {@code reading} and not for a narrower one: what the
+     * model writes is held to its invariants whatever is written for its rows.
      */
-    public record ConstConstructions(String name) implements Key<Boolean> {
+    public record ConstConstructions(String name, ModuleReading reading) implements Key<Boolean> {
         @Override
         public String module() {
             return name;
@@ -773,14 +743,16 @@ public final class Output {
 
         @Override
         public Answer<Boolean> compute(Db db) {
-            Answer<souther.compiler.check.Prepared> prepared = db.ask(new Shapes.Prepared(name));
+            Answer<Prepared>prepared =
+                    db.ask(new Shapes.Prepared(name, reading));
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, name);
             if (!prepared.present() || !scope.present()) {
                 return Answer.absent();
             }
             List<DataChecker.ConstCheck> checks;
             try {
-                checks = DataChecker.constNewtypeChecks(prepared.value().fns(), scope.value());
+                checks = DataChecker.constNewtypeChecks(
+                        onlyThereFor(reading, prepared.value()), scope.value());
             } catch (CompileException e) {
                 return Answer.absent(e);
             }
@@ -875,8 +847,13 @@ public final class Output {
      * module's to answer for, and a value that breaks one is a compile error. One that cannot be
      * built here is left to the check that runs when the program does, and none of its
      * constructions are said to hold.
+     *
+     * <p>Of the module with its rows, because the values are built in the one program the module is
+     * evaluated as, and a value nothing in the model reads and nothing publishes has code only
+     * there.
      */
     public record BuiltValues(String name) implements Key<Set<SourcePos>> {
+
         @Override
         public String module() {
             return name;
@@ -884,7 +861,8 @@ public final class Output {
 
         @Override
         public Answer<Set<SourcePos>> compute(Db db) {
-            Answer<souther.compiler.check.Prepared> prepared = db.ask(new Shapes.Prepared(name));
+            Answer<Prepared>prepared =
+                    db.ask(new Shapes.Prepared(name, ModuleReading.WITH_ITS_ROWS));
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, name);
             if (!prepared.present() || !scope.present()) {
                 return Answer.absent();
@@ -898,7 +876,8 @@ public final class Output {
             if (values.isEmpty()) {
                 return Answer.of(Set.of());
             }
-            Answer<Bodies.Elaborated> checked = db.ask(new Bodies.Checked(name));
+            Answer<Bodies.Elaborated> checked =
+                    db.ask(new Bodies.Checked(name, ModuleReading.WITH_ITS_ROWS));
             if (!checked.present()) {
                 return Answer.absent();
             }
@@ -993,7 +972,7 @@ public final class Output {
             // Asked ahead of the reading environment, and answered rather than left absent: a
             // module that did not check states nothing yet, which is a different answer from one
             // this could not read.
-            if (!db.ask(new Bodies.Checked(name)).present()) {
+            if (!db.ask(new Bodies.Checked(name, ModuleReading.WITH_ITS_ROWS)).present()) {
                 return Answer.of(WrittenStatements.Readings.NONE);
             }
             ExampleExecution asked = ExampleExecutions.of(db, name);
@@ -1410,7 +1389,8 @@ public final class Output {
             if (origins == null) {
                 return Answer.of(new RowsRead.Of(Map.of(), List.of(), arms));
             }
-            Answer<souther.compiler.check.Prepared> asked = db.ask(new Shapes.Prepared(name));
+            Answer<Prepared>asked =
+                    db.ask(new Shapes.Prepared(name, ModuleReading.WITH_ITS_ROWS));
             // What says which behavior each written row is of, or null where nothing does. Read
             // once: whether the blocks of a source are known decides both what its rows are read
             // off and what the scope of a reason about it can be, and asked twice the two answers

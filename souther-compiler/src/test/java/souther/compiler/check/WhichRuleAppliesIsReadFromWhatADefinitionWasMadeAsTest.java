@@ -8,6 +8,7 @@ import souther.compiler.query.Answer;
 import souther.compiler.ACompiledModel;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.Db;
+import souther.compiler.query.ModuleReading;
 import souther.compiler.query.Shapes;
 import souther.compiler.types.ValueName;
 
@@ -73,7 +74,8 @@ class WhichRuleAppliesIsReadFromWhatADefinitionWasMadeAsTest {
 
     private static Prepared prepared() {
         Db db = db();
-        Answer<Prepared> answer = db.ask(new Shapes.Prepared("app"));
+        Answer<Prepared> answer =
+                db.ask(new Shapes.Prepared("app", ModuleReading.WITH_ITS_ROWS));
         assertTrue(answer.present(), "prepared of app: " + answer.reports());
         return answer.value();
     }

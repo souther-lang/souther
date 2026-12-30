@@ -360,9 +360,8 @@ class EveryMemberAHostCanNameIsOneOfFiveKindsTest {
     }
 
     /**
-     * Every kind of class there is, but the two no module ships: the stand-in for an injected
-     * behavior, which is defined into a run that answers for one, and the class the rows are run
-     * by, which is emitted for an evaluation.
+     * Every kind of class there is, but the stand-in for an injected behavior: that is defined into
+     * a run that answers for one, and is not emitted with a module.
      */
     @Test
     void theModulesEmitEveryKindOfClass() {
@@ -374,7 +373,6 @@ class EveryMemberAHostCanNameIsOneOfFiveKindsTest {
         Set<Class<?>> emitted = CLASSES.keySet().stream().map(kinds::get).collect(Collectors.toSet());
         Set<Class<?>> every = new HashSet<>(SealedHierarchy.leaves(GeneratedClass.class));
         every.remove(GeneratedClass.BehaviorStandIn.class);
-        every.remove(GeneratedClass.RowMethods.class);
         Set<Class<?>> missing = new HashSet<>(every);
         missing.removeAll(emitted);
         assertEquals(Set.of(), missing, "kinds of class the fixture does not emit");

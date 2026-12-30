@@ -187,18 +187,13 @@ public final class Backend {
                                                Map<String, StandingSignature> standingCalls,
                                                TextsOfModules layouts,
                                                LinkageReader linkage) {
-        return written(module, Optional.empty(), symbols, published, kinds, kernels, typePackage,
-                sigs, requirements, checked, compositions, shapes, checks, standingCalls, layouts,
+        return generate(module, symbols, published, kinds, kernels, typePackage, sigs,
+                requirements, checked, compositions, shapes, checks, standingCalls, layouts,
                 linkage, Instrumentation.NONE);
     }
 
     /**
-     * The same classes, counting what the code goes through and recording which arms it took, and
-     * beside them the class {@code rows} are run on ({@link GeneratedClass.RowMethods}).
-     *
-     * <p>{@code module} is the model and {@code rows} is every definition emitted for its rows
-     * alone. The class for them is emitted whether or not there are any, so whoever runs a method
-     * of an evaluated module finds it on that class or on the one it extends.
+     * The same classes, counting what the code goes through and recording which arms it took.
      *
      * <p>An overload rather than a mode on the one signature, because these classes are not the
      * module's classes. They call into the compiler, they are never written out, and the only things
@@ -210,8 +205,7 @@ public final class Backend {
      * looks each node up by identity, so a plan of any other bodies addresses none of the nodes
      * being walked — which is why there is nowhere for a caller to supply one.
      */
-    public static Emissions generate(Hir.Module module, List<Hir.FnDef> rows,
-                                               DerivedSymbols symbols,
+    public static Emissions generate(Hir.Module module, DerivedSymbols symbols,
                                                PublishedDeclarations published,
                                                DeclarationKinds kinds,
                                                KernelSignatures kernels,
@@ -226,27 +220,6 @@ public final class Backend {
                                                TextsOfModules layouts,
                                                LinkageReader linkage,
                                                Instrumentation instrumentation) {
-        return written(module, Optional.of(rows), symbols, published, kinds, kernels, typePackage,
-                sigs, requirements, checked, compositions, shapes, checks, standingCalls, layouts,
-                linkage, instrumentation);
-    }
-
-    private static Emissions written(Hir.Module module, Optional<List<Hir.FnDef>> rows,
-                                     DerivedSymbols symbols,
-                                     PublishedDeclarations published,
-                                     DeclarationKinds kinds,
-                                     KernelSignatures kernels,
-                                     Map<String, String> typePackage,
-                                     Map<ValueName.Behavior, Sig> sigs,
-                                     Map<String, List<BehaviorRequirement>> requirements,
-                                     Bodies.Elaborated checked,
-                                     Map<ValueName.Behavior, Composition> compositions,
-                                     Map<TypeSymbol.AtModule, ValueShape> shapes,
-                                     Map<ValueName.Behavior, EnsuresEnforcement> checks,
-                                     Map<String, StandingSignature> standingCalls,
-                                     TextsOfModules layouts,
-                                     LinkageReader linkage,
-                                     Instrumentation instrumentation) {
         // The forks whose siblings a method could not hold, found by writing it and gathered across
         // as many writings as it takes: a method the JVM refuses only because of the siblings in it
         // is written again without them, so measuring a model never makes it a model that does not
@@ -254,7 +227,7 @@ public final class Backend {
         Set<Core> notCarrying = Collections.newSetFromMap(new IdentityHashMap<>());
         while (true) {
             try {
-                return generating(module, rows, symbols, published, kinds, kernels, typePackage, sigs,
+                return generating(module, symbols, published, kinds, kernels, typePackage, sigs,
                         requirements, checked, compositions, shapes, checks, standingCalls,
                         layouts, linkage, instrumentation, notCarrying);
             } catch (CarriedPastTheMethod e) {
@@ -306,8 +279,7 @@ public final class Backend {
         }
     }
 
-    private static Emissions generating(Hir.Module module, Optional<List<Hir.FnDef>> rows,
-                                        DerivedSymbols symbols,
+    private static Emissions generating(Hir.Module module, DerivedSymbols symbols,
                                         PublishedDeclarations published,
                                         DeclarationKinds kinds,
                                         KernelSignatures kernels,
@@ -333,8 +305,8 @@ public final class Backend {
             }
         }
         // What the module emits as a method of its own rather than as a behavior — a value, a helper
-        // left standing where it recurses, an entry (`LoweringRole.Emitted`) — is a static method on
-        // the module's `$Fns` class, and what is emitted for its rows alone is one on `$Rows`.
+        // left standing where it recurses, a row's value, an entry (`LoweringRole.Emitted`) — is a
+        // static method on the module's `$Fns` class.
         Set<String> behaviorNames = new HashSet<>();
         for (Hir.BehaviorDef bd : module.behaviors()) {
             behaviorNames.add(bd.name());
@@ -347,8 +319,6 @@ public final class Backend {
                 methods.put(fn.name(), fn);
             }
         }
-        Map<String, Hir.FnDef> rowMethods = new LinkedHashMap<>();
-        rows.orElse(List.of()).forEach(fn -> rowMethods.put(fn.name(), fn));
         // What a name wraps is read off the declarations, for the check a codec's expressions are
         // elaborated in, so each declaration read through it is recorded as one the classes were
         // built against. How a value is compared is not read through it: that is read off the
@@ -396,13 +366,10 @@ public final class Backend {
         ctx.setNotCarrying(notCarrying);
         ctx.setCounting(instrumentation.counting());
         ctx.setSayingWhereRunsStop(instrumentation.saysWhereRunsStop());
-        ctx.setMethodsOn(new GeneratedClass.Helpers(module.name()));
         Backend b = new Backend(ctx, checked);
         // Before anything is written: a declaration wide enough that its generated method cannot hold
         // its arguments produces a class the JVM refuses at load time, and nothing downstream notices.
-        Map<String, Hir.FnDef> everyMethod = new LinkedHashMap<>(methods);
-        everyMethod.putAll(rowMethods);
-        JvmLimits.checkParameterSlots(module, ctx, everyMethod, sigs, requirements);
+        JvmLimits.checkParameterSlots(module, ctx, methods, sigs, requirements);
         // That no two classes this module is generated as are one is settled by the check, before a
         // module reaches here (JvmClassNames); a second writing of one name is the emissions' own
         // refusal.
@@ -628,10 +595,21 @@ public final class Backend {
             });
         }
         if (!methods.isEmpty()) {
-            // Another class extends it where the rows are emitted, and is there whatever they are:
-            // the model's class says the same with rows and without.
-            b.emitMethods(module, methods, Optional.empty(),
-                    rows.isPresent() ? 0 : ClassFile.ACC_FINAL, out);
+            // The methods share one class, so the writer names a method rather than a definition: a
+            // method it would not write is the definition whose name it is, and a pool it would not
+            // hold belongs to all of them and so to the module. So does a text too long for a
+            // constant: one writer refuses it as the method is written and another only as the class
+            // is, and the definition it is said at may not turn on which JDK runs this.
+            int from = ctx.carriedCount();
+            try {
+                out.put(new GeneratedClass.Helpers(module.name()), b.generateMethods(methods));
+            } catch (IllegalArgumentException e) {
+                JvmLimits.Exceeded exceeded = JvmLimits.exceeded(e);
+                Hir.FnDef helper = exceeded == null ? null : helperNamed(methods, exceeded.method());
+                throw refusedFor(ctx, from, e, helper == null
+                        ? asLimit(e, WrittenName.synthetic(module.name(), module.pos()))
+                        : asLimit(e, helper.written()));
+            }
         }
         // Which definition is the entry of which value is what its role says. The name it is emitted
         // under is an address and is never read back for a meaning.
@@ -644,16 +622,7 @@ public final class Backend {
         if (!entries.isEmpty()) {
             out.put(new GeneratedClass.Values(module.name()), b.generateValues(entries));
         }
-        out.putAll(ctx.takeSynthClasses());   // escaping lambdas compiled to Fn classes (spec §blocks)
-        out.nested(linkage);
-        if (rows.isPresent()) {
-            out.theModelIsWhole();
-            Optional<ClassDesc> theModels =
-                    methods.isEmpty() ? Optional.empty() : Optional.of(ctx.methodsOn());
-            ctx.setMethodsOn(new GeneratedClass.RowMethods(module.name()));
-            b.emitMethods(module, rowMethods, theModels, ClassFile.ACC_FINAL, out);
-            out.putAll(ctx.takeSynthClasses());
-        }
+        out.putAll(b.ctx.synthClasses());   // escaping lambdas compiled to Fn classes (spec §blocks)
         // Every site the plan numbered has to be in the bytecode. A missing arm comes back as an arm
         // no row goes through and a missing comparison as a line no row reached, and both read as the
         // model being short of rows rather than the measurement being short of probes. A body the
@@ -665,32 +634,9 @@ public final class Backend {
                     + " site(s) that nothing emitted: " + missed
                     + "; a body was walked without counting what it holds");
         }
+        out.nested(linkage);
         out.linked(linkage.recordsProvided(), linkage.recordsRead());
         return out;
-    }
-
-    /**
-     * Emits {@code methods} on the class the context has them call one another on, extending
-     * {@code superclass} where there is one.
-     *
-     * <p>The methods share one class, so the writer names a method rather than a definition: a
-     * method it would not write is the definition whose name it is, and a pool it would not hold
-     * belongs to all of them and so to the module. So does a text too long for a constant: one
-     * writer refuses it as the method is written and another only as the class is, and the
-     * definition it is said at may not turn on which JDK runs this.
-     */
-    private void emitMethods(Hir.Module module, Map<String, Hir.FnDef> methods,
-                             Optional<ClassDesc> superclass, int flags, Emissions out) {
-        int from = ctx.carriedCount();
-        try {
-            out.put(ctx.holdingMethods(), generateMethods(methods, superclass, flags));
-        } catch (IllegalArgumentException e) {
-            JvmLimits.Exceeded exceeded = JvmLimits.exceeded(e);
-            Hir.FnDef helper = exceeded == null ? null : helperNamed(methods, exceeded.method());
-            throw refusedFor(ctx, from, e, helper == null
-                    ? asLimit(e, WrittenName.synthetic(module.name(), module.pos()))
-                    : asLimit(e, helper.written()));
-        }
     }
 
     /**
@@ -745,7 +691,7 @@ public final class Backend {
         return exceeded == null ? e : JvmLimits.tooLarge(exceeded, written);
     }
 
-    /** The one of {@code helpers} emitted as {@code method}, or null if the name is not one of
+    /** The helper emitted as {@code method} on {@code $Fns}, or null if the name is not one of
      *  theirs. */
     private static Hir.FnDef helperNamed(Map<String, Hir.FnDef> helpers, String method) {
         if (method == null) {
@@ -759,7 +705,7 @@ public final class Backend {
         return null;
     }
 
-    /** The method a definition is emitted as, for a caller outside this package: an
+    /** The {@code $Fns} method a definition is emitted as, for a caller outside this package: an
      * {@code example} run looks its operand's method up by name, and the name is decided in one
      * place. */
     public static String helperMethod(String helper) {
@@ -787,8 +733,7 @@ public final class Backend {
 
     /**
      * Emits what the module runs as methods of its own as {@code static} methods on a package-private
-     * class, {@code $Fns} for the model's and {@code $Rows} for what only its rows run (spec
-     * §fn-declaration). Each parameter and the return are boxed as
+     * {@code $Fns} class (spec §fn-declaration). Each parameter and the return are boxed as
      * {@code Object} across the method boundary, unboxed on entry and boxed on return, so a self- or
      * mutual call of a helper is a plain {@code invokestatic} — the recursion the inliner cannot
      * express. The body is emitted through the same {@code emitTail} path a behavior uses; none of
@@ -799,12 +744,10 @@ public final class Backend {
      * records which way each of its comparisons came out and nothing of its arms, which is what the
      * plan numbered of it. The others are numbered nowhere, and are emitted without a probe.
      */
-    private byte[] generateMethods(Map<String, Hir.FnDef> methods, Optional<ClassDesc> superclass,
-                                   int flags) {
-        ClassDesc cdFns = ctx.methodsOn();
+    private byte[] generateMethods(Map<String, Hir.FnDef> methods) {
+        ClassDesc cdFns = ctx.cd(new GeneratedClass.Helpers(pkg));
         return ctx.build(cdFns, cb -> {
-            cb.withFlags(flags | ClassFile.ACC_SUPER);   // package-private, not exposed
-            superclass.ifPresent(cb::withSuperclass);
+            cb.withFlags(ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);   // package-private, not exposed
             for (Hir.FnDef h : methods.values()) {
                 EmittedDefinition definition = emittedDefinition(checked.emittedDefinitions(),
                         h.name());
@@ -822,7 +765,7 @@ public final class Backend {
                 // each one `$` between two parts, so `X$$body` is not the `X.body` of anything.
                 // The body set aside is called by its wrapper alone, so it is private. What callers
                 // reach is the module's own: a helper another module uses is carried into that
-                // module's own, so no caller is in another package.
+                // module's `$Fns`, so no caller is in another package.
                 String emitted = ctx.counting() ? called + "$$body" : called;
                 if (ctx.counting()) {
                     cb.withMethodBody(called, desc, ClassFile.ACC_SYNTHETIC | ClassFile.ACC_STATIC,

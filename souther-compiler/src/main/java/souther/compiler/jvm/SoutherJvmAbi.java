@@ -203,7 +203,6 @@ public final class SoutherJvmAbi {
             case GeneratedClass.Ensures e -> nameOf(e.of()).binaryName() + "$Ensures";
             case GeneratedClass.ModuleDeclarations m -> packageOf(m.module()) + ".$Module";
             case GeneratedClass.Helpers h -> packageOf(h.module()) + ".$Fns";
-            case GeneratedClass.RowMethods r-> packageOf(r.module()) + ".$Rows";
             case GeneratedClass.Values v -> packageOf(v.module()) + ".$Values";
             case GeneratedClass.Lambda l -> packageOf(l.module()) + ".$Fn" + l.id();
         });

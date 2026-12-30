@@ -95,6 +95,8 @@ public final class TypeChecker {
      * because the body check reads the same two and they must be the same two. {@code bodies} is
      * where each behavior of the module gets its body, handed over for the same reason: the module's
      * tree does not say, and for a module read off the path it has no {@code let} to count.
+     * {@code declaredForTheRows} names what an attached file declares, which the {@code exposing}
+     * line may not write.
      */
     public static Reported checkModule(Hir.Module module, DerivedSymbols symbols,
                                        DeclarationAccess declarations,
@@ -103,7 +105,7 @@ public final class TypeChecker {
                                        DeclarationLocations declaredAt,
                                        ReadingPolicy policy,
                                        Map<String, Sig> sigs,
-                                       BehaviorBodies bodies,
+                                       BehaviorBodies bodies, Set<String> declaredForTheRows,
                                        Set<ValueName.Behavior> importedUnwritten,
                                        Hir.Module lowered, Map<BindingId, ValueName.Helper> carried,
                                        Map<String, LoweringRole> roles,
@@ -128,7 +130,7 @@ public final class TypeChecker {
                     withNoValue,
                     declaredAt,
                     policy, sigs,
-                    bodies,
+                    bodies, declaredForTheRows,
                     importedUnwritten,
                     lowered, calleeSigs, errors,
                     elaborated, abandoned, reqSigs, recursiveHelperFns, imported, settled, shapes,
@@ -255,7 +257,7 @@ public final class TypeChecker {
                                         DeclarationLocations declaredAt,
                                        ReadingPolicy policy,
                                         Map<String, Sig> sigs,
-                                       BehaviorBodies bodies,
+                                       BehaviorBodies bodies, Set<String> declaredForTheRows,
                                        Set<ValueName.Behavior> importedUnwritten,
                                         Hir.Module lowered, Map<ValueName.Behavior, ReqSig> calleeSigs,
                                         List<CompileException> errors,
@@ -471,19 +473,18 @@ public final class TypeChecker {
                 // written against, and the rule itself. A behavior's own `let` is not — what a reader
                 // reaches there is the behavior, which it calls, and the module publishes its
                 // specification rather than the body it was given (ADR-0005).
-                Hir.FnDef helper = helpers.get(e);
-                if (helper != null) {
-                    // The same rule a body is held to (spec §an-attached-files-values-are-for-its-rows),
-                    // read here because an `exposing` list is a list of names and not an expression, so
-                    // it is not answered where a name written in one is. What an attached file
-                    // declares is there for the rows beside it; published, it would be a name an
-                    // importer reaches with no source of it in the jar.
-                    if (!helper.role().isTheModels()) {
-                        throw CompileException.of(Diagnostic.at(module.pos())
-                                .say(new ExampleMessage.TheModelNamesAValueAnAttachedFileDeclares(e))
-                                .hint(new ExampleMessage.MoveTheValueIntoTheModuleItself(e))
-                                .build());
-                    }
+                // The same rule a body is held to (spec §an-attached-files-values-are-for-its-rows),
+                // read here because an `exposing` list is a list of names and not an expression, so
+                // it is not answered where a name written in one is. What an attached file declares
+                // is there for the rows beside it; published, it would be a name an importer reaches
+                // with no source of it in the jar.
+                if (declaredForTheRows.contains(e)) {
+                    throw CompileException.of(Diagnostic.at(module.pos())
+                            .say(new ExampleMessage.TheModelNamesAValueAnAttachedFileDeclares(e))
+                            .hint(new ExampleMessage.MoveTheValueIntoTheModuleItself(e))
+                            .build());
+                }
+                if (helpers.containsKey(e)) {
                     continue;
                 }
                 boolean imported = symbols.scope().inScope(e);
