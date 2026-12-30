@@ -47,11 +47,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  */
 class AStatementAsDeepAsADerivationConcludesIsReadOnTheStackOfTheBuildTest {
 
+    /** What the depth and the stack are both taken a part of. What is held is the stack a statement
+     *  takes for each one inside another, which a part of the depth on that part of the stack asks
+     *  as the whole of both does, and in that part of the time. */
+    private static final int PART = 4;
+
     /** The stack the compiler is run with. */
-    private static final long STACK = 4L << 20;
+    private static final long STACK = (4L << 20) / PART;
 
     private static final int DEPTH =
-            CompositionBudget.PARTS_A_DERIVATION_CONCLUDES.maximum();
+            CompositionBudget.PARTS_A_DERIVATION_CONCLUDES.maximum() / PART;
 
     /** The reading, what it says of a statement as the test hands it over and as it is written,
      *  and the way down the parts. */
