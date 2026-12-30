@@ -2300,9 +2300,9 @@ public final class Elaborator {
         }
         if (!(function instanceof Hir.Block lambda)) {
             Map<BindingId, Hir.Expr> under = and(inside, function);
-            return answeredBy(function).stream()
-                    .flatMap(each -> saysItTakes(each, under, contested, params, answers, env, ctx)
-                            .stream()).toList();
+            return HelperParams.answeredIn(function, env, ctx).stream()
+                    .flatMap(each -> saysItTakes(each.expr(), under, contested, params, answers,
+                            each.scope(), ctx).stream()).toList();
         }
         if (!contested || lambda.params().size() != params) {
             return List.of();

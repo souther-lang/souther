@@ -416,6 +416,88 @@ class CompileHelperBodyTypingTest {
                 """, "demo"));
     }
 
+    /** Functions a call may be handed one of, each with a type of its own or read where it is
+     *  written. */
+    private static final String CHOSEN = """
+            module demo
+            let add (n: Int): (Int) -> Int = x -> x + n
+            let adder (n: Int) = x -> x + n
+            let declared (xs) = List.map(add(1), xs)
+            let undeclared (xs) = List.map(adder(1), xs)
+            let typedFirst (b: Bool, f: (Int) -> Int, xs) = List.map(if b then f else (x -> x), xs)
+            let typedLast (b: Bool, xs) = List.map(if b then (x -> x) else add(1), xs)
+            let matched (o: Option<Int>, f: (Int) -> Int, xs) = List.map(match o with
+                | Some n -> f
+                | None -> (x -> x), xs)
+            let underLet (xs) = List.map({
+                let n = 1
+                x -> x + n
+            }, xs)
+            let underMatch (o: Option<Int>, xs) = List.map(match o with
+                | Some n -> (x -> x + n)
+                | None -> (x -> x), xs)
+            let named (b: Bool, f: (Int) -> Int, xs) = {
+                let g = if b then f else (x -> x)
+                List.map(g, xs)
+            }
+            """;
+
+    /** A function given is each of those it may be: one some declaration says the type of is of that
+     *  type, whatever its body does, and a lambda is read in the scope it is written in. */
+    @Test
+    void aFunctionChosenIsEachOfThoseItMayBe() {
+        ACompiledModel.compiles(Compilation.ofSource(CHOSEN + """
+                let uses (b: Bool, o: Option<Int>, f: (Int) -> Int, xs: List<Int>) =
+                    [ declared(xs), undeclared(xs), typedFirst(b, f, xs), typedLast(b, xs),
+                      matched(o, f, xs), underLet(xs), underMatch(o, xs), named(b, f, xs) ]
+                """, "demo"));
+        ACompiledModel.refusedWith(Collections.nCopies(8, "E1317"),
+                Compilation.ofSource(CHOSEN + """
+                let a (xs: List<String>) = declared(xs)
+                let b (xs: List<String>) = undeclared(xs)
+                let c (f: (Int) -> Int, xs: List<String>) = typedFirst(true, f, xs)
+                let d (xs: List<String>) = typedLast(true, xs)
+                let e (f: (Int) -> Int, xs: List<String>) = matched(None, f, xs)
+                let g (xs: List<String>) = underLet(xs)
+                let h (xs: List<String>) = underMatch(None, xs)
+                let i (f: (Int) -> Int, xs: List<String>) = named(true, f, xs)
+                """, "demo"));
+    }
+
+    /** What a lambda reads around it is asked for by what the call hands the lambda, wherever that
+     *  is written. */
+    @Test
+    void whatALambdaReadsIsTypedWhereverTheLambdaIsWritten() {
+        ACompiledModel.compiles(Compilation.ofSource("""
+                module demo
+                let given (xs: List<Int>, k) = List.map(x -> x + k, xs)
+                let chosen (b: Bool, xs: List<Int>, k) =
+                    List.map(if b then (x -> x + k) else (x -> x), xs)
+                let named (xs: List<Int>, k) = {
+                    let g = x -> x + k
+                    List.map(g, xs)
+                }
+                let uses (xs: List<Int>) = [ given(xs, 1), chosen(true, xs, 1), named(xs, 1) ]
+                """, "demo"));
+    }
+
+    /** Where nothing but a lambda says what a variable is, it is read in the scope it is written
+     *  in. */
+    @Test
+    void aLambdaOfATypeOnlyItSaysIsReadInItsScope() {
+        ACompiledModel.compiles(Compilation.ofCoreSource("""
+                module souther.gen
+                let both (f: ('a) -> Bool, g: ('a) -> Bool): Bool = true
+                let underLet (n: Int) = both({
+                    let m = n
+                    x -> x == m
+                }, y -> true)
+                let underMatch (o: Option<Int>) = both(match o with
+                    | Some m -> (x -> x == m)
+                    | None -> (x -> true), y -> true)
+                """));
+    }
+
     /** What is found of one parameter may leave open what another use states, and the order the
      *  parameters are declared in is no part of either. */
     @Test
