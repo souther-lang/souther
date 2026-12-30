@@ -1,6 +1,7 @@
 package souther.compiler.check;
 
 import souther.compiler.ast.Hir;
+import souther.compiler.ast.StructuralCost;
 import souther.compiler.check.SaidOrGiven.Said;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
@@ -120,6 +121,14 @@ final class OneTypeForABinding {
     private Beside beside = Beside.THE_REST;
     /** The places whose type the bodies being read are to answer, the outermost first. */
     private final Deque<Stated> stated = new ArrayDeque<>();
+    /** How many expressions the one being read stands in, a function's body standing in what has it
+     *  read. */
+    private int deep;
+    /** As far from where a function is bound as reading it there would save nothing worth reading the
+     *  body anew for. Functions bound each in the body of the one before are used that near. */
+    private static final int NEXT_TO_WHERE_IT_IS_BOUND = 8;
+    /** What each function was asked for too deep to be read there ({@link #read(Standing, At)}). */
+    private final Map<BindingId, Set<Asked>> toReadWhereBound = new HashMap<>();
     /** What this reading of the body wrote over in what is above. */
     private final WrittenOver writtenOver = new WrittenOver();
     /** What this reading of the body said here, in the order it did, each as what says it again. */
@@ -190,8 +199,9 @@ final class OneTypeForABinding {
     /** The function {@code li} binds, standing as a value read taking {@code takes}: what
      *  {@code reader} answers its body comes to at given parameter types and expected to answer a
      *  type, or null where nothing says one, each read once, and the same read {@link #alone} and
-     *  {@linkplain #besideWhatWasSettled beside what was settled}. */
-    private record Standing(Hir.LetIn li, List<Type> takes,
+     *  {@linkplain #besideWhatWasSettled beside what was settled}. It is bound as {@code deep} as
+     *  that. */
+    private record Standing(Hir.LetIn li, int deep, List<Type> takes,
                             BiFunction<List<Type>, Type, Type> reader,
                             Map<At, Answered> read, Map<List<Type>, Apart> alone,
                             Map<List<Type>, Apart> besideSettled) {
@@ -203,6 +213,10 @@ final class OneTypeForABinding {
     /** What a body is read taking, what it is expected to answer or null where nothing says, and
      *  whether that goes on past what it is refused for. */
     private record At(List<Type> takes, Type answers, boolean goingOn) {}
+
+    /** What the body of a function is asked for: read {@code beside} that, {@code at} that, and with
+     *  those places to be answered around it. */
+    private record Asked(Beside beside, At at, List<Stated> stated) {}
 
     /** What a body answered where it was read, what says again all that reading it said here, and
      *  whether that is said here now. */
@@ -241,8 +255,21 @@ final class OneTypeForABinding {
         return answered.read;
     }
 
-    /** What the body of {@code function} comes to there. */
+    /**
+     * What the body of {@code function} comes to there.
+     *
+     * <p>It is read where it is asked for, inside what uses it, while that is no deeper than a
+     * definition may be. Deeper than that it is read where the function is bound, and what uses it
+     * reads what it answered: functions that use one another are else read each inside the one
+     * before, as deep as all of their bodies together.
+     */
     private Apart read(Standing function, At at) {
+        if (deep > StructuralCost.MAX && deep - function.deep() > NEXT_TO_WHERE_IT_IS_BOUND
+                && toReadWhereBound
+                        .computeIfAbsent(function.li().binder().id(), _ -> new LinkedHashSet<>())
+                        .add(new Asked(beside, at, List.copyOf(stated)))) {
+            throw new ReadWhereItIsBound();
+        }
         Said saidIn = new Said();
         PartsOfABody.Place place = parts.opensOneHeld(saidIn);
         try {
@@ -252,6 +279,37 @@ final class OneTypeForABinding {
         } finally {
             if (place != null) {
                 place.close();
+            }
+        }
+    }
+
+    /** Reads {@code function}, bound here, at all it was asked for where that was too deep to read
+     *  it. It is only read: what that says is said by what uses it. */
+    private void readsWhatWasAskedOf(Standing function) {
+        for (Asked asked : List.copyOf(toReadWhereBound.getOrDefault(
+                function.li().binder().id(), Set.of()))) {
+            if (asked.at().goingOn() != (goingOn && asked.beside() == Beside.THE_REST)) {
+                continue;
+            }
+            Runnable unread = mark();
+            List<Stated> statedHere = List.copyOf(stated);
+            stated.clear();
+            stated.addAll(asked.stated());
+            try {
+                switch (asked.beside()) {
+                    case THE_REST -> {
+                        if (beside == Beside.THE_REST) {
+                            answered(function, asked.at());
+                        }
+                    }
+                    case WHAT_WAS_SETTLED ->
+                            besideWhatWasSettled(() -> readApart(function, asked.at().takes()));
+                    case NOTHING -> alone(() -> readApart(function, asked.at().takes()));
+                }
+            } finally {
+                unread.run();
+                stated.clear();
+                stated.addAll(statedHere);
             }
         }
     }
@@ -298,9 +356,26 @@ final class OneTypeForABinding {
         }
     }
 
-    /** Begins a reading of the body: one that stops at what it refuses, or one that is
-     *  {@code goingOn} past it to find what every use gives. */
-    void read(boolean goingOn) {
+    /** What {@code reading} the body comes to: one that stops at what it refuses, or one that is
+     *  {@code goingOn} past it to find what every use gives. It is read anew for as long as it comes
+     *  to a function that is to be read where it is bound. */
+    <T> T read(boolean goingOn, Supplier<T> reading) {
+        try {
+            while (true) {
+                begins(goingOn);
+                try {
+                    return reading.get();
+                } catch (ReadWhereItIsBound _) {
+                    // toReadWhereBound holds which, and has more in it than before
+                }
+            }
+        } finally {
+            toReadWhereBound.clear();
+        }
+    }
+
+    private void begins(boolean goingOn) {
+        deep = 0;
         uses.clear();
         named.clear();
         standing.clear();
@@ -788,10 +863,12 @@ final class OneTypeForABinding {
     void standsTaking(Hir.LetIn li, List<Type> takes,
                       BiFunction<List<Type>, Type, Type> answers) {
         Hir.Binder binder = li.binder();
-        stands(new Standing(li, takes, answers, new HashMap<>(), new HashMap<>(),
-                new HashMap<>()));
+        Standing function = new Standing(li, deep, takes, answers, new HashMap<>(), new HashMap<>(),
+                new HashMap<>());
+        stands(function);
         use(binder.id(), new Use(binder.id(), binder.name(), takes, true,
                 binder.pos()));
+        readsWhatWasAskedOf(function);
     }
 
     /** Says the function {@code li} binds is of {@code type} whatever its uses give it. A name in
@@ -1387,12 +1464,18 @@ final class OneTypeForABinding {
     }
 
     /** Says that this reading comes to {@code e}, and answers what {@link #readSince} is asked with
-     *  for what it comes to after it. */
+     *  for what it comes to after it. It is {@linkplain #ends over} however that ends. */
     int begins(Hir.Expr e) {
+        deep++;
         if (goingOn) {
             writtenOver.write(cameTo, e, ++comings);
         }
         return comings;
+    }
+
+    /** Says that the reading of the expression last {@linkplain #begins begun} is over. */
+    void ends() {
+        deep--;
     }
 
     /** Says that {@code e}, which this reading came to, is of {@code type}. */

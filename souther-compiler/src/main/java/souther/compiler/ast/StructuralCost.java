@@ -219,6 +219,34 @@ public final class StructuralCost {
         }
     }
 
+    /**
+     * Whether {@code expanded}, whose applications are expanded already, is no more than a definition
+     * may be: an application costs here what it does where it is yet to be expanded, as many as the
+     * bindings it writes.
+     *
+     * <p>Only what applying a declaration comes to is held to the bound before it is expanded. A
+     * function a binding holds is a construct wherever it is applied, so what expanding those comes
+     * to is asked of the expansion.
+     */
+    public static boolean isWithinTheBound(Hir.Expr expanded) {
+        List<Step> todo = new ArrayList<>();
+        todo.add(new Step(expanded, 0));
+        while (!todo.isEmpty()) {
+            Step step = todo.removeLast();
+            int at = step.above() + (step.node() instanceof Hir.Expansion copy
+                    ? Math.max(1, copy.bound().size()) : 1);
+            if (at > MAX) {
+                return false;
+            }
+            Hir.forEachChild(step.node(), child -> {
+                if (child != null) {
+                    todo.add(new Step(child, at));
+                }
+            });
+        }
+        return true;
+    }
+
     /** Whether applying this splices a body here, which is what makes its arguments bindings. */
     private static boolean isExpanded(Hir.Expr e, Reaches reaches) {
         return e instanceof Hir.Apply apply

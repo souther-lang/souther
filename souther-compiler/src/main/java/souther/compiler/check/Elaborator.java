@@ -145,10 +145,9 @@ public final class Elaborator {
 
     private static Core elaborateOver(OneTypeForABinding functions, Supplier<Core> reading) {
         while (true) {
-            functions.read(false);
             Core typed;
             try {
-                typed = reading.get();
+                typed = functions.read(false, reading);
             } catch (CompileException refused) {
                 if (!functions.anyLambda() || !learnsGoingOn(functions, reading)) {
                     throw refused;
@@ -202,10 +201,9 @@ public final class Elaborator {
     }
 
     private static void readGoingOn(OneTypeForABinding functions, Supplier<Core> reading) {
-        functions.read(true);
         try {
             // What it says of the functions is what it is read for, and not what it comes to.
-            var _ = reading.get();
+            var _ = functions.read(true, reading);
         } catch (CompileException | Unanswerable _) {
             // what was found before that stands
         }
@@ -228,24 +226,28 @@ public final class Elaborator {
             return elaborateWhole(e, env, ctx, expected);
         }
         int before = ctx.functions().begins(e);
-        PartsOfABody.Place place = opens(e, env, ctx, expected);
-        if (place != null) {
-            return elaborateAt(place, e, env, ctx, expected);
-        }
-        Core read;
         try {
-            read = equatableCollections(elaborating(e, env, ctx, expected));
-        } catch (CompileException refused) {
-            if (!goingOn(ctx)) {
-                throw refused;
+            PartsOfABody.Place place = opens(e, env, ctx, expected);
+            if (place != null) {
+                return elaborateAt(place, e, env, ctx, expected);
             }
-            ctx.functions().refuses(e, before, refused);
-            readUnread(e, before, env, ctx);
-            read = new Core.Unreachable("", ofThoughRefused(e, expected, ctx), ctx.lineage(),
-                    e.pos());
+            Core read;
+            try {
+                read = equatableCollections(elaborating(e, env, ctx, expected));
+            } catch (CompileException refused) {
+                if (!goingOn(ctx)) {
+                    throw refused;
+                }
+                ctx.functions().refuses(e, before, refused);
+                readUnread(e, before, env, ctx);
+                read = new Core.Unreachable("", ofThoughRefused(e, expected, ctx), ctx.lineage(),
+                        e.pos());
+            }
+            ctx.functions().comesTo(e, read.type());
+            return read;
+        } finally {
+            ctx.functions().ends();
         }
-        ctx.functions().comesTo(e, read.type());
-        return read;
     }
 
     /** {@code e} read at {@code opened}, which no reading that goes on past a refusal opens. It is
