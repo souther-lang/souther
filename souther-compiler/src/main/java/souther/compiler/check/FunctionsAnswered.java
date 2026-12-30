@@ -54,14 +54,9 @@ final class FunctionsAnswered {
                 && made.pass() == BindingOwner.Pass.FUNCTION_TYPES;
     }
 
-    /** Whether {@code e} itself is such a binding. */
-    static boolean bindsOneHere(Hir.Expr e) {
-        return e instanceof Hir.LetIn li && !li.annotated() && holdsALambda(li.value());
-    }
-
     /** Whether a lambda stands in what a binding in {@code e} of no written type holds. */
     private static boolean bindsAFunction(Hir.Expr e) {
-        boolean[] found = {bindsOneHere(e)};
+        boolean[] found = {e instanceof Hir.LetIn li && !li.annotated() && holdsALambda(li.value())};
         Hir.forEachChild(e, child -> found[0] = found[0] || bindsAFunction(child));
         return found[0];
     }

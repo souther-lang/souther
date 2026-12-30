@@ -145,9 +145,10 @@ public final class Elaborator {
 
     private static Core elaborateOver(OneTypeForABinding functions, Supplier<Core> reading) {
         while (true) {
+            functions.read(false);
             Core typed;
             try {
-                typed = functions.read(false, reading);
+                typed = reading.get();
             } catch (CompileException refused) {
                 if (!functions.anyLambda() || !learnsGoingOn(functions, reading)) {
                     throw refused;
@@ -201,9 +202,10 @@ public final class Elaborator {
     }
 
     private static void readGoingOn(OneTypeForABinding functions, Supplier<Core> reading) {
+        functions.read(true);
         try {
             // What it says of the functions is what it is read for, and not what it comes to.
-            var _ = functions.read(true, reading);
+            var _ = reading.get();
         } catch (CompileException | Unanswerable _) {
             // what was found before that stands
         }

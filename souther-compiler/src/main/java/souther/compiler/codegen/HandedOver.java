@@ -11,6 +11,7 @@ import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -23,25 +24,31 @@ import java.util.List;
  * they are all handed over in one array. Whoever calls and whoever is called ask this, so the two
  * cannot come to different answers.
  *
- * @param held     what is handed over, each as it is held by both
+ * @param held      what is handed over, each as it is held by both
+ * @param startsAt  how many slots those before each take as arguments, and all of them at the end
  * @param inAnArray whether they are elements of one array and not arguments
  */
-record HandedOver(List<ClassDesc> held, boolean inAnArray) {
-
-    HandedOver {
-        held = List.copyOf(held);
-    }
+record HandedOver(List<ClassDesc> held, List<Integer> startsAt, boolean inAnArray) {
 
     /** {@code held}, handed to a constructor. */
     static HandedOver toAConstructor(List<ClassDesc> held) {
-        return new HandedOver(held, held.stream()
-                .mapToInt(each -> TypeKind.from(each).slotSize()).sum() > JvmLimits.INSTANCE_SLOTS);
+        return within(JvmLimits.INSTANCE_SLOTS, held);
     }
 
     /** So many objects, handed to a static method. */
     static HandedOver toAMethod(int objects) {
-        return new HandedOver(Collections.nCopies(objects, CD_Object),
-                objects > JvmLimits.SLOTS);
+        return within(JvmLimits.SLOTS, Collections.nCopies(objects, CD_Object));
+    }
+
+    private static HandedOver within(int slots, List<ClassDesc> held) {
+        List<Integer> startsAt = new ArrayList<>();
+        int taken = 0;
+        startsAt.add(taken);
+        for (ClassDesc each : held) {
+            taken += TypeKind.from(each).slotSize();
+            startsAt.add(taken);
+        }
+        return new HandedOver(List.copyOf(held), List.copyOf(startsAt), taken > slots);
     }
 
     /** The method taking them, which answers {@code answers}. */
@@ -80,8 +87,7 @@ record HandedOver(List<ClassDesc> held, boolean inAnArray) {
     void take(CodeBuilder code, int first, int i) {
         ClassDesc each = held.get(i);
         if (!inAnArray) {
-            code.loadLocal(TypeKind.from(each), first + held.subList(0, i).stream()
-                    .mapToInt(before -> TypeKind.from(before).slotSize()).sum());
+            code.loadLocal(TypeKind.from(each), first + startsAt.get(i));
             return;
         }
         code.aload(first);
@@ -101,16 +107,17 @@ record HandedOver(List<ClassDesc> held, boolean inAnArray) {
     /** Hands on, from the method whose first argument is in {@code first}, all that it was handed as
      *  it was handed it. */
     void handOn(CodeBuilder code, int first) {
-        int slot = first;
-        for (ClassDesc each : type(ConstantDescs.CD_void).parameterList()) {
-            code.loadLocal(TypeKind.from(each), slot);
-            slot += TypeKind.from(each).slotSize();
+        if (inAnArray) {
+            code.aload(first);
+            return;
+        }
+        for (int i = 0; i < held.size(); i++) {
+            take(code, first, i);
         }
     }
 
     /** The slots the arguments take. */
     int slots() {
-        return type(ConstantDescs.CD_void).parameterList().stream()
-                .mapToInt(each -> TypeKind.from(each).slotSize()).sum();
+        return inAnArray ? 1 : startsAt.getLast();
     }
 }

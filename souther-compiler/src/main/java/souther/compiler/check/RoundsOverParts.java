@@ -127,8 +127,8 @@ final class RoundsOverParts {
             cameBefore.put(part, part.came());
             try (PartsOfABody.Place place = parts.opensAgain(part)) {
                 part.again().read(part.env(), place);
-            } catch (CompileException | Unanswerable | ReadWhereItIsBound _) {
-                return null;   // the reading of the whole body says what for, or reads it there
+            } catch (CompileException | Unanswerable _) {
+                return null;   // the reading of the whole body says what for
             }
         }
         weighed.addAll(said.changed());

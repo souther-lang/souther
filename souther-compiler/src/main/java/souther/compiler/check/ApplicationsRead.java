@@ -40,23 +40,22 @@ import java.util.function.Supplier;
  * <p>So one read before what it stands in is read answers for it there, and that is how the
  * applications of a body are read one inside another no deeper than a definition may be, however
  * deep the body is. An expansion puts a body where each application of it stands, which makes one
- * as deep as all the bodies it is made of together. An application deeper than that is read first,
- * from where the outermost one is ({@link #readsFromHere}), and what it stands in is read after it.
+ * as deep as all the bodies it is made of together. An application deeper than that is read from
+ * where the outermost one is ({@link #readsFromHere}), and what it stands in is read after it.
  *
- * <p>Only one that names no function and binds none is. What a function takes is found from its
- * uses in the order the body has them, so a use read before those it comes after would not be told
- * what they say. One that does is read where it stands: how deep a function is read is
- * {@link OneTypeForABinding}'s to say.
+ * <p>It is read as it was come to, with all that was said by then: what a function takes is found
+ * from its uses in the order the body has them, and that is the order they are read in.
  */
 final class ApplicationsRead {
 
     /** What an application was read as, in {@code env} and where {@code expected} is taken: what
      *  was known of each function it {@code asked} of, and what says again what it said of them.
-     *  One that was {@code refused} said what it did before that, and was {@code read} as nothing. */
+     *  One that was {@code refused}, or names what denotes nothing, said what it did before that,
+     *  and was {@code read} as nothing. */
     private record Reading(Scope env, Type expected, List<BindingOwner> within,
                            OccurrenceLineage lineage,
                            Map<BindingId, OneTypeForABinding.Known> asked, Core read,
-                           CompileException refused, Runnable said,
+                           RuntimeException refused, Runnable said,
                            Said saidIn) {}
 
     private final OneTypeForABinding functions;
@@ -67,34 +66,41 @@ final class ApplicationsRead {
      *  did, the innermost application last. */
     private final Deque<Map<BindingId, OneTypeForABinding.Known>> asked = new ArrayDeque<>();
 
-    /** Where the reading of an application inside others starts from, or null outside them all. */
+    /** Where the applications being read are read from, or null where none is. */
     private From from;
 
     /** An application to be read by {@code reader}, and what it is read in. */
     private record ToRead(Hir.Expr application, Scope env, CheckContext ctx, Type expected,
-                          Supplier<Core> reader) {}
+                          Supplier<Core> reader) {
 
-    /** The outermost of the applications being read, {@code deep} expressions down where so many
-     *  functions were {@code standing}, and each application that was put off to be read from
-     *  there. The {@code next} of them is the one last come to. */
-    private static final class From {
-        private final int deep;
-        private final int standing;
-        private final Set<Hir.Expr> putOff = Collections.newSetFromMap(new IdentityHashMap<>());
-        /** Abandons what is read from there, for the next to be read before it. */
-        private final ReadBeforeWhatItStandsIn deeper = new ReadBeforeWhatItStandsIn();
-        private ToRead next;
-
-        private From(OneTypeForABinding functions) {
-            deep = functions.deep();
-            standing = functions.standingHere();
-        }
-
-        /** Whether what is read from there is read in the scope of the functions that stand now. */
-        private boolean reaches(OneTypeForABinding functions) {
-            return standing == functions.standingHere();
+        /** What puts back all that is said and decided now, where this is come to. */
+        Runnable asItIsNow() {
+            Substitution around = env.decisions();
+            Runnable decided = around == null ? () -> { } : around.mark();
+            Runnable said = ctx.functions().asItIsNow();
+            return () -> {
+                decided.run();
+                said.run();
+            };
         }
     }
+
+    /** The outermost of the applications being read, {@code deep} expressions down, and the
+     *  {@code next} to be read from there. One that is {@code readWhereItStands} is one that what it
+     *  is read as from there does not answer for. */
+    private static final class From {
+        private final int deep;
+        private final Set<Hir.Expr> readWhereItStands = Collections.newSetFromMap(new IdentityHashMap<>());
+        private Waiting next;
+
+        private From(int deep) {
+            this.deep = deep;
+        }
+    }
+
+    /** One that is being read from there, or waits for one in it to be, and what puts back all that
+     *  was said since it was come to. */
+    private record Waiting(ToRead toRead, Runnable asItWasComeTo) {}
 
     ApplicationsRead(OneTypeForABinding functions) {
         this.functions = functions;
@@ -127,51 +133,62 @@ final class ApplicationsRead {
         }
         ToRead here = new ToRead(application, env, ctx, expected, reader);
         From from = applications.from;
-        if (from == null || !from.reaches(ctx.functions())) {
+        if (from == null) {
             return applications.readsFromHere(here);
         }
-        if (ctx.functions().deep() - from.deep <= StructuralCost.MAX) {
-            return applications.reads(here);
+        if (ctx.functions().deep() - from.deep > noDeeperThan()
+                && !from.readWhereItStands.contains(application)) {
+            from.next = new Waiting(here, here.asItIsNow());
+            throw new ReadBeforeWhatItStandsIn();
         }
-        if (from.putOff.add(application) && !hasToDoWithAFunction(application, env)) {
-            from.next = here;
-            throw from.deeper;
-        }
-        // It is not what it comes to where it is read before. What is too deep in it is read from
-        // it.
-        return applications.readsFromHere(here);
+        return applications.reads(here);
     }
 
     /**
      * What {@code outermost} is read as, each application too deep in it being read before it.
      *
-     * <p>One read before is only read: what it says is said by what it stands in, which comes to it
-     * again and is answered by that reading. So is what it is refused for.
+     * <p>One too deep is read here as it was come to, and then what it was too deep in is read from
+     * its start, as that was come to. That comes to the same application again, which is answered
+     * by what it was read as, and says there what it said.
      */
     private Core readsFromHere(ToRead outermost) {
-        From before = from;
-        from = new From(functions);
-        Deque<ToRead> toRead = new ArrayDeque<>();
+        from = new From(functions.deep());
+        Deque<Waiting> waiting = new ArrayDeque<>();
+        waiting.push(new Waiting(outermost, outermost.asItIsNow()));
         try {
             while (true) {
-                Runnable unread = functions.mark();
+                ToRead here = waiting.getFirst().toRead();
                 try {
-                    if (toRead.isEmpty()) {
-                        return reads(outermost);
+                    if (waiting.size() == 1) {
+                        return reads(here);
                     }
-                    readsAhead(toRead.getFirst());
-                    toRead.removeFirst();
-                } catch (ReadBeforeWhatItStandsIn deeper) {
-                    if (deeper != from.deeper) {
-                        throw deeper;
+                    readsAhead(here);
+                    waiting.pop().asItWasComeTo().run();
+                    if (!isAnswered(here)) {
+                        from.readWhereItStands.add(here.application());
                     }
-                    toRead.addFirst(from.next);
+                    waiting.getFirst().asItWasComeTo().run();
+                } catch (ReadBeforeWhatItStandsIn _) {
+                    from.next.asItWasComeTo().run();
+                    ToRead deeper = from.next.toRead();
+                    if (isAnswered(deeper)) {
+                        // By what it was read as from here, and that did not answer where it stands.
+                        from.readWhereItStands.add(deeper.application());
+                        waiting.getFirst().asItWasComeTo().run();
+                    } else {
+                        waiting.push(new Waiting(deeper, deeper.asItIsNow()));
+                    }
                 }
-                unread.run();
             }
         } finally {
-            from = before;
+            from = null;
         }
+    }
+
+    /** Whether {@code application}, come to now, is answered by what it was read as before. */
+    private boolean isAnswered(ToRead application) {
+        return before(application.application(), application.env(), application.ctx(),
+                application.expected()) != null;
     }
 
     private void readsAhead(ToRead ahead) {
@@ -182,31 +199,35 @@ final class ApplicationsRead {
         }
     }
 
-    /** Whether {@code application} names a function that is bound around it in {@code env}, or binds
-     *  one. It is walked on no call stack, being as deep as it is. */
-    private static boolean hasToDoWithAFunction(Hir.Expr application, Scope env) {
-        Deque<Hir.Expr> inside = new ArrayDeque<>();
-        inside.push(application);
-        while (!inside.isEmpty()) {
-            Hir.Expr e = inside.pop();
-            if (FunctionsAnswered.bindsOneHere(e)
-                    || (localNamedBy(e) instanceof BindingId name
-                            && env.typeOf(name) instanceof Type is && Type.holdsAFunction(is))) {
-                return true;
-            }
-            if (e instanceof Hir.Expansion ex) {
-                ex.given().forEach(given -> inside.push(given.value()));
-            }
-            Hir.forEachChild(e, inside::push);
+    /** Where a test in this package counts, and null everywhere else. */
+    static Counting COUNTING;
+
+    /** How many applications were read, and how many expressions the deepest of them was read in,
+     *  where one is put off that is {@code noDeeperThan} so many. */
+    static final class Counting {
+        private final int noDeeperThan;
+        long read;
+        int deepest;
+
+        Counting(int noDeeperThan) {
+            this.noDeeperThan = noDeeperThan;
         }
-        return false;
+    }
+
+    private static int noDeeperThan() {
+        return COUNTING == null ? StructuralCost.MAX : COUNTING.noDeeperThan;
     }
 
     private Core reads(ToRead here) {
+        Counting counting = COUNTING;
+        if (counting != null) {
+            counting.read++;
+            counting.deepest = Math.max(counting.deepest, functions.deep());
+        }
         Begun begun = new Begun(here.env());
         try {
             begun.read = here.reader().get();
-        } catch (CompileException e) {
+        } catch (CompileException | Unanswerable e) {
             begun.refused = e;
         } finally {
             begun.ends();
@@ -235,7 +256,7 @@ final class ApplicationsRead {
         private final Said saidIn = new Said();
         private final PartsOfABody.Place place = functions.parts().opensInto(saidIn);
         private Core read;
-        private CompileException refused;
+        private RuntimeException refused;
 
         private Begun(Scope env) {
             decided = askedOfDecisions(env);
@@ -315,24 +336,19 @@ final class ApplicationsRead {
         if (!apart.isEmpty() && apart.contains(e)) {
             return;
         }
-        if (localNamedBy(e) instanceof BindingId name) {
-            to.add(name);
-        }
-        if (e instanceof Hir.Expansion ex) {
-            // Read against the signature, and no child of what runs.
-            ex.given().forEach(given -> addNamedIn(given.value(), apart, to));
-        }
-        Hir.forEachChild(e, child -> addNamedIn(child, apart, to));
-    }
-
-    /** The binding that {@code e} itself names, or null where it names none. */
-    private static BindingId localNamedBy(Hir.Expr e) {
         ValueName denotes = switch (e) {
             case Hir.Var.Denoting v -> v.denotes();
             case Hir.Apply call when call.answered() != null -> call.answered().denotes();
             case Hir.Expansion ex -> ex.callee();
             default -> null;
         };
-        return denotes instanceof ValueName.Local local ? local.id() : null;
+        if (denotes instanceof ValueName.Local local) {
+            to.add(local.id());
+        }
+        if (e instanceof Hir.Expansion ex) {
+            // Read against the signature, and no child of what runs.
+            ex.given().forEach(given -> addNamedIn(given.value(), apart, to));
+        }
+        Hir.forEachChild(e, child -> addNamedIn(child, apart, to));
     }
 }

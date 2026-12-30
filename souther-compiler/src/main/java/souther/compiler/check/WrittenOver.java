@@ -3,6 +3,7 @@ package souther.compiler.check;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * What a reading wrote over, so that a reading that comes to nothing can be taken back whole.
@@ -44,6 +45,27 @@ final class WrittenOver {
                 before.removeLast().run();
             }
         };
+    }
+
+    /**
+     * What {@code reading} answers, all it wrote being put back by {@code takenBack} whether it
+     * answers or is refused.
+     *
+     * <p>Not where it is abandoned for an application in it to be read first. That one is read as it
+     * was come to, which is with what was written here, and whoever reads it puts all of it back.
+     */
+    static <T> T tried(Runnable takenBack, Supplier<T> reading) {
+        T answered;
+        try {
+            answered = reading.get();
+        } catch (ReadBeforeWhatItStandsIn abandoned) {
+            throw abandoned;
+        } catch (RuntimeException refused) {
+            takenBack.run();
+            throw refused;
+        }
+        takenBack.run();
+        return answered;
     }
 
     /** Leaves what was written so far as it is for good. */
