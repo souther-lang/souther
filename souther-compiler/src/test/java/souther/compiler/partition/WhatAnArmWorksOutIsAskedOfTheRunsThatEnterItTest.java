@@ -89,4 +89,10 @@ class WhatAnArmWorksOutIsAskedOfTheRunsThatEnterItTest {
     void theConditionOfAnArmIsReadOnlyWhereSomethingOnItMayEndARun() {
         assertEquals(new Asked(true, 0), askedOfTheLeftSide("(if n > 5 then n else 3) >= k"));
     }
+
+    @Test
+    void anArmPastArmsNoRunEntersTogetherHasItsConditionUnread() {
+        assertEquals(new Asked(true, 2), askedOfTheLeftSide("(if n > 5 then (if n < 3 then"
+                + " (if n > 10 then n + 1 else 0) else 0) else 0) >= k"));
+    }
 }

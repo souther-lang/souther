@@ -260,11 +260,20 @@ final class WorkedOutToReachIt {
      * the walk that answers whether a run ends and by no other: an expression whose own stop
      * something above it told is not one.
      *
+     * <p>Ending no run is one of two: every run that works the value out gets past it, or no run
+     * gets to it ({@link #NO_RUN_ARRIVES}), and then none gets to anything beside it on the same
+     * arms either.
+     *
      * @param at the expression, or null where working the value out ends no run
      */
-    private record WhereItMayEnd(Denotation at) {
+    private record WhereItMayEnd(Denotation at, boolean aRunArrives) {
 
-        static final WhereItMayEnd NOWHERE = new WhereItMayEnd(null);
+        static final WhereItMayEnd NOWHERE = new WhereItMayEnd(null, true);
+        static final WhereItMayEnd NO_RUN_ARRIVES = new WhereItMayEnd(null, false);
+
+        WhereItMayEnd(Denotation at) {
+            this(at, true);
+        }
 
         boolean endsNone() {
             return at == null;
@@ -437,9 +446,17 @@ final class WorkedOutToReachIt {
             return region;
         }
 
-        /** What a run that also entered {@code arm} leaves: this region narrowed by what entering
-         *  it states, as far as the region carries it, and where the region can be asked it. */
+        /**
+         * What a run that also entered {@code arm} leaves: this region narrowed by what entering
+         * it states, as far as the region carries it, and where the region can be asked it.
+         *
+         * <p>Where this holds no row it is what is left past any arm, and the condition of the arm
+         * is not read: narrowing takes rows away and adds none.
+         */
         RegionLeft past(ArmTaken arm, InputReading read) {
+            if (holdsNoRow()) {
+                return this;
+            }
             RegionLeft known = past.get(arm);
             if (known != null) {
                 return known;
@@ -737,8 +754,14 @@ final class WorkedOutToReachIt {
      */
     private WhereItMayEnd worksOutWithoutEndingARun(Denotation value, Question question) {
         WhereItMayEnd itself = worksOutOfItselfWithoutEndingARun(value, question);
-        return (itself.endsNone() || question.arms.leaveNoRun(read) || toldElsewhere.test(value)
-                || question.tells(value)) ? WhereItMayEnd.NOWHERE : itself;
+        if (itself.endsNone()) {
+            return itself;
+        }
+        if (question.arms.leaveNoRun(read)) {
+            return WhereItMayEnd.NO_RUN_ARRIVES;
+        }
+        return (toldElsewhere.test(value) || question.tells(value)) ? WhereItMayEnd.NOWHERE
+                : itself;
     }
 
     private WhereItMayEnd worksOutOfItselfWithoutEndingARun(Denotation value,
@@ -750,7 +773,7 @@ final class WorkedOutToReachIt {
         }
         if (written instanceof Core.LetIn let) {
             WhereItMayEnd given = whereItMayEnd(new Denotation(let.value(), value.at()), question);
-            if (!given.endsNone()) {
+            if (!given.endsNone() || !given.aRunArrives()) {
                 return given;
             }
             boolean entered = question.inTo(let.binder());
@@ -2099,7 +2122,8 @@ final class WorkedOutToReachIt {
             WhereItMayEnd there = whereItMayEnd(new Denotation(part.expression(), value.at()),
                     asked);
             question.outOf(built, entered);
-            if (!there.endsNone()) {
+            // That no run enters an arm says nothing of the runs before it, unless none got there.
+            if (!there.endsNone() || (!there.aRunArrives() && question.arms.leaveNoRun(read))) {
                 return there;
             }
         }
