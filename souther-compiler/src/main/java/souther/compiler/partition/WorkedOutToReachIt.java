@@ -52,9 +52,12 @@ import souther.compiler.types.Type;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -122,8 +125,9 @@ final class WorkedOutToReachIt {
         /** What each expression was answered, wherever it was read: the node written, and where it
          *  was read told apart by what each name in it stands for, which is what the answer turns
          *  on once the numbers are asked, and by the arms the runs it is asked of entered. Kept
-         *  with the questions this one asks past an arm, which differ from it in those arms
-         *  alone. */
+         *  with the questions this one asks past an arm and of a value bound outside the walk. A
+         *  name whose value was asked where it was bound ({@link #asked}) ends no run there or
+         *  past any arm, so which names those are is no part of what an answer turns on. */
         private final Map<Core, Map<ReadAt, WhereItMayEnd>> answered;
         private final FoldedValue.Kept folds;
         private final boolean byTheNumbers;
@@ -144,10 +148,10 @@ final class WorkedOutToReachIt {
         private final Predicate<Denotation> ownStopsSaid;
         /** The arms every run working out what this question is asked of has entered. */
         private final ArmsTaken arms;
-        /** The arms the runs that work out each value a {@code let} names had entered where they
-         *  bound it, by the value written; shared by every question asked from the one that
-         *  began the walk. */
-        private final Map<Core, List<ArmsTaken>> bound;
+        /** The names given on the way in from where this walk began, by a {@code let} or by an
+         *  {@code if ... as}: what a run works out to give each was asked where it was given, on
+         *  the runs that gave it, before anything that reads the name. */
+        private final Set<BindingId> asked;
 
         /** A question folding the names it meets into {@code folds}, which the owner asking it
          *  keeps for every question it asks: what a name folds to is not a question's own. */
@@ -162,7 +166,7 @@ final class WorkedOutToReachIt {
         Question(boolean byTheNumbers, Predicate<Denotation> tellsWhereItStops,
                  Predicate<Denotation> ownStopsSaid, ArmsTaken arms, FoldedValue.Kept folds) {
             this(byTheNumbers, Set.of(), tellsWhereItStops, ownStopsSaid, arms,
-                    new IdentityHashMap<>(), folds, new IdentityHashMap<>());
+                    new IdentityHashMap<>(), folds, new HashSet<>());
         }
 
         private Question(boolean byTheNumbers, Set<Core> heldWhereApplied,
@@ -170,7 +174,7 @@ final class WorkedOutToReachIt {
                          Predicate<Denotation> ownStopsSaid, ArmsTaken arms,
                          Map<Core, Map<ReadAt, WhereItMayEnd>> answered,
                          FoldedValue.Kept folds,
-                         Map<Core, List<ArmsTaken>> bound) {
+                         Set<BindingId> asked) {
             this.byTheNumbers = byTheNumbers;
             this.heldWhereApplied = heldWhereApplied;
             this.tellsWhereItStops = tellsWhereItStops;
@@ -178,7 +182,7 @@ final class WorkedOutToReachIt {
             this.arms = arms;
             this.answered = answered;
             this.folds = folds;
-            this.bound = bound;
+            this.asked = asked;
         }
 
         /** A question of the parts of a call that applies the closures {@code held} is shown of,
@@ -188,7 +192,7 @@ final class WorkedOutToReachIt {
             both.addAll(heldWhereApplied);
             both.addAll(held);
             return new Question(byTheNumbers, both, tellsWhereItStops, ownStopsSaid, arms,
-                    new IdentityHashMap<>(), folds, bound);
+                    new IdentityHashMap<>(), folds, asked);
         }
 
         /** The same question of what only some runs work out, an arm or the body of a closure:
@@ -197,7 +201,7 @@ final class WorkedOutToReachIt {
         Question notOnEveryRun() {
             return (tellsWhereItStops == null && ownStopsSaid == null) ? this
                     : new Question(byTheNumbers, heldWhereApplied, null, null, arms,
-                            new IdentityHashMap<>(), folds, bound);
+                            new IdentityHashMap<>(), folds, asked);
         }
 
         /** The same question of arm {@code part} of {@code fork}, read where it is ({@code at}):
@@ -206,49 +210,26 @@ final class WorkedOutToReachIt {
         Question enteringArm(Core fork, int part, InputReads at) {
             Question past = notOnEveryRun();
             return new Question(byTheNumbers, heldWhereApplied, null, null,
-                    arms.entering(fork, part, at), past.answered, past.folds, bound);
+                    arms.entering(fork, part, at), past.answered, past.folds, asked);
         }
 
-        /**
-         * The same question of {@code given}, the value a name was given, where it was bound: on
-         * the arms the runs binding it had entered there ({@link #binding}), which are some of
-         * those this one is asked past, and on none where it was bound outside this walk. A run
-         * works the value out before any arm entered between the binding and the name, and on
-         * every run that reached the binding, whichever of those arms it enters after.
-         *
-         * <p>Found by the value written, and not by where it is read: a name's value is read
-         * where the name is ({@link InputReads#boundValue}), which is past the binding. Of the
-         * arms the value was bound under, those this question was asked past are the walk that
-         * reached this name, and the fewest of them are taken: a body is not entered again inside
-         * itself, so the walk that reached the name passed the binding under the fewest.
-         */
-        Question whereItWasBound(Denotation given) {
-            ArmsTaken there = null;
-            for (ArmsTaken each : bound.getOrDefault(Core.withoutStanding(given.value()),
-                    List.of())) {
-                if (arms.isPastOrIs(each) && (there == null || there.isPastOrIs(each))) {
-                    there = each;
-                }
-            }
-            if (there == null) {
-                there = ArmsTaken.NONE;
-            }
-            return there == arms ? this
-                    : new Question(byTheNumbers, heldWhereApplied, tellsWhereItStops,
-                            ownStopsSaid, there, answered, folds, bound);
+        /** Holds the name {@code binder} gives as asked, and says whether it was not already: whoever
+         *  is told so lets it go ({@link #outOf}) where what reads the name ends. */
+        boolean inTo(Core.Binder binder) {
+            return binder != null && binder.binding() != null && asked.add(binder.binding());
         }
 
-        /** That the value {@code given} a {@code let} names is worked out by runs that entered
-         *  the arms this question is asked past. */
-        void binding(Core given) {
-            List<ArmsTaken> under = bound.computeIfAbsent(Core.withoutStanding(given),
-                    _ -> new ArrayList<>());
-            for (ArmsTaken each : under) {
-                if (each == arms) {
-                    return;
-                }
+        void outOf(Core.Binder binder, boolean entered) {
+            if (entered) {
+                asked.remove(binder.binding());
             }
-            under.add(arms);
+        }
+
+        /** The same question of a value given to a name before this walk began, asked past no arm:
+         *  a run works it out where it was given, whichever arm the name is read on. */
+        Question outsideTheWalk() {
+            return new Question(byTheNumbers, heldWhereApplied, tellsWhereItStops, ownStopsSaid,
+                    ArmsTaken.NONE, answered, folds, new HashSet<>());
         }
 
         /** Whether the asker tells the stops of {@code value}. */
@@ -374,17 +355,6 @@ final class WorkedOutToReachIt {
             return new ArmsTaken(new ArmTaken(fork, part, at), this, null);
         }
 
-        /** Whether these are {@code earlier}, or were entered past it: the very arms taken on
-         *  the way here, and not others equal to them. */
-        boolean isPastOrIs(ArmsTaken earlier) {
-            for (ArmsTaken each = this; each != null; each = each.past) {
-                if (each == earlier) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
         /** The region of the input every run that entered these leaves, under {@code read}: what
          *  the declarations leave where there are none. */
         SearchRegion region(InputReading read) {
@@ -399,17 +369,24 @@ final class WorkedOutToReachIt {
 
         /** What these leave under {@code read}: the one the reading keeps for no arm, or what the
          *  one before keeps for the last arm. Kept with these, but for no arm, which stands for
-         *  every reading. */
+         *  every reading. First asked under as many arms as there are, so the arms not yet asked
+         *  are gathered and read outermost first, and not each from inside the next. */
         private RegionLeft left(InputReading read) {
-            if (last == null) {
-                return root != null ? root : read.derived(RegionLeft.class,
-                        _ -> new RegionLeft(read.quantities().region()));
+            Deque<ArmsTaken> notYetAsked = new ArrayDeque<>();
+            ArmsTaken known = this;
+            while (known.last != null && (known.left == null || known.leftOf != read)) {
+                notYetAsked.push(known);
+                known = known.past;
             }
-            if (left == null || leftOf != read) {
-                leftOf = read;
-                left = past.left(read).past(last, read);
+            RegionLeft here = known.last != null ? known.left
+                    : known.root != null ? known.root : read.derived(RegionLeft.class,
+                            _ -> new RegionLeft(read.quantities().region()));
+            for (ArmsTaken each : notYetAsked) {
+                here = here.past(each.last, read);
+                each.left = here;
+                each.leftOf = read;
             }
-            return left;
+            return here;
         }
 
         /** The same arms in the same order: compared last arm first, and the arms before it only
@@ -749,30 +726,38 @@ final class WorkedOutToReachIt {
         return answer;
     }
 
-    /** Asked of what {@code value} is made of first, so that what another reading tells is only
-     *  ever the least of it that may end a run: telling a value names what it reads. */
+    /**
+     * Asked of what {@code value} is made of first, so that what another reading tells is only
+     * ever the least of it that may end a run: telling a value names what it reads.
+     *
+     * <p>Which runs get to {@code value} is asked only where it may end one. An arm takes runs away
+     * and adds none, so what ends no run ends none past any arms, and no runs entering the arms
+     * together is a reason only for what would otherwise end them. Finding that out reads the
+     * condition of every arm on the way.
+     */
     private WhereItMayEnd worksOutWithoutEndingARun(Denotation value, Question question) {
         WhereItMayEnd itself = worksOutOfItselfWithoutEndingARun(value, question);
-        return itself.endsNone() || toldElsewhere.test(value) || question.tells(value)
-                ? WhereItMayEnd.NOWHERE : itself;
+        return (itself.endsNone() || question.arms.leaveNoRun(read) || toldElsewhere.test(value)
+                || question.tells(value)) ? WhereItMayEnd.NOWHERE : itself;
     }
 
     private WhereItMayEnd worksOutOfItselfWithoutEndingARun(Denotation value,
                                                             Question question) {
-        // Past arms no run enters together, nothing is worked out on any run.
-        if (question.arms.leaveNoRun(read)) {
-            return WhereItMayEnd.NOWHERE;
-        }
         Core written = Core.withoutStanding(value.value());
         if (closuresApart && written instanceof Core.Block closure) {
             return whereItMayEnd(new Denotation(closure.body(), value.at()),
                     question.notOnEveryRun());
         }
         if (written instanceof Core.LetIn let) {
-            question.binding(let.value());
             WhereItMayEnd given = whereItMayEnd(new Denotation(let.value(), value.at()), question);
-            return !given.endsNone() ? given : whereItMayEnd(new Denotation(let.body(),
+            if (!given.endsNone()) {
+                return given;
+            }
+            boolean entered = question.inTo(let.binder());
+            WhereItMayEnd body = whereItMayEnd(new Denotation(let.body(),
                     value.at().and(let.binder(), let.value())), question);
+            question.outOf(let.binder(), entered);
+            return body;
         }
         // Written in a value that was built, whatever is inside it: the build ran all of it.
         if (written instanceof Core.Construct made && read.rules().declarations().answers()
@@ -783,7 +768,7 @@ final class WorkedOutToReachIt {
         if (written instanceof Core.MaterialisedValue) {
             Denotation defined = value.at().taken(written);
             return defined == null ? new WhereItMayEnd(value)
-                    : whereItMayEnd(defined, question.whereItWasBound(defined));
+                    : whereItMayEnd(defined, question.outsideTheWalk());
         }
         if (question.byTheNumbers) {
             Set<Core> held = closuresHeldOverTheirElements(value, question);
@@ -2086,10 +2071,12 @@ final class WorkedOutToReachIt {
     private boolean endsOnlyWhereItsAnswerHasNoPlace(Denotation value, Question question) {
         Core written = Core.withoutStanding(value.value());
         if (written instanceof Core.LetIn let) {
-            question.binding(let.value());
-            return endsNoRun(new Denotation(let.value(), value.at()), question)
-                    && endsOnlyWhereItsAnswerHasNoPlace(new Denotation(let.body(),
-                            value.at().and(let.binder(), let.value())), question);
+            if (!endsNoRun(new Denotation(let.value(), value.at()), question)) {
+                return false;
+            }
+            question.inTo(let.binder());
+            return endsOnlyWhereItsAnswerHasNoPlace(new Denotation(let.body(),
+                    value.at().and(let.binder(), let.value())), question);
         }
         return endsOnlyWhereItsOwnAnswerHasNoPlace(written)
                 && whereThePartsAndNamesMayEnd(value, question).endsNone();
@@ -2105,14 +2092,22 @@ final class WorkedOutToReachIt {
                     ? question.enteringArm(written, part.arm(), value.at())
                     : Evaluated.runsWhenever(written, part.expression()) ? question
                     : question.notOnEveryRun();
+            // The fields an attempt builds of come before its arms, and only an arm reads the name.
+            Core.Binder built = part.arm() >= 0 && written instanceof Core.IfConstructed attempt
+                    ? attempt.binder() : null;
+            boolean entered = question.inTo(built);
             WhereItMayEnd there = whereItMayEnd(new Denotation(part.expression(), value.at()),
                     asked);
+            question.outOf(built, entered);
             if (!there.endsNone()) {
                 return there;
             }
         }
+        if (written instanceof Core.Read name && question.asked.contains(name.binding())) {
+            return WhereItMayEnd.NOWHERE;
+        }
         for (Denotation bound : boundTo(value)) {
-            WhereItMayEnd there = whereItMayEnd(bound, question.whereItWasBound(bound));
+            WhereItMayEnd there = whereItMayEnd(bound, question.outsideTheWalk());
             if (!there.endsNone()) {
                 return there;
             }
