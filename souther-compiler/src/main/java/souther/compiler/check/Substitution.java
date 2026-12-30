@@ -110,6 +110,49 @@ final class Substitution {
         return enclosing.at(m);
     }
 
+    /** Whether this application is the one that instantiated {@code m}. */
+    boolean isOf(Type.MetaVar m) {
+        return m.application().equals(mine);
+    }
+
+    /**
+     * {@code t} with each variable in it at the widest that goes with everything said of it: what
+     * every place that takes it takes, wherever that takes what it was decided as, and otherwise
+     * what it was decided as. One still open is left standing.
+     *
+     * <p>What is decided is the narrowest every value given may stand as. That is what the
+     * application comes to, and not a limit on a value still to be given: the limit is what the
+     * value is handed to.
+     */
+    Type widest(Type t, DeclarationKinds kinds, SumCases sums) {
+        return widest(t, true, kinds, sums);
+    }
+
+    /** {@link #widest}, where a place takes the variable. One that only values were given for is
+     *  left standing: how wide it may be is not said. */
+    Type whatTakes(Type t, DeclarationKinds kinds, SumCases sums) {
+        return widest(t, false, kinds, sums);
+    }
+
+    /** Whether a variable left standing in {@code t} is one something was decided for. */
+    boolean hasDecidedSomeOf(Type t) {
+        return Type.mentions(t, x -> x instanceof Type.MetaVar m && at(m) != null);
+    }
+
+    private Type widest(Type t, boolean byValues, DeclarationKinds kinds, SumCases sums) {
+        if (!(t instanceof Type.MetaVar m)) {
+            return Type.mapChildren(t, child -> widest(child, byValues, kinds, sums));
+        }
+        Type at = at(m);
+        if (at == null || at instanceof Type.MetaVar) {
+            return at == null ? m : widest(at, byValues, kinds, sums);
+        }
+        WhatIsSaidOfAVariable so = owning(m).said.get(m);
+        Type taken = so == null ? null : so.takenAs(kinds, sums);
+        return (taken == null && !byValues) ? m
+                : OneTypeForAVariable.expectedAs(taken, widest(at, true, kinds, sums), kinds, sums);
+    }
+
     /** How often an application standing inside this one asked something of it or of one it stands
      *  inside. A reading that adds nothing to that is the same whatever is decided here. */
     long askedFromInside() {

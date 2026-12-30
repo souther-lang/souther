@@ -2,10 +2,12 @@ package souther.compiler.check;
 
 import souther.compiler.types.Type;
 
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
 /**
@@ -44,6 +46,18 @@ record TypesSaid(Set<Type> each, Type type) {
         Set<Type> all = new LinkedHashSet<>(each);
         all.addAll(other.each);
         return of(all, taken, kinds, sums);
+    }
+
+    /** This and what one more place says, as what they {@code come} to together, or this alone where
+     *  that is null. */
+    TypesSaid with(Type one, Function<Collection<Type>, Type> come) {
+        if (each.contains(one)) {
+            return this;
+        }
+        Set<Type> all = new LinkedHashSet<>(each);
+        all.add(one);
+        Type together = come.apply(all);
+        return together == null ? this : new TypesSaid(all, together);
     }
 
     /** This with each type in it as {@code at} answers. */

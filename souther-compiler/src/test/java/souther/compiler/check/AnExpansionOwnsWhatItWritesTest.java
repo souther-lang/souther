@@ -144,4 +144,20 @@ class AnExpansionOwnsWhatItWritesTest {
         }
         assertEquals(written.size(), distinct.size());
     }
+
+    /** A function with a type written on it is read once, where it is bound: the copy an application
+     *  makes of the one around it binds it no more. */
+    @Test
+    void aFunctionOfAWrittenTypeIsBoundOnceHoweverOftenWhatHoldsItIsCopied() {
+        Hir.Expr body = expanded("""
+                let go (k: Int) = {
+                    let outer: (Int) -> Int = x -> {
+                        let inner: (Int) -> Int = y -> y + k
+                        inner(x)
+                    }
+                    outer(1)
+                }""", "go");
+        assertEquals(List.of("outer", "inner"), binders(body).stream().map(Hir.Binder::name)
+                .filter(name -> name.equals("outer") || name.equals("inner")).toList());
+    }
 }
