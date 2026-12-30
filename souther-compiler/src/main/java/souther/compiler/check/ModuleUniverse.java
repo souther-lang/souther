@@ -44,6 +44,18 @@ public interface ModuleUniverse {
     InSight module(String name);
 
     /**
+     * Whether one compile holds the sources of both, so that an author of the one can see the
+     * other's name taken.
+     *
+     * <p>No module read back was: what it was compiled beside is not here to be asked, and was
+     * asked where it was compiled. A module there is and nobody here writes is {@link #module}'s
+     * alone.
+     */
+    default boolean compiledTogether(String one, String other) {
+        return false;
+    }
+
+    /**
      * What a universe has under a name.
      *
      * <p>Three answers and not two. Knowing a name and being able to read what it declares are

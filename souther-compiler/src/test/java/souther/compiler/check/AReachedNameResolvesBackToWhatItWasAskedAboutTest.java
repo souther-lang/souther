@@ -3,6 +3,7 @@ package souther.compiler.check;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
+import souther.compiler.Compiler;
 import souther.compiler.query.Scopes;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Compilation;
@@ -140,6 +141,26 @@ class AReachedNameResolvesBackToWhatItWasAskedAboutTest {
                         "`" + spelling + "` reaches " + type + " after all");
             }
         }
+    }
+
+    /** Nor is a type of a module whose name this one gives to another: written by its own module's
+     *  name, it would be read as that one's. */
+    @Test
+    void aModuleWhoseNameIsAnAliasHereIsNotWrittenByIt() {
+        Compilation c = ACompiledModel.resolves(Compilation.ofSources(List.of("""
+                module app
+
+                import lib as up
+
+                data X = { n: up.Shown }
+                """), ModulePath.of(Compiler.compileModules(List.of(LIB, """
+                module up exposing ( Shown )
+
+                data Shown = Int
+                """)))));
+
+        assertInstanceOf(TypeReachName.Unnameable.class, Scopes.derived(c.db(), "app").value()
+                .scope().reach(TypeSymbols.declared(new TypeKey("up", "Shown"))));
     }
 
     /** The language's own data is written as itself where the module declares nothing of that

@@ -100,7 +100,7 @@ public final class Linkages {
             ReadableModule onThePath = Front.onThePath(db, name);
             if (onThePath != null) {
                 return Answer.of(List.copyOf(
-                        Front.reaches(onThePath, Front.asWritten(db))));
+                        Front.reaches(db, onThePath)));
             }
             return Answer.of(namedBy(db, name, NamedModules.Part.THE_MODEL));
         }

@@ -7,9 +7,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -64,53 +66,67 @@ public interface WrittenModules {
             names = List.copyOf(names);
             includes = List.copyOf(includes);
         }
-
-        /** What {@code record} writes, read off its module, which is null where there is none. */
-        public static Fields of(Ast.Module module, TypeKey record) {
-            if (module != null) {
-                for (Ast.Def def : module.defs()) {
-                    if (def instanceof Ast.Data data && data.name().equals(record.name())) {
-                        return new Fields(record,
-                                data.fields().stream().map(Ast.Field::name).toList(),
-                                data.includes().stream()
-                                        .map(each -> named(module, each.name().canonical()))
-                                        .toList());
-                    }
-                }
-            }
-            return new Fields(record, List.of(), List.of());
-        }
-
-        /** The declaration a bare type name of {@code module} names: its own, or the one an import
-         *  line lists. */
-        private static TypeKey named(Ast.Module module, String name) {
-            if (module.defs().stream().noneMatch(def -> def.name().equals(name))) {
-                for (Ast.Import line : module.imports()) {
-                    if (line.names().contains(name)) {
-                        return new TypeKey(line.module(), name);
-                    }
-                }
-            }
-            return new TypeKey(module.name(), name);
-        }
     }
 
-    /** The types {@code module} publishes, which is null where there is none. */
-    static Set<String> typesOf(Ast.Module module) {
-        if (module == null) {
-            return Set.of();
+    /**
+     * What one module writes, read off it once.
+     *
+     * @param types   the types it publishes
+     * @param records what each record of it writes, by the record's name
+     */
+    record Written(Set<String> types, Map<String, Fields> records) {
+
+        private static final Written NOTHING = new Written(Set.of(), Map.of());
+
+        public Written {
+            types = Collections.unmodifiableSet(new LinkedHashSet<>(types));
+            records = Collections.unmodifiableMap(new LinkedHashMap<>(records));
         }
-        Set<String> types = new LinkedHashSet<>();
-        module.defs().forEach(def -> types.add(def.name()));
-        types.retainAll(module.published());
-        return Collections.unmodifiableSet(types);
+
+        /** What {@code module} writes, which is null where there is none to read. */
+        public static Written of(Ast.Module module) {
+            if (module == null) {
+                return NOTHING;
+            }
+            // The declaration each bare type name names there: the module's own, or the one an
+            // import line lists.
+            Map<String, TypeKey> named = new HashMap<>();
+            Set<String> types = new LinkedHashSet<>();
+            for (Ast.Def def : module.defs()) {
+                named.put(def.name(), new TypeKey(module.name(), def.name()));
+                types.add(def.name());
+            }
+            types.retainAll(module.published());
+            for (Ast.Import line : module.imports()) {
+                line.names().forEach(name ->
+                        named.putIfAbsent(name, new TypeKey(line.module(), name)));
+            }
+            Map<String, Fields> records = new LinkedHashMap<>();
+            for (Ast.Def def : module.defs()) {
+                if (def instanceof Ast.Data data) {
+                    records.putIfAbsent(data.name(), new Fields(
+                            named.get(data.name()),
+                            data.fields().stream().map(Ast.Field::name).toList(),
+                            data.includes().stream()
+                                    .map(each -> named.get(each.name().canonical()))
+                                    .filter(Objects::nonNull).toList()));
+                }
+            }
+            return new Written(types, records);
+        }
+
+        /** What {@code record} of this module writes, and nothing where it has no such record. */
+        public Fields fieldsOf(TypeKey record) {
+            Fields fields = records.get(record.name());
+            return fields == null ? new Fields(record, List.of(), List.of()) : fields;
+        }
     }
 
     /** These modules, and no others. */
     static WrittenModules of(Ast.Module... modules) {
-        Map<String, Ast.Module> written = new HashMap<>();
+        Map<String, Written> written = new HashMap<>();
         for (Ast.Module each : modules) {
-            written.put(each.name(), each);
+            written.put(each.name(), Written.of(each));
         }
         return new WrittenModules() {
             @Override
@@ -120,12 +136,12 @@ public interface WrittenModules {
 
             @Override
             public Set<String> types(String module) {
-                return typesOf(written.get(module));
+                return written.getOrDefault(module, Written.NOTHING).types();
             }
 
             @Override
             public Fields fieldsOf(TypeKey record) {
-                return Fields.of(written.get(record.module()), record);
+                return written.getOrDefault(record.module(), Written.NOTHING).fieldsOf(record);
             }
         };
     }

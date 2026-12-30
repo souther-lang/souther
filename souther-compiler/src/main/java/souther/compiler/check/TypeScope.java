@@ -172,7 +172,8 @@ public final class TypeScope {
      * (ADR-0087).
      *
      * <p>A qualified name reaches only what its module exposes, so a type another module keeps to
-     * itself has no name here at all. That happens without anything being wrong with the model: a
+     * itself has no name here at all, and neither has one whose module's name is an alias of
+     * another module here. That happens without anything being wrong with the model: a
      * sum is reached through its module and its cases through the sum, so a case a module does not
      * expose is a value a reader takes and cannot write. It is answered as
      * {@link TypeReachName.Unnameable} rather than as the qualified spelling, which would resolve to
@@ -212,7 +213,11 @@ public final class TypeScope {
                 alias = each;
             }
         }
-        return alias != null ? new TypeReachName.ViaAlias(alias, at)
+        if (alias != null) {
+            return new TypeReachName.ViaAlias(alias, at);
+        }
+        // Where this module calls another one that, the module's own name reaches the other one.
+        return names.moduleOfAlias(at.module()) != null ? new TypeReachName.Unnameable(at)
                 : new TypeReachName.ViaModule(at);
     }
 

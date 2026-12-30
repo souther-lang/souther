@@ -226,7 +226,7 @@ public final class Scoping {
                 continue;
             }
             if (imp.alias() != null) {
-                String taken = aliasTakenBy(universe, imp.alias(), aliases);
+                String taken = aliasTakenBy(universe, m, imp.alias(), aliases);
                 if (taken != null) {
                     refused.add(new Refusal.AliasTaken(imp, taken));
                     claims.addAll(none(imp));   // an alias that names two things names neither here
@@ -514,8 +514,7 @@ public final class Scoping {
         /** The module is there and declares nothing of that name. */
         record NoSuchName(Ast.Import imp, String name) implements Refusal {}
 
-        /** The alias is a qualifier something already answers to — another alias, a module of this
-         *  universe, or the standard library. */
+        /** The alias is a qualifier something already answers to ({@link #aliasTakenBy}). */
         record AliasTaken(Ast.Import imp, String takenBy) implements Refusal {}
 
         /** Two imports bring the same bare name in. {@code earlier} is the one that has it, and
@@ -545,18 +544,24 @@ public final class Scoping {
     }
 
     /**
-     * What already answers to {@code alias} as a qualifier, or null where nothing does.
+     * What already answers to {@code alias} as a qualifier in {@code m}, or null where nothing
+     * does: another alias, the module itself, one it imports, one compiled together with it, or a
+     * standard-library qualifier. Left to win silently it would take over what {@code List.map} or
+     * {@code billing.Amount} means here.
      *
-     * <p>An alias must be a qualifier nothing else already is: another alias, a module of this
-     * universe, or a standard-library qualifier. Left to win silently it would take over what
-     * {@code List.map} or {@code billing.Amount} means here.
+     * <p>Not every module there is. One that is only on the class path is nothing {@code m} says
+     * anything of, and which are there, or which another module reads, is no reason for a line of
+     * this one to stop meaning what it means. The alias is what the qualifier names here, and that
+     * module is not written by its own name ({@link TypeScope#reach}).
      */
-    private static String aliasTakenBy(ModuleUniverse universe, String alias,
+    private static String aliasTakenBy(ModuleUniverse universe, Ast.Module m, String alias,
                                        Map<String, String> aliases) {
         if (aliases.containsKey(alias)) {
             return aliases.get(alias);
         }
-        if (universe.module(alias).isThere()) {
+        if (m.name().equals(alias) || universe.compiledTogether(m.name(), alias)
+                || (m.imports().stream().anyMatch(line -> line.module().equals(alias))
+                        && universe.module(alias).isThere())) {
             return alias;
         }
         return Reserved.isQualifier(alias) ? "souther" : null;

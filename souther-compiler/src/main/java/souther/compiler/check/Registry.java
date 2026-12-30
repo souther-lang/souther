@@ -9,6 +9,7 @@ import souther.compiler.types.TypeSymbols;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Where the declarations of a compilation are read from. {@link Symbols} answers what a name means
@@ -164,6 +165,16 @@ public interface Registry<D> {
      */
     static <D> Registry<D> ofRead(Map<String, Declared<D>> modules) {
         Map<String, Declared<D>> has = Map.copyOf(modules);
+        return reading(has::get, has.keySet());
+    }
+
+    /**
+     * The same, of modules read as they are asked for.
+     *
+     * @param read what the module of a name declares, or null where there is none to read
+     * @param named the modules a report may offer, which is none where nothing is reported
+     */
+    static <D> Registry<D> reading(Function<String, Declared<D>> read, Set<String> named) {
         return new Registry<D>() {
 
             @Override
@@ -173,30 +184,30 @@ public interface Registry<D> {
 
             @Override
             public Map<String, D> declaredIn(String moduleName) {
-                Declared<D> module = has.get(moduleName);
+                Declared<D> module = read.apply(moduleName);
                 return module == null ? Map.of() : module.declarations();
             }
 
             @Override
             public List<D> inDeclarationOrder(String moduleName) {
-                Declared<D> module = has.get(moduleName);
+                Declared<D> module = read.apply(moduleName);
                 return module == null ? List.of() : module.inDeclarationOrder();
             }
 
             @Override
             public Set<String> exposedBy(String moduleName) {
-                Declared<D> module = has.get(moduleName);
+                Declared<D> module = read.apply(moduleName);
                 return module == null ? Set.of() : module.exposed();
             }
 
             @Override
             public boolean hasModule(String moduleName) {
-                return has.containsKey(moduleName);
+                return read.apply(moduleName) != null;
             }
 
             @Override
             public Set<String> moduleNames() {
-                return has.keySet();
+                return named;
             }
         };
     }

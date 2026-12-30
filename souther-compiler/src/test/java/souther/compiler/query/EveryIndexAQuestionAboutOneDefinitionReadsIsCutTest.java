@@ -403,6 +403,8 @@ class EveryIndexAQuestionAboutOneDefinitionReadsIsCutTest {
                 Edit.A_ROW_WRITTEN_BESIDE);
         metEitherWay(out,Bodies.Stated.class, Bodies.StatedContracts.class,
                 Edit.A_BEHAVIOR_BESIDE_STATING_A_RULE);
+        projection(out, Front.WrittenFields.class, Front.Writes.class,
+                Edit.A_DATA_DECLARED_BESIDE, Edit.A_DECLARATION_BESIDE_THAT_CANNOT_BE_BUILT);
         projection(out, Names.Declaration.class, Names.Declarations.class,
                 Edit.A_DATA_DECLARED_BESIDE, Edit.A_DECLARATION_BESIDE_THAT_CANNOT_BE_BUILT);
         projection(out, Names.ResolvedDeclaration.class, Names.ResolvedDeclarations.class,

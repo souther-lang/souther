@@ -475,7 +475,7 @@ This is what a module does when two it depends on declare the same type name —
 
 Which spelling names a type is not something a check has an opinion about. A bare `+Amount+` an `+import+` brings in and a qualified `+example.pricing.Amount+` are one type, so a clause and a body that spell it differently agree, and a pattern opens the type it names however the field that holds it was written.
 
-`+import ... as+` names a module locally, and the alias may then carry the reference. The alias holds only in the module that writes it, and it MUST be a name nothing else answers to there — not another alias, not a module of this compilation, not a standard-library qualifier.
+`+import ... as+` names a module locally, and the alias may then carry the reference. The alias holds only in the module that writes it, and it MUST be a name nothing else answers to there — not another alias, not the module itself or one it imports, not a module compiled together with it, not a standard-library qualifier. A module on the class path that it does not import is not in the way, whether or not another module reads it: the alias is what the name means here, so adding a library to the class path takes no alias from a module that never named it.
 
 [,souther]
 ----

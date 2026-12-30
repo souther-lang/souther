@@ -592,6 +592,19 @@ public final class Front {
         }
     }
 
+    /** What one module writes of its types, which the two below are each one part of. */
+    public record Writes(String name) implements Key<WrittenModules.Written> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<WrittenModules.Written> compute(Db db) {
+            return Answer.of(WrittenModules.Written.of(db.ask(new Available(name)).value()));
+        }
+    }
+
     /** The types one module publishes ({@link WrittenModules#types}). */
     public record PublishedTypes(String name) implements Key<Set<String>> {
         @Override
@@ -601,7 +614,7 @@ public final class Front {
 
         @Override
         public Answer<Set<String>> compute(Db db) {
-            return Answer.of(WrittenModules.typesOf(db.ask(new Available(name)).value()));
+            return Answer.of(db.ask(new Writes(name)).value().types());
         }
     }
 
@@ -614,8 +627,7 @@ public final class Front {
 
         @Override
         public Answer<WrittenModules.Fields> compute(Db db) {
-            return Answer.of(WrittenModules.Fields.of(
-                    db.ask(new Available(named.module())).value(), named));
+            return Answer.of(db.ask(new Writes(named.module())).value().fieldsOf(named));
         }
     }
 
@@ -1516,21 +1528,13 @@ public final class Front {
      * carries mentions — and so may anything its bodies link against, since the bodies are not
      * published either and the import that named it goes with them. A reader building the
      * composition is handed that dependency and types it from its module; a reader holding the module
-     * to what its classes were built against asks each of those modules what it offers; a reader
-     * comparing two builds follows it there.
-     *
-     * <p>Public because a second set of published classes is read the same way
-     * ({@link souther.compiler.meta.PublishedUniverse}): which modules a module reaches is one
-     * question, and a reader that answered it a second time would answer it differently the day a
-     * new way of naming one arrives.
-     *
-     * @param beside the modules {@code read} was published beside, and it
+     * to what its classes were built against asks each of those modules what it offers.
      */
-    public static SequencedSet<String> reaches(ReadableModule read, WrittenModules beside) {
+    static SequencedSet<String> reaches(Db db, ReadableModule read) {
         String own = read.module().name();
         SequencedSet<String> names = new LinkedHashSet<>();
         List<String> named = new ArrayList<>();
-        NamedModules.by(NamedModules.Part.THE_MODEL, read.module(), beside)
+        NamedModules.by(NamedModules.Part.THE_MODEL, read.module(), asWritten(db))
                 .forEach(each -> named.add(each.module()));
         for (List<ValueName.Behavior> required : read.behaviorRequirements().values()) {
             for (ValueName.Behavior each : required) {

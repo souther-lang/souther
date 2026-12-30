@@ -94,6 +94,17 @@ public record CompilationUniverse(Db db) implements ModuleUniverse {
         return db.ask(new Names.InSight(name)).value();
     }
 
+    /** A source held back because it will not parse is one of them: what it is called stays taken
+     *  while it is being edited. */
+    @Override
+    public boolean compiledTogether(String one, String other) {
+        if (!Front.declaredHere(db, one)) {
+            return false;
+        }
+        Set<String> broken = db.ask(new Front.Broken()).value();
+        return Front.declaredHere(db, other) || (broken != null && broken.contains(other));
+    }
+
     /** What {@link Names.InSight} answers of {@code name}. */
     static InSight inSight(Db db, String name) {
         Ast.Module m = db.ask(new Front.Available(name)).value();
