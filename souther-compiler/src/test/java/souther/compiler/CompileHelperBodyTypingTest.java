@@ -8,12 +8,13 @@ import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -34,7 +35,23 @@ class CompileHelperBodyTypingTest {
                 %s
                 let f (x) = x
                 """.formatted(helper);
-        return Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f"));
+        return checks(src);
+    }
+
+    /** Whether {@code src} checks, an error in it stopping the test. Nothing is emitted for a claim
+     *  about types. */
+    private static boolean checks(String src) {
+        ACompiledModel.checks(Compilation.ofSource(src, "demo"));
+        return true;
+    }
+
+    /** What {@code src} is refused for. */
+    private static CompileException refused(String src) {
+        Compilation model = Compilation.ofSource(src, "demo");
+        model.answerEverything();
+        CompileException failure = model.failure();
+        assertNotNull(failure, "the model is refused");
+        return failure;
     }
 
     /** Applies {@code demo.f} to {@code in} decoded as {@code dataType}, and encodes the result back. */
@@ -158,7 +175,7 @@ class CompileHelperBodyTypingTest {
                 let nameOf (id) = findCustomer(id).name
                 let show (id, findCustomer) = Out { name = nameOf(id) }
                 """;
-        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "show")),
+        assertTrue(checks(src),
                 "`findCustomer`'s declared input types `id` as CustomerId");
     }
 
@@ -191,7 +208,7 @@ class CompileHelperBodyTypingTest {
                 let choose (b: Bool, v) = if b then v else unreachable "impossible"
                 let f (x) = X(choose(true, x.value))
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(HelperMessage.AParameterIsNotDeterminedByTheBody.class, e.diagnostic().said(), e.getMessage());
         assertTrue(e.getMessage().contains("choose") && e.getMessage().contains("v"), e.getMessage());
     }
@@ -207,7 +224,7 @@ class CompileHelperBodyTypingTest {
                 let ignored (v, xs: List<Int>) = List.map((v) -> v * 2, xs)
                 let f (x) = X(List.length(ignored(x, [ 1, 2 ])))
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(HelperMessage.AParameterIsNotDeterminedByTheBody.class, e.diagnostic().said(), e.getMessage());
         assertTrue(e.getMessage().contains("ignored") && e.getMessage().contains("v"), e.getMessage());
     }
@@ -223,7 +240,7 @@ class CompileHelperBodyTypingTest {
                 let id (v) = v
                 let f (x) = X(id(x.value))
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(HelperMessage.AParameterIsNotDeterminedByTheBody.class, e.diagnostic().said(), e.getMessage());
         assertTrue(e.getMessage().contains("id") && e.getMessage().contains("v"), e.getMessage());
     }
@@ -242,7 +259,7 @@ class CompileHelperBodyTypingTest {
                 let total (line) = line.qty * line.price
                 let f (l) = X(total(l))
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(HelperMessage.AParameterIsOnlyReadThroughAField.class, e.diagnostic().said(), e.getMessage());
         assertFalse(e.diagnostic().secondary().isEmpty(), "the open use is labelled");
         assertInstanceOf(HelperMessage.AFieldIsReadOffItAndThatNamesNoType.class,
@@ -262,7 +279,7 @@ class CompileHelperBodyTypingTest {
                 let apply (g, v: Int) = g(v)
                 let f (x) = X(apply((n) -> n * 2, x.value))
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(HelperMessage.AFunctionTypedParameterNeedsItsType.class, e.diagnostic().said(), e.getMessage());
     }
 
@@ -277,7 +294,7 @@ class CompileHelperBodyTypingTest {
                 let applyAll (g) = List.map(g, [1, 2])
                 let f (x) = x
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(HelperMessage.AFunctionTypedParameterNeedsItsType.class, e.diagnostic().said(), e.getMessage());
     }
 
@@ -320,6 +337,372 @@ class CompileHelperBodyTypingTest {
                 "the set argument settles `'a`, which types `v` as Int");
     }
 
+    /** Helpers whose parameter only the other arguments of a library call determine, the library's
+     *  definition being one the call is expanded into. */
+    private static final String BESIDE_THE_REST = """
+            module demo
+            let orZero (x) = Option.withDefault(0, x)
+            let piped (sku: String, o) = Map.get(sku, o) |> Option.withDefault(0)
+            let bound (d: Int, o) = {
+                let v = Option.withDefault(d, o)
+                v
+            }
+            let inALambda (d: Int, o, xs: List<Int>) = List.map(x -> x + Option.withDefault(d, o), xs)
+            let declared (d: Int, o): Int = Option.withDefault(d, o)
+            let gotten (d: Int, k: Int, o) = Option.withDefault(d, List.get(k, o))
+            let largest (d: Int, o) = Option.withDefault(d, List.max(o))
+            let united (d: Map<Int, Int>, o) = Map.union(d, o)
+            let shared (d: Map<Int, Int>, o) = Map.intersection(d, o)
+            let sharedFirst (d: Map<Int, Int>, o) = Map.intersection(o, d)
+            let apart (d: Map<Int, Int>, o) = Map.difference(d, o)
+            let apartFirst (d: Map<Int, Int>, o) = Map.difference(o, d)
+            let fromTheRight (d: List<Int>, o) =
+                List.foldRight((x, acc) -> List.append([x], acc), d, o)
+            let gathered (d: List<Int>, o) = Map.fold((acc, k, x) -> List.append(acc, [x]), d, o)
+            let gatheredKeys (d: List<Int>, o) = Map.fold((acc, k, x) -> List.append(acc, [k]), d, o)
+            let glue (xs, ys) = List.append(List.reverse(xs), List.reverse(ys))
+            """;
+
+    @Test
+    void theOtherArgumentsOfAnExpandedCallSettleTheParameter() {
+        ACompiledModel.compiles(Compilation.ofSource(BESIDE_THE_REST + """
+                let uses (o: Option<Int>, xs: List<Int>, m: Map<Int, Int>, s: Map<String, Int>) =
+                    ([ orZero(o), piped("a", s), bound(1, o), declared(1, o), gotten(1, 0, xs),
+                       largest(1, xs) ],
+                     inALambda(1, o, xs),
+                     [ united(m, m), shared(m, m), sharedFirst(m, m), apart(m, m), apartFirst(m, m) ],
+                     fromTheRight(xs, xs))
+                let open (xs: List<Int>, a: Map<String, Int>, b: Map<Int, Int>, c: Map<Int, String>) =
+                    (gathered(xs, a), gathered(xs, b), gatheredKeys(xs, c), gatheredKeys(xs, b))
+                let glued (xs: List<Int>, ys: List<String>) = (glue(xs, xs), glue(ys, ys))
+                """, "demo"));
+    }
+
+    @Test
+    void whatTheOtherArgumentsSettleIsHeldToAtEachCall() {
+        ACompiledModel.refusedWith(List.of("E1317", "E1317", "E1317", "E1317", "E1317"),
+                Compilation.ofSource(BESIDE_THE_REST + """
+                let a (o: Option<String>) = orZero(o)
+                let b (xs: List<Int>, m: Map<String, Bool>) = gathered(xs, m)
+                let c (xs: List<Int>, m: Map<String, Int>) = gatheredKeys(xs, m)
+                let d (m: Map<Int, Int>, o: Map<Int, String>) = united(m, o)
+                let e (xs: List<Int>, ys: List<String>) = glue(xs, ys)
+                """, "demo"));
+    }
+
+    /** One function in each way a call is handed it, over a collection the helper leaves unwritten. */
+    private static final String ONE_FUNCTION = """
+            module demo
+            let more (x: Int): Int = x + 1
+            let given (f: (Int) -> Int, xs) = List.map(f, xs)
+            let wrapped (f: (Int) -> Int, xs) = List.map(v -> f(v), xs)
+            let bound (xs) = {
+                let f: (Int) -> Int = x -> x + 1
+                List.map(f, xs)
+            }
+            let named (xs) = List.map(more, xs)
+            let chosen (b: Bool, f: (Int) -> Int, xs) = List.map(if b then f else more, xs)
+            let lambdas (b: Bool, xs) = List.map(if b then (x -> x + 1) else (x -> x + 2), xs)
+            let kept (f: (Int) -> Bool, xs) = List.filter(f, xs)
+            let folded (f: (Int, Int) -> Int, n, xs) = List.foldRight(f, n, xs)
+            let entries (f: (Int, Int) -> Bool, m) = Map.filterEntries(f, m)
+            """;
+
+    /** A function whose type is known says all of that type to the call it is handed to, as the
+     *  lambda applying it does. */
+    @Test
+    void aFunctionSaysWhatItTakesHoweverItIsHandedOver() {
+        ACompiledModel.compiles(Compilation.ofSource(ONE_FUNCTION + """
+                let uses (xs: List<Int>, m: Map<Int, Int>) =
+                    ([ given(more, xs), wrapped(more, xs), bound(xs), named(xs),
+                       chosen(true, more, xs), lambdas(true, xs), kept(x -> x > 0, xs) ],
+                     folded((x, y) -> x + y, 0, xs), entries((k, v) -> k > v, m))
+                """, "demo"));
+        ACompiledModel.refusedWith(Collections.nCopies(9, "E1317"),
+                Compilation.ofSource(ONE_FUNCTION + """
+                let a (xs: List<String>) = given(more, xs)
+                let b (xs: List<String>) = wrapped(more, xs)
+                let c (xs: List<String>) = bound(xs)
+                let d (xs: List<String>) = named(xs)
+                let e (xs: List<String>) = chosen(true, more, xs)
+                let g (xs: List<String>) = lambdas(true, xs)
+                let h (xs: List<String>) = kept(x -> x > 0, xs)
+                let i (xs: List<String>) = folded((x, y) -> x + y, 0, xs)
+                let j (m: Map<Int, String>) = entries((k, v) -> k > v, m)
+                """, "demo"));
+    }
+
+    /** Functions a call may be handed one of, each with a type of its own or read where it is
+     *  written. */
+    private static final String CHOSEN = """
+            module demo
+            let add (n: Int): (Int) -> Int = x -> x + n
+            let adder (n: Int) = x -> x + n
+            let declared (xs) = List.map(add(1), xs)
+            let undeclared (xs) = List.map(adder(1), xs)
+            let typedFirst (b: Bool, f: (Int) -> Int, xs) = List.map(if b then f else (x -> x), xs)
+            let typedLast (b: Bool, xs) = List.map(if b then (x -> x) else add(1), xs)
+            let matched (o: Option<Int>, f: (Int) -> Int, xs) = List.map(match o with
+                | Some n -> f
+                | None -> (x -> x), xs)
+            let underLet (xs) = List.map({
+                let n = 1
+                x -> x + n
+            }, xs)
+            let underMatch (o: Option<Int>, xs) = List.map(match o with
+                | Some n -> (x -> x + n)
+                | None -> (x -> x), xs)
+            let named (b: Bool, f: (Int) -> Int, xs) = {
+                let g = if b then f else (x -> x)
+                List.map(g, xs)
+            }
+            """;
+
+    /** A function given is each of those it may be: one some declaration says the type of is of that
+     *  type, whatever its body does, and a lambda is read in the scope it is written in. */
+    @Test
+    void aFunctionChosenIsEachOfThoseItMayBe() {
+        ACompiledModel.compiles(Compilation.ofSource(CHOSEN + """
+                let uses (b: Bool, o: Option<Int>, f: (Int) -> Int, xs: List<Int>) =
+                    [ declared(xs), undeclared(xs), typedFirst(b, f, xs), typedLast(b, xs),
+                      matched(o, f, xs), underLet(xs), underMatch(o, xs), named(b, f, xs) ]
+                """, "demo"));
+        ACompiledModel.refusedWith(Collections.nCopies(8, "E1317"),
+                Compilation.ofSource(CHOSEN + """
+                let a (xs: List<String>) = declared(xs)
+                let b (xs: List<String>) = undeclared(xs)
+                let c (f: (Int) -> Int, xs: List<String>) = typedFirst(true, f, xs)
+                let d (xs: List<String>) = typedLast(true, xs)
+                let e (f: (Int) -> Int, xs: List<String>) = matched(None, f, xs)
+                let g (xs: List<String>) = underLet(xs)
+                let h (xs: List<String>) = underMatch(None, xs)
+                let i (f: (Int) -> Int, xs: List<String>) = named(true, f, xs)
+                """, "demo"));
+    }
+
+    /** What a function takes is what every use of it gives, so a use giving nothing says nothing and
+     *  the order they are written in decides nothing. */
+    @Test
+    void aFunctionUsedTwiceTakesWhatBothUsesGive() {
+        ACompiledModel.compiles(Compilation.ofSource("""
+                module demo
+                data A
+                data B
+                data S = A | B
+                let noneFirst (k) = {
+                    let g = x -> x + k
+                    (Option.map(g, None), Option.map(g, Some(1)))
+                }
+                let caseFirst (k, s: S) = {
+                    let g = x -> x == k
+                    (Option.map(g, Some(A)), Option.map(g, Some(s)))
+                }
+                let sumFirst (k, s: S) = {
+                    let g = x -> x == k
+                    (Option.map(g, Some(s)), Option.map(g, Some(A)))
+                }
+                let uses (s: S) = (noneFirst(1), caseFirst(s, s), sumFirst(s, s))
+                """, "demo"));
+    }
+
+    /** What a function answers is read as a value there is: of the case one use has it beside and
+     *  the sum another has, it is the sum, and two that do not go together still say what it
+     *  takes. */
+    @Test
+    void whatAFunctionUsedTwiceAnswersIsReadApartFromWhatItTakes() {
+        ACompiledModel.compiles(Compilation.ofSource("""
+                module demo
+                data A
+                data B
+                data S = A | B
+                let answered (k, s: S) = {
+                    let g = x -> k
+                    ( Option.withDefault(A, Option.map(g, Some(1))),
+                      Option.withDefault(s, Option.map(g, Some(2))) )
+                }
+                let parting (k, s: S) = {
+                    let g = x -> if x == k then s else s
+                    ( Option.withDefault(A, Option.map(g, Some(A))),
+                      Option.withDefault(B, Option.map(g, Some(s))) )
+                }
+                let uses (s: S) = (answered(s, s), parting(s, s))
+                """, "demo"));
+    }
+
+    /** Uses that say nothing of what a function takes leave it unsaid, and two that part are the
+     *  function's to answer for. */
+    @Test
+    void aFunctionWhoseUsesDoNotSayOneTypeLeavesWhatItReadsUnsaid() {
+        ACompiledModel.refusedWith(List.of("E1811"), Compilation.ofSource("""
+                module demo
+                let go (k) = {
+                    let g = x -> x + k
+                    (Option.map(g, None), Option.map(g, None))
+                }
+                """, "demo"));
+        ACompiledModel.refusedWith(List.of("E1807"), Compilation.ofSource("""
+                module demo
+                let go (k) = {
+                    let g = x -> x + k
+                    (Option.map(g, Some(1)), Option.map(g, Some("a")))
+                }
+                """, "demo"));
+    }
+
+    /** What a lambda reads around it is asked for by what the call hands the lambda, wherever that
+     *  is written. */
+    @Test
+    void whatALambdaReadsIsTypedWhereverTheLambdaIsWritten() {
+        ACompiledModel.compiles(Compilation.ofSource("""
+                module demo
+                let given (xs: List<Int>, k) = List.map(x -> x + k, xs)
+                let chosen (b: Bool, xs: List<Int>, k) =
+                    List.map(if b then (x -> x + k) else (x -> x), xs)
+                let named (xs: List<Int>, k) = {
+                    let g = x -> x + k
+                    List.map(g, xs)
+                }
+                let uses (xs: List<Int>) = [ given(xs, 1), chosen(true, xs, 1), named(xs, 1) ]
+                """, "demo"));
+    }
+
+    /** Where nothing but a lambda says what a variable is, it is read in the scope it is written
+     *  in. */
+    @Test
+    void aLambdaOfATypeOnlyItSaysIsReadInItsScope() {
+        ACompiledModel.compiles(Compilation.ofCoreSource("""
+                module souther.gen
+                let both (f: ('a) -> Bool, g: ('a) -> Bool): Bool = true
+                let underLet (n: Int) = both({
+                    let m = n
+                    x -> x == m
+                }, y -> true)
+                let underMatch (o: Option<Int>) = both(match o with
+                    | Some m -> (x -> x == m)
+                    | None -> (x -> true), y -> true)
+                """));
+    }
+
+    /** What is found of one parameter may leave open what another use states, and the order the
+     *  parameters are declared in is no part of either. */
+    @Test
+    void theOrderParametersAreDeclaredInSaysNothingOfThem() {
+        ACompiledModel.compiles(Compilation.ofSource("""
+                module demo
+                let first (d, o) = (Option.withDefault(d, o), d + 1)
+                let last (o, d) = (Option.withDefault(d, o), d + 1)
+                let chain (p, q, r) = (List.append(p, q), List.append(q, r), List.sum(r) + 1)
+                let chainBack (r, q, p) = (List.append(p, q), List.append(q, r), List.sum(r) + 1)
+                let entry (k, v, m) = (Map.insert(k, v, m), k + 1, v > 0)
+                let entryBack (m, v, k) = (Map.insert(k, v, m), k + 1, v > 0)
+                let uses (o: Option<Int>, xs: List<Int>, m: Map<Int, Int>) =
+                    ([ first(1, o), last(o, 1) ], [ chain(xs, xs, xs), chainBack(xs, xs, xs) ],
+                     [ entry(1, 1, m), entryBack(m, 1, 1) ])
+                """, "demo"));
+        ACompiledModel.refusedWith(List.of("E1317", "E1317"), Compilation.ofSource("""
+                module demo
+                let first (d, o) = (Option.withDefault(d, o), d + 1)
+                let last (o, d) = (Option.withDefault(d, o), d + 1)
+                let a (o: Option<String>) = first(1, o)
+                let b (o: Option<String>) = last(o, 1)
+                """, "demo"));
+    }
+
+    /** What a call leaves open is one variable to every parameter it reaches, through a closure
+     *  too. */
+    @Test
+    void parametersShareWhatACallLeavesOpenOfThem() {
+        String shared = """
+                module demo
+                let compared (p, q) = (List.map(v -> v == p, q), List.length(q))
+                let gathered (p, r, q) =
+                    (List.append(p, r), List.fold((x, y) -> List.append(x, [y]), q, p))
+                """;
+        ACompiledModel.compiles(Compilation.ofSource(shared + """
+                let uses (xs: List<Int>, ys: List<String>) =
+                    (compared(1, xs), compared("a", ys), gathered(xs, xs, xs), gathered(ys, ys, ys))
+                """, "demo"));
+        ACompiledModel.refusedWith(List.of("E1317", "E1317", "E1317"),
+                Compilation.ofSource(shared + """
+                let a (ys: List<String>) = compared(1, ys)
+                let b (xs: List<Int>, ys: List<String>) = gathered(xs, ys, xs)
+                let c (xs: List<Int>, ys: List<String>) = gathered(xs, xs, ys)
+                """, "demo"));
+    }
+
+    /** Two parameters two unrelated calls leave open share nothing, so what nothing else ties to a
+     *  value is annotated and not taken for what the other holds. */
+    @Test
+    void parametersOfUnrelatedCallsShareNothing() {
+        ACompiledModel.refusedWith(List.of("E1811", "E1811"), Compilation.ofSource("""
+                module demo
+                let folded (r, q) =
+                    (List.length(r), q, List.fold((x, y) -> List.length(r), 1, List.map(v -> q, [1])))
+                let reversed (p, q) = (List.reverse([q]), Option.map(v -> 1, p))
+                """, "demo"));
+    }
+
+    private static final String A_SUM = """
+            module demo
+            data A = { n: Int }
+            data B = { n: Int }
+            data S = A | B
+            let isA (x: A): Bool = x.n > 0
+            let ofS (n: Int): S = if n > 0 then A { n = n } else B { n = n }
+            """;
+
+    /** A value the parameter is part of is asked for what the uses of what holds it take, whether a
+     *  {@code let} holds it or the parameter of a helper does. */
+    @Test
+    void aHelperAppliedAsksWhatItsBodyWrittenThereDoes() {
+        ACompiledModel.compiles(Compilation.ofSource(A_SUM + """
+                let orElse (d, o) = Option.withDefault(d, o)
+                let applied (p) = orElse(A { n = 1 }, List.get(1, p))
+                let written (p) = {
+                    let o = List.get(1, p)
+                    Option.withDefault(A { n = 1 }, o)
+                }
+                let uses (xs: List<A>) = (applied(xs), written(xs))
+                """, "demo"));
+    }
+
+    /** What a use of the helper decides parts from nothing the body states. */
+    @Test
+    void aVariableGoesWithWhatTheBodyStates() {
+        ACompiledModel.compiles(Compilation.ofSource(A_SUM + """
+                let found (p, q) = ({
+                    let z = if 1 > 0 then Some(1) else Some(1)
+                    Option.withDefault(1, z)
+                }, {
+                    let y = List.filter(isA, q)
+                    List.find(v -> p, y)
+                })
+                let uses (xs: List<A>) = found(true, xs)
+                """, "demo"));
+    }
+
+    /** What values the parameter stands beside say is all of them together, and all that the other
+     *  parameters turn out to say of them. */
+    @Test
+    void aParameterIsWhatEveryValueBesideItMayStandAs() {
+        ACompiledModel.compiles(Compilation.ofSource(A_SUM + """
+                let two (q) = (List.fold((x, y) -> y, q, [ B { n = 1 } ]),
+                               Option.withDefault(q, Some(ofS(1))))
+                let later (p, q) = (if 1 > 0 then p else [ ofS(1) ],
+                        List.fold((x, y) -> Option.withDefault(y, Some(B { n = 1 })), q, p))
+                let uses (s: S) = (two(s), later([ s ], s))
+                """, "demo"));
+    }
+
+    @Test
+    void aParameterNoOtherArgumentDeterminesIsStillAnnotated() {
+        // The step hands back what it is handed, so nothing says what it accumulates.
+        ACompiledModel.refusedWith(List.of("E1811"), Compilation.ofSource("""
+                module demo
+                let kept (d, o) = Map.fold((acc, k, x) -> acc, d, o)
+                """, "demo"));
+    }
+
     @Test
     void aFieldOfALambdaParameterTypesWhatItIsComparedTo() {
         String src = """
@@ -330,7 +713,7 @@ class CompileHelperBodyTypingTest {
                 let anyOver (k, ls: List<Line>) = List.any((l) -> l.qty > k, ls)
                 let f (l) = X(anyOver(3, [l]))
                 """;
-        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")),
+        assertTrue(checks(src),
                 "the lambda parameter is a Line, so `l.qty > k` types `k` as Int");
     }
 
@@ -348,7 +731,7 @@ class CompileHelperBodyTypingTest {
                 let call (x) = g(x)
                 let f (x) = call(x)
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         // Which of the errors leads is where in the source it is, so what this test is about is that
         // the call is what the author is told about and the annotation is never asked for.
         assertTrue(e.diagnostics().stream()
@@ -393,7 +776,7 @@ class CompileHelperBodyTypingTest {
                 let wrap (n, fallback) = if Amount(n) as a then a.value else fallback
                 let f (x) = x
                 """;
-        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")),
+        assertTrue(checks(src),
                 "the sibling arm types `fallback` as Int");
     }
 
@@ -413,7 +796,7 @@ class CompileHelperBodyTypingTest {
                     fetch(v)
                 }
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(HelperMessage.AParameterIsNotDeterminedByTheBody.class, e.diagnostic().said(), e.getMessage());
     }
 
@@ -442,7 +825,7 @@ class CompileHelperBodyTypingTest {
                     | C -> 0
                 let f (x) = x
                 """;
-        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")),
+        assertTrue(checks(src),
                 "the third arm types `v` as Int");
     }
 
@@ -456,7 +839,7 @@ class CompileHelperBodyTypingTest {
                 %s
                 let f (x) = x
                 """.formatted(helper);
-        return Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f"));
+        return checks(src);
     }
 
     @Test
@@ -484,10 +867,10 @@ class CompileHelperBodyTypingTest {
      */
     @Test
     void aDivisorOfANumericNewtypeTakesThatNewtype() {
-        assertTrue(scales("let split (factor, n: N) = n / factor"),
-                "the divisor beside the newtype is one of the same newtype");
-        assertTrue(scales("let invert (factor, n: N) = factor / n"),
-                "and so is the dividend on the other side");
+        // On either side of the division.
+        assertTrue(scales("""
+                let split (factor, n: N) = n / factor
+                let invert (factor, n: N) = factor / n"""));
     }
 
     @Test
@@ -501,7 +884,7 @@ class CompileHelperBodyTypingTest {
                 let count (n): Int = if n == 0 then 0 else count(n - 1) + 1
                 let f (n) = N(count(n.value))
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(HelperMessage.AParameterNeedsItsType.class, e.diagnostic().said(), e.getMessage());
     }
 
@@ -519,7 +902,7 @@ class CompileHelperBodyTypingTest {
                 let g (n): String = n * 2
                 let f (x) = x
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(HelperMessage.TheBodyIsNotWhatTheHelperDeclares.class, e.diagnostic().said(), e.getMessage());
     }
 
@@ -570,7 +953,7 @@ class CompileHelperBodyTypingTest {
                 }
                 let f (a) = X(describe(a))
                 """;
-        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")),
+        assertTrue(checks(src),
                 "`hold`'s determined parameter type types `describe`'s");
     }
 
@@ -599,7 +982,7 @@ class CompileHelperBodyTypingTest {
                 behavior f : (v: V) -> X constructs X
                 let f (v) = X(v.a.x)
                 """;
-        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")),
+        assertTrue(checks(src),
                 "the determined type reaches the expansion inside the invariant");
     }
 
@@ -659,6 +1042,27 @@ class CompileHelperBodyTypingTest {
                 """, "demo"));
     }
 
+    // --- what a function reads of the names around it ---
+
+    @Test
+    void aFunctionWithATypeWrittenOnItSaysWhatItReadsWhereItIsHandedOver() {
+        ACompiledModel.refusedWith(List.of("E1317", "E1317"), Compilation.ofSource("""
+                module demo
+                let invoke (f: (Int) -> Int): Int = f(1)
+                let handed (k) = {
+                    let g: (Int) -> Int = x -> x + k
+                    invoke(g)
+                }
+                let renamed (k) = {
+                    let g: (Int) -> Int = x -> x + k
+                    let h = g
+                    invoke(h)
+                }
+                let a (s: String) = handed(s)
+                let b (s: String) = renamed(s)
+                """, "demo"));
+    }
+
     // --- what the body leaves open ---
 
     @Test
@@ -666,10 +1070,11 @@ class CompileHelperBodyTypingTest {
         // The body says what each parameter is — a List, a Set, a Map — and nothing says what it
         // holds. The outer type constructor is determined, so the parameter takes it with the
         // element still open, monomorphized at each expansion as a core helper is.
-        assertTrue(bodyTypes("let count (xs) = List.length(xs)"), "`xs` is a List of something");
-        assertTrue(bodyTypes("let firstOf (xs) = List.get(0, xs)"), "so is `firstOf`'s");
-        assertTrue(bodyTypes("let sizeOf (s) = Set.size(s)"), "`s` is a Set of something");
-        assertTrue(bodyTypes("let keysOf (m) = Map.keys(m)"), "`m` is a Map of something");
+        assertTrue(bodyTypes("""
+                let count (xs) = List.length(xs)
+                let firstOf (xs) = List.get(0, xs)
+                let sizeOf (s) = Set.size(s)
+                let keysOf (m) = Map.keys(m)"""));
     }
 
     @Test
@@ -677,10 +1082,14 @@ class CompileHelperBodyTypingTest {
         // Each of these puts the parameter where a signature writes `List<'a>` and somewhere else
         // says what the element is. The concrete answer is the one taken, whichever comes first,
         // and the helper walks Ints rather than anything.
-        assertTrue(walksInts("total", "let total (xs) = List.sum(xs) + 1"),
-                "`+ 1` says the element is an Int");
-        assertTrue(walksInts("doubled", "let doubled (xs) = List.map((v) -> v * 2, xs)"),
-                "the closure's body says the element is an Int");
+        ACompiledModel.refusedWith(List.of("E1317", "E1317"), Compilation.ofSource("""
+                module demo
+                let total (xs) = List.sum(xs) + 1
+                let doubled (xs) = List.map((v) -> v * 2, xs)
+                let ints (n: Int) = (total([ n ]), doubled([ n ]))
+                let summed (s: String) = total([ s ])
+                let mapped (s: String) = doubled([ s ])
+                """, "demo"));
     }
 
     @Test
@@ -688,17 +1097,11 @@ class CompileHelperBodyTypingTest {
         // Both uses hand `xs` to a signature that names the container and not the element, and the
         // two answers are the same whichever is written first. Neither says the element is an Int:
         // `List.sum`'s result is the element, and reading it as one asks what the element is.
-        assertEquals(compiles("let a (xs) = List.length(xs) + List.sum(xs)"),
-                compiles("let b (xs) = List.sum(xs) + List.length(xs)"),
-                "written order decides nothing here");
-    }
-
-    /** Whether {@code helper} settled its element to Int: it takes a List of Ints and not of Strings. */
-    private static boolean walksInts(String name, String helper) {
-        return compiles(helper + "\nlet takesInts (n: Int) = if n > 0 then " + name + "([ 1, 2 ]) else "
-                        + name + "([ 3 ])")
-                && !compiles(helper + "\nlet takesStrings (n: Int) = if n > 0 then " + name
-                        + "([ \"a\" ]) else " + name + "([ \"b\" ])");
+        ACompiledModel.refusedWith(List.of("E1817", "E1817"), Compilation.ofSource("""
+                module demo
+                let a (xs) = List.length(xs) + List.sum(xs)
+                let b (xs) = List.sum(xs) + List.length(xs)
+                """, "demo"));
     }
 
     @Test
@@ -713,16 +1116,7 @@ class CompileHelperBodyTypingTest {
                 let bad (xs) = List.length(xs) + "s"
                 let f (x) = X(bad([ 1 ]))
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(ArithmeticMessage.AnOperandIsNotANumber.class, e.diagnostic().said(), e.getMessage());
-    }
-
-    /** {@link #bodyTypes} asked as a question rather than as an assertion. */
-    private static boolean compiles(String defs) {
-        try {
-            return bodyTypes(defs);
-        } catch (CompileException _) {
-            return false;
-        }
     }
 }

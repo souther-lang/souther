@@ -2168,7 +2168,7 @@ public final class Elaborator {
      * instantiated when this call was expanded — and the two are read against each other once both
      * stand at variables this application decides.
      */
-    private static Type instantiated(Type declared, Hir.Expansion ex) {
+    static Type instantiated(Type declared, Hir.Expansion ex) {
         Map<String, Type> theirs = new HashMap<>();
         Type.mentions(declared, t -> {
             if (t instanceof Type.Var v) {
@@ -2300,9 +2300,9 @@ public final class Elaborator {
         }
         if (!(function instanceof Hir.Block lambda)) {
             Map<BindingId, Hir.Expr> under = and(inside, function);
-            return answeredBy(function).stream()
-                    .flatMap(each -> saysItTakes(each, under, contested, params, answers, env, ctx)
-                            .stream()).toList();
+            return HelperParams.answeredIn(function, env, ctx).stream()
+                    .flatMap(each -> saysItTakes(each.expr(), under, contested, params, answers,
+                            each.scope(), ctx).stream()).toList();
         }
         if (!contested || lambda.params().size() != params) {
             return List.of();
@@ -2322,7 +2322,7 @@ public final class Elaborator {
 
     /** The type the callee declares for its result, or null where it declares none. A union is one
      * type here as it is on a binding: the body is read against it and the call answers it. */
-    private static Type declaredResult(Hir.Expansion ex) {
+    static Type declaredResult(Hir.Expansion ex) {
         return ex.declaredReturn() == null ? null : TypeOps.successType(ex.declaredReturn());
     }
 

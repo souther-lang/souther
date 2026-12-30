@@ -250,6 +250,9 @@ public final class HelperInliner {
      *                     of, each with what the callee declared of the parameter it filled
      *                     written on it, so that an application of the name in the callee's copy
      *                     is held to that as an application of a lambda written at the call is
+     * @param readWhereBound whether what is being written is a copy of a function with a type
+     *                       written on it, which is read where it is bound and says there all that
+     *                       is written in it. A function handed to that is not written in it
      * @param readIn which bindings what is written so far reads, the same in every copy
      *
      * <p>Those from {@code pointwise} to {@code declaredHere} are of one operation's copy and of
@@ -269,6 +272,7 @@ public final class HelperInliner {
                            Map<BindingId, ElementProvenance.AssembledFrom> assembling,
                            Map<BindingId, HandingEach> handing,
                            Map<BindingId, ScopedLambda> declaredHere,
+                           boolean readWhereBound,
                            BindingsReadIn readIn) {
 
         /** The lambda {@code binding} holds, under what the copy being written declares of it where
@@ -301,7 +305,7 @@ public final class HelperInliner {
                        Map<BindingId, BindingId> walksEach,
                        Map<BindingId, ElementProvenance.AssembledFrom> assembles,
                        Map<BindingId, HandingEach> handsEach,
-                       Map<BindingId, ScopedLambda> declares) {
+                       Map<BindingId, ScopedLambda> declares, boolean readWhereBound) {
             // Where the callables in scope crossed in. A boundary in force outside this copy is
             // still in force inside it — the copy being written is code the caller's callable was
             // handed to, and where that callable came from is not changed by being handed on. What
@@ -318,7 +322,7 @@ public final class HelperInliner {
             return new Writing(destination, root, copy, deeper, binders, dependencies,
                     scopedLambdas, applied, ofNoWrittenType, here, joined(pointwise, walksEach),
                     joined(assembling, assembles), joined(handing, handsEach),
-                    joined(declaredHere, declares), readIn);
+                    joined(declaredHere, declares), readWhereBound, readIn);
         }
 
         /** {@code outer} with {@code here} over it, or {@code outer} itself where this adds none.
@@ -347,23 +351,25 @@ public final class HelperInliner {
     private Hir.Expr insideThisCopy(BindingOwner copy, ExpansionLineage deeper,
                                     Map<BindingId, ExpansionSite.Supplied.Handover> supplied,
                                     java.util.function.Supplier<Hir.Expr> work) {
-        return insideThisCopy(copy, deeper, supplied, Map.of(), Map.of(), Map.of(), Map.of(), work);
+        return insideThisCopy(copy, deeper, supplied, Map.of(), Map.of(), Map.of(), Map.of(),
+                writing.readWhereBound(), work);
     }
 
     /** The same, inside the copy of an operation that proved {@code walksEach},
      *  {@code assembles} and {@code handsEach} of the lambdas it was handed
      *  ({@link Writing#pointwise}, {@link Writing#assembling}, {@link Writing#handing}) and
-     *  declared {@code declares} of them ({@link Writing#declaredHere}). */
+     *  declared {@code declares} of them ({@link Writing#declaredHere}), {@code readWhereBound}
+     *  being whether it is one of a function that is ({@link Writing#readWhereBound}). */
     private Hir.Expr insideThisCopy(BindingOwner copy, ExpansionLineage deeper,
                                     Map<BindingId, ExpansionSite.Supplied.Handover> supplied,
                                     Map<BindingId, BindingId> walksEach,
                                     Map<BindingId, ElementProvenance.AssembledFrom> assembles,
                                     Map<BindingId, HandingEach> handsEach,
-                                    Map<BindingId, ScopedLambda> declares,
+                                    Map<BindingId, ScopedLambda> declares, boolean readWhereBound,
                                     java.util.function.Supplier<Hir.Expr> work) {
         Writing outer = writing;
         writing = outer.inside(copy, deeper, supplied, walksEach, assembles, handsEach,
-                declares);
+                declares, readWhereBound);
         try {
             return work.get();
         } finally {
@@ -1674,7 +1680,7 @@ public final class HelperInliner {
         // twice — the body cannot tell them apart, and which writing this is is exactly what does.
         writing = new Writing(into, root, mine, ExpansionLineage.ORIGINAL, new Hir.Binders(mine),
                 dependencies, new HashMap<>(), new HashSet<>(), new HashSet<>(),
-                new LinkedHashMap<>(), Map.of(), Map.of(), Map.of(), Map.of(),
+                new LinkedHashMap<>(), Map.of(), Map.of(), Map.of(), Map.of(), false,
                 new BindingsReadIn());
         try {
             return expansion.get();
@@ -1914,12 +1920,15 @@ public final class HelperInliner {
                 holds(bound, li.value());
                 Hir.Expr body = inline(li.body());
                 writing.scopedLambdas().remove(bound);
-                // One still read is used as a value and needs a runtime closure. One nothing reads
-                // goes where an application of it stands expanded, which reads the function at the
-                // types it takes and at the type written on it, and where it is a name's under no
-                // type, which its declaration says the whole of. Any other is read by nothing else.
-                boolean typedHere = li.annotated() || li.value() instanceof Hir.Block;
-                yield references(body, bound) || (typedHere && !writing.applied().contains(bound))
+                // One still read is used as a value and needs a runtime closure. One a type is
+                // written on is read here at that type, whatever is done with it: what it reads of
+                // the names around it is said nowhere else, and its applications say the same of
+                // it again. Any other that nothing reads goes where an application of it stands
+                // expanded, which reads the function at the types it takes, and where it is a
+                // name's, which its declaration says the whole of.
+                boolean readHere = li.annotated() ? !writing.readWhereBound()
+                        : li.value() instanceof Hir.Block && !writing.applied().contains(bound);
+                yield readHere || references(body, bound)
                         ? new Hir.LetIn(li.binder(), lambda, li.declaredType(), li.annotated(),
                                 li.opens(), body, li.pos(), li.region())
                         : body;
@@ -2100,6 +2109,9 @@ public final class HelperInliner {
         Hir.Expr body = insideThisCopy(mine, deeper, arguments.supplied(),
                 arguments.pointwise(), arguments.assembling(), arguments.handing(),
                 arguments.declaredHere(),
+                held == null ? writing.readWhereBound()
+                        : held.origin() == null
+                                && (held.declares() != null || writing.readWhereBound()),
                 () -> inline(rename(helper.writtenBody(), renaming)));
         List<Hir.Bound> bound = new ArrayList<>(arguments.bound());
         // A scoped lambda the body still names was passed rather than applied, so nothing
