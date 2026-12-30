@@ -8,6 +8,7 @@ import souther.compiler.diag.Region;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Compilation;
+import souther.compiler.query.ModuleReading;
 import souther.compiler.query.Names;
 import souther.compiler.query.Sites;
 import souther.compiler.source.SourceId;
@@ -186,7 +187,8 @@ class AnOccurrenceIsNamedByWhatItWasWrittenOverTest {
     }
 
     private static Hir.Module resolved(String source) {
-        return compile(source).db().ask(new Names.Resolved("m")).value();
+        return compile(source).db()
+                .ask(new Names.Resolved("m", ModuleReading.WITH_ITS_ROWS)).value();
     }
 
     private static Compilation compile(String source) {

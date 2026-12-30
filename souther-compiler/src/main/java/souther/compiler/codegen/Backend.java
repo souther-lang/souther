@@ -1934,15 +1934,16 @@ public final class Backend {
                         // §type-routing). Branching to the end is what makes a retired case
                         // unreachable without tagging it — the same case type may legitimately
                         // reappear on the main line downstream.
-                        case Composition.Routing.OnCases on -> {
-                            Label doApply = code.newLabel();
-                            for (TypeSymbol caseName : on.accepted()) {
-                                code.aload(1);
-                                code.instanceOf(ctx.caseCarrierClass(caseName));
-                                code.ifne(doApply);
-                            }
-                            code.goto_(end);
-                            code.labelBinding(doApply);
+                        //
+                        // The cases a stage is offered are those its input holds, so what tells
+                        // them is the input's own class: a sum is an interface its cases carry. A
+                        // case's class may be one its module keeps, and the input's never is.
+                        case Composition.Routing.OnCases _ -> {
+                            code.aload(1);
+                            code.instanceOf(ctx.refTypeOrNull(
+                                    ctx.behavior(stage.behavior()).takes().getFirst(),
+                                    stage.behavior()));
+                            code.ifeq(end);
                         }
                         case Composition.Routing.Always _ -> { }
                     }

@@ -269,6 +269,8 @@ public sealed interface SearchMessage extends Message {
     /** A type a value wears that this module has no name for. */
     record TheModuleDoesNotExposeIt(String module, String name) implements SearchMessage, Prose {}
 
+    record TheModulesNameMeansSomethingElseHere(String module, String name) implements SearchMessage, Prose {}
+
     record TheNameIsDeclaredHere(String name) implements SearchMessage, Prose {}
 
     // --- a value built, read back to be written into a row or handed on ---

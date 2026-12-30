@@ -35,8 +35,11 @@ public final class SyntaxSymbols implements NameSense {
     private final LibraryNames library;
     private final Declarations<Ast.Def> declarations;
 
-    private SyntaxSymbols(String module, Registry<Ast.Def> registry, Denoting names,
-                          LibraryNames library) {
+    private final WrittenModules modules;
+
+    private SyntaxSymbols(String module, Registry<Ast.Def> registry, WrittenModules modules,
+                          Denoting names, LibraryNames library) {
+        this.modules = modules;
         this.scope = new TypeScope(module, names, registry, library.languageTypes());
         this.library = library;
         this.registry = registry;
@@ -64,7 +67,7 @@ public final class SyntaxSymbols implements NameSense {
                 Registry.ofRead(Map.of(m.name(), new Registry.Declared<>(
                         declared.declarations(), declared.asDeclared(),
                         m.published()))),
-                Denoting.of(names, Map.of()), stdlib.names());
+                WrittenModules.of(m), Denoting.of(names, Map.of()), stdlib.names());
     }
 
     /** A module resolved against a registry that reads its declarations however it likes — the form
@@ -74,17 +77,23 @@ public final class SyntaxSymbols implements NameSense {
      * the three that are one answer — the module, its scope and its aliases — come from. A caller
      * free to pass them separately could pass parts of two different assemblies, and nothing it was
      * holding would have said so. */
-    public static SyntaxSymbols of(String module, Registry<Ast.Def> registry, Denoting names,
-                                   Stdlib stdlib) {
-        return new SyntaxSymbols(module, registry, names, stdlib.names());
+    public static SyntaxSymbols of(String module, Registry<Ast.Def> registry,
+                                   WrittenModules modules, Denoting names, Stdlib stdlib) {
+        return new SyntaxSymbols(module, registry, modules, names, stdlib.names());
     }
 
     /** The same, for the one reader that has no library to ask: the loader resolving the library's
      *  own sources, which holds the names it collected from all of them and no {@link Stdlib} yet.
      *  Every other caller has one and passes it. */
-    static SyntaxSymbols overTheseLibraryNames(String module, Registry<Ast.Def> registry,
+    static SyntaxSymbols overTheseLibraryNames(Ast.Module module, Registry<Ast.Def> registry,
                                                Denoting names, LibraryNames library) {
-        return new SyntaxSymbols(module, registry, names, library);
+        return new SyntaxSymbols(module.name(), registry, WrittenModules.of(module), names,
+                library);
+    }
+
+    /** The modules this one is written beside, as they are written. */
+    WrittenModules modules() {
+        return modules;
     }
 
     /** The library's names as this module is resolved against them. */

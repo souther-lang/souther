@@ -61,27 +61,24 @@ public final class ExampleExecutions {
     private ExampleExecutions() {}
 
     /** The environment {@code module}'s examples are evaluated in, or null where this compile has
-     *  not settled it. */
+     *  not settled it or is not the one that makes the module. */
     public static ExampleExecution of(Db db, String module) {
-        return of(db, module, true);
-    }
-
-    /**
-     * The same, {@code withDeclaring} saying whether to take the readings of the modules this one
-     * writes stand-ins for behaviors of.
-     *
-     * <p>False for those readings themselves. What a module borrows statements about is its own
-     * question, and following it further would assemble a reading nothing asks anything of — one
-     * level is what a stand-in written here reaches.
-     */
-    private static ExampleExecution of(Db db, String module, boolean withDeclaring) {
-        Answer<Prepared> prepared = db.ask(new Shapes.Prepared(module));
+        // A module read off the path is checked and declares its behaviors as one compiled here
+        // does, and its rows are not published: they were run where it was compiled. So every
+        // question below has an answer for it, and there is no row of it to evaluate and no class
+        // of this compile to evaluate one on.
+        if (!Front.declaredHere(db, module)) {
+            return null;
+        }
+        Answer<Prepared> prepared =
+                db.ask(new Shapes.Prepared(module, ModuleReading.WITH_ITS_ROWS));
         Answer<DerivedSymbols> scope = Names.derivedSymbols(db, module);
         // Every behavior the rows may name, keyed by the declaration it is. A row targets one of
         // this module's own and a stand-in may name one another module declares, and both are asked
         // of this one answer — the narrower question, this module's own signatures under their bare
         // names, cannot tell a borrowed dependency from a namesake declared here.
-        Answer<Map<ValueName.Behavior, Sig>> sigs = db.ask(new Bodies.Reachable(module));
+        Answer<Map<ValueName.Behavior, Sig>> sigs =
+                db.ask(new Bodies.Reachable(module, ModuleReading.WITH_ITS_ROWS));
         if (!prepared.present() || !scope.present() || !sigs.present()) {
             return null;
         }
@@ -89,7 +86,8 @@ public final class ExampleExecutions {
         // not come out has nothing to ship, and the rest of its bodies came out all the same — so
         // the condition here is that there is an image to run against, and which rows that image
         // can answer for is each row's own question, asked where the row is run.
-        Answer<Bodies.Elaborated> observable = db.ask(new Bodies.Observable(module));
+        Answer<Bodies.Elaborated> observable =
+                db.ask(new Bodies.Observable(module, ModuleReading.WITH_ITS_ROWS));
         if (!observable.present()) {
             return null;   // nothing of this module can be emitted, so nothing of it can be run
         }
@@ -101,7 +99,8 @@ public final class ExampleExecutions {
         // declaration it belongs to. A stand-in for a dependency another module declares is held to
         // that module's clause, by the check that module emitted.
         Map<ValueName.Behavior, CheckedEnsures> declared =
-                db.ask(new Bodies.ReachableContracts(module)).value();
+                db.ask(new Bodies.ReachableContracts(module, ModuleReading.WITH_ITS_ROWS))
+                        .value();
         if (requirements == null || declared == null) {
             return null;
         }
@@ -114,15 +113,15 @@ public final class ExampleExecutions {
         }
         // The one part that may be empty rather than missing. A module defining no value of its own
         // reaches none by name, which is a module rather than an unanswered question.
-        Map<String, Hir.FnDef> values = db.ask(new Bodies.ModuleDefinitions(module)).value();
+        Map<String, Hir.FnDef> values =
+                db.ask(new Bodies.ModuleDefinitions(module, ModuleReading.WITH_ITS_ROWS)).value();
         return new ExampleExecution(prepared.value(), scope.value(),
                 Shapes.sumCases(db), Shapes.declarationKinds(db),
                 checkedFieldTypes(db), sigs.value(),
                 requirements, values == null ? Map.of() : values,
                 ensured,
                 helperRowTypes(prepared.value(), observable.value()),
-                Output.policyOf(db),
-                withDeclaring ? declaringOf(db, prepared.value()) : Map.of());
+                Output.policyOf(db));
     }
 
     /**
@@ -178,7 +177,7 @@ public final class ExampleExecutions {
      * What the check settled the declarations hold, for a reading that is going to run rows.
      *
      * <p>Made here and nowhere else. A reading that runs a row is downstream of the module having
-     * checked — which is what {@link #of(Db, String, boolean)} establishes before anything is built
+     * checked — which is what {@link #of(Db, String)} establishes before anything is built
      * — and that is the warrant for the one thing this answer does that no other reading may: a
      * declaration it can see that the check settled nothing about is a broken world rather than a
      * value with no fields. Handed out to whoever asked for it with a {@code Db} and a scope, that
@@ -214,7 +213,9 @@ public final class ExampleExecutions {
     }
 
     /**
-     * The reading of each module {@code prepared} writes a stand-in for a behavior of.
+     * The reading of each module {@code asked} writes a stand-in for a behavior of: what holding the
+     * two modules' statements to each other takes ({@link Output.Disagreements}), and no part of
+     * what running either module's rows does.
      *
      * <p>Read off the stand-ins, so a module is here because a statement written here is about one
      * of its behaviors — not because an import line reached it. Both forms: a {@code with} states
@@ -222,16 +223,17 @@ public final class ExampleExecutions {
      * is written here would pass over every behavior a row supplies without one. The module's own is
      * not among them: its rows are what the reading already has.
      *
-     * <p>A module whose reading this compile has not settled is left out. Nothing was compared, and
-     * saying so by absence is what every other unsettled reading here says.
+     * <p>A module with no reading here is left out, and only that module: one this compile has not
+     * settled, and one read off the path, whose rows it does not have. Nothing was compared with
+     * it, and what is written about every other module's behaviors is compared all the same.
      */
-    private static Map<String, ExampleExecution> declaringOf(Db db, Prepared prepared) {
+    static Map<String, ExampleExecution> declaring(Db db, ExampleExecution asked) {
         Map<String, ExampleExecution> out = new LinkedHashMap<>();
-        for (ValueName.Behavior each : prepared.forExamples().standsInFor()) {
-            if (each.module().equals(prepared.name()) || out.containsKey(each.module())) {
+        for (ValueName.Behavior each : asked.forExamples().standsInFor()) {
+            if (each.module().equals(asked.module()) || out.containsKey(each.module())) {
                 continue;
             }
-            ExampleExecution reading = of(db, each.module(), false);
+            ExampleExecution reading = of(db, each.module());
             if (reading != null) {
                 out.put(each.module(), reading);
             }

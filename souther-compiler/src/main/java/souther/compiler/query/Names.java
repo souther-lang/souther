@@ -19,6 +19,7 @@ import souther.compiler.check.ResolvedSymbols;
 import souther.compiler.check.Denoting;
 import souther.compiler.check.DeclaredNames;
 import souther.compiler.check.ModuleUniverse;
+import souther.compiler.check.NamedModules;
 import souther.compiler.check.Scoping;
 import souther.compiler.check.SpecImplementation;
 import souther.compiler.check.Registry;
@@ -38,6 +39,7 @@ import souther.compiler.diag.Region;
 import souther.compiler.diag.QuotedFrom;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.diag.SourceProvenance;
+import souther.compiler.meta.ReadableModule;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.Denotation;
@@ -69,15 +71,44 @@ public final class Names {
     private Names() {}
 
     /**
-     * What every registry over this store answers {@link Registry#declares} with.
+     * What every registry over this store answers alike, whichever rung it hands declarations over
+     * at: that something is declared, what a module exposes, and which modules there are are not
+     * facts about a rung.
      *
-     * <p>One answer and not one per rung, because being declared is not a fact about a rung. Written
-     * here rather than defaulted on the interface so that a registry reading this store cannot be
-     * left answering it out of the declaration it happens to hold, which is what puts where a
-     * declaration stands into a reader that asked only whether it was there.
+     * <p>{@link Registry#declares} is answered here rather than left to the interface so that a
+     * registry reading this store cannot answer it out of the declaration it happens to hold,
+     * which is what puts where a declaration stands into a reader that asked only whether it was
+     * there.
      */
-    private static boolean declared(Db db, TypeKey address) {
-        return Boolean.TRUE.equals(db.ask(new CompilationDeclares(address)).value());
+    private abstract static class OfTheCompilation<D> implements Registry<D> {
+
+        private final Db db;
+
+        private OfTheCompilation(Db db) {
+            this.db = db;
+        }
+
+        @Override
+        public final boolean declares(TypeKey address) {
+            return Boolean.TRUE.equals(db.ask(new CompilationDeclares(address)).value());
+        }
+
+        @Override
+        public final Set<String> exposedBy(String moduleName) {
+            Set<String> exposed = db.ask(new Front.PublishedNames(moduleName)).value();
+            return exposed == null ? Set.of() : exposed;
+        }
+
+        @Override
+        public final boolean hasModule(String moduleName) {
+            return db.ask(new Front.HasModule(moduleName)).value();
+        }
+
+        @Override
+        public final Set<String> moduleNames() {
+            Set<String> names = db.ask(new Front.ModuleNames()).value();
+            return names == null ? Set.of() : names;
+        }
     }
 
     /**
@@ -114,16 +145,11 @@ public final class Names {
      * was holding would say so.
      */
     static Registry<Hir.Def> resolvedRegistry(Db db) {
-        return new Registry<Hir.Def>() {
+        return new OfTheCompilation<Hir.Def>(db) {
             @Override
             public Hir.Def declaration(TypeKey address) {
                 Answer<Hir.Def> def = db.ask(new ResolvedDeclaration(address));
                 return def.present() ? def.value() : null;
-            }
-
-            @Override
-            public boolean declares(TypeKey address) {
-                return declared(db, address);
             }
 
             @Override
@@ -136,20 +162,6 @@ public final class Names {
             public List<Hir.Def> inDeclarationOrder(String moduleName) {
                 return inTheOrderTheSourceWritesThem(db, moduleName, declaredIn(moduleName));
             }
-
-            @Override
-            public Set<String> exposedBy(String moduleName) {
-                // `exposing` is written in the source and no pass rewrites it, so which stage this
-                // registry reads makes no difference to the answer.
-                Set<String> exposed = db.ask(new Front.PublishedNames(moduleName)).value();
-                return exposed == null ? Set.of() : exposed;
-            }
-
-            @Override
-            public Set<String> moduleNames() {
-                Set<String> names = db.ask(new Front.ModuleNames()).value();
-                return names == null ? Set.of() : names;
-            }
         };
     }
 
@@ -160,16 +172,11 @@ public final class Names {
      * resolve, and asking for its resolved form here would be this module waiting on its own.
      */
     public static Registry<Ast.Def> writtenRegistry(Db db) {
-        return new Registry<Ast.Def>() {
+        return new OfTheCompilation<Ast.Def>(db) {
             @Override
             public Ast.Def declaration(TypeKey address) {
                 Answer<Ast.Def> def = db.ask(new Declaration(address));
                 return def.present() ? def.value() : null;
-            }
-
-            @Override
-            public boolean declares(TypeKey address) {
-                return declared(db, address);
             }
 
             @Override
@@ -183,18 +190,6 @@ public final class Names {
                 Answer<DeclaredNames.Index<Ast.Def>> defs = db.ask(new Declarations(moduleName));
                 return defs.present() ? defs.value().inDeclarationOrder() : List.of();
             }
-
-            @Override
-            public Set<String> exposedBy(String moduleName) {
-                Set<String> exposed = db.ask(new Front.PublishedNames(moduleName)).value();
-                return exposed == null ? Set.of() : exposed;
-            }
-
-            @Override
-            public Set<String> moduleNames() {
-                Set<String> names = db.ask(new Front.ModuleNames()).value();
-                return names == null ? Set.of() : names;
-            }
         };
     }
 
@@ -207,16 +202,11 @@ public final class Names {
      * representation could be derived for the declaration it asked about.
      */
     static Registry<Normalized.Def> normalizedRegistry(Db db) {
-        return new Registry<Normalized.Def>() {
+        return new OfTheCompilation<Normalized.Def>(db) {
             @Override
             public Normalized.Def declaration(TypeKey address) {
                 Answer<Normalized.Def> def = db.ask(new Shapes.NormalizedDef(address));
                 return def.present() ? def.value() : null;
-            }
-
-            @Override
-            public boolean declares(TypeKey address) {
-                return declared(db, address);
             }
 
             @Override
@@ -229,18 +219,6 @@ public final class Names {
             @Override
             public List<Normalized.Def> inDeclarationOrder(String moduleName) {
                 return inTheOrderTheSourceWritesThem(db, moduleName, declaredIn(moduleName));
-            }
-
-            @Override
-            public Set<String> exposedBy(String moduleName) {
-                Set<String> exposed = db.ask(new Front.PublishedNames(moduleName)).value();
-                return exposed == null ? Set.of() : exposed;
-            }
-
-            @Override
-            public Set<String> moduleNames() {
-                Set<String> names = db.ask(new Front.ModuleNames()).value();
-                return names == null ? Set.of() : names;
             }
         };
     }
@@ -261,17 +239,12 @@ public final class Names {
      * {@link #normalizedRegistry} is, and it is missing none of them.
      */
     static Registry<Derived.Def> derivedRegistry(Db db) {
-        return new Registry<Derived.Def>() {
+        return new OfTheCompilation<Derived.Def>(db) {
             @Override
             public Derived.Def declaration(TypeKey address) {
                 Answer<Derived.Def> def =
                         db.ask(new Shapes.DerivedDef(address));
                 return def.present() ? def.value() : null;
-            }
-
-            @Override
-            public boolean declares(TypeKey address) {
-                return declared(db, address);
             }
 
             @Override
@@ -284,18 +257,6 @@ public final class Names {
             @Override
             public List<Derived.Def> inDeclarationOrder(String moduleName) {
                 return inTheOrderTheSourceWritesThem(db, moduleName, declaredIn(moduleName));
-            }
-
-            @Override
-            public Set<String> exposedBy(String moduleName) {
-                Set<String> exposed = db.ask(new Front.PublishedNames(moduleName)).value();
-                return exposed == null ? Set.of() : exposed;
-            }
-
-            @Override
-            public Set<String> moduleNames() {
-                Set<String> names = db.ask(new Front.ModuleNames()).value();
-                return names == null ? Set.of() : names;
             }
         };
     }
@@ -343,7 +304,7 @@ public final class Names {
                 }
                 return Answer.of(declared, reports);
             }
-            Front.FromPath.OnThePath fromPath = Front.onThePath(db, name);
+            ReadableModule fromPath = Front.onThePath(db, name);
             // Indexed where it was read back, and a set of declarations a module may not have is an
             // artifact this compiler refused to read — so there is nothing left here to refuse.
             return fromPath == null ? Answer.absent()
@@ -634,7 +595,11 @@ public final class Names {
      * be the same refusal said again. The scope is still answered, so a module reading this one
      * still knows what it declares.
      */
-    public record ModuleScope(String name) implements Key<Scoping.Scoped> {
+    public record ModuleScope(String name, ModuleReading reading) implements Key<Scoping.Scoped> {
+
+        public ModuleScope(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
 
         @Override
         public String module() {
@@ -643,7 +608,7 @@ public final class Names {
 
         @Override
         public Answer<Scoping.Scoped> compute(Db db) {
-            Scoping.Subject subject = CompilationUniverse.subject(db, name);
+            Scoping.Subject subject = CompilationUniverse.subject(db, name, reading);
             if (subject == null) {
                 return Answer.absent();
             }
@@ -850,7 +815,33 @@ public final class Names {
             public Set<String> aliases() {
                 return read().aliases();
             }
+
+            @Override
+            public boolean isAValueToTheRows(String spelling) {
+                return db.ask(new ValueOfTheRows(module, spelling)).value();
+            }
         };
+    }
+
+    /**
+     * Whether a name is a value to the rows of a module ({@link Denoting#isAValueToTheRows}).
+     *
+     * <p>Asked of one name, so that a reader hears of an edit to the module's values only where it
+     * gives or takes away the name it asked about.
+     */
+    public record ValueOfTheRows(String name, String spelling) implements Key<Boolean> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<Boolean> compute(Db db) {
+            Answer<Scoping.Scoped> scoped =
+                    db.ask(new ModuleScope(name, ModuleReading.WITH_ITS_ROWS));
+            return Answer.of(scoped.present() && scoped.value().reachable()
+                    .isAValueToTheRows(spelling));
+        }
     }
 
     /** What names mean in a module over the declarations as resolution left them — what
@@ -916,7 +907,12 @@ public final class Names {
      * The module with every written type name resolved to the declaration it denotes. A name that
      * denotes nothing is reported here, so nothing downstream ever reads an unresolved one.
      */
-    public record Resolution(String name) implements Key<Resolve.Resolution> {
+    public record Resolution(String name, ModuleReading reading) implements Key<Resolve.Resolution> {
+
+        public Resolution(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -924,14 +920,14 @@ public final class Names {
 
         @Override
         public Answer<Resolve.Resolution> compute(Db db) {
-            Answer<Ast.Module> available = db.ask(new Front.Available(name));
+            Answer<Ast.Module> available = db.ask(new Front.Available(name, reading));
             if (!available.present()) {
                 return Answer.absent();
             }
             // Resolution reads other modules' declarations as they were written, not as they will
             // be resolved: a name written there is that module's to resolve, and asking for its
             // resolved form here would be this module waiting on its own.
-            Answer<Scoping.Scoped> scoped = db.ask(new ModuleScope(name));
+            Answer<Scoping.Scoped> scoped = db.ask(new ModuleScope(name, reading));
             if (!scoped.present()) {
                 return Answer.absent();
             }
@@ -939,7 +935,7 @@ public final class Names {
             try {
                 resolution = Resolve.resolving(available.value(),
                         scoped.value().meanings().writtenSymbols(writtenRegistry(db),
-                                library(db)),
+                                Front.asWritten(db), library(db)),
                         scoped.value().values());
             } catch (CompileException e) {
                 return Answer.absent(e);
@@ -963,6 +959,8 @@ public final class Names {
      * own so that such a reader never holds the tree. The two are not the same artifact and do not
      * come and go together: a module the compiler will not build on is still a module an editor has
      * to say things about, and every name that did resolve in it is a name it can be told about.
+     *
+     * <p>Every name written in it, those of its rows and of the files attached to it included.
      */
     public record Facts(String name) implements Key<Resolve.ResolutionIndex> {
         @Override
@@ -972,7 +970,8 @@ public final class Names {
 
         @Override
         public Answer<Resolve.ResolutionIndex> compute(Db db) {
-            Answer<Resolve.Resolution> resolution = db.ask(new Resolution(name));
+            Answer<Resolve.Resolution> resolution =
+                    db.ask(new Resolution(name, ModuleReading.WITH_ITS_ROWS));
             return resolution.present() ? Answer.of(resolution.value().index()) : Answer.absent();
         }
     }
@@ -1095,6 +1094,26 @@ public final class Names {
     }
 
     /**
+     * What a module is to one that names it: everything one module may observe of another, or why
+     * there is nothing of it to observe.
+     *
+     * <p>Its own question so that the module naming it is behind this answer and not behind the
+     * module's text. Most edits of a module change nothing here, and none of what its rows are
+     * written with does.
+     */
+    public record InSight(String name) implements Key<ModuleUniverse.InSight> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<ModuleUniverse.InSight> compute(Db db) {
+            return Answer.of(CompilationUniverse.inSight(db, name));
+        }
+    }
+
+    /**
      * Whether everything the compiler worked out about a module's names came out.
      *
      * <p>One question, asked in one place, so that whether a module may be emitted does not become a
@@ -1106,8 +1125,16 @@ public final class Names {
      * there, and its examples would fail for a reason that is not its own. An import that could not be
      * followed counts the same way, whether or not anything was reported here about it. An import cycle
      * is settled before this recurses, so following imports terminates.
+     *
+     * <p>What it imports is asked as the model it is, whichever reading of this one is asked about:
+     * a module is emitted for the one that names it whatever its own rows came to.
      */
-    public record Sound(String name) implements Key<Boolean> {
+    public record Sound(String name, ModuleReading reading) implements Key<Boolean> {
+
+        public Sound(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -1116,12 +1143,12 @@ public final class Names {
         @Override
         public Answer<Boolean> compute(Db db) {
             List<Answer<?>> asked = List.of(
-                    db.ask(new Front.Exposed(name)),
+                    db.ask(new Front.Exposed(name, reading)),
                     db.ask(new Front.ShadowsPath(name)),
                     db.ask(new InCycle(name)),
                     db.ask(new Declarations(name)),
-                    db.ask(new ModuleScope(name)),
-                    db.ask(new Resolution(name)));
+                    db.ask(new ModuleScope(name, reading)),
+                    db.ask(new Resolution(name, reading)));
             for (Answer<?> answer : asked) {
                 if (answer.hasError()) {
                     return Answer.of(Boolean.FALSE);
@@ -1134,13 +1161,14 @@ public final class Names {
             if (Boolean.TRUE.equals(db.ask(new Nameless(name)).value())) {
                 return Answer.of(Boolean.FALSE);
             }
-            Ast.Module m = db.ask(new Front.Available(name)).value();
+            Ast.Module m = db.ask(new Front.Available(name, reading)).value();
             if (m != null) {
                 for (Ast.Import imp : m.imports()) {
                     // An import that could not be followed at all — the module is not here, or the
                     // caller is holding its file back — leaves the names it was to bring denoting
                     // nothing, whether or not anything was reported here to say so.
-                    if (!db.ask(new Front.Available(imp.module())).present()
+                    if (!(CompilationUniverse.over(db).module(imp.module())
+                                    instanceof ModuleUniverse.InSight.Read)
                             || Boolean.FALSE.equals(db.ask(new Sound(imp.module())).value())) {
                         return Answer.of(Boolean.FALSE);
                     }
@@ -1219,7 +1247,8 @@ public final class Names {
             // judgement already lives — it asks the imports, the resolution and the bound stages
             // together, and it asks nothing about types, rows or coverage, so a failing example does
             // not silence this.
-            if (!Boolean.TRUE.equals(db.ask(new Sound(name)).value())) {
+            if (!Boolean.TRUE.equals(
+                    db.ask(new Sound(name, ModuleReading.WITH_ITS_ROWS)).value())) {
                 return Answer.of(true);
             }
             List<Ast.Import> written = writtenImports(db, name);
@@ -1330,7 +1359,8 @@ public final class Names {
      * worked out. What they are used for is what a composition borrows — a signature, an injected
      * field — and none of that changes when a body elsewhere does.
      */
-    public record QualifiedBehaviors(String name) implements Key<List<Resolve.QualifiedUse>> {
+    public record QualifiedBehaviors(String name, ModuleReading reading)
+            implements Key<List<Resolve.QualifiedUse>> {
         @Override
         public String module() {
             return name;
@@ -1338,14 +1368,19 @@ public final class Names {
 
         @Override
         public Answer<List<Resolve.QualifiedUse>> compute(Db db) {
-            Answer<Resolve.Resolution> resolution = db.ask(new Resolution(name));
+            Answer<Resolve.Resolution> resolution = db.ask(new Resolution(name, reading));
             return resolution.present() ? Answer.of(List.copyOf(resolution.value().qualified()))
                     : Answer.absent();
         }
     }
 
     /** The resolved module — {@link Resolution} without the record of how it got there. */
-    public record Resolved(String name) implements Key<Hir.Module> {
+    public record Resolved(String name, ModuleReading reading) implements Key<Hir.Module> {
+
+        public Resolved(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -1353,7 +1388,7 @@ public final class Names {
 
         @Override
         public Answer<Hir.Module> compute(Db db) {
-            Answer<Resolve.Resolution> resolution = db.ask(new Resolution(name));
+            Answer<Resolve.Resolution> resolution = db.ask(new Resolution(name, reading));
             return resolution.present() ? Answer.of(resolution.value().module()) : Answer.absent();
         }
     }
@@ -1370,7 +1405,13 @@ public final class Names {
      * for a declaration elsewhere, or a body desugared. Asked further down, that is what would
      * decide whether the refusal is said at all.
      */
-    public record FakeTables(String name) implements Key<souther.compiler.check.FakeTables> {
+    public record FakeTables(String name, ModuleReading reading)
+            implements Key<souther.compiler.check.FakeTables> {
+
+        public FakeTables(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -1378,7 +1419,7 @@ public final class Names {
 
         @Override
         public Answer<souther.compiler.check.FakeTables> compute(Db db) {
-            Answer<Hir.Module> resolved = db.ask(new Resolved(name));
+            Answer<Hir.Module> resolved = db.ask(new Resolved(name, reading));
             return resolved.present()
                     ? Answer.of(souther.compiler.check.FakeTables.classify(resolved.value()))
                     : Answer.absent();
@@ -1411,7 +1452,8 @@ public final class Names {
             if (module == null) {
                 return Answer.of(Boolean.TRUE);   // said where the source is read
             }
-            Answer<souther.compiler.check.FakeTables> declared = db.ask(new FakeTables(module));
+            Answer<souther.compiler.check.FakeTables> declared =
+                    db.ask(new FakeTables(module, ModuleReading.WITH_ITS_ROWS));
             if (!declared.present()) {
                 return Answer.of(Boolean.TRUE);
             }
@@ -1638,7 +1680,8 @@ public final class Names {
                 types.add(new Resolve.TypeUse(entry,
                         writtenRegistry(db).identify(def.declaredKey())));
             }
-            ValueName value = scope.values().reachable().byName().get(entry.canonical());
+            ValueName value =
+                    scope.values().reachable().byNameInTheRows().get(entry.canonical());
             if (value instanceof ValueName.OfAModule declared && declared.module().equals(name)) {
                 values.add(new Resolve.ValueUse(entry, value));
             }
@@ -1865,7 +1908,8 @@ public final class Names {
          * works it out again.
          */
         private static ValueName declaredAt(Db db, String module, SourcePos at) {
-            Ast.Module m = db.ask(new Front.Available(module)).value();
+            Ast.Module m = db.ask(
+                    new Front.Available(module, ModuleReading.WITH_ITS_ROWS)).value();
             if (m == null) {
                 return null;
             }
@@ -1880,10 +1924,10 @@ public final class Names {
                     declared = fn.name();
                 }
             }
-            Answer<Scoping.Scoped> scope =
-                    declared == null ? null : db.ask(new ModuleScope(module));
+            Answer<Scoping.Scoped> scope = declared == null
+                    ? null : db.ask(new ModuleScope(module, ModuleReading.WITH_ITS_ROWS));
             return scope == null || !scope.present()
-                    ? null : scope.value().values().reachable().byName().get(declared);
+                    ? null : scope.value().values().reachable().byNameInTheRows().get(declared);
         }
 
         /**
@@ -1938,7 +1982,7 @@ public final class Names {
             if (in == null) {
                 return Answer.absent();   // the library and the language declare their own names
             }
-            Ast.Module m = db.ask(new Front.Available(in)).value();
+            Ast.Module m = db.ask(new Front.Available(in, ModuleReading.WITH_ITS_ROWS)).value();
             if (m == null) {
                 return Answer.absent();
             }
@@ -2091,8 +2135,9 @@ public final class Names {
 
     /**
      * Which modules take part in an import cycle, and the error to report at each. A cycle is
-     * followed through imports and through qualified type references alike: a qualified reference
-     * needs no import line, so reading only the import lines would let a cycle through unseen.
+     * followed through everything a module names another by ({@link NamedModules}): a qualified
+     * reference needs no import line, so reading only the import lines would let a cycle through
+     * unseen. What only the rows name closes none, since a module does not depend on it.
      */
     public record Cycles() implements Key<Cycles.Of> {
 
@@ -2112,13 +2157,10 @@ public final class Names {
             if (declared == null) {
                 return Answer.of(new Of(Map.of(), Set.of()));
             }
-            Set<String> modules = db.ask(new Front.ModuleNames()).value();
-            Map<String, List<Dependency>> deps = new LinkedHashMap<>();
+            Map<String, List<NamedModules.Reference>> deps = new LinkedHashMap<>();
             for (String name : declared) {
-                Ast.Module m = db.ask(new Front.Available(name)).value();
-                if (m != null) {
-                    deps.put(name, dependencies(m, modules));
-                }
+                deps.put(name, db.ask(new Front.ModulesNamed(name,
+                        ModuleReading.THE_MODEL)).value());
             }
             Map<String, Report> found = new LinkedHashMap<>();
             Set<String> members = new LinkedHashSet<>();
@@ -2130,13 +2172,14 @@ public final class Names {
             return Answer.of(new Of(Ordered.map(found), Ordered.set(members)));
         }
 
-        private void visit(String name, Map<String, List<Dependency>> deps, Set<String> done,
-                           List<String> stack, Map<String, Report> found, Set<String> members) {
+        private void visit(String name, Map<String, List<NamedModules.Reference>> deps,
+                           Set<String> done, List<String> stack, Map<String, Report> found,
+                           Set<String> members) {
             if (done.contains(name) || !deps.containsKey(name)) {
                 return;
             }
             stack.add(name);
-            for (Dependency dep : deps.get(name)) {
+            for (NamedModules.Reference dep : deps.get(name)) {
                 int closes = stack.indexOf(dep.module());
                 if (closes >= 0) {
                     // The reference that closes the cycle is written here, so this is the file to
@@ -2159,63 +2202,7 @@ public final class Names {
         return cycles != null && cycles.members().contains(name);
     }
 
-    /** One module reaching another, and where it does so. */
-    private record Dependency(String module, SourcePos pos) {}
-
-    private static List<Dependency> dependencies(Ast.Module m, Set<String> modules) {
-        List<Dependency> deps = new ArrayList<>();
-        Map<String, String> qualifiers = Scoping.qualifiersWritten(m);
-        for (Ast.Import imp : m.imports()) {
-            deps.add(new Dependency(imp.module(), imp.pos()));
-        }
-        for (Ast.TypeRef ref : typeRefs(m)) {
-            int dot = ref.name().lastIndexOf('.');
-            if (dot < 0) {
-                continue;
-            }
-            String qualifier = ref.name().substring(0, dot);
-            String target = qualifiers.getOrDefault(qualifier, qualifier);
-            if (modules.contains(target) && !target.equals(m.name())) {
-                deps.add(new Dependency(target, ref.pos()));
-            }
-        }
-        for (Ast.Var ref : Scoping.qualifiedBehaviorRefs(m)) {
-            String target = Scoping.moduleNamedBy(ref.name(), qualifiers);
-            if (modules.contains(target) && !target.equals(m.name())) {
-                deps.add(new Dependency(target, ref.pos()));
-            }
-        }
-        return deps;
-    }
-
-    /**
-     * The imports a module has: the ones it wrote, and the ones a qualified reference in its header
-     * asked for.
-     *
-     * <p>What a reader wanting "which modules does this reach, and which of their names" asks. The
-     * second kind carries no import line, and a reader that read only the lines would miss the
-     * borrowed signature it has to hold.
-     *
-     * <p>Answered by {@link Scoping}, which is where the scope those imports fill is assembled. A
-     * reader here and the scope disagreeing about which imports a module has is a reader holding a
-     * signature the scope never brought a name in for.
-     *
-     * <p>The module's own lines are read off what it wrote, so a module nothing may be built on
-     * still has the imports it wrote. The ones a qualified reference asks for are not: which
-     * behaviors another module declares is a question about that module, and a universe that will
-     * not let it be built on does not answer it. Nothing is synthesized then — what the reference
-     * names is answered where the reference is written, and an import invented for it would say it
-     * a second time against a line nobody wrote.
-     *
-     * <p>Not what a cycle is found by. That is walked off the spellings a module writes
-     * ({@link Cycles}), which is why a cycle written with no import line at all is still found.
-     */
-    public static List<Ast.Import> importsOf(Db db, String name) {
-        Ast.Module m = db.ask(new Front.Available(name)).value();
-        return m == null ? List.of() : Scoping.importsOf(CompilationUniverse.over(db), m);
-    }
-
-    /** The same, of a module resolution has been over. */
+    /** The names of the behaviors {@code m} declares. */
     static Set<String> behaviorNames(Hir.Module m) {
         Set<String> names = new LinkedHashSet<>();
         for (Hir.BehaviorDef b : m.behaviors()) {
@@ -2236,65 +2223,4 @@ public final class Names {
                         : b.hint(new ModuleMessage.ImportAtMostOneAndQualifyTheOther(name, imp.module()))).say(new ModuleMessage.TheNameIsImportedFromTwoModules(name, earlier.module(), imp.module())).build());
     }
 
-    /** Every type written in {@code m}: its data's fields, and its behaviors' and fns' signatures. */
-    static List<Ast.TypeRef> typeRefs(Ast.Module m) {
-        List<Ast.TypeRef> refs = new ArrayList<>();
-        for (Ast.Def def : m.defs()) {
-            if (def instanceof Ast.Data d) {
-                for (Ast.Field f : d.fields()) {
-                    collectTypeRefs(f.type(), refs);
-                }
-            }
-        }
-        for (Ast.BehaviorDef b : m.behaviors()) {
-            if (b instanceof Ast.SpecBehavior spec) {
-                for (Ast.Param p : spec.params()) {
-                    collectRetType(p.type(), refs);
-                }
-                collectRetType(spec.ret(), refs);
-            } else if (b instanceof Ast.PipeBehavior pipe) {
-                switch (pipe.composition()) {
-                    case Ast.Composition.Stages written ->
-                            collectRetType(written.declaredOut(), refs);
-                    case Ast.Composition.Elsewhere elsewhere -> {
-                        for (Ast.RetType takes : elsewhere.takes()) {
-                            collectRetType(takes, refs);
-                        }
-                        collectRetType(elsewhere.answers(), refs);
-                    }
-                }
-            }
-        }
-        for (Ast.FnDef fn : m.fns()) {
-            for (Ast.FnParam p : fn.params()) {
-                collectRetType(p.type(), refs);
-            }
-            collectRetType(fn.declaredReturn(), refs);
-        }
-        return refs;
-    }
-
-    private static void collectRetType(Ast.RetType ret, List<Ast.TypeRef> refs) {
-        if (ret != null) {
-            ret.cases().forEach(c -> collectTypeRefs(c, refs));
-        }
-    }
-
-    private static void collectTypeRefs(Ast.TypeTerm term, List<Ast.TypeRef> refs) {
-        if (term instanceof Ast.FnType fn) {
-            fn.params().forEach(p -> collectRetType(p, refs));
-            collectRetType(fn.result(), refs);
-            return;
-        }
-        if (!(term instanceof Ast.TypeRef ref)) {
-            return;
-        }
-        if (ref.name() != null) {
-            refs.add(ref);
-        }
-        collectTypeRefs(ref.arg(), refs);
-        if (ref.tupleElems() != null) {
-            ref.tupleElems().forEach(e -> collectTypeRefs(e, refs));
-        }
-    }
 }

@@ -149,6 +149,25 @@ class AnUnresolvedNameIsTheSameDiagnosisWhereverItStandsTest {
     }
 
     /**
+     * Its module's name in front of it is offered where that would be read as it, and only there: a
+     * type is reached so and a value never is, and neither is where a value here has the name of the
+     * module.
+     */
+    @Test
+    void itsModulesNameIsOfferedWhereItWouldBeReadAsIt() {
+        String up = "module up exposing ( Amount, limit )\n\ndata Amount = Int\nlet limit = 1\n";
+
+        Map.of("let x = Amount(1)", true,
+                "let x = limit", false,
+                "let up = 1\nlet x = Amount(1)", false,
+                "let x (up: Int) = Amount(up)", false).forEach((body, offered) -> {
+                    String reported = messageOf(up, "module down\n\n" + body + "\n");
+                    assertTrue(reported.contains("ame it in an import of `up`"), reported);
+                    assertEquals(offered, reported.contains("Reach it as `up."), reported);
+                });
+    }
+
+    /**
      * Two modules exposing the spelling is no answer, so none is given.
      *
      * <p>A hint naming one of them is a guess, and the reader is already being told the name is not

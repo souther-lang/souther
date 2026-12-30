@@ -4,7 +4,6 @@ import net.unit8.raoh.decode.Decoder;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
-import souther.compiler.Compiler;
 import souther.compiler.ast.Hir;
 import souther.compiler.check.RuleReadings;
 import souther.compiler.check.Sig;
@@ -55,6 +54,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -88,7 +88,9 @@ class WhatAGeneratedClassEndsWithIsToldApartWhereverItIsCalledTest {
     private static final Compilation COMPILED =
             ACompiledModel.checks(Compilation.ofSource(SOURCE, "Main"));
 
-    private static final ExampleExecution ASKED = ExampleExecutions.of(COMPILED.db(), "g");
+    private static final Map<String, ClassFileImage> GENERATED = COMPILED.classes();
+
+    private static final ExampleExecution ASKED =ExampleExecutions.of(COMPILED.db(), "g");
 
     /** Called by the class standing in for the generated codec. Ends as the text it reads names. */
     public static final class Failing {
@@ -240,7 +242,7 @@ class WhatAGeneratedClassEndsWithIsToldApartWhereverItIsCalledTest {
     @Test
     void aCheckOfAConstantEndingIsReadAsAnyGeneratedCodeEndingIs() {
         assertEquals(new ConstantOutcome.Violates(Optional.of("positive")),
-                checked(Compiler.compile(SOURCE)));
+                checked(GENERATED));
         for (String check : List.of(Backend.invariantCheck(), Backend.clauseCheck(0))) {
             assertThrows(OutOfMemoryError.class,
                     () -> checked(ending(check, OutOfMemoryError.class)));
@@ -275,6 +277,11 @@ class WhatAGeneratedClassEndsWithIsToldApartWhereverItIsCalledTest {
             public JvmProgramImage evaluating(String module) {
                 throw new IllegalStateException("the check of a constant evaluates no module");
             }
+
+            @Override
+            public RowsBeside besideTheRowsOf(String module, Set<String> declaring) {
+                throw new IllegalStateException("the check of a constant reads no rows");
+            }
         };
         return new JvmProgramExecution(images, JvmDeadlines.onWorkers())
                 .check(new ConstantConstruction("g", "Positive", POSITIVE,
@@ -300,7 +307,7 @@ class WhatAGeneratedClassEndsWithIsToldApartWhereverItIsCalledTest {
     /** The classes of the model, with {@code method} of {@code of} doing {@code instead}. */
     private static Map<String, ClassFileImage> with(GeneratedClass of, String method,
                                                     Consumer<CodeBuilder> instead) {
-        Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(SOURCE));
+        Map<String, ClassFileImage> classes = new HashMap<>(GENERATED);
         classes.computeIfPresent(SoutherJvmAbi.nameOf(of).binaryName(), (_, image) -> {
             ClassFile files = ClassFile.of();
             return ClassFileImage.of(files.transformClass(files.parse(image.bytes()),

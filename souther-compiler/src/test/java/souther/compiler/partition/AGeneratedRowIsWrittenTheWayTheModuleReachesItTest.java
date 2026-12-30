@@ -7,6 +7,7 @@ import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -85,8 +86,11 @@ class AGeneratedRowIsWrittenTheWayTheModuleReachesItTest {
      * the first one did.
      */
     private static List<String> rowsFor(String source) {
-        Map<String, Adequacy.Filling> filling =
-                Adequacy.generatedOf(compiled(source).db(), "app");
+        return rowsOf(compiled(source));
+    }
+
+    private static List<String> rowsOf(Compilation compilation) {
+        Map<String, Adequacy.Filling> filling = Adequacy.generatedOf(compilation.db(), "app");
         Adequacy.Filling f = filling.get("f");
         return java.util.stream.Stream
                 .concat(f.boundaries().rows().stream(), f.composed().rows().stream())
@@ -165,6 +169,80 @@ class AGeneratedRowIsWrittenTheWayTheModuleReachesItTest {
         assertEquals(List.of("E1023", "E1023"),
                 addedByPasting(List.of("E1023", "E1023"), source, declared),
                 "and the declarations' own spellings are two names that are not in scope here");
+    }
+
+    /**
+     * A case is offered a row where the row can be read, and only there, whichever way a value of
+     * it is written and whoever declares a value of its module's name: a case that is named and one
+     * that is applied are expressions, where the value takes the name, and a record's is a type.
+     */
+    @Test
+    void aCaseIsOfferedARowWhereTheRowIsRead() {
+        String cases = """
+                module cases exposing ( Kind, Named, Applied, Built )
+
+                data Named
+                data Applied = Int
+                data Built = { n: Int }
+                data Kind = Named | Applied | Built
+                """;
+        String app = """
+                module app
+
+                import cases ( Kind )
+
+                behavior f : (kind: Kind) -> Int
+                let f (kind) = match kind with
+                    | cases.Named -> 1
+                    | cases.Applied -> 1
+                    | cases.Built -> 1
+                """;
+        List<String> every = List.of("cases.Named", "cases.Applied(0)", "cases.Built { n = 0 }");
+        String value = "\nlet cases = 1\n";
+        String attached = "examples for app\n";
+
+        for (List<String> sources : List.of(List.of(cases, app),
+                List.of(cases, app + value), List.of(cases, app, attached + value))) {
+            List<String> read = every.stream().filter(row -> {
+                List<String> pasted = new ArrayList<>(sources);
+                pasted.add(attached + "\nexample f\n    | (" + row + ") -> 1\n");
+                return ACompiledModel.diagnosticsOf(
+                        Compilation.ofSources(pasted, ModulePath.EMPTY)).isEmpty();
+            }).toList();
+            assertEquals(sources.equals(List.of(cases, app)) ? every
+                    : List.of("cases.Built { n = 0 }"), read, "what is read");
+            assertEquals(read, offered(sources), "and what is offered");
+        }
+    }
+
+    /** An element edited in a row is called after the parameter, and by no name the edit writes. */
+    @Test
+    void anElementTakesNoNameWrittenInItsEdit() {
+        String app = """
+                module app
+
+                data Item = { amount: lib.Amount, n: Int }
+
+                let given = [Item { amount = lib.Amount(1), n = 1 }]
+
+                behavior f : (lib: List<Item>) -> Bool
+                let f (lib) = List.any(i -> i.amount.value > 5, lib)
+
+                example f
+                    | (given) -> false
+                """;
+        String edited = "List.map(lib_ -> Item { ...lib_, amount = lib.Amount(6) }, given)";
+
+        assertEquals(List.of(edited), offered(List.of(LIB, app)).stream()
+                .filter(row -> row.startsWith("List.map")).toList());
+        ACompiledModel.compiles(Compilation.ofSources(
+                List.of(LIB, app + "    | (" + edited + ") -> true\n"), ModulePath.EMPTY));
+    }
+
+    private static List<String> offered(List<String> sources) {
+        Compilation compilation = Compilation.ofSources(sources, ModulePath.EMPTY);
+        compilation.measure(Adequacy.Asked.fullReport());
+        return rowsOf(ACompiledModel.compiles(compilation));
     }
 
     /**

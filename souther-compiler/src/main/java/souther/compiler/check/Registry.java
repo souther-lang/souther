@@ -9,6 +9,7 @@ import souther.compiler.types.TypeSymbols;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Where the declarations of a compilation are read from. {@link Symbols} answers what a name means
@@ -91,7 +92,16 @@ public interface Registry<D> {
      * member dropped. Empty when this compilation has no such module. */
     Set<String> exposedBy(String moduleName);
 
-    /** Every module name in this compilation. A qualifier is one of these or an import alias. */
+    /**
+     * Whether there is a module of that name, whatever can be read of it. A qualifier is one of
+     * these or an import alias.
+     *
+     * <p>Not {@link #moduleNames} containing it. That is every module there is, which a reader
+     * settling what one name means is not asking about.
+     */
+    boolean hasModule(String moduleName);
+
+    /** Every module name in this compilation, for a report that offers or walks them. */
     Set<String> moduleNames();
 
     /** Nothing is declared anywhere — for signatures written over primitives and type variables. */
@@ -155,6 +165,16 @@ public interface Registry<D> {
      */
     static <D> Registry<D> ofRead(Map<String, Declared<D>> modules) {
         Map<String, Declared<D>> has = Map.copyOf(modules);
+        return reading(has::get, has.keySet());
+    }
+
+    /**
+     * The same, of modules read as they are asked for.
+     *
+     * @param read what the module of a name declares, or null where there is none to read
+     * @param named the modules a report may offer, which is none where nothing is reported
+     */
+    static <D> Registry<D> reading(Function<String, Declared<D>> read, Set<String> named) {
         return new Registry<D>() {
 
             @Override
@@ -164,25 +184,30 @@ public interface Registry<D> {
 
             @Override
             public Map<String, D> declaredIn(String moduleName) {
-                Declared<D> module = has.get(moduleName);
+                Declared<D> module = read.apply(moduleName);
                 return module == null ? Map.of() : module.declarations();
             }
 
             @Override
             public List<D> inDeclarationOrder(String moduleName) {
-                Declared<D> module = has.get(moduleName);
+                Declared<D> module = read.apply(moduleName);
                 return module == null ? List.of() : module.inDeclarationOrder();
             }
 
             @Override
             public Set<String> exposedBy(String moduleName) {
-                Declared<D> module = has.get(moduleName);
+                Declared<D> module = read.apply(moduleName);
                 return module == null ? Set.of() : module.exposed();
             }
 
             @Override
+            public boolean hasModule(String moduleName) {
+                return read.apply(moduleName) != null;
+            }
+
+            @Override
             public Set<String> moduleNames() {
-                return has.keySet();
+                return named;
             }
         };
     }

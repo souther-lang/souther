@@ -5,9 +5,14 @@ import souther.compiler.execute.jvm.JvmProgramImages;
 import souther.compiler.generated.EvaluationArtifact;
 import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.jvm.ClassFileImage;
+import souther.compiler.observe.ArmObservation;
 
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * How this compiler answers what the JVM implementation needs of it.
@@ -76,5 +81,38 @@ final class QueryJvmProgramImages implements JvmProgramImages {
         // answers are of the module being evaluated by being of this compile of it, and every
         // answer a run has today is one of those.
         return new JvmProgramImage(program, loader, () -> Output.declarationsRead(db));
+    }
+
+    @Override
+    public RowsBeside besideTheRowsOf(String module, Set<String> declaring) {
+        JvmProgramImage image = evaluating(module);
+        if (image == null) {
+            return null;
+        }
+        // Each as its own rows are evaluated, which is what holds everything they name: a module
+        // only they reach is in no program but that one. Of each module whose rows are read the
+        // classes that hold what they are run by have to stand, this one's among them, and of every
+        // other the model, which is one answer in all of these.
+        Map<String, ClassFileImage> classes = new LinkedHashMap<>();
+        Map<String, ClassFileImage> withTheirRows = new LinkedHashMap<>();
+        Set<String> of = new LinkedHashSet<>();
+        for (String each : declaring) {
+            EvaluationArtifact theirs =
+                    db.ask(new Output.EvaluationLinked(each, ArmObservation.OMIT)).value();
+            if (theirs != null) {
+                classes.putAll(theirs.classes());
+                withTheirRows.putAll(db.ask(
+                        new Output.Evaluated(each, ArmObservation.OMIT,
+                                ModuleReading.WITH_ITS_ROWS)).value().classes());
+                of.add(each);
+            }
+        }
+        if (of.isEmpty()) {
+            return new RowsBeside(image.loader(), of);
+        }
+        classes.putAll(image.program().classes());
+        classes.putAll(withTheirRows);
+        return new RowsBeside(new MemoryClassLoader(Collections.unmodifiableMap(classes),
+                Output.evaluationLoader(db)), of);
     }
 }

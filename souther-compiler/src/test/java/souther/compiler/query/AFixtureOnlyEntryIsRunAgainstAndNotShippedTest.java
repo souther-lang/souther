@@ -15,7 +15,6 @@ import java.lang.classfile.ClassFile;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -28,32 +27,27 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AFixtureOnlyEntryIsRunAgainstAndNotShippedTest {
 
     private static final String MODEL = """
-            module demo exposing ( settle, Order, Amount, Accepted, Rejected )
+            module demo exposing ( settle, Order )
 
-            data Amount = Decimal
-            data Order = { total: Amount }
-            data Accepted
-            data Rejected
+            data Order = { total: Int }
 
-            let baseline = Order { total = Amount(1.5m) }
+            let baseline = Order { total = 1 }
 
-            behavior settle : (o: Order) -> Accepted | Rejected
+            behavior settle : (o: Order) -> Int
 
-            let settle (o) = if o.total == Amount(1.5m) then Accepted else Rejected
+            let settle (o) = o.total
 
             example settle
-                | "a baseline" : (baseline) -> Accepted
+                | "a baseline" : (baseline) -> 1
             """;
 
     @Test
     void aPrivateBaselinesFixtureEntryRunsAgainstAndIsNotShipped() {
-        Compilation compilation = ACompiledModel.answered(MODEL);
-        assertEquals(List.of(), compilation.db().allReports().stream().map(String::valueOf).toList(),
-                "the model under test compiles");
+        Compilation compilation = ACompiledModel.checks(Compilation.ofSource(MODEL, "Main"));
 
         Map<String, ClassFileImage> ships = compilation.db().ask(new Output.Classes("demo")).value();
-        EvaluationArtifact runs =
-                compilation.db().ask(new Output.Evaluated("demo", ArmObservation.OMIT)).value();
+        EvaluationArtifact runs = compilation.db().ask(new Output.Evaluated("demo",
+                ArmObservation.OMIT, ModuleReading.WITH_ITS_ROWS)).value();
         assertNotNull(ships, "the model under test compiles");
         assertNotNull(runs, "the model under test compiles");
 

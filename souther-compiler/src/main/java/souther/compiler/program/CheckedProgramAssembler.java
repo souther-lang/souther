@@ -1,5 +1,7 @@
 package souther.compiler.program;
 
+import static souther.compiler.query.ModuleReading.WITH_ITS_ROWS;
+
 import souther.compiler.CompilationSources;
 import souther.compiler.CompileTerms;
 import souther.compiler.Compiler;
@@ -552,8 +554,9 @@ final class CheckedProgramAssembler {
     }
 
     private static ModuleReading readingOf(Db db, String module) {
-        Bodies.Elaborated checked = db.ask(new Bodies.Checked(module)).value();
-        Lower.Lowered lowering = db.ask(new Bodies.Lowering(module)).value();
+        // With what computes its rows, which cross with the rows.
+        Bodies.Elaborated checked = db.ask(new Bodies.Checked(module, WITH_ITS_ROWS)).value();
+        Lower.Lowered lowering = db.ask(new Bodies.Lowering(module, WITH_ITS_ROWS)).value();
         Map<String, Sig> signatures = db.ask(new Bodies.Signatures(module)).value();
         // The declarations the signatures above were made from, for the names each parameter is
         // written under: what crosses the boundary is the same answer whatever a parameter is

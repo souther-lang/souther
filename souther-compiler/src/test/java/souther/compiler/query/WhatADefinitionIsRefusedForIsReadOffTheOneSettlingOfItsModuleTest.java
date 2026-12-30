@@ -28,7 +28,8 @@ class WhatADefinitionIsRefusedForIsReadOffTheOneSettlingOfItsModuleTest {
                         }
                         """), Set.of(), ModulePath.EMPTY));
 
-        assertEquals(Set.of(new Bodies.FunctionsSettled("demo")),
+        assertEquals(Set.of(new Bodies.SettledFn("demo", "f"),
+                        new Bodies.FunctionsSettled("demo", ModuleReading.THE_MODEL)),
                 refused.db().dependenciesOf(new Bodies.WhyRefusedAsWritten("demo", "f")));
     }
 }

@@ -1,5 +1,7 @@
 package souther.compiler.query;
 
+import static souther.compiler.query.ModuleReading.WITH_ITS_ROWS;
+
 import souther.compiler.carrier.Lookup;
 import souther.compiler.carrier.Membership;
 import souther.compiler.execute.BoundaryValues;
@@ -907,8 +909,9 @@ public final class Adequacy {
             // one this has no reading of, which is not the same thing as a module with no behaviors
             // — and a reader told the second when the first is true takes every measure of it as
             // covering nothing.
-            Answer<CheckSurface> prepared =
-                    db.ask(new Shapes.CheckSurface(name));
+            //
+            // The module and not its rows, which state nothing about what may arrive.
+            Answer<CheckSurface> prepared = db.ask(new Shapes.CheckSurface(name));
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, name);
             Answer<RuleReadingSource> reading = Shapes.ruleReading(db, name);
             Answer<Map<String, DeclaredSig>> sigs = db.ask(new Bodies.DeclaredSignatures(name));
@@ -1340,8 +1343,8 @@ public final class Adequacy {
          *  null where the module did not build far enough to run one. */
         static ASearchForARow of(Db db, String name, String behavior,
                                  Set<ConditionOutcomeSite> reaching) {
-            Prepared prepared = db.ask(new Shapes.Prepared(name)).value();
-            CheckSurface surface = db.ask(new Shapes.CheckSurface(name)).value();
+            Prepared prepared = db.ask(new Shapes.Prepared(name, WITH_ITS_ROWS)).value();
+            CheckSurface surface = db.ask(new Shapes.CheckSurface(name, WITH_ITS_ROWS)).value();
             Sig sig = db.ask(new Bodies.Signatures(name)).value() instanceof Map<String, Sig> all
                     ? all.get(behavior) : null;
             Hir.SpecBehavior spec = prepared == null ? null : prepared.behaviors().stream()
@@ -1555,13 +1558,13 @@ public final class Adequacy {
         @Override
         public Answer<Map<String, souther.compiler.check.PathReachability.Answers>> compute(Db db) {
             Answer<CheckSurface> prepared =
-                    db.ask(new Shapes.CheckSurface(name));
+                    db.ask(new Shapes.CheckSurface(name, WITH_ITS_ROWS));
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, name);
             Answer<RuleReadingSource> reading = Shapes.ruleReading(db, name);
             if (!prepared.present() || !scope.present() || !reading.present()) {
                 return Answer.absent();
             }
-            Answer<Bodies.Elaborated> checked = db.ask(new Bodies.Observable(name));
+            Answer<Bodies.Elaborated> checked = db.ask(new Bodies.Observable(name, WITH_ITS_ROWS));
             if (!checked.present()) {
                 // The bodies this would be about were not elaborated, so there is nothing here to
                 // read them off. Answered rather than absent, the places nobody could look for read
@@ -1658,10 +1661,10 @@ public final class Adequacy {
 
         @Override
         public Answer<Map<String, souther.compiler.partition.DecisionReading>> compute(Db db) {
-            Answer<CheckSurface> prepared = db.ask(new Shapes.CheckSurface(name));
+            Answer<CheckSurface> prepared = db.ask(new Shapes.CheckSurface(name, WITH_ITS_ROWS));
             Answer<RuleReadingSource> reading = Shapes.ruleReading(db, name);
             Answer<Map<String, Sig>> sigs = db.ask(new Bodies.Signatures(name));
-            Answer<Bodies.Elaborated> checked = db.ask(new Bodies.Observable(name));
+            Answer<Bodies.Elaborated> checked = db.ask(new Bodies.Observable(name, WITH_ITS_ROWS));
             if (!prepared.present() || !reading.present() || !sigs.present()
                     || !checked.present()) {
                 return Answer.absent();
@@ -1742,10 +1745,10 @@ public final class Adequacy {
 
         @Override
         public Answer<Map<String, CoverageRead.Read>> compute(Db db) {
-            Answer<CheckSurface> prepared = db.ask(new Shapes.CheckSurface(name));
+            Answer<CheckSurface> prepared = db.ask(new Shapes.CheckSurface(name, WITH_ITS_ROWS));
             Answer<RuleReadingSource> reading = Shapes.ruleReading(db, name);
             Answer<Map<String, Sig>> sigs = db.ask(new Bodies.Signatures(name));
-            Answer<Bodies.Elaborated> checked = db.ask(new Bodies.Observable(name));
+            Answer<Bodies.Elaborated> checked = db.ask(new Bodies.Observable(name, WITH_ITS_ROWS));
             if (!prepared.present() || !reading.present() || !sigs.present()) {
                 return Answer.absent();
             }
@@ -1845,7 +1848,7 @@ public final class Adequacy {
         @Override
         public Answer<Map<String, InteractionEvidence>> compute(Db db) {
             Answer<Map<String, CoverageRead.Read>> met = db.ask(new Meets(name));
-            Answer<Bodies.Elaborated> checked = db.ask(new Bodies.Observable(name));
+            Answer<Bodies.Elaborated> checked = db.ask(new Bodies.Observable(name, WITH_ITS_ROWS));
             if (!met.present()) {
                 return Answer.absent();
             }
@@ -1956,7 +1959,7 @@ public final class Adequacy {
         public Answer<Map<String, souther.compiler.partition.RulesTaken>> compute(Db db) {
             Answer<Map<String, souther.compiler.partition.DecisionReading>> read =
                     db.ask(new DecisionReadings(name));
-            Answer<Bodies.Elaborated> checked = db.ask(new Bodies.Observable(name));
+            Answer<Bodies.Elaborated> checked = db.ask(new Bodies.Observable(name, WITH_ITS_ROWS));
             if (!read.present() || !checked.present()) {
                 return Answer.absent();
             }
@@ -2006,7 +2009,7 @@ public final class Adequacy {
         public Answer<Map<String, DecisionEvidence>> compute(Db db) {
             Answer<Map<String, souther.compiler.partition.DecisionReading>> read =
                     db.ask(new DecisionReadings(name));
-            Answer<Bodies.Elaborated> checked = db.ask(new Bodies.Observable(name));
+            Answer<Bodies.Elaborated> checked = db.ask(new Bodies.Observable(name, WITH_ITS_ROWS));
             if (!read.present() || !checked.present()) {
                 return Answer.absent();
             }
@@ -2152,8 +2155,8 @@ public final class Adequacy {
             // it said nothing about is not dead. A behavior the reading holds no answer for — one
             // this build does not measure, one whose input it could not read — proves nothing of
             // the arms it stands them in.
-            Answer<Bodies.Elaborated> checked = db.ask(new Bodies.Observable(name));
-            CheckSurface declared = db.ask(new Shapes.CheckSurface(name)).value();
+            Answer<Bodies.Elaborated> checked = db.ask(new Bodies.Observable(name, WITH_ITS_ROWS));
+            CheckSurface declared = db.ask(new Shapes.CheckSurface(name, WITH_ITS_ROWS)).value();
             if (!checked.present() || declared == null) {
                 return Answer.absent();
             }
@@ -2663,7 +2666,7 @@ public final class Adequacy {
             // still answers it.
             if (!observationAsked(db).readsRows()) {
                 Answer<CheckSurface> prepared =
-                    db.ask(new Shapes.CheckSurface(name));
+                    db.ask(new Shapes.CheckSurface(name, WITH_ITS_ROWS));
                 if (!prepared.present()) {
                     return Answer.absent();
                 }
@@ -2701,7 +2704,7 @@ public final class Adequacy {
             // of whose declarations did not come out is one it has something to say about — while
             // the readings it reads are derived only where the module did come out, and say so.
             Answer<CheckSurface> prepared =
-                    db.ask(new Shapes.CheckSurface(name));
+                    db.ask(new Shapes.CheckSurface(name, WITH_ITS_ROWS));
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, name);
             Answer<Map<String, Sig>> sigs = db.ask(new Bodies.Signatures(name));
             if (!prepared.present() || !scope.present() || !sigs.present()) {
@@ -2712,7 +2715,7 @@ public final class Adequacy {
             // What each body can answer with, so that a case only an unreachable arm produces is not
             // counted. Read from the same reachability the arms are counted by.
             souther.compiler.query.Bodies.Elaborated checkedBodies =
-                    db.ask(new Bodies.Observable(name)).value();
+                    db.ask(new Bodies.Observable(name, WITH_ITS_ROWS)).value();
             Map<String, souther.compiler.core.Core> producing =
                     checkedBodies == null ? Map.of() : checkedBodies.behaviorBodies();
             souther.compiler.coverage.CoverageSites.Plan producingPlan =
@@ -2770,13 +2773,13 @@ public final class Adequacy {
         @Override
         public Answer<Map<String, PartitionEvidence>> compute(Db db) {
             Answer<CheckSurface> prepared =
-                    db.ask(new Shapes.CheckSurface(name));
+                    db.ask(new Shapes.CheckSurface(name, WITH_ITS_ROWS));
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, name);
             Answer<Map<String, Sig>> sigs = db.ask(new Bodies.Signatures(name));
             if (!prepared.present() || !scope.present() || !sigs.present()) {
                 return Answer.absent();
             }
-            db.ask(new Bodies.Observable(name));
+            db.ask(new Bodies.Observable(name, WITH_ITS_ROWS));
             Map<String, RowReading> byTarget = db.ask(new RowReadings(name)).value();
             Map<String, InputDomain> readInputs = db.ask(new Inputs(name)).value();
             // What the guards above each place leave, asked once for the module and read by
@@ -2854,7 +2857,7 @@ public final class Adequacy {
             // weigh — both are read off this one answer. A behavior with no body has no such
             // reading, which is what is known about it and not a rule for one kind of behavior.
             Map<String, CoverageRead.Read> met = db.ask(new Meets(name)).value();
-            Bodies.Elaborated checked = db.ask(new Bodies.Observable(name)).value();
+            Bodies.Elaborated checked = db.ask(new Bodies.Observable(name, WITH_ITS_ROWS)).value();
             boolean withABody = checked != null && checked.behaviorBodies().containsKey(spec.name())
                     && met != null && met.get(spec.name()) != null;
             BodyInputReading body;
@@ -2934,7 +2937,7 @@ public final class Adequacy {
         @Override
         public Answer<WhereNothingIsAnswered> compute(Db db) {
             Map<String, CoverageRead.Read> met = db.ask(new Meets(name)).value();
-            Bodies.Elaborated checked = db.ask(new Bodies.Observable(name)).value();
+            Bodies.Elaborated checked = db.ask(new Bodies.Observable(name, WITH_ITS_ROWS)).value();
             if (met == null || met.get(behavior) == null
                     || met.get(behavior).answersNothing().isEmpty() || checked == null
                     || !checked.behaviorBodies().containsKey(behavior)) {
@@ -3203,7 +3206,7 @@ public final class Adequacy {
         // signature: a module one of whose declarations did not come out still has behaviors
         // whose boundary was built, and those are divided like any other.
         Answer<CheckSurface> prepared =
-                db.ask(new Shapes.CheckSurface(name));
+                db.ask(new Shapes.CheckSurface(name, WITH_ITS_ROWS));
         Answer<DerivedSymbols> scope = Names.derivedSymbols(db, name);
         Answer<RuleReadingSource> reading = Shapes.ruleReading(db, name);
         Answer<Map<String, Sig>> sigs = db.ask(new Bodies.Signatures(name));
@@ -3234,7 +3237,7 @@ public final class Adequacy {
         }
         InputDomain domain = builtAgainst == null ? measured : builtAgainst;
         souther.compiler.query.Bodies.Elaborated checked =
-                db.ask(new Bodies.Observable(name)).value();
+                db.ask(new Bodies.Observable(name, WITH_ITS_ROWS)).value();
         souther.compiler.coverage.CoverageSites.Plan plan =
                 checked == null
                         ? souther.compiler.coverage.CoverageSites.Plan.NONE : checked.plan();
@@ -3357,9 +3360,9 @@ public final class Adequacy {
          * the account that measured the rows already written.
          */
         static SearchSetting settingOf(Db db, String name, String behavior, InputDomain wider) {
-            Answer<CheckSurface> prepared = db.ask(new Shapes.CheckSurface(name));
+            Answer<CheckSurface> prepared = db.ask(new Shapes.CheckSurface(name, WITH_ITS_ROWS));
             Answer<Map<String, Sig>> sigs = db.ask(new Bodies.Signatures(name));
-            Answer<Bodies.Elaborated> checked = db.ask(new Bodies.Observable(name));
+            Answer<Bodies.Elaborated> checked = db.ask(new Bodies.Observable(name, WITH_ITS_ROWS));
             if (!prepared.present() || !sigs.present() || !checked.present()) {
                 return null;
             }
@@ -4101,7 +4104,7 @@ public final class Adequacy {
             DecisionSearch.SearchSetting widerSetting = wider == null ? null
                     : DecisionSearch.settingOf(db, name, behavior, wider);
             AnalysisBody analysis = widerSetting == null ? null
-                    : db.ask(new Bodies.Observable(name)).value().analysisBodies().get(behavior);
+                    : db.ask(new Bodies.Observable(name, WITH_ITS_ROWS)).value().analysisBodies().get(behavior);
             boolean widened = analysis != null;
             DecisionSearch.SearchSetting building = widened ? widerSetting : setting;
             // The ways to the cases are read off the decision under the reading they are built
@@ -4324,7 +4327,7 @@ public final class Adequacy {
                 return Answer.absent();
             }
             Answer<CheckSurface> prepared =
-                    db.ask(new Shapes.CheckSurface(name));
+                    db.ask(new Shapes.CheckSurface(name, WITH_ITS_ROWS));
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, name);
             Answer<Map<String, Sig>> sigs = db.ask(new Bodies.Signatures(name));
             souther.compiler.partition.Partitions.Partitioning divided =
@@ -4406,7 +4409,7 @@ public final class Adequacy {
             @Override
             public souther.compiler.partition.InputsRowsRanWith get() {
                 if (read == null) {
-                    Answer<CheckSurface> prepared = db.ask(new Shapes.CheckSurface(name));
+                    Answer<CheckSurface> prepared = db.ask(new Shapes.CheckSurface(name, WITH_ITS_ROWS));
                     read = prepared.present()
                             ? Replacements.Readings.inputsRowsRanWith(db, prepared.value(),
                                     behavior, new HashMap<>())
@@ -4909,7 +4912,7 @@ public final class Adequacy {
      */
     public static Map<String, Filling> generatedOf(Db db, String module) {
         CheckSurface prepared =
-                db.ask(new Shapes.CheckSurface(module)).value();
+                db.ask(new Shapes.CheckSurface(module, WITH_ITS_ROWS)).value();
         if (prepared == null) {
             return null;
         }
@@ -5087,7 +5090,7 @@ public final class Adequacy {
         // What the module states for its dependencies, which is the environment a row is composed
         // inside. Absent where resolution did not reach the blocks, and a row composed as though
         // the module stated none would write over a table it was about to be pasted beside.
-        FakeTables blocks = db.ask(new Names.FakeTables(module)).value();
+        FakeTables blocks = db.ask(new Names.FakeTables(module, WITH_ITS_ROWS)).value();
         return requires == null || blocks == null ? null
                 : new AnswersForARule(requires, standingForEach(db, module, subject, requires),
                         blocks, mostValuesOfParameters(db, module, requires), checking);
@@ -5177,7 +5180,7 @@ public final class Adequacy {
     private static <T> Map<String, List<T>> byBehavior(
             Db db, String module, java.util.function.Function<String, Key<List<T>>> asked) {
         CheckSurface prepared =
-                db.ask(new Shapes.CheckSurface(module)).value();
+                db.ask(new Shapes.CheckSurface(module, WITH_ITS_ROWS)).value();
         if (prepared == null) {
             return null;
         }
@@ -5209,7 +5212,7 @@ public final class Adequacy {
     static souther.compiler.partition.MeasuredInput subjectOf(Db db, String module,
                                                               String behavior) {
         CheckSurface prepared =
-                db.ask(new Shapes.CheckSurface(module)).value();
+                db.ask(new Shapes.CheckSurface(module, WITH_ITS_ROWS)).value();
         if (prepared == null) {
             return null;
         }
@@ -5238,7 +5241,7 @@ public final class Adequacy {
      * does not use — and deriving one for it walks every body of the module to say nothing more.
      */
     static Optional<SiteNumbering> numberingOf(Db db, String module) {
-        Bodies.Elaborated checked = db.ask(new Bodies.Observable(module)).value();
+        Bodies.Elaborated checked = db.ask(new Bodies.Observable(module, WITH_ITS_ROWS)).value();
         return checked == null ? Optional.empty()
                 : Optional.of(SiteNumbering.of(checked.numberingIdentity()));
     }
@@ -5281,7 +5284,7 @@ public final class Adequacy {
         @Override
         public Answer<Map<String, Measure<List<BorderAssessment>>>> compute(Db db) {
             Answer<CheckSurface> prepared =
-                    db.ask(new Shapes.CheckSurface(name));
+                    db.ask(new Shapes.CheckSurface(name, WITH_ITS_ROWS));
             Answer<Map<String, Sig>> sigs = db.ask(new Bodies.Signatures(name));
             if (!prepared.present() || !sigs.present()) {
                 return Answer.absent();
@@ -5428,7 +5431,7 @@ public final class Adequacy {
 
         @Override
         public Answer<CallPassage> compute(Db db) {
-            Bodies.Elaborated checked = db.ask(new Bodies.Observable(name)).value();
+            Bodies.Elaborated checked = db.ask(new Bodies.Observable(name, WITH_ITS_ROWS)).value();
             Map<String, InputDomain> inputs = db.ask(new Inputs(name)).value();
             RuleReadingSource reading = Shapes.ruleReading(db, name).value();
             AnalysisBody body = checked == null ? null : checked.analysisBodies().get(behavior);
@@ -5909,7 +5912,7 @@ public final class Adequacy {
         @Override
         public Answer<Map<String, BranchEvidence>> compute(Db db) {
             Answer<CheckSurface> prepared =
-                    db.ask(new Shapes.CheckSurface(name));
+                    db.ask(new Shapes.CheckSurface(name, WITH_ITS_ROWS));
             if (!prepared.present()) {
                 return Answer.absent();
             }
@@ -5917,7 +5920,7 @@ public final class Adequacy {
             // waits on a run, so taking `Plan.NONE` where the build did not ask for the instrumented
             // classes bought nothing and left a body that owes no arm looking like a body nobody
             // measured (issue #955).
-            Bodies.Elaborated checked = db.ask(new Bodies.Observable(name)).value();
+            Bodies.Elaborated checked = db.ask(new Bodies.Observable(name, WITH_ITS_ROWS)).value();
             CoverageSites.Plan plan =
                     checked == null ? CoverageSites.Plan.NONE : checked.plan();
             // Whether what a body holds could be read is asked per behavior, below. Which
@@ -6573,7 +6576,7 @@ public final class Adequacy {
             if (measured == null) {
                 return Answer.absent();
             }
-            Bodies.Elaborated checked = db.ask(new Bodies.Observable(name)).value();
+            Bodies.Elaborated checked = db.ask(new Bodies.Observable(name, WITH_ITS_ROWS)).value();
             CoverageSites.Plan sites = checked == null ? CoverageSites.Plan.NONE : checked.plan();
 
             // Every place a run through an owed arm is recorded at, and not the one the finding
@@ -6889,7 +6892,7 @@ public final class Adequacy {
             /** The environment of {@code behavior}, or null where the module did not get far
              *  enough to have one. */
             static Environment of(Db db, String name, String behavior) {
-                Answer<CheckSurface> prepared = db.ask(new Shapes.CheckSurface(name));
+                Answer<CheckSurface> prepared = db.ask(new Shapes.CheckSurface(name, WITH_ITS_ROWS));
                 Answer<DerivedSymbols> scope = Names.derivedSymbols(db, name);
                 Answer<Map<String, Sig>> sigs = db.ask(new Bodies.Signatures(name));
                 // What a row is offered for is what the coverage found, so a coverage that did not
@@ -6903,7 +6906,7 @@ public final class Adequacy {
                     return null;
                 }
                 Bodies.Elaborated checked =
-                        db.ask(new Bodies.Observable(name)).value();
+                        db.ask(new Bodies.Observable(name, WITH_ITS_ROWS)).value();
                 // What the plan's numbers mean, which a module whose bodies were not read has none
                 // of. Taken off the value in hand rather than stood in for, so that such a module
                 // says it has none.
@@ -6976,7 +6979,7 @@ public final class Adequacy {
              */
             List<Generator.GeneratedRow> callSeeds(List<Generator.GeneratedRow> bases) {
                 InputReading input = inputReadingOf(db, name, spec);
-                Bodies.Elaborated checked = db.ask(new Bodies.Observable(name)).value();
+                Bodies.Elaborated checked = db.ask(new Bodies.Observable(name, WITH_ITS_ROWS)).value();
                 AnalysisBody analysis =
                         checked == null ? null : checked.analysisBodies().get(behavior);
                 FixturesAtTheBoundary building = constructing(db, name);
@@ -8350,7 +8353,7 @@ public final class Adequacy {
      */
     static Generator.Trial runningRowsOf(Db db, String module, RowTrials trials, String behavior,
                                          Sig sig, RequiredDependencies requires) {
-        Bodies.Elaborated checked = db.ask(new Bodies.Observable(module)).value();
+        Bodies.Elaborated checked = db.ask(new Bodies.Observable(module, WITH_ITS_ROWS)).value();
         if (trials == null || checked == null || requires == null) {
             // Nothing runs where nothing applies the behavior, nothing is read where the module has
             // no numbering to read it under, and nothing is applied where what the behavior
@@ -9805,7 +9808,7 @@ public final class Adequacy {
         @Override
         public Answer<List<BorderObligationPointAssessment>> compute(Db db) {
             Answer<CheckSurface> prepared =
-                    db.ask(new Shapes.CheckSurface(name));
+                    db.ask(new Shapes.CheckSurface(name, WITH_ITS_ROWS));
             Answer<Map<String, Sig>> sigs = db.ask(new Bodies.Signatures(name));
             if (!prepared.present() || !sigs.present()) {
                 return Answer.absent();
@@ -9992,7 +9995,7 @@ public final class Adequacy {
 
         @Override
         public Answer<Map<String, RowSummary>> compute(Db db) {
-            Answer<CheckSurface> prepared = db.ask(new Shapes.CheckSurface(name));
+            Answer<CheckSurface> prepared = db.ask(new Shapes.CheckSurface(name, WITH_ITS_ROWS));
             if (!prepared.present()) {
                 return Answer.absent();
             }
@@ -10146,7 +10149,7 @@ public final class Adequacy {
         @Override
         public Answer<List<Finding>> compute(Db db) {
             Answer<CheckSurface> prepared =
-                    db.ask(new Shapes.CheckSurface(name));
+                    db.ask(new Shapes.CheckSurface(name, WITH_ITS_ROWS));
             if (!prepared.present()) {
                 return Answer.absent();
             }
@@ -10780,7 +10783,7 @@ public final class Adequacy {
 
         @Override
         public Answer<List<Finding>> compute(Db db) {
-            Answer<CheckSurface> prepared = db.ask(new Shapes.CheckSurface(name));
+            Answer<CheckSurface> prepared = db.ask(new Shapes.CheckSurface(name, WITH_ITS_ROWS));
             if (!prepared.present()) {
                 return Answer.absent();
             }
@@ -11244,7 +11247,7 @@ public final class Adequacy {
                 // dropped here would be a finding two of which a reader cannot act on.
                 case About.ARuleNoRowTakes(var behavior, var ruled) -> {
                     DecisionRuleReading.Places sites = places.computeIfAbsent(behavior, _ -> {
-                        Bodies.Elaborated checked = db.ask(new Bodies.Observable(module)).value();
+                        Bodies.Elaborated checked = db.ask(new Bodies.Observable(module, WITH_ITS_ROWS)).value();
                         return DecisionRuleReading.Places.of(
                                 checked == null ? CoverageSites.Plan.NONE : checked.plan(),
                                 behavior);

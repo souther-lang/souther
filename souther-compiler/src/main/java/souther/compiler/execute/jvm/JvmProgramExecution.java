@@ -122,25 +122,28 @@ public final class JvmProgramExecution implements ProgramExecution {
     }
 
     @Override
-    public StatementReading statements(ExampleExecution asked) {
-        JvmProgramImage image = images.evaluating(asked.module());
-        if (image == null) {
+    public StatementReading statements(ExampleExecution asked,
+                                       Map<String, ExampleExecution> declaring) {
+        // One loader for the values of both sides, so the two sides of a comparison are of one
+        // execution and the equality that decides it is the language's own.
+        JvmProgramImages.RowsBeside beside =
+                images.besideTheRowsOf(asked.module(), declaring.keySet());
+        if (beside == null) {
             return new StatementReading.NotReadHere();
         }
-        // The rows of the modules this one stands in for a behavior of, as those modules write
-        // them. Their executions are not taken: the values are built on this image's loader, which
-        // carries every module this one reaches, so the two sides of a comparison are of one
-        // execution and the equality that decides it is the language's own.
-        Map<String, ExampleStatements.Declaring> declaring = new LinkedHashMap<>();
-        asked.declaring().forEach((name, reading) -> declaring.put(name,
-                new ExampleStatements.Declaring(reading.forExamples(), reading.symbols(),
-                        reading.sums(), reading.kinds(), reading.fieldTypes(),
-                        reading.definitions())));
+        Map<String, ExampleStatements.Declaring> theirs = new LinkedHashMap<>();
+        declaring.forEach((name, reading) -> {
+            if (beside.of().contains(name)) {
+                theirs.put(name, new ExampleStatements.Declaring(reading.forExamples(),
+                        reading.symbols(), reading.sums(), reading.kinds(), reading.fieldTypes(),
+                        reading.definitions()));
+            }
+        });
         return new StatementReading.Read(ExampleStatements.disagreements(asked.forExamples(),
                 asked.symbols(), asked.sums(), asked.kinds(), asked.fieldTypes(),
-                asked.signatures(), image.loader(),
+                asked.signatures(), beside.loader(),
                 asked.definitions(), keeping(asked), asked.policy(), asked.ensured(),
-                declaring));
+                theirs));
     }
 
     @Override

@@ -56,9 +56,10 @@ public final class Resolve {
 
     private final SyntaxSymbols symbols;
     private final Reachable reachable;
-    /** {@link Reachable#byName()}, worked out once: a bare name is looked up for every name this
-     * pass reads, and the table does not change while it reads. */
-    private final Map<String, ValueName> reaches;
+    /** {@link Reachable#byName()} and {@link Reachable#byNameInTheRows()}, worked out once: a bare
+     * name is looked up for every name this pass reads, and neither changes while it reads. */
+    private final Map<String, ValueName> reachedByTheModel;
+    private final Map<String, ValueName> reachedByTheRows;
     private final Elsewhere elsewhere;
     /** Every name this pass answered, in the order it met them. */
     private final List<TypeUse> denotations = new ArrayList<>();
@@ -104,8 +105,19 @@ public final class Resolve {
     private Resolve(SyntaxSymbols symbols, Values values) {
         this.symbols = symbols;
         this.reachable = values.reachable();
-        this.reaches = reachable.byName();
+        this.reachedByTheModel = reachable.byName();
+        this.reachedByTheRows = reachable.byNameInTheRows();
         this.elsewhere = values.elsewhere();
+    }
+
+    /** Whether what is being read is written for the rows, and not the model. */
+    private boolean readingForTheRows(InForce bound) {
+        return bound.readingAFixture() || readingAnAttachedDefinition;
+    }
+
+    /** What the bare spellings reach for whoever wrote what is being read. */
+    private Map<String, ValueName> reaches(InForce bound) {
+        return readingForTheRows(bound) ? reachedByTheRows : reachedByTheModel;
     }
 
     /** The value definition of this spelling in this module. */
@@ -182,12 +194,12 @@ public final class Resolve {
      * an editor offering completions — hold one: it is a value, it is equal to the next one that
      * says the same thing, and holding it reaches nothing.
      *
-     * <p>{@code attachedDefinitions} names which of the helpers an attached file declares, which is not
-     * a second table: those spellings are in {@code helpers} and mean what they mean, and this says
-     * which of them only the rows may write (spec §an-attached-files-values-are-for-its-rows).
-     * Here rather than worked out again by each reader, because two readers ask it — resolution
-     * refuses one written in the model, and an editor does not offer one where it would be refused
-     * — and two walks over the definitions would be that rule written twice.
+     * <p>{@code attachedDefinitions} are the names the attached files declare, which only the rows may
+     * write (spec §an-attached-files-values-are-for-its-rows). Apart from {@code helpers}, which are
+     * the model's: among them, such a name would take a spelling from the model — a type of its
+     * own, or one it imports — and the model would mean something else for a file of rows being
+     * there. So there are two tables of the bare spellings, the model's ({@link #byName}) and the
+     * rows' ({@link #byNameInTheRows}), and a reader asks for the one of whoever wrote the name.
      */
     public record Reachable(String module, Map<String, ValueName.Helper> helpers,
                             Map<String, ValueName.Behavior> behaviors,
@@ -211,7 +223,7 @@ public final class Resolve {
         }
 
         /**
-         * Every bare spelling this reaches something by, and what writing it would mean.
+         * Every bare spelling the model reaches something by, and what writing it would mean.
          *
          * <p>The order the three tables are consulted in is a rule, and it is written once — here.
          * An import brings a library name in, and everything the module already has is what that
@@ -235,7 +247,24 @@ public final class Resolve {
         }
 
         /**
-         * What writing {@code name} here would mean, over a table {@link #byName} already answered.
+         * The same for what is written for the rows, which name what the attached files declare as
+         * well. Those are declared here, so one is what its spelling means over an import's.
+         */
+        public Map<String, ValueName> byNameInTheRows() {
+            Map<String, ValueName> reached = new LinkedHashMap<>(byName());
+            attachedDefinitions.forEach(name ->
+                    reached.put(name, new ValueName.Helper(module, name)));
+            return Collections.unmodifiableMap(reached);
+        }
+
+        /** Whether a row that writes {@code name} names a value by it, which is whether what follows
+         *  it is a field. */
+        public boolean isAValueToTheRows(String name) {
+            return !(reachIn(byNameInTheRows(), name) instanceof Reach.NotInScope);
+        }
+
+        /**
+         * What writing {@code name} here would mean, over a table one of the two already answered.
          *
          * <p>Three answers, and the third is why this is asked rather than looked up. A name an
          * import line was to bring in and could not is in scope denoting nothing: what is wrong was
@@ -270,16 +299,12 @@ public final class Resolve {
                 behaviors.put(b.name(), new ValueName.Behavior(m.name(), b.name()));
             }
             Map<String, ValueName.Helper> helpers = new LinkedHashMap<>();
-            Set<String> attached = new LinkedHashSet<>();
             for (Ast.FnDef fn : m.fns()) {
                 if (HelperInliner.isHelperName(behaviors.keySet(), fn.name())) {
                     helpers.put(fn.name(), new ValueName.Helper(m.name(), fn.name()));
-                    if (!fn.role().isTheModels()) {
-                        attached.add(fn.name());
-                    }
                 }
             }
-            return new Reachable(m.name(), helpers, behaviors, Set.of(), true, Map.of(), attached);
+            return new Reachable(m.name(), helpers, behaviors, Set.of(), true, Map.of(), Set.of());
         }
     }
 
@@ -803,9 +828,9 @@ public final class Resolve {
         if (behavior != null && behavior.module().equals(reachable.module())) {
             return new Hir.ExampleSubject.OfABehavior(behavior);
         }
-        ValueName.Helper helper = reachable.helpers().get(ref.name());
         Integer inputs = takes.get(ref.name());
-        if (helper == null || !helper.module().equals(reachable.module()) || inputs == null) {
+        if (!(reachedByTheRows.get(ref.name()) instanceof ValueName.Helper helper)
+                || !helper.module().equals(reachable.module()) || inputs == null) {
             return new Hir.ExampleSubject.NamesNothing();
         }
         return inputs == 0 ? new Hir.ExampleSubject.OfAValue(helper)
@@ -1119,7 +1144,8 @@ public final class Resolve {
      * declaring declaration's, so this is where an editor is answered from either way.
      */
     private void declareFields(Ast.Data d, TypeSymbol.AtModule declared) {
-        Map<String, BindingId> bindings = TypeOps.fieldBindingsAsWritten(declared, d, symbols);
+        Map<String, BindingId> bindings =
+                TypeOps.fieldBindingsAsWritten(declared, symbols.modules());
         for (Ast.Field field : d.fields()) {
             BindingId binding = bindings.get(field.name());
             if (binding != null) {
@@ -1147,7 +1173,7 @@ public final class Resolve {
         // which binding each field is is answered in one place, so the pass that emits this
         // invariant reaches the same ones without working them out again
         for (Map.Entry<String, BindingId> f
-                : TypeOps.fieldBindingsAsWritten(declared, d, symbols).entrySet()) {
+                : TypeOps.fieldBindingsAsWritten(declared, symbols.modules()).entrySet()) {
             bound = inForce(bound, f.getKey(), f.getValue(),
                     writtenHere.getOrDefault(f.getKey(), d.written()));
         }
@@ -1328,7 +1354,7 @@ public final class Resolve {
                     ReachName.of(denotes, written.canonical(), reachable.module()),
                     callee.origin(), callee.region());
         }
-        return Hir.Apply.read(call, appliedCallee(call, shadowing(written, denotes)), name,
+        return Hir.Apply.read(call, appliedCallee(call, shadowing(written, denotes, bound)), name,
                 exprs(call.args(), bound));
     }
 
@@ -1336,20 +1362,20 @@ public final class Resolve {
      * What a binding in force hid from the name {@code written}: what the module's value namespace
      * reaches by that spelling, where the binding is what the name means here.
      *
-     * <p>Asked of the namespace and not of {@link #lookup}. That one answers with the binding again,
-     * and it treats what it reaches as used — an attached definition reached from the model is refused
-     * there. What was hidden is used by nothing; it is what the name would have meant.
+     * <p>Asked of the namespace and not of {@link #lookup}, which answers with the binding again and
+     * reports what a name may not reach. What was hidden is used by nothing; it is what the name
+     * would have meant.
      *
      * <p>A name and nothing more. Whether a library name has a declaration behind it or is
      * rewritten into another call is the library's to say, and a reading holds the library's names
      * and not what is behind them.
      */
-    private Hir.Shadowing shadowing(WrittenName written, ValueName denotes) {
+    private Hir.Shadowing shadowing(WrittenName written, ValueName denotes, InForce bound) {
         if (!(denotes instanceof ValueName.Local)) {
             return Hir.Shadowing.NOTHING;
         }
         String spelling = written.canonical();
-        if (reachable.reachIn(reaches, spelling) instanceof Reach.Reaches(ValueName behind)
+        if (reachable.reachIn(reaches(bound), spelling) instanceof Reach.Reaches(ValueName behind)
                 && ReachName.of(behind, spelling, reachable.module())
                         instanceof ReachName.Declaration hidden) {
             return new Hir.Shadowing.Hides(hidden);
@@ -1493,9 +1519,9 @@ public final class Resolve {
         // listing what may be written here reads the same answer this does.
         // What this module can name in the value namespace, which is the settled answer: its own
         // definitions and what the import lines were left with.
-        Reach reached = reachable.reachIn(reaches, written);
+        Reach reached = reachable.reachIn(reaches(bound), written);
         if (!(reached instanceof Reach.NotInScope)) {
-            return refusedOutsideTheRows(name, reached, bound) ? Reach.STANDS_FOR_NOTHING : reached;
+            return reached;
         }
         // A type written as a value, which is the construction of what it denotes. Read after the
         // value namespace and not before it, because it is what to do when nothing there answers
@@ -1507,19 +1533,24 @@ public final class Resolve {
         if (symbols.scope().resolve(name) instanceof Denotation.Denotes d) {
             return new Reach.Reaches(new ValueName.OfType(written, d.type()));
         }
+        // It means nothing here. The rows were read against what the attached files declare, so
+        // where one declares it, it is the model that wrote it.
+        if (reachable.attachedDefinitions().contains(written)) {
+            theModelNamesWhatOnlyTheRowsMay(name);
+            return Reach.STANDS_FOR_NOTHING;
+        }
         return reached;
     }
 
     /**
-     * Whether {@code reached} is what an attached file declares and what is being read is the model,
-     * which is reported here.
+     * Reports a name the model wrote that means nothing to it and that an attached file declares.
      *
      * <p>An attached file holds the rows, the fakes they run against, and the {@code let}s those rows
-     * use (spec §example-placement). Those join the module its rows join, so from resolution
-     * onwards they are reachable under the same names as the model's own — and the model reaching
-     * one is a model whose invariants, clauses and bodies are held up by a file of fixtures. The
-     * module then does not compile without it, and a clause carrying such a name travels to an
-     * importer naming something the jar has no source for.
+     * use (spec §example-placement). The model is the same with that file and without, so the
+     * name means nothing in it: a model that could reach one is a model whose invariants, clauses
+     * and bodies are held up by a file of fixtures, and a clause carrying such a name would travel
+     * to an importer naming something the jar has no source for. What is known of the spelling is
+     * what the author is told.
      *
      * <p>Here rather than in a walk over the declarations that can name a value, because this is
      * the one place a name written anywhere in an expression is answered. Written as a list of the
@@ -1533,18 +1564,13 @@ public final class Resolve {
      * with it, the tree would name a declaration no reader of the model can reach. An editor is
      * still told which declaration the spelling is of, since that is a question about the source.
      */
-    private boolean refusedOutsideTheRows(WrittenName written, Reach reached, InForce bound) {
-        if (bound.readingAFixture() || readingAnAttachedDefinition
-                || !(reached instanceof Reach.Reaches(ValueName.Helper helper))
-                || !reachable.attachedDefinitions().contains(helper.name())) {
-            return false;
-        }
+    private void theModelNamesWhatOnlyTheRowsMay(WrittenName written) {
+        String name = written.canonical();
         unresolved.add(CompileException.of(Diagnostic.at(written.reportedAt())
-                .say(new ExampleMessage.TheModelNamesAValueAnAttachedFileDeclares(helper.name()))
-                .hint(new ExampleMessage.MoveTheValueIntoTheModuleItself(helper.name()))
+                .say(new ExampleMessage.TheModelNamesAValueAnAttachedFileDeclares(name))
+                .hint(new ExampleMessage.MoveTheValueIntoTheModuleItself(name))
                 .build()));
-        answered(written, helper);
-        return true;
+        answered(written, reachedByTheRows.get(name));
     }
 
     /**
@@ -1571,9 +1597,10 @@ public final class Resolve {
      * {@code probe.a.Amount}, where the module's own name is dotted — or null where it is an
      * ordinary field read.
      *
-     * <p>Only where the chain's root is unbound. A parameter or a {@code let} named {@code Map}
-     * makes {@code Map.empty} that binding's {@code empty} field, resolved the ordinary way, and no
-     * qualified name is produced.
+     * <p>Only where the chain's root is no value here. One that is — a binding in force, or what the
+     * module declares or imports — is what the root means, and what follows is its fields, whether
+     * or not it has them. So the modules there are to be read never decide what is read off a name
+     * the module has: one that comes to be on the class path changes nothing.
      *
      * <p>The whole chain is asked first, and a chain that answers nothing is left for the caller to
      * take apart — so {@code probe.a.defaultAmount.value} folds {@code probe.a.defaultAmount} and
@@ -1585,7 +1612,7 @@ public final class Resolve {
      */
     private Hir.Var qualifiedName(Ast.FieldAccess fa, InForce bound) {
         Ast.Var root = rootName(fa);
-        if (root == null || bound.binderOf(root.name()) != null) {
+        if (root == null || isAValue(root.name(), bound)) {
             return null;
         }
         WrittenName written = dottedName(fa);
@@ -1618,16 +1645,43 @@ public final class Resolve {
      * front is not a namespace — {@code unknown.member} — nothing is said, and the root is reported
      * as the unknown identifier it is once the chain is read as the field access it turned out to
      * be.
+     *
+     * <p>Nor where a shorter part of the chain is a type, which is then what is read
+     * ({@link NamedModules} reads a chain by the same rule).
      */
     private Hir.Var unknownMember(Ast.FieldAccess fa, WrittenName written, InForce bound) {
         WrittenName qualifier = dottedName(fa.target());
-        if (qualifier == null || !isNamespace(qualifier.canonical())) {
+        if (qualifier == null || !isNamespace(qualifier.canonical())
+                || aPartIsAType(fa.target())) {
             return null;
         }
         nothing(unknownIdentifier(written, bound));
         Ast.Var root = rootName(fa);
         return new Hir.Var.Unanswered(written, root == null ? null : root.origin(),
                 written.region());
+    }
+
+    /** Whether {@code name} is a value here, so that what follows it is read as its fields. */
+    private boolean isAValue(String name, InForce bound) {
+        return bound.binderOf(name) != null
+                || !(reachable.reachIn(reaches(bound), name) instanceof Reach.NotInScope);
+    }
+
+    /** Whether {@code module}'s {@code name} is reached here by the module's own name, which only a
+     *  type is, and only where that name is no value and no other module's alias. */
+    private boolean isReachedByItsModule(String module, String name, SourcePos pos, InForce bound) {
+        int dot = module.indexOf('.');
+        return !isAValue(dot < 0 ? module : module.substring(0, dot), bound)
+                && symbols.scope().resolve(WrittenName.synthetic(module + "." + name, pos))
+                        instanceof Denotation.Denotes(TypeSymbol.AtModule at)
+                && at.module().equals(module);
+    }
+
+    /** Whether {@code chain}, or a part of it from the root, is a type here, asked without reading
+     *  it: what is read is the chain as it is then taken apart. */
+    private boolean aPartIsAType(Ast.Expr chain) {
+        return !(symbols.scope().resolve(dottedName(chain)) instanceof Denotation.NotInScope)
+                || (chain instanceof Ast.FieldAccess longer && aPartIsAType(longer.target()));
     }
 
     /** Whether {@code qualifier} names a namespace a member may be reached through: a
@@ -1638,7 +1692,7 @@ public final class Resolve {
 
     /** The name a chain of field reads is rooted at, or null where it is rooted at anything else —
      *  a call's result, a parenthesised expression — which no qualified name can be. */
-    private static Ast.Var rootName(Ast.Expr e) {
+    static Ast.Var rootName(Ast.Expr e) {
         return switch (e) {
             case Ast.Var v -> v;
             case Ast.FieldAccess fa -> rootName(fa.target());
@@ -1647,7 +1701,7 @@ public final class Resolve {
     }
 
     /** The dotted spelling of a chain of names, or null where it is not one. */
-    private static WrittenName dottedName(Ast.Expr e) {
+    static WrittenName dottedName(Ast.Expr e) {
         return switch (e) {
             case Ast.Var v -> v.written();
             case Ast.FieldAccess fa -> {
@@ -1738,6 +1792,9 @@ public final class Resolve {
     private List<String> reachable(InForce bound) {
         List<String> names = new ArrayList<>(bound.byName().keySet());
         names.addAll(reachable.helpers().keySet());
+        if (readingForTheRows(bound)) {
+            names.addAll(reachable.attachedDefinitions());
+        }
         names.addAll(reachable.behaviors().keySet());
         return names;
     }
@@ -1781,12 +1838,14 @@ public final class Resolve {
                 .repair(written.reportedAt(), Suggest.candidate(name, candidates));
         // A name another module of this compilation exposes is the one kind of unresolved name that
         // has somewhere to go, and it is what a name left off an import list looks like from here.
-        // Said as what is known — that module has it — rather than as an instruction, since reaching
-        // it qualified needs no import at all.
+        // An import always brings it in; its module's name in front of it is offered beside that
+        // where it would be read as this very name.
         String elsewhere = written.canonical().indexOf('.') < 0
                 ? symbols.scope().moduleExposing(name) : null;
         if (elsewhere != null) {
-            report = report.hint(new NameMessage.ItIsExposedByAnotherModule(elsewhere, name));
+            report = report.hint(isReachedByItsModule(elsewhere, name, written.pos(), bound)
+                    ? new NameMessage.ItIsExposedByAnotherModule(elsewhere, name)
+                    : new NameMessage.AnImportOfAnotherModuleBringsItIn(elsewhere, name));
         }
         return CompileException.of(report.say(new NameMessage.NoValueOfThatNameInScope(written.quoted())).build());
     }

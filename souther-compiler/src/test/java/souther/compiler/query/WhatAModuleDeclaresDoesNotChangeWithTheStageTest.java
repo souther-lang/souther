@@ -69,18 +69,21 @@ class WhatAModuleDeclaresDoesNotChangeWithTheStageTest {
         Map<String, Key<Hir.Module>> keys = new LinkedHashMap<>();
         // Resolution answers with the tree and the claim that it has been read, which the stages
         // below it hand on as an ordinary module.
-        Answer<Hir.Module> resolved = db.ask(new Names.Resolved(name));
+        ModuleReading rows = ModuleReading.WITH_ITS_ROWS;
+        Answer<Hir.Module> resolved = db.ask(new Names.Resolved(name, rows));
         assertTrue(resolved.present(), "resolved of " + name + ": " + resolved.reports());
         // The derived stage answers with the module where every declaration came out; what is asked
         // about here is the tree it holds, which is a question about the payload and not about that.
-        Answer<souther.compiler.check.Derived.Module> derived = db.ask(new Shapes.Derived(name));
+        Answer<souther.compiler.check.Derived.Module> derived =
+                db.ask(new Shapes.Derived(name, rows));
         assertTrue(derived.present(), "derived of " + name + ": " + derived.reports());
         Answer<souther.compiler.check.Desugared.Module> desugared =
-                db.ask(new Shapes.Desugared(name));
+                db.ask(new Shapes.Desugared(name, rows));
         assertTrue(desugared.present(), "desugared of " + name + ": " + desugared.reports());
-        Answer<souther.compiler.check.Prepared> prepared = db.ask(new Shapes.Prepared(name));
+        Answer<souther.compiler.check.Prepared> prepared =
+                db.ask(new Shapes.Prepared(name, rows));
         assertTrue(prepared.present(), "prepared of " + name + ": " + prepared.reports());
-        keys.put("settled", new Bodies.Settled(name));
+        keys.put("settled", new Bodies.Settled(name, rows));
         Map<String, Hir.Module> out = new LinkedHashMap<>();
         out.put("resolved", resolved.value());
         out.put("derived", derived.value().tree());
@@ -163,7 +166,8 @@ class WhatAModuleDeclaresDoesNotChangeWithTheStageTest {
                     | "a row applies a published helper" : (In { n = doubled(3) }) -> Out { m = 6 }
                 """), Set.of(), ModulePath.EMPTY)).db();
 
-        souther.compiler.check.Prepared state = db.ask(new Shapes.Prepared("app")).value();
+        ModuleReading rows = ModuleReading.WITH_ITS_ROWS;
+        souther.compiler.check.Prepared state = db.ask(new Shapes.Prepared("app", rows)).value();
         Hir.Module prepared = state.tree();
         // `run` implements a behavior, which is not a helper and is lowered on its own.
         assertEquals(Set.of(), HelperInliner.helpersOf(prepared).keySet());
@@ -173,25 +177,26 @@ class WhatAModuleDeclaresDoesNotChangeWithTheStageTest {
         assertEquals(2, rowMethods.size(), "one input and one expectation, each emitted for the row");
         assertEquals(Set.of(), HelperInliner.takenOnBy(prepared).keySet(),
                 "`rules.doubled` is expanded into the operand, and nothing is taken on beside it");
-        assertEquals(rowMethods, db.ask(new Bodies.MintedDefs("app")).value().keySet(),
+        assertEquals(rowMethods, db.ask(new Bodies.MintedDefs("app", rows)).value().keySet(),
                 "the operands' methods are their own family");
         // And not in the table a call expands against. Nothing a source can write reaches one, so a
         // name has nothing to resolve to there — and every rule keyed on what that table holds had a
         // synthetic method among its subjects while it did.
         souther.compiler.check.HelperTable table =
-                db.ask(new Bodies.Expanding("app", souther.compiler.check.InliningPolicy.FULL))
+                db.ask(new Bodies.Expanding("app", souther.compiler.check.InliningPolicy.FULL, rows))
                         .value().table();
         rowMethods.forEach(method -> assertFalse(
                 table.reaches(new souther.compiler.types.ReachName.Own(
                         new souther.compiler.types.ValueName.Helper("app", method))),
                 method + " is reachable by name"));
-        assertEquals(Set.of(), Set.copyOf(db.ask(new Bodies.RequiredRecursiveDefs("app")).value()),
+        assertEquals(Set.of(),
+                Set.copyOf(db.ask(new Bodies.RequiredRecursiveDefs("app", rows)).value()),
                 "and nothing here recurses, so nothing else needs a method");
         assertEquals(rowMethods,
-                db.ask(new Bodies.Lowering("app")).value().lowered().takenOn().stream()
+                db.ask(new Bodies.Lowering("app", rows)).value().lowered().takenOn().stream()
                         .map(Hir.FnDef::name).collect(java.util.stream.Collectors.toSet()));
         // Each of them says what it is. The declaration cannot: this module is what declared them.
-        db.ask(new Bodies.MintedDefs("app")).value().values().forEach(fn -> {
+        db.ask(new Bodies.MintedDefs("app", rows)).value().values().forEach(fn -> {
             assertTrue(fn.declaredBy("app"), fn.name() + " is emitted into `app`'s own program");
             assertInstanceOf(DefinitionRole.RowValue.class, fn.role(), fn.name());
         });

@@ -1,5 +1,7 @@
 package souther.compiler.check;
 
+import static souther.compiler.query.ModuleReading.WITH_ITS_ROWS;
+
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
@@ -130,7 +132,7 @@ class CheckSurfaceOffersEveryValueTheModuleStatesAsATypedFixtureValueTest {
         Compilation compilation = ACompiledModel.compiles(Compilation.ofSources(
                 List.of(HELPER_LIB_A_CHAIN_DEEP, CALLED_AN_IMPORTED_HELPER), ModulePath.EMPTY));
         CheckSurface surface = compilation.db()
-                .ask(new Shapes.CheckSurface("example.calls")).value();
+                .ask(new Shapes.CheckSurface("example.calls", WITH_ITS_ROWS)).value();
         assertNotNull(surface, "the module under test does not get as far as being assembled");
 
         assertEquals(List.of(new ReachName.Own(new ValueName.Helper("example.calls", "vip"))),
@@ -152,7 +154,7 @@ class CheckSurfaceOffersEveryValueTheModuleStatesAsATypedFixtureValueTest {
         Compilation compilation = ACompiledModel.compiles(
                 Compilation.ofSources(List.of(IMPORTED, IMPORTING), ModulePath.EMPTY));
         CheckSurface surface = compilation.db()
-                .ask(new Shapes.CheckSurface("example.member")).value();
+                .ask(new Shapes.CheckSurface("example.member", WITH_ITS_ROWS)).value();
         assertNotNull(surface, "the module under test does not get as far as being assembled");
 
         Type customer = customerType(compilation, "example.member");
@@ -183,7 +185,7 @@ class CheckSurfaceOffersEveryValueTheModuleStatesAsATypedFixtureValueTest {
         // declaration that does not read, and the module is refused for A's field declared twice.
         Compilation compilation = Compilation.ofSource(source, "Main");
         CheckSurface surface = compilation.db()
-                .ask(new Shapes.CheckSurface("example.member")).value();
+                .ask(new Shapes.CheckSurface("example.member", WITH_ITS_ROWS)).value();
         assertNotNull(surface, "a declaration elsewhere that does not read still lets the module"
                 + " assemble");
         assertEquals(List.of(new ReachName.Own(new ValueName.Helper("example.member", "vip"))),
@@ -207,7 +209,7 @@ class CheckSurfaceOffersEveryValueTheModuleStatesAsATypedFixtureValueTest {
                 """);
         Compilation compilation = ACompiledModel.answered(source);
         CheckSurface surface = compilation.db()
-                .ask(new Shapes.CheckSurface("example.member")).value();
+                .ask(new Shapes.CheckSurface("example.member", WITH_ITS_ROWS)).value();
         assertNotNull(surface, "the module under test does not get as far as being assembled");
 
         for (List<ReachName.Declaration> candidates : surface.typedFixtureValues().values()) {
@@ -250,7 +252,7 @@ class CheckSurfaceOffersEveryValueTheModuleStatesAsATypedFixtureValueTest {
                 let regulars: List<Customer> = [ vip, vip ]
                 """);
         CheckSurface surface = compilation.db()
-                .ask(new Shapes.CheckSurface("example.member")).value();
+                .ask(new Shapes.CheckSurface("example.member", WITH_ITS_ROWS)).value();
         assertNotNull(surface, "the module under test does not get as far as being assembled");
         Type taken = parameterType(compilation, "example.member", "admitAll");
         assertInstanceOf(Type.ListOf.class, taken, "the parameter is a list");
@@ -270,7 +272,7 @@ class CheckSurfaceOffersEveryValueTheModuleStatesAsATypedFixtureValueTest {
                 let regulars = [ vip, vip ]
                 """);
         CheckSurface surface = compilation.db()
-                .ask(new Shapes.CheckSurface("example.member")).value();
+                .ask(new Shapes.CheckSurface("example.member", WITH_ITS_ROWS)).value();
         assertNotNull(surface, "the module under test does not get as far as being assembled");
 
         assertEquals(List.of(), surface.typedFixtureValues().getOrDefault(
@@ -327,7 +329,7 @@ class CheckSurfaceOffersEveryValueTheModuleStatesAsATypedFixtureValueTest {
         Compilation compilation = ACompiledModel.compiles(
                 Compilation.ofSources(List.of(STAGE, COMPOSED), ModulePath.EMPTY));
         CheckSurface surface = compilation.db()
-                .ask(new Shapes.CheckSurface("example.composed")).value();
+                .ask(new Shapes.CheckSurface("example.composed", WITH_ITS_ROWS)).value();
         assertNotNull(surface, "the module under test does not get as far as being assembled");
 
         ValueName.Helper junk = new ValueName.Helper("example.composed", "junk");
@@ -345,7 +347,8 @@ class CheckSurfaceOffersEveryValueTheModuleStatesAsATypedFixtureValueTest {
 
     private static List<ReachName.Declaration> candidatesOf(String source, String module) {
         Compilation compilation = ACompiledModel.answered(source);
-        CheckSurface surface = compilation.db().ask(new Shapes.CheckSurface(module)).value();
+        CheckSurface surface =
+                compilation.db().ask(new Shapes.CheckSurface(module, WITH_ITS_ROWS)).value();
         assertNotNull(surface, "the module under test does not get as far as being assembled");
         return surface.typedFixtureValues().getOrDefault(customerType(compilation, module),
                 List.of());

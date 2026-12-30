@@ -9,13 +9,11 @@ import souther.compiler.check.ModuleUniverse;
 import souther.compiler.check.Registry;
 import souther.compiler.check.Resolve;
 import souther.compiler.check.Scoping;
-import souther.compiler.query.Front;
+import souther.compiler.check.WrittenModules;
+import souther.compiler.types.TypeKey;
 import souther.compiler.types.ValueName;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -31,9 +29,8 @@ import java.util.Set;
  * <p>Everything here is the compiler's own: {@link ModuleReadback} puts the declarations back
  * together as source, {@link Exposing} reads what the import lines bring in, {@link Scoping} works
  * out what the names a module writes can mean, and {@link Resolve} answers them. What this adds is
- * only which modules to read — a module's declarations reach the modules they name, and those have
- * to be in sight for a name to be resolved against them. Which is the whole of what a universe is
- * asked ({@link ModuleUniverse}), so that is all this is on the other side of the seam.
+ * only where a module of a given name is read from, which is the whole of what a universe is asked
+ * ({@link ModuleUniverse}).
  *
  * <p>Not the query layer, because there are two universes and a compilation has one. The classes an
  * answer brings are not on this compile's path and never will be; they are a second set of
@@ -41,33 +38,10 @@ import java.util.Set;
  */
 public final class PublishedUniverse {
 
-    private final PublishedClasses classes;
-    /**
-     * What reading each module off these classes came back with — the one record of it, and what
-     * everything else here is derived from.
-     *
-     * <p>One map and not several. What a module gave used to be kept in four: the ones that were
-     * read, the ones that were resolved, the names of the ones that were not, and what a universe
-     * was to say about those. They hold one fact between them, and holding it four times is four
-     * places to write it and three chances to write it in one of them and not the rest — which is
-     * what let a reading that had a reason arrive at a caller as a name in a set.
-     */
-    private final Map<String, Readback<ReadableModule>> readbacks = new LinkedHashMap<>();
-    /**
-     * The same modules with their names answered, derived from {@link #readbacks} and from nothing
-     * else.
-     *
-     * <p>A cache and not a second record: a module that could not be read is not resolved, and what
-     * this holds for one is what the reading already said, restated as the answer of this stage
-     * ({@link Readback.NotReady#asTheAnswerOf}). Nothing is learned here that the reading did not
-     * have.
-     *
-     * <p>Both maps are written once per name. A module is read whole — everything its declarations
-     * reach is read with it — so what it resolves against does not grow between one caller asking
-     * for it and the next, and an entry replaced later would be this class answering two things
-     * about one module over the life of one universe.
-     */
-    private final Map<String, Readback<Read>> resolutions = new LinkedHashMap<>();
+    private final Carried carried;
+    /** Each module asked for with its names answered, kept because it is asked for again. What it
+     *  is does not rest on what was asked before it. */
+    private final Map<String, Readback<Read>> resolutions = new HashMap<>();
 
     /** The library a published module's names are resolved against. Handed over rather than
      *  reached for: reading a published module is resolving it, and what a name means there is the
@@ -76,7 +50,70 @@ public final class PublishedUniverse {
 
     private PublishedUniverse(PublishedClasses classes, Stdlib stdlib) {
         this.stdlib = stdlib;
-        this.classes = classes;
+        this.carried = new Carried(classes, stdlib, new HashMap<>());
+    }
+
+    /**
+     * The modules these classes carry, each read when it is first asked for: as the universe a
+     * module is resolved against, and as what can be asked of them before that.
+     *
+     * <p>What it says of a name is which of the three a reading of it came back as, and the two
+     * kinds of absence are told apart the way a universe tells them apart: a name these classes
+     * carry and this compiler could not read is not a name they say nothing about, and an import
+     * of the second is the importer's mistake while an import of the first is not.
+     */
+    private record Carried(PublishedClasses classes, Stdlib stdlib, Map<String, AModule> read)
+            implements ModuleUniverse, WrittenModules {
+
+        /** One module and what is asked of it, worked out where it is read. {@code declared} is null
+         *  where there is none to read. */
+        private record AModule(Readback<ReadableModule> readback, InSight inSight,
+                               Registry.Declared<Ast.Def> declared, Written written) {
+
+            static AModule of(Readback<ReadableModule> readback) {
+                return switch (readback) {
+                    case Readback.Ready<ReadableModule>(ReadableModule readable) -> {
+                        Registry.Declared<Ast.Def> declared = declaredBy(readable);
+                        yield new AModule(readback, InSight.Read.of(readable.module(), declared),
+                                declared, Written.of(readable.module()));
+                    }
+                    case Readback.NotReady.Unreadable<ReadableModule> _ ->
+                            new AModule(readback, InSight.UNREADABLE, null, Written.of(null));
+                    case Readback.NotReady.SaysNothing<ReadableModule> _ ->
+                            new AModule(readback, InSight.UNKNOWN, null, Written.of(null));
+                };
+            }
+        }
+
+        private AModule read(String module) {
+            return read.computeIfAbsent(module, name ->
+                    AModule.of(ModuleReadback.read(name, classes, stdlib.names())));
+        }
+
+        @Override
+        public InSight module(String name) {
+            return read(name).inSight();
+        }
+
+        /** What resolution reads the declarations of a module by, off the same reading. */
+        private Registry<Ast.Def> registry() {
+            return Registry.reading(name -> read(name).declared(), Set.of());
+        }
+
+        @Override
+        public boolean has(String module) {
+            return module(module).isThere();
+        }
+
+        @Override
+        public Set<String> types(String module) {
+            return read(module).written().types();
+        }
+
+        @Override
+        public Fields fieldsOf(TypeKey record) {
+            return read(record.module()).written().fieldsOf(record);
+        }
     }
 
     /** The universe those classes declare. Nothing is read until a module is asked for. */
@@ -95,58 +132,21 @@ public final class PublishedUniverse {
      * in — had nowhere to be said, and a caller could tell the states apart only by asking the
      * classes something else and reading the answer as a reason.
      *
-     * <p>Read once. A module is resolved against every module its declarations reach, so asking for
-     * one reads the ones it names — and the modules those name, since a type of an imported type is
-     * reached the same way.
+     * <p>Resolved once, and against what the modules it names say, each read as it is named. So
+     * the answer is the same whatever else was asked of this universe first.
      */
     public Readback<Read> resolved(String module) {
         Readback<Read> already = resolutions.get(module);
-        if (already != null) {
-            return already;
+        if (already == null) {
+            already = switch (carried.read(module).readback()) {
+                // The reason travels rather than being worked out again.
+                case Readback.NotReady<ReadableModule> notRead -> notRead.asTheAnswerOf();
+                case Readback.Ready<ReadableModule>(ReadableModule readable) ->
+                        resolve(module, readable);
+            };
+            resolutions.put(module, already);
         }
-        readReaching(module);
-        ModuleUniverse universe = universe();
-        Registry<Ast.Def> registry = declaredBy();
-        // Every module that has been read and not yet resolved, and not this one alone: they are
-        // resolved against each other, and one left out would be a neighbour whose declarations
-        // this answers questions about without having answered its own names.
-        for (Map.Entry<String, Readback<ReadableModule>> each
-                : Map.copyOf(readbacks).entrySet()) {
-            if (resolutions.containsKey(each.getKey())) {
-                continue;   // written once: what was answered for a name stays that answer
-            }
-            resolutions.put(each.getKey(),
-                    resolutionOf(universe, registry, each.getKey(), each.getValue()));
-        }
-        return resolutions.get(module);
-    }
-
-    /** Reads {@code module} and everything it reaches, as far as these classes go. */
-    private void readReaching(String module) {
-        Deque<String> toRead = new ArrayDeque<>(Set.of(module));
-        Set<String> tried = new LinkedHashSet<>(Set.of(module));
-        while (!toRead.isEmpty()) {
-            String name = toRead.removeFirst();
-            if (readbacks.containsKey(name)) {
-                continue;
-            }
-            // What the reading answered, kept as it answered it. Which of the states a name is in
-            // used to be asked again of the classes afterwards, because a reading that failed
-            // answered null however it failed.
-            Readback<ReadableModule> readback = ModuleReadback.read(name, classes, stdlib.names());
-            readbacks.put(name, readback);
-            if (!(readback instanceof Readback.Ready<ReadableModule>(ReadableModule readable))) {
-                continue;
-            }
-            // Which modules a module reaches, answered where the compiler answers it: an import line
-            // names one, and so does a type or a behavior written with a qualifier, which needs no
-            // import at all, and so does a dependency one of its behaviors is constructed with.
-            for (String reaches : Front.reaches(readable)) {
-                if (tried.add(reaches)) {
-                    toRead.addLast(reaches);
-                }
-            }
-        }
+        return already;
     }
 
     /**
@@ -164,72 +164,11 @@ public final class PublishedUniverse {
                        Map<String, List<ValueName.Behavior>> behaviorRequirements) {
     }
 
-    /**
-     * What was read, as the universe a module is resolved against.
-     *
-     * <p>Nothing is worked out here. A module that came back readable came back indexed — which
-     * declarations it has is settled while it is read, and a set of declarations one module may not
-     * have is an artifact this compiler will not read, said as that. So a module is in sight with
-     * what it declares, or it is one of the two kinds of absence, and there is no third thing that
-     * can go wrong at the moment a universe is assembled.
-     */
-    private ModuleUniverse universe() {
-        Map<String, ModuleUniverse.InSight> modules = new LinkedHashMap<>();
-        // Read off the readings and nothing else. What a universe says about a name is which of the
-        // three a reading of it came back as, and the two kinds of absence are told apart the way a
-        // universe tells them apart: a name these classes carry and this compiler could not read is
-        // not a name they say nothing about, and an import of the second is the importer's mistake
-        // while an import of the first is not.
-        readbacks.forEach((name, readback) -> modules.put(name, switch (readback) {
-            case Readback.Ready<ReadableModule>(ReadableModule readable) ->
-                    ModuleUniverse.InSight.Read.of(readable.module(), declaredBy(readable));
-            case Readback.NotReady.Unreadable<ReadableModule> _ ->
-                    ModuleUniverse.InSight.UNREADABLE;
-            case Readback.NotReady.SaysNothing<ReadableModule> _ -> ModuleUniverse.InSight.UNKNOWN;
-        }));
-        return new ModuleUniverse.OfWhatIsRead(modules);
-    }
-
-    /**
-     * What resolution reads other modules by: the declarations each reading settled, and nothing
-     * worked out again.
-     *
-     * <p>Built from the same readings the universe is built from, so what a scope says a module
-     * declares and what resolution finds there are one answer rather than two that happen to agree.
-     */
-    private Registry<Ast.Def> declaredBy() {
-        Map<String, Registry.Declared<Ast.Def>> declared = new LinkedHashMap<>();
-        readbacks.forEach((name, readback) -> {
-            if (readback instanceof Readback.Ready<ReadableModule>(ReadableModule readable)) {
-                declared.put(name, declaredBy(readable));
-            }
-        });
-        return Registry.ofRead(declared);
-    }
-
     /** What a registry has under one reading's name. What the module publishes is read here, on
      *  this side of the seam, and by nothing downstream of it. */
     private static Registry.Declared<Ast.Def> declaredBy(ReadableModule readable) {
         return new Registry.Declared<>(readable.declarations(), readable.asDeclared(),
                 readable.module().published());
-    }
-
-    /**
-     * What this stage answers for one module, given what reading it answered.
-     *
-     * <p>A module the reading could not hand over is answered with what the reading said, as this
-     * stage's answer. The reason travels rather than being worked out again: a caller that was
-     * handed nothing here used to ask the classes whether they carry the name at all and read that
-     * as the reason, which says only which of two coarse things happened and says it from a
-     * question that has nothing to do with the reading.
-     */
-    private Readback<Read> resolutionOf(ModuleUniverse universe, Registry<Ast.Def> registry,
-                                        String module, Readback<ReadableModule> readback) {
-        return switch (readback) {
-            case Readback.NotReady<ReadableModule> notRead -> notRead.asTheAnswerOf();
-            case Readback.Ready<ReadableModule>(ReadableModule readable) ->
-                    resolve(universe, registry, module, readable);
-        };
     }
 
     /**
@@ -250,19 +189,18 @@ public final class PublishedUniverse {
      * standard library are read where no other module has to be in sight, so those had a name and
      * the rest did not.
      */
-    private Readback<Read> resolve(ModuleUniverse universe, Registry<Ast.Def> registry,
-                                   String module, ReadableModule readable) {
+    private Readback<Read> resolve(String module, ReadableModule readable) {
         // The module itself comes from the reading this universe was built out of, and not from
         // what the universe answers about it: a neighbour is settled facts, and only the module
         // being scoped is read from.
-        Scoping.Scoped scoped = Scoping.of(universe, new Scoping.Subject(readable.module(),
-                declaredBy(readable), readable.libraryClaims()));
+        Scoping.Scoped scoped = Scoping.of(carried, new Scoping.Subject(readable.module(),
+                declaredBy(readable), readable.libraryClaims(), Set.of()));
         if (!scoped.refused().isEmpty()) {
             return new Readback.NotReady.Unreadable<>(module,
                     ScopeRefusals.of(scoped.refused()));
         }
         Resolve.Resolution resolution = Resolve.resolving(readable.module(),
-                scoped.meanings().writtenSymbols(registry, stdlib), scoped.values());
+                scoped.meanings().writtenSymbols(carried.registry(), carried, stdlib), scoped.values());
         if (!resolution.unresolved().isEmpty()) {
             // What resolution has for each of them is a report, written for an author holding the
             // file and quoting the line — a line of the text this reading assembled. So what

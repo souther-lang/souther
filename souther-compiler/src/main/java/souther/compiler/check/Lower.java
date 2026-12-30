@@ -1,13 +1,17 @@
 package souther.compiler.check;
 
 import souther.compiler.ast.Hir;
+import souther.compiler.copied.CopyTarget;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.SourceConstructOrigin;
 import souther.compiler.types.ValueName;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * The Lower stage (ADR-0021): rewrites the surface AST toward the form the backend emits, so the
@@ -43,14 +47,19 @@ public final class Lower {
      * sites and never are, so a definition here having a role says nothing about whether {@code
      * lowered} carries a method for it — {@link LoweringRole#emitted} is asked at the boundary that
      * decides that, not here.
+     *
+     * <p>{@code copied} is every declaration of another module a method of the lowered module
+     * carries a copy of, in the order of the targets: what the expansions of those methods copied,
+     * and each method that is itself another module's recursive helper taken on here.
      */
     public record Lowered(Hir.Module settled, Hir.Module lowered,
                           Map<BindingId, ValueName.Helper> carried,
-                          Map<String, LoweringRole> roles) {
+                          Map<String, LoweringRole> roles, Set<CopyTarget> copied) {
 
         public Lowered {
             carried = Map.copyOf(carried);
             roles = Map.copyOf(roles);
+            copied = Collections.unmodifiableSet(new TreeSet<>(copied));
         }
     }
 

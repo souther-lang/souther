@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * What a type name written in this module means here.
@@ -172,13 +173,34 @@ public final class TypeScope {
      * (ADR-0087).
      *
      * <p>A qualified name reaches only what its module exposes, so a type another module keeps to
-     * itself has no name here at all. That happens without anything being wrong with the model: a
+     * itself has no name here at all, and neither has one whose module's name is an alias of
+     * another module here. That happens without anything being wrong with the model: a
      * sum is reached through its module and its cases through the sum, so a case a module does not
      * expose is a value a reader takes and cannot write. It is answered as
      * {@link TypeReachName.Unnameable} rather than as the qualified spelling, which would resolve to
      * nothing wherever it was put.
+     *
+     * <p>As a row writes it in an expression, where a value of this module takes the names under
+     * it: with a value {@code a}, {@code a.Id} is a field of that value and no type of a module
+     * {@code a}. A type position names no value, and {@link #reachAsAType} answers for one.
      */
     public TypeReachName reach(TypeSymbol type) {
+        return reach(type, qualifier -> names.isAValueToTheRows(rootOf(qualifier)));
+    }
+
+    /** The same where only a type may be written: in a signature, or before the braces of a
+     *  record. */
+    public TypeReachName reachAsAType(TypeSymbol type) {
+        return reach(type, _ -> false);
+    }
+
+    private static String rootOf(String qualifier) {
+        int dot = qualifier.indexOf('.');
+        return dot < 0 ? qualifier : qualifier.substring(0, dot);
+    }
+
+    /** {@code taken} is whether a qualifier means something else where the name is written. */
+    private TypeReachName reach(TypeSymbol type, Predicate<String> taken) {
         // A primitive's spelling, which nothing may take: `Int` is written `Int` everywhere. And
         // any type whose bare spelling means this very declaration here.
         if (type instanceof TypeSymbol.Primitive
@@ -208,12 +230,16 @@ public final class TypeScope {
         String alias = null;
         for (String each : names.aliases()) {
             if (at.module().equals(names.moduleOfAlias(each))
-                    && (alias == null || each.compareTo(alias) < 0)) {
+                    && (alias == null || each.compareTo(alias) < 0) && !taken.test(each)) {
                 alias = each;
             }
         }
-        return alias != null ? new TypeReachName.ViaAlias(alias, at)
-                : new TypeReachName.ViaModule(at);
+        if (alias != null) {
+            return new TypeReachName.ViaAlias(alias, at);
+        }
+        // Where this module calls another one that, the module's own name reaches the other one.
+        return names.moduleOfAlias(at.module()) != null || taken.test(at.module())
+                ? new TypeReachName.Unnameable(at) : new TypeReachName.ViaModule(at);
     }
 
     /**
@@ -250,7 +276,7 @@ public final class TypeScope {
         if (alias != null) {
             return alias;
         }
-        return registry.moduleNames().contains(qualifier) ? qualifier : null;
+        return registry.hasModule(qualifier) ? qualifier : null;
     }
 
     /** Every qualifier a reference may carry here — what a "did you mean" may offer for one. */

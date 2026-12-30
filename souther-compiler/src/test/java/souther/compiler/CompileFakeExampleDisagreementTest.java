@@ -1,5 +1,6 @@
 package souther.compiler;
 
+import souther.compiler.check.Prepared;
 import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.observe.WrittenStatements;
 import souther.compiler.query.ExampleExecutions;
@@ -345,8 +346,7 @@ class CompileFakeExampleDisagreementTest {
                 souther.compiler.query.Compilation.ofSource(model, "Main");
         ACompiledModel.compiles(c);
         String name = c.modules().get(0);
-        souther.compiler.check.Prepared prepared =
-                c.db().ask(new souther.compiler.query.Shapes.Prepared(name)).value();
+        Prepared prepared = c.module(name);
         return ExampleStatements.disagreements(
                 prepared.forExamples(),
                 souther.compiler.query.Scopes.derived(c.db(), name).value(),

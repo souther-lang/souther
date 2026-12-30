@@ -1,5 +1,9 @@
 package souther.compiler.execute.jvm;
 
+import souther.compiler.generated.MemoryClassLoader;
+
+import java.util.Set;
+
 /**
  * Where the JVM implementation gets the classes of the compile it is running.
  *
@@ -41,4 +45,30 @@ public interface JvmProgramImages {
      * of the model they are about — the caller says what that means for what it was asked.
      */
     JvmProgramImage evaluating(String module);
+
+    /**
+     * The loader of what {@link #evaluating} answers for {@code module}, with everything the rows
+     * of each of {@code declaring} are run with defined in it as well.
+     *
+     * <p>A program holds the models of the modules it reaches and nothing of their rows, so reading
+     * another module's rows beside this one's takes them asked for by name. One loader and not a
+     * second over the first: a module's rows and its model are of one package, which is one package
+     * only within a loader.
+     *
+     * <p>Null where this compile could not make the module's own program.
+     */
+    RowsBeside besideTheRowsOf(String module, Set<String> declaring);
+
+    /**
+     * A loader the rows of several modules are read on.
+     *
+     * @param of which of the modules asked for have their rows in it. One this compile could not
+     *           make the program of is not among them, which is said where its own rows are run and
+     *           is nothing about the others
+     */
+    record RowsBeside(MemoryClassLoader loader, Set<String> of) {
+        public RowsBeside {
+            of = Set.copyOf(of);
+        }
+    }
 }

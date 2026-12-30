@@ -172,6 +172,25 @@ class AnAttachedFileAddsNothingToTheModelTest {
                 """));
     }
 
+    /**
+     * An attached {@code let} spelled like a type is refused, and the model goes on meaning the
+     * type by it wherever it writes it. The rows mean the {@code let}.
+     */
+    @Test
+    void theModelMeansItsTypeByANameARowsLetTakes() {
+        String model = """
+                module beside.rows
+
+                data Id = Int
+
+                behavior made : (n: Int) -> Id
+                    constructs Id
+                let made (n) = Id(n)
+                """;
+        ACompiledModel.refusedWith(List.of("E1012"),
+                reported(model, "examples for beside.rows\n\nlet Id = 1\n"));
+    }
+
     /** Written in the attached file, it is that file's to quote. */
     @Test
     void aMistakeInsideOneIsReportedWhereItIsWritten() {

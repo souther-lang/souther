@@ -2255,7 +2255,7 @@ public final class Partitions {
     /** The record {@code chosen} builds, where {@code record} can be written, with what it met. */
     private static Proposals written(TypeSymbol record, FieldsChosen chosen,
                                      RuleReadingSource ruleSource) {
-        return (chosen.fields() == null || !(ruleSource.symbols().scope().reach(record)
+        return (chosen.fields() == null || !(ruleSource.symbols().scope().reachAsAType(record)
                 instanceof TypeReachName.Written written)
                         ? Proposals.NONE
                         : Proposals.of(List.of(FixtureTemplate.record(written, chosen.fields()))))

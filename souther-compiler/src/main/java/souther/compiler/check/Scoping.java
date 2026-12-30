@@ -61,8 +61,11 @@ public final class Scoping {
         // apart after the collision between them has been said.
         Set<String> ownValues = new LinkedHashSet<>(ownData.keySet());
         ownValues.addAll(behaviorNames(m));
+        // What is written for the rows is told apart from it. Such a `let` collides with an import
+        // of its spelling as the module's own does, and takes the spelling only from the rows.
+        Set<String> theRowsOwn = new LinkedHashSet<>();
         for (Ast.FnDef fn : m.fns()) {
-            ownValues.add(fn.name());
+            (fn.role().isTheModels() ? ownValues : theRowsOwn).add(fn.name());
         }
 
         // Every claim on a spelling, whichever kind of line made it. Which provider a claim came
@@ -78,7 +81,7 @@ public final class Scoping {
         claims.addAll(claimsOf(universe, m, aliases, refused));
         claims.sort(IN_WRITTEN_ORDER);
         ResolvedImports imports =
-                adjudicate(claims, ownData.keySet(), ownValues, refused);
+                adjudicate(claims, ownData.keySet(), ownValues, theRowsOwn, refused);
 
         Map<String, Denotation> denotations = new LinkedHashMap<>();
         for (Ast.Def own : ownData.values()) {
@@ -226,7 +229,7 @@ public final class Scoping {
                 continue;
             }
             if (imp.alias() != null) {
-                String taken = aliasTakenBy(universe, imp.alias(), aliases);
+                String taken = aliasTakenBy(universe, m, imp.alias(), aliases);
                 if (taken != null) {
                     refused.add(new Refusal.AliasTaken(imp, taken));
                     claims.addAll(none(imp));   // an alias that names two things names neither here
@@ -316,10 +319,12 @@ public final class Scoping {
      * {@code let} of a name and a data brought in under it are one spelling in two namespaces, and
      * taking the data away as well would report a type nothing declares at every field written
      * with it — a second thing said about the one line already refused. Which namespace a
-     * declaration holds is what the projections read, and each keeps its own.
+     * declaration holds is what the projections read, and each keeps its own. One of
+     * {@code theRowsOwn} beats no claim: the line is told, and brings the model what it brings.
      */
     private static ResolvedImports adjudicate(List<Claim> claims, Set<String> ownTypes,
-                                              Set<String> ownValues, List<Refusal> refused) {
+                                              Set<String> ownValues, Set<String> theRowsOwn,
+                                              List<Refusal> refused) {
         Map<String, List<Claim>> byName = new LinkedHashMap<>();
         for (Claim each : claims) {
             if (each.written()) {
@@ -334,7 +339,7 @@ public final class Scoping {
             for (Claim each : made) {
                 if (each instanceof Claim.Stands(Ast.Import imp, Ast.ImportedName _,
                         Brought what)) {
-                    if (held.asAValue() || held.asAType()) {
+                    if (held.asAValue() || held.asAType() || theRowsOwn.contains(spelling)) {
                         refused.add(new Refusal.CollidesWithADeclaration(imp, spelling));
                     }
                     distinct.putIfAbsent(what, imp);
@@ -382,12 +387,18 @@ public final class Scoping {
      * about here and not about them. A reader of another module never asks what that module may
      * write bare, and a universe that answered it anyway would put every importer's scope behind an
      * edit to a library import line in a module it imports from.
+     *
+     * @param declaredForTheRows the names an attached file declares for this module's rows, whether
+     *                           or not the module is read with them: a name of the model that means
+     *                           nothing else is told what it is the name of
      */
     public record Subject(Ast.Module module, Registry.Declared<Ast.Def> declared,
-                          List<Claim> libraryClaims) {
+                          List<Claim> libraryClaims, Set<String> declaredForTheRows) {
 
         public Subject {
             libraryClaims = List.copyOf(libraryClaims);
+            declaredForTheRows =
+                    Collections.unmodifiableSet(new LinkedHashSet<>(declaredForTheRows));
         }
     }
 
@@ -482,8 +493,9 @@ public final class Scoping {
 
         /** What {@code Resolve} reads this module against, over the declarations as they were
          *  written. */
-        public SyntaxSymbols writtenSymbols(Registry<Ast.Def> registry, Stdlib stdlib) {
-            return SyntaxSymbols.of(module, registry, denoting(), stdlib);
+        public SyntaxSymbols writtenSymbols(Registry<Ast.Def> registry, WrittenModules modules,
+                                            Stdlib stdlib) {
+            return SyntaxSymbols.of(module, registry, modules, denoting(), stdlib);
         }
 
         /** These meanings as the operations a scope performs on them — what a reader that already
@@ -513,8 +525,7 @@ public final class Scoping {
         /** The module is there and declares nothing of that name. */
         record NoSuchName(Ast.Import imp, String name) implements Refusal {}
 
-        /** The alias is a qualifier something already answers to — another alias, a module of this
-         *  universe, or the standard library. */
+        /** The alias is a qualifier something already answers to ({@link #aliasTakenBy}). */
         record AliasTaken(Ast.Import imp, String takenBy) implements Refusal {}
 
         /** Two imports bring the same bare name in. {@code earlier} is the one that has it, and
@@ -544,18 +555,24 @@ public final class Scoping {
     }
 
     /**
-     * What already answers to {@code alias} as a qualifier, or null where nothing does.
+     * What already answers to {@code alias} as a qualifier in {@code m}, or null where nothing
+     * does: another alias, the module itself, one it imports, one compiled together with it, or a
+     * standard-library qualifier. Left to win silently it would take over what {@code List.map} or
+     * {@code billing.Amount} means here.
      *
-     * <p>An alias must be a qualifier nothing else already is: another alias, a module of this
-     * universe, or a standard-library qualifier. Left to win silently it would take over what
-     * {@code List.map} or {@code billing.Amount} means here.
+     * <p>Not every module there is. One that is only on the class path is nothing {@code m} says
+     * anything of, and which are there, or which another module reads, is no reason for a line of
+     * this one to stop meaning what it means. The alias is what the qualifier names here, and that
+     * module is not written by its own name ({@link TypeScope#reach}).
      */
-    private static String aliasTakenBy(ModuleUniverse universe, String alias,
+    private static String aliasTakenBy(ModuleUniverse universe, Ast.Module m, String alias,
                                        Map<String, String> aliases) {
         if (aliases.containsKey(alias)) {
             return aliases.get(alias);
         }
-        if (universe.module(alias).isThere()) {
+        if (m.name().equals(alias) || universe.compiledTogether(m.name(), alias)
+                || (m.imports().stream().anyMatch(line -> line.module().equals(alias))
+                        && universe.module(alias).isThere())) {
             return alias;
         }
         return Reserved.isQualifier(alias) ? "souther" : null;
@@ -579,17 +596,9 @@ public final class Scoping {
         // there.
         Set<String> behaviorNames = behaviorNames(m);
         Map<String, ValueName.Helper> helpers = new LinkedHashMap<>();
-        // Which of them an attached file declares, read off the definition rather than off which
-        // file's text it arrived in. The `let`s of an attached file join the module its rows join,
-        // so they are reachable under the same names as the module's own, and this is what says
-        // which of those names only the rows may write.
-        Set<String> attached = new LinkedHashSet<>();
         for (Ast.FnDef fn : m.fns()) {
-            if (HelperInliner.isHelperName(behaviorNames, fn.name())) {
+            if (fn.role().isTheModels() && HelperInliner.isHelperName(behaviorNames, fn.name())) {
                 helpers.put(fn.name(), new ValueName.Helper(m.name(), fn.name()));
-                if (!fn.role().isTheModels()) {
-                    attached.add(fn.name());
-                }
             }
         }
         Map<String, ValueName.Behavior> behaviors = new LinkedHashMap<>();
@@ -619,7 +628,7 @@ public final class Scoping {
             }
         }
         return new Resolve.Reachable(m.name(), helpers, behaviors, nothing, whole, library,
-                attached);
+                subject.declaredForTheRows());
     }
 
     /**

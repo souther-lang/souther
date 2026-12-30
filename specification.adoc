@@ -343,6 +343,8 @@ Otherwise a reader is handed a value it has no name for, and the generated class
 
 This does not reach the *cases* of a sum, or of an output written as more than one case. Those are generated as a union interface that is public regardless (<<jvm-anonymous-union>>), and a case reaches a reader through the decoder or through the `+protected+` factory rather than by being named — which is what E1305's unit-data allowance rests on. A module keeping a case to itself therefore stays a decision about the union, not about this rule.
 
+[[an-answer-of-several-cases-holds-none-another-module-keeps]]An output written as more than one case is a union of the module whose behavior answers with it, and that module generates what tells its cases apart. So no case of it, nor of a sum among its cases, SHALL be one that another module declares and does not expose (E1630). The sum on its own is that other module's, which tells its cases apart itself, and a behavior MAY take it and answer with it whatever it keeps.
+
 [#imports]
 ==== Imports
 
@@ -473,9 +475,11 @@ data Line =
 
 This is what a module does when two it depends on declare the same type name — `+Amount+` in each of two bounded contexts, which is normal and not the integrator's to rename. A qualified reference MAY be written wherever a type is named: a type position (<<a-type-is-written-in-a-type-position>>), a binding pattern (<<binding-patterns>>), a `+match+` case (<<match>>), and the type a record literal constructs (<<record-literal>>). A sum's case list is the exception: its cases are declared with it (<<sum-data>>), so there is no other module to name.
 
+[[a-chain-rooted-at-a-value-reads-its-fields]]In an expression a qualified reference and a field read are written alike, and the first name says which it is. Where that name is in the value namespace — a binding in force, or a value, a function or a behavior the module declares or imports — `+a.b+` SHALL be the field `+b+` of it, and a value with no such field is refused for that (<<a-field-read-is-declared-by-the-value>>) and not read as a type of a module `+a+`. What a name the module has means therefore never turns on which modules there are to be read. A type of a module called what a value here is called is written in an expression under an alias, or imported. A type position names no value, so nothing there is read this way.
+
 Which spelling names a type is not something a check has an opinion about. A bare `+Amount+` an `+import+` brings in and a qualified `+example.pricing.Amount+` are one type, so a clause and a body that spell it differently agree, and a pattern opens the type it names however the field that holds it was written.
 
-`+import ... as+` names a module locally, and the alias may then carry the reference. The alias holds only in the module that writes it, and it MUST be a name nothing else answers to there — not another alias, not a module of this compilation, not a standard-library qualifier.
+`+import ... as+` names a module locally, and the alias may then carry the reference. The alias holds only in the module that writes it, and it MUST be a name nothing else answers to there — not another alias, not the module itself or one it imports, not a module compiled together with it, not a standard-library qualifier. A module on the class path that it does not import is not in the way, whether or not another module reads it: the alias is what the name means here, so adding a library to the class path takes no alias from a module that never named it.
 
 [,souther]
 ----
@@ -3332,6 +3336,8 @@ f >-> g >-> h : A -> E | C
 
 The output sum is treated as an open error row: `+(C | R) | S+` is flattened and same-named cases folded. If no case of `+O_f+` matches `+I_g+`, composition is impossible (<<e1701>>).
 
+[[what-is-answered-beside-a-departed-case-is-a-union-member]]Where a case departed, the output is an anonymous union of it and what the last stage answers with, though nobody wrote one. So what the last stage answers with MUST then be what such a union may hold (<<a-union-member-is-nameable-in-an-arm>>), and a collection is refused (E1613).
+
 That a case departed the mainline is remembered by the composition, and not forgotten by naming a midpoint.
 
 [,souther]
@@ -3391,7 +3397,7 @@ A `+>->+` composition's output is inferred from its stages (<<composition-with-r
 An inferred output *changes silently on a distant change* when a stage is a behavior of another module. If an upstream stage adds a case, the composition output grows silently; if a downstream stage narrows its input, a previously processed case moves to departed (<<type-routing>>) and likewise increases the output. The composition's definition site has nothing to signal this.
 
 [#composition-output-agrees-with-inference]
-So a composition *MAY optionally declare its output*. If written, it MUST *exactly match* the inferred output or it is a compile error (E1604). Neither too few (a case appears that is not declared) nor too many (a declared case does not appear) is admitted.
+So a composition *MAY optionally declare its output*. If written, it MUST *exactly match* the inferred output or it is a compile error (E1604). Neither too few (a case appears that is not declared) nor too many (a declared case does not appear) is admitted. An output that comes in cases is compared by them, so a sum and the union of its cases are one output. Any other output, a `+List<Int>+` say, MUST be declared as the type it is. The rule is the same wherever the declaration is written, on the composition's line or in `+exposing+`.
 
 [,souther]
 ----
@@ -3399,6 +3405,8 @@ behavior placeOrder = validateOrder >-> priceOrder >-> allocateStock -> PlacedOr
 ----
 
 `+-> PlacedOrder | OutOfStock+` is the composition's declaration, not the output of the last stage `+allocateStock+`. Because a stage is a behavior reference (name only), the trailing `+->+` reads unambiguously as the composition's. Writing this line makes an error appear here when an upstream stage adds a case, so it does not grow silently downstream.
+
+[[a-composition-carries-only-types-its-module-can-name]]Declared or not, what a composition takes and what it answers with are its module's to publish, so each type in them MUST be one that module can name (E1629). The stages were written in their own modules' names, and the composing module is without one of them where its alias stands where the name of the type's module would (<<qualified-reference>>). A type one stage hands to the next is in neither, and need not have a name here.
 
 Input is not declared. A pipeline is point-free, and the input is decided by the first stage (<<sequential-composition>>). Only the output may be declared. A dependency (`+depends on+`) has the same distant-change risk, but a composition leaves it inferred (<<depends-on>>).
 
@@ -6598,7 +6606,7 @@ E1612 is retired. It refused a behavior with no `+let+` that wrote a `+depends o
 primitives, or a data type declared here or imported.
 ----
 
-Reported at the member (<<a-union-member-is-nameable-in-an-arm>>). A union is read by matching on it, so a member an arm cannot write is a case nothing can handle. The same code says when one spelling stands for two members' types, which leaves an arm naming one of them and no way to say which.
+Reported at the member (<<a-union-member-is-nameable-in-an-arm>>), or at the composition where its last stage answers with one beside a case that departed (<<what-is-answered-beside-a-departed-case-is-a-union-member>>). A union is read by matching on it, so a member an arm cannot write is a case nothing can handle. The same code says when one spelling stands for two members' types, which leaves an arm naming one of them and no way to say which.
 
 [#e1614]
 === A `let` implements a composition
@@ -6714,6 +6722,30 @@ Reported where the module that publishes the helper is compiled (<<a-published-h
 
 Either expose the type, or build it somewhere the reader does not run — a published value runs in the module that declares it.
 
+[#e1629]
+=== A composition carries a type its module has no name for
+
+[,text]
+----
+`run` takes or returns `ids.Id`, and this module has no name for that type.
+Hint: In this module `ids` is an alias of `example.reading`, so it cannot be used to name the
+module `ids`. Give `example.reading` a different alias.
+----
+
+Reported at the composition, whether or not it is exposed (<<a-composition-carries-only-types-its-module-can-name>>). Nothing in the composition writes the type: a stage takes it or answers with it, under a name its own module has.
+
+[#e1630]
+=== An answer of several cases holds one another module keeps
+
+[,text]
+----
+`passed` answers with one of several cases, and its module does not expose the case `up.Kept`.
+Hint: Expose `Kept` from `up`, or answer with the sum it is a case of and nothing beside it. In a
+composition, a stage `up` declares may take the case instead.
+----
+
+Reported at the behavior that answers with it (<<an-answer-of-several-cases-holds-none-another-module-keeps>>), whether the answer is written (`+-> Int | up.Rest+`, where `+Rest+` has the case) or is what a composition comes to. The case need not be written there: it may be one of a sum that is.
+
 [#e1701]
 === behavior composition type mismatch
 
@@ -6767,7 +6799,7 @@ A composition with a written declaration requires exact agreement with the infer
 Hint: Write `exposing ( placeOrder : PlacedOrder | OutOfStock )`.
 ----
 
-A `+>->+` composition named by an `+exposing+` clause requires an output signature (<<declared-composition-output>>). Its absence is this error. A composition its module publishes by writing no clause is not named by one, and keeps its inferred output. Writing a signature in `+exposing+` for a non-composition behavior is also E1605, since the type is fixed at the definition.
+A `+>->+` composition named by an `+exposing+` clause requires an output signature (<<declared-composition-output>>). Its absence is this error. The hint writes the output's cases as the module can name them, and the output's own type where it has no cases or the module has no name for one of them. A composition its module publishes by writing no clause is not named by one, and keeps its inferred output. Writing a signature in `+exposing+` for a non-composition behavior is also E1605, since the type is fixed at the definition.
 
 [#e1606]
 === A declared sum's case is imported

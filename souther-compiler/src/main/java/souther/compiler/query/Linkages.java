@@ -9,6 +9,7 @@ import souther.compiler.check.CheckedEnsures;
 import souther.compiler.check.DeclarationKinds;
 import souther.compiler.check.Derived;
 import souther.compiler.check.EnumerationListings;
+import souther.compiler.check.NamedModules;
 import souther.compiler.check.NewtypeInners;
 import souther.compiler.check.Ordering;
 import souther.compiler.check.Preserved;
@@ -31,6 +32,7 @@ import souther.compiler.jvm.LinkageRecord;
 import souther.compiler.jvm.LinkageTarget;
 import souther.compiler.meta.CopyAgreement;
 import souther.compiler.meta.LinkageAgreement;
+import souther.compiler.meta.ReadableModule;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbol;
@@ -81,12 +83,18 @@ public final class Linkages {
     }
 
     /**
-     * The modules one module names: what it imports or writes as a qualifier, and, for a module
-     * off the path, what it carries beside its text as reaching.
+     * The modules one module depends on: what it imports or writes as a qualifier, and, for a
+     * module off the path, what it carries beside its text as reaching.
      *
-     * <p>Its own question so a module's text is walked for these once, whichever module asks.
+     * <p>Its own question so that what asks is behind which modules those are, and not behind where
+     * they are named.
      */
-    public record Named(String name) implements Key<List<String>> {
+    public record Named(String name, ModuleReading reading) implements Key<List<String>> {
+
+        public Named(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -94,13 +102,14 @@ public final class Linkages {
 
         @Override
         public Answer<List<String>> compute(Db db) {
-            Front.FromPath.OnThePath onThePath = Front.onThePath(db, name);
+            ReadableModule onThePath = Front.onThePath(db, name);
             if (onThePath != null) {
-                return Answer.of(onThePath.reaches());
+                return Answer.of(List.copyOf(
+                        Front.reaches(db, onThePath)));
             }
-            Ast.Module written = db.ask(new Front.Available(name)).value();
-            return written == null ? Answer.of(List.of())
-                    : Answer.of(List.copyOf(Front.reaches(written).keySet()));
+            return Answer.of(db.ask(new Front.ModulesNamed(name, reading)).value().stream()
+                    .map(NamedModules.Reference::module)
+                    .filter(module -> !module.equals(name)).distinct().toList());
         }
     }
 
@@ -125,8 +134,8 @@ public final class Linkages {
      * What each declaration offers is asked one declaration at a time where it is read
      * ({@link #reading}).
      */
-    static boolean everyModuleInSightOffers(Db db, String name) {
-        for (String module : db.ask(new Named(name)).value()) {
+    static boolean everyModuleInSightOffers(Db db, String name, ModuleReading reading) {
+        for (String module : db.ask(new Named(name, reading)).value()) {
             if (!module.equals(name) && !Reserved.isNamespace(module) && held(db, module)
                     && !db.ask(new Offers(module)).present()) {
                 return false;
@@ -210,11 +219,11 @@ public final class Linkages {
 
         @Override
         public Answer<Of> compute(Db db) {
-            Front.FromPath.OnThePath onThePath = Front.onThePath(db, name);
+            ReadableModule onThePath = Front.onThePath(db, name);
             if (onThePath != null && !db.ask(new Held(name)).present()) {
                 return Answer.absent();
             }
-            if (!everyModuleInSightOffers(db, name)) {
+            if (!everyModuleInSightOffers(db, name, ModuleReading.THE_MODEL)) {
                 return Answer.absent();
             }
             LinkageReader reader = new LinkageReader(name, reading(db));
@@ -329,7 +338,7 @@ public final class Linkages {
      * every value it declares, and what it publishes is asked of its declarations.
      */
     private static Map<String, Type> publishedValues(Db db, String name,
-                                                     Front.FromPath.OnThePath onThePath) {
+                                                     ReadableModule onThePath) {
         Map<String, Type> out = new LinkedHashMap<>();
         if (onThePath != null) {
             onThePath.valueAnswers().signatures().forEach((value, signature) -> {
@@ -421,7 +430,7 @@ public final class Linkages {
 
         @Override
         public Answer<Boolean> compute(Db db) {
-            Front.FromPath.OnThePath onThePath = Front.onThePath(db, name);
+            ReadableModule onThePath = Front.onThePath(db, name);
             if (onThePath == null) {
                 return Answer.of(Boolean.TRUE);
             }
@@ -517,7 +526,7 @@ public final class Linkages {
      * not asked.
      */
     private static Map<LinkageTarget, LinkageRecord> offered(Db db, String module) {
-        Front.FromPath.OnThePath onThePath = Front.onThePath(db, module);
+        ReadableModule onThePath = Front.onThePath(db, module);
         return onThePath == null ? null : onThePath.provides();
     }
     /** One side of a fact that moved, as a report shows it; a dash where that side says nothing. */

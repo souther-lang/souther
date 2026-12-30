@@ -251,6 +251,8 @@ class EveryQuestionThisCompilerDeclaresIsReachedOrOutsideABatchRunTest {
         into(readingAModelWithAMistakeInIt(), out);
         // And over one whose mistake is in what its author wrote and not in what that expands to.
         into(readingAFunctionUsedAtTwoTypes(), out);
+        // And over one that writes a name nothing in it declares.
+        into(readingANameNothingDeclares(), out);
         return out;
     }
 
@@ -302,6 +304,20 @@ class EveryQuestionThisCompilerDeclaresIsReachedOrOutsideABatchRunTest {
                 let run (n) = use(n)
                 """, "Main");
         return ACompiledModel.refusedWith(List.of("E1803"), compilation);
+    }
+
+    /**
+     * Compiling a model that writes a name nothing in it declares, and reporting it.
+     *
+     * <p><b>A world and not a stimulus.</b> Which modules there are is asked only by a report that
+     * may send the author to one of them; whether there is one of a given name is asked by itself.
+     */
+    private static Compilation readingANameNothingDeclares() {
+        return ACompiledModel.refusedWith(List.of("E1023"), Compilation.ofSource("""
+                module mistaken
+
+                let run = nowhere
+                """, "Main"));
     }
 
     /**
@@ -383,6 +399,11 @@ class EveryQuestionThisCompilerDeclaresIsReachedOrOutsideABatchRunTest {
      * <p>The published module's classes build a behavior of another published module, because a
      * module read off the path is held to how the modules it was built against build what it
      * builds, whatever the reader goes on to use of it.
+     *
+     * <p>The reader names one type of it by the module's name and no import line, in an expression,
+     * where the chain could as well be a field read until it is asked which types the module has.
+     * It takes a value of another, so a row composed for it writes that name, and is held to what a
+     * value here is called.
      */
     private static Compilation readingWhatIsPublished() {
         Map<String, ClassFileImage> published = Compiler.compileModules(List.of("""
@@ -391,8 +412,11 @@ class EveryQuestionThisCompilerDeclaresIsReachedOrOutsideABatchRunTest {
                 behavior twice : (n: Int) -> Int
                 let twice (n) = n + n
                 """, """
-                module lib exposing ( wide, doubled )
+                module lib exposing ( wide, doubled, Nothing, Id )
                 import base ( twice )
+
+                data Nothing
+                data Id = Int
 
                 let wide (n: Int): Bool = n > 10
 
@@ -403,6 +427,11 @@ class EveryQuestionThisCompilerDeclaresIsReachedOrOutsideABatchRunTest {
                 module reader
 
                 import lib ( wide )
+
+                let nothing = lib.Nothing
+
+                behavior late : (id: lib.Id) -> Bool
+                let late (id) = id.value > 5
 
                 data Low
                 data High = { at: Int }

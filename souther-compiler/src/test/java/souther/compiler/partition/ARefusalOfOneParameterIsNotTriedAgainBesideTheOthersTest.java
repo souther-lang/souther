@@ -14,6 +14,7 @@ import souther.compiler.inputs.InputDomain;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
+import souther.compiler.query.ModuleReading;
 import souther.compiler.query.ReadAs;
 import souther.compiler.query.Shapes;
 import souther.compiler.reading.CoverageRead;
@@ -207,7 +208,8 @@ class ARefusalOfOneParameterIsNotTriedAgainBesideTheOthersTest {
                 """.formatted(flags(fields));
         Compilation compilation = ACompiledModel.measured(source, Adequacy.Asked.fullReport());
         String module = compilation.modules().get(0);
-        CheckSurface surface = compilation.db().ask(new Shapes.CheckSurface(module)).value();
+        CheckSurface surface = compilation.db()
+                .ask(new Shapes.CheckSurface(module, ModuleReading.WITH_ITS_ROWS)).value();
         assertNotNull(surface, "the module is assembled");
         Sig sig = compilation.db().ask(new Bodies.Signatures(module)).value().get("decide");
         assertNotNull(sig, "the behavior has a signature");
@@ -296,9 +298,10 @@ class ARefusalOfOneParameterIsNotTriedAgainBesideTheOthersTest {
         }
 
         static Model of(Compilation compilation, String module, String behavior) {
-            Prepared prepared = compilation.db().ask(new Shapes.Prepared(module)).value();
+            Prepared prepared = compilation.module(module);
             RuleReadingSource rules = RuleReadings.of(compilation, module);
-            Bodies.Elaborated checked = compilation.db().ask(new Bodies.Checked(module)).value();
+            Bodies.Elaborated checked = compilation.db()
+                    .ask(new Bodies.Checked(module, ModuleReading.WITH_ITS_ROWS)).value();
             assertNotNull(prepared, "the module prepared");
             assertNotNull(checked, "the module checked");
             Hir.SpecBehavior spec = (Hir.SpecBehavior) prepared.behaviors().stream()

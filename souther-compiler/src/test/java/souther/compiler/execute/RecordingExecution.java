@@ -93,7 +93,8 @@ final class RecordingExecution implements ProgramExecution {
     }
 
     @Override
-    public StatementReading statements(ExampleExecution about) {
+    public StatementReading statements(ExampleExecution about,
+                                       Map<String, ExampleExecution> declaring) {
         asked.add("statements of " + read(about));
         return new StatementReading.NotReadHere();
     }

@@ -60,6 +60,7 @@ import souther.compiler.check.Unanswerable;
 import souther.compiler.check.InvariantChecker;
 import souther.compiler.check.DerivedSymbols;
 import souther.compiler.check.ResolvedSymbols;
+import souther.compiler.check.Sig;
 import souther.compiler.check.StandingSignature;
 import souther.compiler.core.ValueShape;
 import souther.compiler.diag.Citation;
@@ -129,7 +130,12 @@ public final class Shapes {
      * bodies — and it is the imported module's bodies it reaches, never this one's: what a module
      * imports is read off its resolved form, so nothing here is asked through itself.
      */
-    record Settling(String name) implements Key<InvariantSettled> {
+    record Settling(String name, ModuleReading reading) implements Key<InvariantSettled> {
+
+        Settling(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -139,7 +145,8 @@ public final class Shapes {
         public Answer<InvariantSettled> compute(Db db) {
             // The module to expand, which is the resolved one where its values are well founded.
             // Everything below here expands a body of it.
-            Answer<souther.compiler.check.Expandable> expandable = db.ask(new Expandable(name));
+            Answer<souther.compiler.check.Expandable> expandable =
+                    db.ask(new Expandable(name, reading));
             if (!expandable.present()) {
                 return Answer.absent();
             }
@@ -200,7 +207,13 @@ public final class Shapes {
      * <p>Read off the resolved module, which is the earliest form that says what each name denotes —
      * and what a name denotes is what decides whether it is an edge at all.
      */
-    public record Expandable(String name) implements Key<souther.compiler.check.Expandable> {
+    public record Expandable(String name, ModuleReading reading)
+            implements Key<souther.compiler.check.Expandable> {
+
+        public Expandable(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -208,7 +221,7 @@ public final class Shapes {
 
         @Override
         public Answer<souther.compiler.check.Expandable> compute(Db db) {
-            Answer<Hir.Module> resolved = db.ask(new Names.Resolved(name));
+            Answer<Hir.Module> resolved = db.ask(new Names.Resolved(name, reading));
             if (!resolved.present()) {
                 return Answer.absent();
             }
@@ -1118,7 +1131,13 @@ public final class Shapes {
      * one that does not declare it, which is a different thing to say and not a true one — while the
      * declarations beside it keep the answers they have.
      */
-    public record Derived(String name) implements Key<souther.compiler.check.Derived.Module> {
+    public record Derived(String name, ModuleReading reading)
+            implements Key<souther.compiler.check.Derived.Module> {
+
+        public Derived(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -1126,7 +1145,7 @@ public final class Shapes {
 
         @Override
         public Answer<souther.compiler.check.Derived.Module> compute(Db db) {
-            Answer<InvariantSettled> settling = db.ask(new Settling(name));
+            Answer<InvariantSettled> settling = db.ask(new Settling(name, reading));
             Answer<Map<String, souther.compiler.check.Derived.Def>> declarations =
                     db.ask(new DerivedDeclarations(name));
             if (!settling.present() || !declarations.present()) {
@@ -1144,7 +1163,13 @@ public final class Shapes {
      * that type. Only the module's fns change; what it declares is what {@link Derived} left, which
      * is why every stage below reads its declarations from there and not from here.
      */
-    public record Desugared(String name) implements Key<souther.compiler.check.Desugared.Module> {
+    public record Desugared(String name, ModuleReading reading)
+            implements Key<souther.compiler.check.Desugared.Module> {
+
+        public Desugared(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -1152,9 +1177,10 @@ public final class Shapes {
 
         @Override
         public Answer<souther.compiler.check.Desugared.Module> compute(Db db) {
-            Answer<souther.compiler.check.Derived.Module> derived = db.ask(new Derived(name));
+            Answer<souther.compiler.check.Derived.Module> derived =
+                    db.ask(new Derived(name, reading));
             Answer<Map<String, souther.compiler.check.Desugared.Fn>> fns =
-                    db.ask(new DesugaredFns(name));
+                    db.ask(new DesugaredFns(name, reading));
             if (!derived.present() || !fns.present()) {
                 return Answer.absent();
             }
@@ -1173,8 +1199,13 @@ public final class Shapes {
      * assembled from all of them, so one that came back with nothing would take the reading away
      * from the definitions beside it.
      */
-    public record DesugaredFns(String name)
+    public record DesugaredFns(String name, ModuleReading reading)
             implements Key<Map<String, souther.compiler.check.Desugared.Fn>> {
+
+        public DesugaredFns(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -1182,7 +1213,7 @@ public final class Shapes {
 
         @Override
         public Answer<Map<String, souther.compiler.check.Desugared.Fn>> compute(Db db) {
-            Answer<InvariantSettled> settling = db.ask(new Settling(name));
+            Answer<InvariantSettled> settling = db.ask(new Settling(name, reading));
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, name);
             if (!settling.present() || !scope.present()) {
                 return Answer.absent();
@@ -1210,7 +1241,13 @@ public final class Shapes {
      * answered for them, so a declaration no representation could be derived for is here in the same
      * spelling as the ones beside it.
      */
-    public record CheckSurface(String name) implements Key<souther.compiler.check.CheckSurface> {
+    public record CheckSurface(String name, ModuleReading reading)
+            implements Key<souther.compiler.check.CheckSurface> {
+
+        public CheckSurface(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -1218,18 +1255,30 @@ public final class Shapes {
 
         @Override
         public Answer<souther.compiler.check.CheckSurface> compute(Db db) {
-            Answer<InvariantSettled> settling = db.ask(new Settling(name));
+            Answer<InvariantSettled> settling = db.ask(new Settling(name, reading));
             Answer<Map<String, souther.compiler.check.Normalized.Def>> normalized =
                     db.ask(new NormalizedDeclarations(name));
             Answer<ResolvedSymbols> resolved = Names.resolvedSymbols(db, name);
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, name);
             Answer<Map<String, souther.compiler.check.Desugared.Fn>> fns =
-                    db.ask(new DesugaredFns(name));
-            Answer<Map<souther.compiler.types.ValueName.Behavior, souther.compiler.check.Sig>>
-                    signatures = db.ask(new Bodies.Reachable(name));
+                    db.ask(new DesugaredFns(name, reading));
             Answer<souther.compiler.check.FakeTables> declared =
-                    db.ask(new Names.FakeTables(name));
+                    db.ask(new Names.FakeTables(name, reading));
             Answer<BehaviorBodies> bodies = db.ask(new Bodies.Implementation(name));
+            if (!settling.present() || !normalized.present() || !resolved.present()
+                    || !scope.present() || !fns.present() || !declared.present()
+                    || !bodies.present()) {
+                return Answer.absent();
+            }
+            if (reading == ModuleReading.THE_MODEL) {
+                souther.compiler.check.CheckSurface model =
+                        souther.compiler.check.CheckSurface.assembleTheModel(settling.value(),
+                                normalized.value(), fns.value(), declarationNewtypes(db),
+                                declared.value(), bodies.value());
+                return model == null ? Answer.absent() : Answer.of(model);
+            }
+            Answer<Map<ValueName.Behavior, Sig>> signatures =
+                    db.ask(new Bodies.Reachable(name, reading));
             // What TypedFixtureValues.of reads a candidate's declared type against beyond this
             // module's own definitions — not Bodies.ImportedDefinitions(name), whose published-body
             // closure needs ClausesTakenIn of this same module and cycles back into this same
@@ -1244,9 +1293,7 @@ public final class Shapes {
             // carries only so a call past one can be read (Bodies.importedLeaves's own doc).
             Set<ValueName.Helper> importedLeaves = Bodies.importedLeaves(db, name);
             Answer<Stdlib> stdlib = db.ask(new Front.Library());
-            if (!settling.present() || !normalized.present() || !resolved.present()
-                    || !scope.present() || !fns.present() || !declared.present()
-                    || !bodies.present() || !stdlib.present()) {
+            if (!stdlib.present()) {
                 return Answer.absent();
             }
             try {
@@ -1276,7 +1323,13 @@ public final class Shapes {
      * were never written — while the diagnostics and the measurements that read
      * {@link CheckSurface} go on saying what they can.
      */
-    public record Prepared(String name) implements Key<souther.compiler.check.Prepared> {
+    public record Prepared(String name, ModuleReading reading)
+            implements Key<souther.compiler.check.Prepared> {
+
+        public Prepared(String name) {
+            this(name, ModuleReading.THE_MODEL);
+        }
+
         @Override
         public String module() {
             return name;
@@ -1284,8 +1337,10 @@ public final class Shapes {
 
         @Override
         public Answer<souther.compiler.check.Prepared> compute(Db db) {
-            Answer<souther.compiler.check.Desugared.Module> desugared = db.ask(new Desugared(name));
-            Answer<souther.compiler.check.CheckSurface> surface = db.ask(new CheckSurface(name));
+            Answer<souther.compiler.check.Desugared.Module> desugared =
+                    db.ask(new Desugared(name, reading));
+            Answer<souther.compiler.check.CheckSurface> surface =
+                    db.ask(new CheckSurface(name, reading));
             if (!desugared.present() || !surface.present()) {
                 return Answer.absent();
             }
