@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -21,7 +22,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 /**
  * Settles the type of every helper parameter the author left unwritten, reading it off the helper's
@@ -380,11 +383,7 @@ final class HelperParams {
 
     /** Whether {@code e} holds a use of {@code param} anywhere inside it. */
     static boolean mentions(Hir.Expr e, Hir.Binder param) {
-        return mentions(e, param.id());
-    }
-
-    private static boolean mentions(Hir.Expr e, BindingId id) {
-        return exists(e, x -> refersTo(x, id));
+        return exists(e, x -> refersTo(x, param.id()));
     }
 
     /**
@@ -454,6 +453,11 @@ final class HelperParams {
         /** Whether that is ever asked for. A closure is read for what it takes, and one read before
          *  the values are heard says nothing that only they say. */
         private final boolean mayGoByValues;
+        /** Whether something was left unsaid that the values say. Where nothing was, hearing them
+         *  says nothing more. */
+        private boolean withheld;
+        /** What each expression of the body reads, one for the body as {@link #freshening} is. */
+        private final Bindings bindings;
         /** Whether the position now being read is a field read off its child. */
         private boolean readingAField;
         /** What every other parameter of this helper is known to be, for {@link #saysWhatAnotherHolds}. */
@@ -473,7 +477,7 @@ final class HelperParams {
         private final Map<BindingId, Unread> leftOut;
 
         BodyTyping(CheckContext ctx) {
-            this(ctx, new Freshening(), new HashMap<>(), true);
+            this(ctx, new Freshening(), new HashMap<>(), new Bindings(), true);
         }
 
         /** The walk one step inside a closure reads the calls of the same body, so what those calls
@@ -481,8 +485,9 @@ final class HelperParams {
          * a name carries starts over with the reader — and unifying them would say the two hold one
          * thing. */
         BodyTyping(CheckContext ctx, Freshening freshening, Map<BindingId, Unread> leftOut,
-                   boolean mayGoByValues) {
+                   Bindings bindings, boolean mayGoByValues) {
             this.mayGoByValues = mayGoByValues;
+            this.bindings = bindings;
             this.freshening = freshening;
             this.leftOut = leftOut;
             this.symbols = ctx.symbols();
@@ -518,8 +523,9 @@ final class HelperParams {
             // expression a parameter takes its type from can be one — `x + count(t)` reads `count(t)`
             // to type `x`. Its signature is in `env`, and every inner scope is derived from that one
             // (spec §fn-declaration). What is bound wins over it, as it does everywhere else.
+            this.withheld = false;
             visit(body, env, target.id(), answers);
-            if (pinned == null && mayGoByValues) {
+            if (pinned == null && mayGoByValues && withheld) {
                 // Nothing the parameter is handed to says what it is, so what it stands beside does.
                 byValues = true;
                 visit(body, env, target.id(), answers);
@@ -972,8 +978,12 @@ final class HelperParams {
 
         /** What {@code decided} asks of a value given where {@code declared} is written. */
         private Type asked(Substitution decided, Type declared) {
-            return byValues ? decided.widest(declared, kinds, sums)
-                    : decided.whatTakes(declared, kinds, sums);
+            if (byValues) {
+                return decided.widest(declared, kinds, sums);
+            }
+            Type taken = decided.whatTakes(declared, kinds, sums);
+            withheld = withheld || decided.hasDecidedSomeOf(taken);
+            return taken;
         }
 
         /** Has {@code decided} be told all of {@code said} together, or none of it where that does
@@ -1152,8 +1162,9 @@ final class HelperParams {
             // and `v` is the element, so it settles what `xs` holds.
             Scope inner = walking(env, lambda, known);
             for (int i = 0; i < lambda.params().size(); i++) {
-                BodyTyping within = new BodyTyping(ctx, freshening, leftOut, byValues);
+                BodyTyping within = new BodyTyping(ctx, freshening, leftOut, bindings, byValues);
                 Type t = within.typeOf(lambda.params().get(i), lambda.body(), inner, known.result());
+                withheld |= within.withheld;
                 if (t == null) {
                     besides = besides.and(within.why);
                 } else {
@@ -1217,7 +1228,7 @@ final class HelperParams {
 
         /** Whether what an argument declared {@code declared} is would say something of one of
          *  {@code arguments} that holds {@code target}. */
-        private static boolean saysOfTheParameter(Type declared, List<Argument> arguments,
+        private boolean saysOfTheParameter(Type declared, List<Argument> arguments,
                                                   BindingId target) {
             return arguments.stream().anyMatch(each -> mentions(each.value(), target)
                     && shareAVariable(declared, each.declared()));
@@ -1443,36 +1454,20 @@ final class HelperParams {
 
         /** The bindings {@code e} reads from outside itself that {@code env} does not hold at a type
          *  stated whole, in the order they are read. */
-        private static Set<BindingId> open(Hir.Expr e, Scope env) {
-            Set<BindingId> read = new LinkedHashSet<>();
-            Set<BindingId> own = new HashSet<>();
-            readAndBound(e, read, own);
-            read.removeIf(each -> {
+        private Set<BindingId> open(Hir.Expr e, Scope env) {
+            Set<BindingId> open = new LinkedHashSet<>();
+            for (BindingId each : bindings.readFromOutside(e)) {
                 Type held = env.typeOf(each);
-                return own.contains(each)
-                        || (held != null && !Type.mentions(held, x -> x instanceof Type.Open));
-            });
-            return read;
+                if (held == null || isOpen(held)) {
+                    open.add(each);
+                }
+            }
+            return Collections.unmodifiableSet(open);
         }
 
-        /** The bindings {@code e} reads, and those it makes. A kind of binder not listed here leaves
-         *  what it binds among what is read from outside, which claims nothing of it. */
-        private static void readAndBound(Hir.Expr e, Set<BindingId> read, Set<BindingId> own) {
-            switch (e) {
-                case Hir.Var.Denoting v when v.denotes() instanceof ValueName.Local local ->
-                        read.add(local.id());
-                case Hir.LetIn li -> own.add(li.binder().id());
-                case Hir.Expansion ex -> ex.bound().forEach(b -> own.add(b.binder().id()));
-                case Hir.Block block -> block.params().forEach(p -> own.add(p.id()));
-                case Hir.IfConstructed ic -> own.add(ic.binder().id());
-                case Hir.Match m -> m.cases().forEach(c -> {
-                    if (c.binding() != null) {
-                        own.add(c.binding().id());
-                    }
-                });
-                default -> { }
-            }
-            TypeChecker.forEachChild(e, c -> readAndBound(c, read, own));
+        /** Whether {@code e} holds a use of {@code id} anywhere inside it. */
+        private boolean mentions(Hir.Expr e, BindingId id) {
+            return bindings.reads(e, id);
         }
 
         /** Whether {@code a} and {@code b} leave one variable open between them, so that what
@@ -1480,6 +1475,80 @@ final class HelperParams {
         private static boolean shareAVariable(Type a, Type b) {
             return a != null && b != null && Type.mentions(a,
                     x -> x instanceof Type.Open && Type.mentions(b, x::equals));
+        }
+    }
+
+    /**
+     * Where the bindings of one body are read and made. The body is laid out once, in the order it
+     * is written, and an expression is the stretch of it that holds what is inside: the walk asks
+     * what an expression reads at every one it passes, and none is gone through again for it.
+     */
+    private static final class Bindings {
+
+        /** Each binding where it is read or made, in the order written. */
+        private final List<BindingId> named = new ArrayList<>();
+        /** Where in {@link #named} each binding is read. */
+        private final Map<BindingId, TreeSet<Integer>> readAt = new HashMap<>();
+        /** Where in {@link #named} each binding is made. */
+        private final Map<BindingId, TreeSet<Integer>> madeAt = new HashMap<>();
+        private final Map<Hir.Expr, Stretch> laidOut = new IdentityHashMap<>();
+
+        /** What of {@link #named} is inside one expression. */
+        private record Stretch(int from, int to) {
+
+            boolean holdsOneOf(TreeSet<Integer> places) {
+                Integer next = places == null ? null : places.ceiling(from);
+                return next != null && next < to;
+            }
+        }
+
+        /** Whether {@code e} reads {@code id} anywhere inside it. */
+        boolean reads(Hir.Expr e, BindingId id) {
+            return in(e).holdsOneOf(readAt.get(id));
+        }
+
+        /** The bindings {@code e} reads and does not make, in the order they are read. */
+        Set<BindingId> readFromOutside(Hir.Expr e) {
+            Stretch in = in(e);
+            Set<BindingId> outside = new LinkedHashSet<>(named.subList(in.from(), in.to()));
+            outside.removeIf(each -> in.holdsOneOf(madeAt.get(each)));
+            return Collections.unmodifiableSet(outside);
+        }
+
+        private Stretch in(Hir.Expr e) {
+            Stretch already = laidOut.get(e);
+            return already != null ? already : layOut(e);
+        }
+
+        private Stretch layOut(Hir.Expr e) {
+            int from = named.size();
+            made(e).forEach(binder -> name(binder.id(), madeAt));
+            if (e instanceof Hir.Var.Denoting v && v.denotes() instanceof ValueName.Local local) {
+                name(local.id(), readAt);
+            }
+            TypeChecker.forEachChild(e, this::layOut);
+            Stretch all = new Stretch(from, named.size());
+            laidOut.put(e, all);
+            return all;
+        }
+
+        private void name(BindingId id, Map<BindingId, TreeSet<Integer>> places) {
+            places.computeIfAbsent(id, _ -> new TreeSet<>()).add(named.size());
+            named.add(id);
+        }
+
+        /** What {@code e} binds. A kind of binder not listed here leaves what it binds among what is
+         *  read from outside, which claims nothing of it. */
+        private static Stream<Hir.Binder> made(Hir.Expr e) {
+            return switch (e) {
+                case Hir.LetIn li -> Stream.of(li.binder());
+                case Hir.Expansion ex -> ex.bound().stream().map(Hir.Bound::binder);
+                case Hir.Block block -> block.params().stream();
+                case Hir.IfConstructed ic -> Stream.of(ic.binder());
+                case Hir.Match m -> m.cases().stream().map(Hir.Case::binding)
+                        .filter(Objects::nonNull);
+                default -> Stream.empty();
+            };
         }
     }
 

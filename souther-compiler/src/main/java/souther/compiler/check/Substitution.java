@@ -134,6 +134,11 @@ final class Substitution {
         return widest(t, false, kinds, sums);
     }
 
+    /** Whether a variable left standing in {@code t} is one something was decided for. */
+    boolean hasDecidedSomeOf(Type t) {
+        return Type.mentions(t, x -> x instanceof Type.MetaVar m && at(m) != null);
+    }
+
     private Type widest(Type t, boolean byValues, DeclarationKinds kinds, SumCases sums) {
         if (!(t instanceof Type.MetaVar m)) {
             return Type.mapChildren(t, child -> widest(child, byValues, kinds, sums));
