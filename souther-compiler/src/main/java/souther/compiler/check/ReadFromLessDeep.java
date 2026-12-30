@@ -11,7 +11,6 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.Set;
-import java.util.function.Supplier;
 
 /**
  * Reads the expressions of a body one inside another no deeper than a definition may be, however
@@ -34,6 +33,10 @@ import java.util.function.Supplier;
  * was halved so a few times. They are few enough that what stands in each may be gone over to hold
  * it, and the last of them goes on past the bound by at least a quarter of it.
  *
+ * <p>What is done here for an expression stands on the call stack once for each one inside another,
+ * as what types it does. So it is done before and after that and not in functions handed from one
+ * to the next: how deep a body is read and what each of those takes are the stack it needs.
+ *
  * <p>Each is read as it was come to, with all that was said by then: what a function takes is found
  * from its uses in the order the body has them, and that is the order they are read in.
  */
@@ -48,9 +51,8 @@ final class ReadFromLessDeep {
         this.held = held;
     }
 
-    /** An expression to be read by {@code reader}, and what it is read in. */
-    private record ToRead(Hir.Expr e, Scope env, CheckContext ctx, Type expected,
-                          Supplier<Core> reader) {
+    /** An expression to be read, and what it is read in. */
+    private record ToRead(Hir.Expr e, Scope env, CheckContext ctx, Type expected) {
 
         /** What puts back all that is said and decided now, where this is come to. */
         Runnable asItIsNow() {
@@ -113,11 +115,12 @@ final class ReadFromLessDeep {
         }
     }
 
-    /** {@code e} as {@code reader} reads it. */
-    static Core of(Hir.Expr e, Scope env, CheckContext ctx, Type expected, Supplier<Core> reader) {
-        return (ctx.functions() == null || !othersStandIn(e)) ? reader.get()
-                : ctx.functions().applications().fromLessDeep()
-                        .comesTo(new ToRead(e, env, ctx, expected, reader));
+    /** What {@code e} is read as, or was before where that is the same. */
+    static Core read(Hir.Expr e, Scope env, CheckContext ctx, Type expected) {
+        return othersStandIn(e)
+                ? ctx.functions().applications().fromLessDeep()
+                        .comesTo(new ToRead(e, env, ctx, expected))
+                : Elaborator.readingOf(e, env, ctx, expected);
     }
 
     /** Whether reading {@code e} where it stands reads others. A function is read by what it is
@@ -135,23 +138,31 @@ final class ReadFromLessDeep {
             COUNTING.comeTo++;
         }
         int deep = toRead.ctx().functions().deep();
-        if (from == null || !from.isPastHalf(deep)) {
-            return readsFromHere(new Waiting(toRead, deep, toRead.asItIsNow()));
-        }
-        if (isHeld(toRead)) {
-            return readAndHeld(toRead);
+        boolean pastHalf = from != null && from.isPastHalf(deep);
+        if (pastHalf || isAnApplication(toRead.e())) {
+            ApplicationsRead.Reading before = before(toRead);
+            if (before != null) {
+                return held.again(before);
+            }
         }
         Waiting here = new Waiting(toRead, deep, toRead.asItIsNow());
+        if (!pastHalf) {
+            return readsFromHere(here);
+        }
         if (from.isTooDeep(here)) {
             from.puts(here);
             throw new ReadBeforeWhatItStandsIn();
         }
         from.beingRead.addLast(here);
         try {
-            return readAndHeld(toRead);
+            return reads(toRead, true);
         } finally {
             from.beingRead.removeLast();
         }
+    }
+
+    private static boolean isAnApplication(Hir.Expr e) {
+        return e instanceof Hir.Apply || e instanceof Hir.Expansion;
     }
 
     /**
@@ -172,7 +183,7 @@ final class ReadFromLessDeep {
                 here.asItWasComeTo().run();
                 try {
                     if (here == whole) {
-                        return reads(whole.toRead(), whole.toRead().reader());
+                        return reads(whole.toRead(), isAnApplication(whole.toRead().e()));
                     }
                     readsAhead(here);
                     from.waiting.pop();
@@ -186,39 +197,44 @@ final class ReadFromLessDeep {
     }
 
     private void readsAhead(Waiting ahead) {
-        boolean readBefore = isHeld(ahead.toRead());
+        boolean readBefore = before(ahead.toRead()) != null;
         if (!readBefore) {
             try {
-                var _ = readAndHeld(ahead.toRead());
+                var _ = reads(ahead.toRead(), true);
             } catch (CompileException | Unanswerable _) {
                 // what it stands in is, where it comes to it
             }
             ahead.asItWasComeTo().run();
         }
-        if (readBefore || !isHeld(ahead.toRead())) {
+        if (readBefore || before(ahead.toRead()) == null) {
             from.readWhereItStands.add(ahead.toRead().e());
         }
     }
 
-    /** Whether {@code toRead}, come to now, is answered by what it was read as before. */
-    private boolean isHeld(ToRead toRead) {
-        return held.holds(toRead.e(), toRead.env(), toRead.ctx(), toRead.expected());
+    /** What {@code toRead}, come to now, is answered by, or null where nothing it was read as
+     *  before answers it. */
+    private ApplicationsRead.Reading before(ToRead toRead) {
+        return held.before(toRead.e(), toRead.env(), toRead.ctx(), toRead.expected());
     }
 
-    /** What {@code toRead} is read as, held for where it is come to again. An application is held by
-     *  what reads it. */
-    private Core readAndHeld(ToRead toRead) {
-        return reads(toRead, toRead.e() instanceof Hir.Apply || toRead.e() instanceof Hir.Expansion
-                ? toRead.reader()
-                : () -> ApplicationsRead.of(toRead.e(), toRead.env(), toRead.ctx(),
-                        toRead.expected(), toRead.reader()));
-    }
-
-    private static Core reads(ToRead toRead, Supplier<Core> reader) {
+    /** Reads {@code toRead}, {@code holding} what it is read as for where it is come to again. */
+    private Core reads(ToRead toRead, boolean holding) {
         if (COUNTING != null) {
             COUNTING.deepest = Math.max(COUNTING.deepest, toRead.ctx().functions().deep());
         }
-        return reader.get();
+        if (!holding) {
+            return Elaborator.readingOf(toRead.e(), toRead.env(), toRead.ctx(), toRead.expected());
+        }
+        ApplicationsRead.Begun begun = held.begins(toRead.env());
+        try {
+            begun.read(Elaborator.readingOf(toRead.e(), toRead.env(), toRead.ctx(),
+                    toRead.expected()));
+        } catch (CompileException | Unanswerable e) {
+            begun.refused(e);
+        } finally {
+            begun.ends();
+        }
+        return begun.answers(toRead.e(), toRead.env(), toRead.ctx(), toRead.expected());
     }
 
     /** Where a test in this package counts, and null everywhere else. */

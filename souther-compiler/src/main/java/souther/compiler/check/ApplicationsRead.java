@@ -3,7 +3,6 @@ package souther.compiler.check;
 import souther.compiler.ast.Hir;
 import souther.compiler.check.SaidOrGiven.Said;
 import souther.compiler.core.Core;
-import souther.compiler.diag.CompileException;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.OccurrenceLineage;
@@ -21,7 +20,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
 
 /**
  * What the applications of one body were read as, for a reader that comes to one of them again.
@@ -45,7 +43,7 @@ final class ApplicationsRead {
      *  was known of each function it {@code asked} of, and what says again what it said of them.
      *  One that was {@code refused}, or names what denotes nothing, said what it did before that,
      *  and was {@code read} as nothing. */
-    private record Reading(Scope env, Type expected, List<BindingOwner> within,
+    record Reading(Scope env, Type expected, List<BindingOwner> within,
                            OccurrenceLineage lineage,
                            Map<BindingId, OneTypeForABinding.Known> asked, Core read,
                            RuntimeException refused, Runnable said,
@@ -74,9 +72,11 @@ final class ApplicationsRead {
         return fromLessDeep;
     }
 
-    /** Whether {@code e}, come to so, is answered by what it was read as before. */
-    boolean holds(Hir.Expr e, Scope env, CheckContext ctx, Type expected) {
-        return before(e, env, ctx, expected) != null;
+    /** Begins the reading of an application in {@code env}, which is held once that is over
+     *  ({@link Begun#answers}). It stands beside what reads it and not around that: whatever stood
+     *  around would be on the call stack once for every one inside another. */
+    Begun begins(Scope env) {
+        return new Begun(env);
     }
 
     /** Says the application being read asks of the function {@code function} binds, before it is
@@ -87,31 +87,8 @@ final class ApplicationsRead {
         }
     }
 
-    /** {@code application} as {@code reader} reads it, or as it was read before where that is the
-     *  same. */
-    static Core of(Hir.Expr application, Scope env, CheckContext ctx, Type expected,
-                   Supplier<Core> reader) {
-        if (ctx.functions() == null) {
-            return reader.get();
-        }
-        ApplicationsRead applications = ctx.functions().applications();
-        Reading before = applications.before(application, env, ctx, expected);
-        if (before != null) {
-            return applications.again(before);
-        }
-        Begun begun = applications.new Begun(env);
-        try {
-            begun.read = reader.get();
-        } catch (CompileException | Unanswerable e) {
-            begun.refused = e;
-        } finally {
-            begun.ends();
-        }
-        return begun.answers(application, env, ctx, expected);
-    }
-
     /** What was read {@code before}, all that it said being said again. */
-    private Core again(Reading before) {
+    Core again(Reading before) {
         alsoAsked(before.asked());
         functions.parts().restsOn(before.saidIn());
         before.said().run();
@@ -123,7 +100,7 @@ final class ApplicationsRead {
 
     /** The reading of an application. What is held of it is held here and not where it is read,
      *  which stands on the call stack once for every application it is inside. */
-    private final class Begun {
+    final class Begun {
 
         private final long decided;
         private final int said = functions.said();
@@ -133,12 +110,20 @@ final class ApplicationsRead {
         private Core read;
         private RuntimeException refused;
 
+        void read(Core read) {
+            this.read = read;
+        }
+
+        void refused(RuntimeException refused) {
+            this.refused = refused;
+        }
+
         private Begun(Scope env) {
             decided = askedOfDecisions(env);
             asked.addLast(here);
         }
 
-        private void ends() {
+        void ends() {
             if (place != null) {
                 place.close();
             }
@@ -147,7 +132,7 @@ final class ApplicationsRead {
         }
 
         /** What it was read as, held for whatever comes to it again. */
-        private Core answers(Hir.Expr application, Scope env, CheckContext ctx, Type expected) {
+        Core answers(Hir.Expr application, Scope env, CheckContext ctx, Type expected) {
             if (askedOfDecisions(env) == decided) {
                 readings.computeIfAbsent(application, _ -> new ArrayList<>(1))
                         .add(new Reading(env, expected, ctx.within(), ctx.lineage(), here, read,
@@ -172,7 +157,8 @@ final class ApplicationsRead {
         return env.decisions() == null ? 0 : env.decisions().askedFromInside();
     }
 
-    private Reading before(Hir.Expr application, Scope env, CheckContext ctx, Type expected) {
+    /** What {@code application}, come to so, was read as before, or null where it was not. */
+    Reading before(Hir.Expr application, Scope env, CheckContext ctx, Type expected) {
         List<Reading> before = readings.get(application);
         if (before == null) {
             return null;

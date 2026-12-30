@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -57,9 +58,28 @@ class AnApplicationReadAgainAlikeIsReadOnceTest {
             PublishedDeclarations.NONE, DeclarationKinds.NONE).settling(functions);
     private int readings;
 
+    /** Reads the application by {@code reader} where nothing it was read as before answers it. */
+    private void read(Scope env, Supplier<Core> reader) {
+        ApplicationsRead applications = functions.applications();
+        ApplicationsRead.Reading before = applications.before(APPLICATION, env, ctx, null);
+        if (before != null) {
+            var _ = applications.again(before);
+            return;
+        }
+        ApplicationsRead.Begun begun = applications.begins(env);
+        try {
+            begun.read(reader.get());
+        } catch (CompileException refused) {
+            begun.refused(refused);
+        } finally {
+            begun.ends();
+        }
+        var _ = begun.answers(APPLICATION, env, ctx, null);
+    }
+
     private void read(Type argument, Type given) {
         Scope env = Scope.of(Map.of(ARGUMENT, new Scope.Binding("x", argument)));
-        ApplicationsRead.of(APPLICATION, env, ctx, null, () -> {
+        read(env, () -> {
             readings++;
             if (given != null) {
                 functions.given(FUNCTION, 0, given);
@@ -107,7 +127,7 @@ class AnApplicationReadAgainAlikeIsReadOnceTest {
         for (int time = 0; time < 2; time++) {
             unread.run();
             assertSame(refused, assertThrows(CompileException.class, () ->
-                    ApplicationsRead.of(APPLICATION, env, ctx, null, () -> {
+                    read(env, () -> {
                         readings++;
                         functions.given(FUNCTION, 0, Type.INT);
                         throw refused;
