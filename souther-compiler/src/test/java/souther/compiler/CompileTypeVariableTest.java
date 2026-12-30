@@ -214,17 +214,68 @@ class CompileTypeVariableTest {
                     partial let step (x) = through%1$s((acc, v) -> List.append(acc, [v]), [0], x)
                     partial let answer (x) = answered%1$s(n -> n + 1, x)
                     partial let reads (xs) = sized%1$s(v -> v * 2 + List.length(xs), xs)
+                    partial let inside (o) = sized%1$s(v -> v + o, [1])
                     """.formatted(way);
             assertDoesNotThrow(() -> compileCore(SEVERAL + EITHER_WAY + uses + """
                     partial let fits (o: Option<Int>): Int =
-                        value(o) + step(1) + answer(1) + reads([1])
+                        value(o) + step(1) + answer(1) + reads([1]) + inside(1)
                     """), way);
             eachRefused(EITHER_WAY + uses, List.of(
                     "partial let wrong (o: Option<String>): Int = value(o)",
                     "partial let wrong (s: String): Int = step(s)",
                     "partial let wrong (s: String): Int = answer(s)",
-                    "partial let wrong (s: List<String>): Int = reads(s)"));
+                    "partial let wrong (s: List<String>): Int = reads(s)",
+                    "partial let wrong (s: String): Int = inside(s)"));
         }
+    }
+
+    /**
+     * What stands beside a parameter says how narrow it may not be wherever it stands beside it, so
+     * whatever takes the parameter is what says its type: a value wider than the parameter beside
+     * it, and one narrower than what a caller hands over. Which of the two is written first is no
+     * part of it.
+     */
+    @Test
+    void whatStandsBesideAParameterDoesNotSayItsTypeWhereSomethingTakesIt() {
+        for (String beside : List.of("if n > 0 then %s else o", "[%s, o]", "%s == o",
+                "last(%s, o, o)", "Map.updateOrInsert(1, o, v -> A, Map.singleton(1, %s))",
+                "match m with | None -> %s | Some x -> o")) {
+            String wide = beside.formatted("s");
+            String narrow = beside.formatted("A");
+            String given = "(n: Int, m: Option<Int>, s: S, o) = ";
+            assertDoesNotThrow(() -> compileCore(SEVERAL
+                    + "let wideFirst " + given + "(" + wide + ", takesA(o))\n"
+                    + "let wideLast " + given + "(takesA(o), " + wide + ")\n"
+                    + "let narrowFirst " + given + "(" + narrow + ", takesS(o))\n"
+                    + "let narrowLast " + given + "(takesS(o), " + narrow + ")\n"
+                    + "let call (s: S) = (wideFirst(1, None, s, A), wideLast(1, None, s, A),\n"
+                    + "    narrowFirst(1, None, s, s), narrowLast(1, None, s, s))\n"), beside);
+        }
+    }
+
+    /** Of several places that take a parameter it is what all of them take, in whichever order they
+     *  are written, and one that goes with none of the others is refused where it stands. A value
+     *  the parameter is part of is asked for what the uses of its binding take. */
+    @Test
+    void aParameterIsWhatEveryPlaceThatTakesItTakes() {
+        String uses = """
+                let wideFirst (o) = (takesS(o), takesA(o))
+                let narrowFirst (o) = (takesA(o), takesS(o))
+                let inAClosure (xs) = (List.filter(v -> takesS(v), xs), List.all(v -> takesA(v), xs))
+                let bound (n: Int, o) = {
+                    let r = if n > 0 then A else o
+                    (takesA(r), takesS(o))
+                }
+                """;
+        assertDoesNotThrow(() -> compileCore(SEVERAL + uses + """
+                let fits (n: Int) = (wideFirst(A), narrowFirst(A), inAClosure([A]), bound(n, A))
+                """));
+        eachRefused(uses, List.of(
+                "let wrong (s: S) = wideFirst(s)",
+                "let wrong (s: S) = narrowFirst(s)",
+                "let wrong (s: S) = inAClosure([s])",
+                "let wrong (s: S) = bound(1, s)",
+                "let wrong (o) = (takesA(o), String.length(o))"));
     }
 
     /** Signatures writing one variable at several parameters, and what is given to them. */
