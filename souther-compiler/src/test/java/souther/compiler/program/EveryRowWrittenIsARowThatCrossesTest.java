@@ -7,7 +7,6 @@ import souther.compiler.check.Prepared;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Acceptance;
 import souther.compiler.query.Compilation;
-import souther.compiler.query.Db;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -123,7 +122,6 @@ class EveryRowWrittenIsARowThatCrossesTest {
         Compilation compilation = ACompiledModel.compiles(
                 Compilation.ofSources(sources, ModulePath.EMPTY));
         Acceptance.of(compilation);
-        Db db = compilation.db();
         int rows = 0;
         for (String module : compilation.modules()) {
             Prepared prepared = compilation.module(module);
