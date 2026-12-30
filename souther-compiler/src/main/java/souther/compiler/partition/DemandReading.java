@@ -532,6 +532,9 @@ final class DemandReading {
         }
     }
 
+    /** What a statement a count is of asks where it holds and where it fails. */
+    private record BothWays(List<Read> holding, List<Read> failing) {}
+
     /**
      * One projection of a statement: what some element meeting each statement already asked, and
      * which copies of the model's code each read made of it was read off.
@@ -543,6 +546,10 @@ final class DemandReading {
 
         /** What some element meeting each statement already asked, by the statement's key. */
         final Map<Spelling,List<Read>> met = new HashMap<>();
+        /** What each statement counted asks both ways. A count and its denial are of the same
+         *  statements, and a count is asked both ways where another is of it, so asked afresh each
+         *  time a count inside others would be asked twice for each of them. */
+        final Map<Proposition, BothWays> bothWays = new IdentityHashMap<>();
         /** The copy each part was read off, by the part's key either way round. */
         private final Map<Spelling,ModelOccurrences> byPart;
         /** What a read of a part read off nothing else was read off: the copy of the code that
@@ -1779,9 +1786,14 @@ final class DemandReading {
         List<Read.Counted.Statement> each = new ArrayList<>(counted.statements().size());
         for (int at = 0; at < counted.statements().size(); at++) {
             Proposition statement = counted.statements().get(at);
-            each.add(new Read.Counted.Statement(counted.weights().get(at),
-                    projected(statement, read, projection),
-                    projected(statement.denied(), read, projection)));
+            BothWays asked = projection.bothWays.get(statement);
+            if (asked == null) {
+                asked = new BothWays(projected(statement, read, projection),
+                        projected(statement.denied(), read, projection));
+                projection.bothWays.put(statement, asked);
+            }
+            each.add(new Read.Counted.Statement(counted.weights().get(at), asked.holding(),
+                    asked.failing()));
         }
         return new Read.Counted(each, counted.admitted(), counted);
     }
@@ -1802,6 +1814,9 @@ final class DemandReading {
      */
     private static List<Read> projected(Proposition stated, InputReading read,
                                         Projection projection) {
+        if (stated instanceof Proposition.SoManyHold count) {
+            return projection.readOff(List.of(counted(count, read, projection)), stated);
+        }
         List<Proposition> parts = switch (stated) {
             case Proposition.All all -> all.parts();
             case Proposition.Any any -> any.parts();
@@ -1852,7 +1867,7 @@ final class DemandReading {
         };
     }
 
-    /** What {@code stated}, which joins no parts, asks of a row. */
+    /** What {@code stated}, which joins no parts and counts none, asks of a row. */
     private static List<Read> projectedAlone(Proposition stated, InputReading read,
                                              Projection projection) {
         Map<Spelling,List<Read>> met = projection.met;
@@ -1926,9 +1941,8 @@ final class DemandReading {
                     new WhyNotTaken.MeaningUnread(unread.why())));
             case Proposition.Carried carried -> throw carried.handedToAReader();
             case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
-                 Proposition.OnAnApplication _ ->
+                 Proposition.OnAnApplication _, Proposition.SoManyHold _ ->
                     throw new IllegalArgumentException("a join asks what its parts ask");
-            case Proposition.SoManyHold counted -> List.of(counted(counted, read, projection));
             case Proposition.OfTheWays ways -> projected(ways.written(), read, projection);
             // The elements of a container a dependency answered are what a row stands the
             // dependency in with and writes no value at, as the answer's own numbers are.

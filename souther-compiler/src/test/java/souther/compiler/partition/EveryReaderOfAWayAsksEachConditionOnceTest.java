@@ -9,7 +9,6 @@ import souther.test.ClosedWorldContract;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -28,7 +27,6 @@ class EveryReaderOfAWayAsksEachConditionOnceTest {
 
     /** Readers whose work is the ways down, which is what they are for. */
     private static final Map<String, String> BY_THEIR_NATURE = Map.of(
-            "OnTheWay$OneOf.toString", "the text of the condition",
             "WayToTheBorder.toString", "the text of the way, as long as the ways down to its parts");
 
     /** How many readers are asked at least, so that finding none is not a pass. */
@@ -68,7 +66,7 @@ class EveryReaderOfAWayAsksEachConditionOnceTest {
                         (mine, length) -> new WayToTheBorder(List.of(chainOf(mine, length))))),
                 BY_THEIR_NATURE);
 
-        assertEquals(Set.of(), found.slow());
+        assertEquals(List.of(), found.slow());
         assertTrue(found.answered().size() >= AT_LEAST_ASKED, found.answered().size() + " readers asked");
     }
 }

@@ -10,8 +10,6 @@ import souther.test.ClosedWorldContract;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -57,11 +55,11 @@ class EveryReaderOfAQuantityAsksEachAnswerOnceTest {
                         EveryReaderOfAQuantityAsksEachAnswerOnceTest::chainOf, made)),
                 BY_THEIR_NATURE);
 
-        assertEquals(Set.of(), found.slow(), "readers that take a growth of the ways down to "
+        assertEquals(List.of(), found.slow(),"readers that take a growth of the ways down to "
                 + "the answers on a chain of " + ReadersOfAGraph.LONG + " calls as on one of "
                 + ReadersOfAGraph.SHORT);
-        assertTrue(found.answered().size() >= AT_LEAST_ASKED, new TreeSet<>(found.answered())
+        assertTrue(found.answered().size() >= AT_LEAST_ASKED, found.answered()
                 + " answered, " + found.refused().size() + " refused, "
-                + new TreeSet<>(found.notAsked()) + " not asked");
+                + found.notAsked() + " not asked");
     }
 }

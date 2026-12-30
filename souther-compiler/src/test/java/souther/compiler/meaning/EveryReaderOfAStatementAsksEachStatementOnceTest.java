@@ -41,8 +41,7 @@ class EveryReaderOfAStatementAsksEachStatementOnceTest {
             "BorderQuantity$HowMany.grouped", "the text of the statement",
             "Proposition.spelledOut", "the text of the statement",
             "WhereEachLineDecides.held", "the message of the error it throws names the statement",
-            "WhereEachLineDecides$Reading.of", "every way the distinct parts can come out",
-            "Proposition.toString", "the text of the statement");
+            "WhereEachLineDecides$Reading.of", "every way the distinct parts can come out");
 
     /**
      * Readers that answer on a chain of the kind named, so that being asked and refusing is not
@@ -59,6 +58,8 @@ class EveryReaderOfAStatementAsksEachStatementOnceTest {
             "Proposition.withTheValuesItHoldsCompared on Some",
             "TruthTable.holdsWhateverItsPartsAre on Any",
             "ReadThroughNames.atThePositions on Some",
+            "AnswerAsAnInput.ofTheRow(Proposition, Map) on Any",
+            "AnswerAsAnInput.ofTheRow(Proposition, Map, boolean) on Any",
             "Cutting.statesNoRelation on Any");
 
     /**
@@ -95,12 +96,10 @@ class EveryReaderOfAStatementAsksEachStatementOnceTest {
 
         ReadersOfAGraph.Findings found = ReadersOfAGraph.askEach(chains, NOT_ASKED);
 
-        assertEquals(Set.of(), found.slow(), "readers that take a growth of the ways down to "
+        assertEquals(List.of(), found.slow(),"readers that take a growth of the ways down to "
                 + "the parts on a chain of " + ReadersOfAGraph.LONG + " names as on one of "
                 + ReadersOfAGraph.SHORT);
-        Set<String> notAnswered = new java.util.TreeSet<>(MUST_ANSWER_ON_EVERY_CHAIN);
-        notAnswered.removeAll(found.answered());
-        assertEquals(Set.of(), notAnswered, "readers that were to answer and did not ("
+        assertEquals(List.of(), found.unanswered(MUST_ANSWER_ON_EVERY_CHAIN), "readers that were to answer and did not ("
                 + found.answered().size() + " answered, " + found.refused().size() + " refused, "
                 + found.notAsked().size() + " not asked)");
     }

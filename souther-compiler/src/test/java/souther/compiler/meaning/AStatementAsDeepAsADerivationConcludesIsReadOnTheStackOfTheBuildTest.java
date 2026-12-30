@@ -26,12 +26,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeSet;
-import java.util.function.Consumer;
 import java.util.function.ToIntFunction;
 import java.util.function.UnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * How much of the stack a statement inside another takes to read.
@@ -55,6 +54,15 @@ class AStatementAsDeepAsADerivationConcludesIsReadOnTheStackOfTheBuildTest {
     /** The stack the compiler is run with. */
     private static final long STACK = (4L << 20) / PART;
 
+    /**
+     * How many statements stand one inside another.
+     *
+     * <p>As many as a derivation concludes parts, a statement being a part of itself: a statement
+     * of one part each time, which a count of one is ({@link #counts}), is that deep within the
+     * figure and is the deepest there is. {@link #joins} hold a part beside at each step, and so
+     * come to about twice the parts at the same depth. No derivation concludes one, and they are
+     * asked for the readers that go into a join and refuse or leave a count.
+     */
     private static final int DEPTH =
             CompositionBudget.PARTS_A_DERIVATION_CONCLUDES.maximum() / PART;
 
@@ -71,6 +79,16 @@ class AStatementAsDeepAsADerivationConcludesIsReadOnTheStackOfTheBuildTest {
             "BorderQuantity$HowMany.said on joins", "Cutting.saysNothingOfAnElement on joins",
             "MeaningAssumptions.comparesOnlyNumbers on joins", "DemandReading.projected on joins",
             "DemandReading.heldBy on joins");
+
+    /** The same of counts: those that go into a count and leave it one. */
+    private static final Set<String> MUST_ANSWER_ON_COUNTS = Set.of(
+            "AStatementAtARow.askable(Proposition) on counts",
+            "AStatementAtARow.askableBesideItsRelations on counts",
+            "AStatementAtARow.askableBesideItsRelationsAndItsStops on counts",
+            "AStatementAtARow.turnsOnWhatWasNotRead on counts",
+            "CountsWrittenOut.writesNothingOutOf on counts",
+            "WhereEachLineDecides.lifted on counts", "WhereEachLineDecides.assuming on counts",
+            "WhereEachLineDecides.with on counts", "ReadThroughNames.atThePositions on counts");
 
     /** Readers that are not asked, with why: their time on a statement this deep goes elsewhere than
      *  into reading it down, or they cannot be asked with the statement alone. */
@@ -159,23 +177,35 @@ class AStatementAsDeepAsADerivationConcludesIsReadOnTheStackOfTheBuildTest {
     /** Every reader there is, found and not listed, of a conjunction in a disjunction in turn. */
     @Test
     void everyReaderGoesAsDeepIntoJoinsAsADerivationConcludes() throws IOException {
+        everyReaderAnswersOn("joins", (mine, length) -> joins(mine, length), DEPTH / 2,
+                MUST_ANSWER);
+    }
+
+    /** Every reader there is, of a count of one statement in a count. */
+    @Test
+    void everyReaderGoesAsDeepIntoCountsAsADerivationConcludes() throws IOException {
+        everyReaderAnswersOn("counts", (mine, length) -> counts(mine, length), DEPTH - 1,
+                MUST_ANSWER_ON_COUNTS);
+    }
+
+    private static void everyReaderAnswersOn(String label, ReadersOfAGraph.Making making,
+                                             int length, Set<String> mustAnswer)
+            throws IOException {
         InputReading reading = reading();
-        ReadersOfAGraph.Chain joins = new ReadersOfAGraph.Chain("joins", Proposition.class,
-                (mine, length) -> joins(mine, length), Map.of(
-                        DecisionSubject.class,
+        ReadersOfAGraph.Chain chain = new ReadersOfAGraph.Chain(label, Proposition.class, making,
+                Map.of(DecisionSubject.class,
                         () -> new DecisionSubject.AnInput(TermPath.of("a")),
                         Proposition.class, () -> CompoundSamples.truth("beside"),
                         InputReading.class, () -> reading,
                         SearchRegion.class, () -> reading.quantities().region()));
 
         ReadersOfAGraph.Depths found =
-                ReadersOfAGraph.askDeep(joins, DEPTH / 2, STACK, NOT_FOR_THEIR_DEPTH);
+                ReadersOfAGraph.askDeep(chain, length, STACK, NOT_FOR_THEIR_DEPTH);
 
         assertEquals(Set.of(), found.ranOut());
-        Set<String> notAnswered = new TreeSet<>(MUST_ANSWER);
-        notAnswered.removeAll(found.answered());
-        assertEquals(Set.of(), notAnswered, "readers that were to answer and did not ("
-                + found.answered().size() + " answered, " + found.refused() + " refused)");
+        assertEquals(List.of(), found.unanswered(mustAnswer), "readers that were to answer and did"
+                + " not (" + found.answered().size() + " answered, " + found.refused()
+                + " refused)");
     }
 
     private static InputReading reading() {
@@ -187,30 +217,14 @@ class AStatementAsDeepAsADerivationConcludesIsReadOnTheStackOfTheBuildTest {
                 TypeCardinality.Counts.workedOutIn(context), Membership.none()).reading(symbols);
     }
 
-    /** The readers that go into a count of statements and leave it a count. */
+    /** The part innermost in the counts come out, which makes each count anew on the way back. */
     @Test
-    void aReaderGoesAsDeepIntoCountsAsADerivationConcludes() {
-        DecisionSubject subject = new DecisionSubject.AnInput(TermPath.of("a"));
-        Map<String, Consumer<Proposition>> readers = new LinkedHashMap<>();
-        readers.put("counts written out", CountsWrittenOut::writesNothingOutOf);
-        readers.put("quantifiers lifted", WhereEachLineDecides::lifted);
-        readers.put("a part come out", stated ->
-                WhereEachLineDecides.with(stated, CompoundSamples.truth("a part come out"), true));
-        readers.put("a subject assumed", stated ->
-                WhereEachLineDecides.assuming(stated, subject, List.of()));
-        readers.put("told at the positions", ReadThroughNames::atThePositions);
+    void aCountIsMadeAnewAsDeepAsADerivationConcludes() {
+        Proposition counts = counts("innermost", DEPTH - 1);
 
-        Map<String, Throwable> threw = new LinkedHashMap<>();
-        readers.forEach((reader, read) -> {
-            // Named by the reader, so that none is answered from what another left. The statement
-            // innermost in the counts is so named, which is the part that comes out.
-            Proposition counts = counts(reader, DEPTH);
-            Throwable thrown = OnItsOwnStack.run(reader, STACK, () -> read.accept(counts));
-            if (thrown != null) {
-                threw.put(reader, thrown);
-            }
-        });
+        Throwable thrown = OnItsOwnStack.run("a part come out", STACK, () ->
+                WhereEachLineDecides.with(counts, CompoundSamples.truth("innermost"), true));
 
-        assertEquals(Map.of(), threw);
+        assertNull(thrown);
     }
 }

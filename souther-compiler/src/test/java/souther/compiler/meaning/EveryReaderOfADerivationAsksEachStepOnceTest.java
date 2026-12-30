@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
 
@@ -102,12 +101,10 @@ class EveryReaderOfADerivationAsksEachStepOnceTest {
                 chain("ifs with nothing to look for", length -> ifs(length, nothing), made)),
                 BY_THEIR_NATURE);
 
-        assertEquals(Set.of(), found.slow(), "readers that take a growth of the ways down to "
+        assertEquals(List.of(), found.slow(),"readers that take a growth of the ways down to "
                 + "the steps on a chain of " + ReadersOfAGraph.LONG + " names as on one of "
                 + ReadersOfAGraph.SHORT);
-        Set<String> notAnswered = new TreeSet<>(MUST_ANSWER);
-        notAnswered.removeAll(found.answered());
-        assertEquals(Set.of(), notAnswered, "readers that were to answer and did not ("
+        assertEquals(List.of(), found.unanswered(MUST_ANSWER), "readers that were to answer and did not ("
                 + found.answered().size() + " answered, " + found.refused().size() + " refused, "
                 + found.notAsked().size() + " not asked)");
     }

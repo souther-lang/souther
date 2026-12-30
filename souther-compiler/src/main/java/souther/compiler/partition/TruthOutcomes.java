@@ -147,16 +147,26 @@ final class TruthOutcomes {
 
     private static Outcomes at(Proposition stated, StatementReading<Outcomes> again) {
         return switch (stated) {
+            case Proposition.All _ ->
+                    stated.foldParts(Outcomes.ONLY_TRUE, Outcomes::and, again);
+            case Proposition.Any _ ->
+                    stated.foldParts(Outcomes.ONLY_FALSE, Outcomes::or, again);
+            case Proposition.SoManyHold counted -> ofACount(counted, again);
+            default -> besideAJoin(stated, again);
+        };
+    }
+
+    /** {@link #of} a statement that joins no parts and counts none. */
+    private static Outcomes besideAJoin(Proposition stated, StatementReading<Outcomes> again) {
+        return switch (stated) {
+            case Proposition.All _, Proposition.Any _, Proposition.SoManyHold _ ->
+                    throw new IllegalArgumentException("a join comes out as its parts do");
             case Proposition.Always(boolean holds) -> Outcomes.only(holds);
             case Proposition.Compared _, Proposition.Truth _, Proposition.InCases _,
                  Proposition.Present _, Proposition.InTheStrings _, Proposition.SameValue _,                 Proposition.StringInside _, Proposition.LastToHold _ -> Outcomes.EITHER;
             case Proposition.Unread unread ->
                     unread.fixed() ? Outcomes.FIXED_UNNAMED : Outcomes.EITHER;
             case Proposition.Carried carried -> throw carried.handedToAReader();
-            case Proposition.All _ ->
-                    stated.foldParts(Outcomes.ONLY_TRUE, Outcomes::and, again);
-            case Proposition.Any _ ->
-                    stated.foldParts(Outcomes.ONLY_FALSE, Outcomes::or, again);
             case Proposition.OnAnApplication _ -> {
                 List<Outcomes> each = new ArrayList<>();
                 for (Outcomes one : stated.overParts(again)) {
@@ -164,7 +174,6 @@ final class TruthOutcomes {
                 }
                 yield Outcomes.onSomeApplication(each);
             }
-            case Proposition.SoManyHold counted -> ofACount(counted, again);
             case Proposition.OfTheWays ways -> again.read(ways.written());
             // Where it can answer, it comes out as what it states can; where it never can, it
             // comes out no way at all, which is no answer this can name.
