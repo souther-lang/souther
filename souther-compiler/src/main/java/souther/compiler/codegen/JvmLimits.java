@@ -35,10 +35,10 @@ import java.util.regex.Pattern;
 final class JvmLimits {
 
     /** The argument slots one JVM method signature holds (JVMS 4.3.3). */
-    private static final int SLOTS = 255;
+    static final int SLOTS = 255;
 
     /** The same, for an instance method, whose {@code this} takes the first of them. */
-    private static final int INSTANCE_SLOTS = SLOTS - 1;
+    static final int INSTANCE_SLOTS = SLOTS - 1;
 
     /** The bytes of code one method's {@code Code} attribute holds (JVMS 4.7.3). */
     private static final int CODE_BYTES = 65535;
@@ -85,7 +85,9 @@ final class JvmLimits {
      * <p>{@code sigs} is what each behavior's {@code apply} is generated from, so a composition —
      * which declares no parameters of its own and takes the first stage's — is counted by what will
      * be emitted rather than by what it wrote. {@code requirements} likewise carries the dependencies
-     * a composition is built with, which are the stages' and not its own.
+     * a composition is built with, which are the stages' and not its own. {@code recursiveHelpers}
+     * take what their sources wrote; what this compiler hands a method besides is bounded by no
+     * signature ({@link HandedOver}).
      */
     static void checkParameterSlots(Hir.Module module, CodegenContext ctx,
                                     Map<String, Hir.FnDef> recursiveHelpers,

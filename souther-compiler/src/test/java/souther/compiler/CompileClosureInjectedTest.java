@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -51,7 +53,24 @@ class CompileClosureInjectedTest {
 
     @Test
     void aClosureCapturesAndCallsAnInjectedBehavior() throws Exception {
-        Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(MODULE));
+        assertCallsWhatIsInjected(MODULE);
+    }
+
+    /** What a closure holds is what its body reads, so more than a JVM signature takes is nothing
+     *  its author did: 128 whole numbers are 256 slots, with the behavior after them. */
+    @Test
+    void aClosureHoldsMoreThanAMethodTakes() throws Exception {
+        String held = IntStream.range(0, 128).mapToObj(i -> "c" + i)
+                .collect(Collectors.joining(", "));
+        assertCallsWhatIsInjected(MODULE.replace("    let f = if o.flag then (x) -> dep(x)",
+                IntStream.range(0, 128).mapToObj(i -> "    let c" + i + " = " + i + "\n")
+                        .collect(Collectors.joining())
+                        + "    let f = if o.flag then (x) -> if o.flag && List.sum([" + held
+                        + "]) == 8128 then dep(x) else Out { v = \"lost\" }"));
+    }
+
+    private void assertCallsWhatIsInjected(String module) throws Exception {
+        Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(module));
         classes.put("demo.DepImpl", Subclasses.compile(classes, "demo.DepImpl", IMPL_SRC));
 
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());

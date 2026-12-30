@@ -606,8 +606,8 @@ class AProjectionIsReadAsTheAccessesItStandsForTest {
                 + "coverage/ComparisonCatalog;)V", Reading.THE_TREE_THAT_RUNS, RUNS);
         row(out, c + "coverage/CoverageSites", "collectFieldsRead", "(" + core
                 + "Ljava/util/Set;)V", Reading.THE_TREE_THAT_RUNS, RUNS);
-        row(out, c + "coverage/CoverageSites$Walk", "collectInputsRead", "(" + core
-                + "Ljava/util/Set;Ljava/util/Set;Ljava/util/Set;)V", Reading.THE_TREE_THAT_RUNS,
+        row(out, c + "coverage/CoverageSites$Walk", "isHanded", "(" + core
+                + ")L" + c + "coverage/CoverageSites$Walk$Handed;", Reading.THE_TREE_THAT_RUNS,
                 RUNS);
         row(out, c + "check/PathReachability", "gatherPlaces", "(" + core + reads
                 + "Ljava/util/Map;Ljava/util/Map;)V", Reading.EACH_SUBEXPRESSION, ASKS_EACH);

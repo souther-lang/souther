@@ -50,6 +50,7 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -369,7 +370,11 @@ public final class Backend {
         Backend b = new Backend(ctx, checked);
         // Before anything is written: a declaration wide enough that its generated method cannot hold
         // its arguments produces a class the JVM refuses at load time, and nothing downstream notices.
-        JvmLimits.checkParameterSlots(module, ctx, methods, sigs, requirements);
+        Map<String, Hir.FnDef> takingWhatIsWritten = new LinkedHashMap<>(methods);
+        takingWhatIsWritten.keySet().removeIf(name -> emittedDefinition(
+                checked.emittedDefinitions(), name).parameters().stream()
+                .anyMatch(EmittedDefinition.Handover.class::isInstance));
+        JvmLimits.checkParameterSlots(module, ctx, takingWhatIsWritten, sigs, requirements);
         // That no two classes this module is generated as are one is settled by the check, before a
         // module reaches here (JvmClassNames); a second writing of one name is the emissions' own
         // refusal.
@@ -712,6 +717,22 @@ public final class Backend {
         return CodegenContext.helperMethod(helper);
     }
 
+    /** What the {@code $Fns} method of a value takes where it is handed so many others, for a caller
+     *  outside this package that looks it up. */
+    public static Class<?>[] helperTakes(int handed) {
+        if (HandedOver.toAMethod(handed).inAnArray()) {
+            return new Class<?>[] {Object[].class};
+        }
+        Class<?>[] taken = new Class<?>[handed];
+        Arrays.fill(taken, Object.class);
+        return taken;
+    }
+
+    /** {@code handed} as the arguments that method is called with. */
+    public static Object[] helperArguments(Object[] handed) {
+        return HandedOver.toAMethod(handed.length).inAnArray() ? new Object[] {handed} : handed;
+    }
+
     /** The {@code $Ensures} method checking an answer, and with {@code byCase} the one checking a
      * case, for a caller outside this package: a row validating a fixture runs it. */
     public static String ensuresCheck(boolean byCase) {
@@ -752,9 +773,8 @@ public final class Backend {
                 EmittedDefinition definition = emittedDefinition(checked.emittedDefinitions(),
                         h.name());
                 int n = definition.parameters().size();
-                ClassDesc[] params = new ClassDesc[n];
-                java.util.Arrays.fill(params, CD_Object);
-                MethodTypeDesc desc = MethodTypeDesc.of(CD_Object, params);
+                HandedOver taken = HandedOver.toAMethod(n);
+                MethodTypeDesc desc = taken.type(CD_Object);
                 String called = CodegenContext.helperMethod(h.name());
                 // Where the depth is counted, what every caller reaches is the counting wrapper and the
                 // body moves aside. A recursive call is an `invokestatic` of the called name (a tail
@@ -769,12 +789,12 @@ public final class Backend {
                 String emitted = ctx.counting() ? called + "$$body" : called;
                 if (ctx.counting()) {
                     cb.withMethodBody(called, desc, ClassFile.ACC_SYNTHETIC | ClassFile.ACC_STATIC,
-                            code -> emitDepthCounted(code, cdFns, emitted, desc, n));
+                            code -> emitDepthCounted(code, cdFns, emitted, desc));
                 }
                 cb.withMethodBody(emitted, desc, ClassFile.ACC_STATIC
                         | (ctx.counting() ? ClassFile.ACC_PRIVATE : ClassFile.ACC_SYNTHETIC),
                         code -> {
-                    BodyGen gen = new BodyGen(ctx, code, null, cdFns, n,
+                    BodyGen gen = new BodyGen(ctx, code, null, cdFns, taken.slots(),
                             switch (definition.onARun()) {
                                 case PLACES_COUNTED -> Places.COUNTED;
                                 case PASSED_THROUGH -> Places.COMPARISONS;
@@ -785,7 +805,7 @@ public final class Backend {
                         // as its boxed value. The type is the one the check settled for it.
                         EmittedDefinition.Parameter parameter = definition.parameters().get(i);
                         Type pt = parameter.type();
-                        code.aload(i);
+                        taken.take(code, 0, i);
                         int slot = gen.slot(pt);
                         unbox(code, pt, slot);
                         gen.bind(parameter.binder(), slot, pt);
@@ -847,7 +867,8 @@ public final class Backend {
      * runs out, which is what stops how deep it may go from being an answer the JVM gives.
      */
     private static void emitDepthCounted(CodeBuilder code, ClassDesc owner, String body,
-                                         MethodTypeDesc desc, int arity) {
+                                         MethodTypeDesc desc) {
+        int arity = desc.parameterCount();
         Label from = code.newLabel();
         Label to = code.newLabel();
         Label unwinding = code.newLabel();

@@ -3,7 +3,6 @@ package souther.compiler.check;
 import souther.compiler.ast.Hir;
 import souther.compiler.check.SaidOrGiven.Said;
 import souther.compiler.core.Core;
-import souther.compiler.diag.CompileException;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.OccurrenceLineage;
@@ -20,7 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.Supplier;
+import java.util.function.Consumer;
 
 /**
  * What the applications of one body were read as, for a reader that comes to one of them again.
@@ -34,25 +33,30 @@ import java.util.function.Supplier;
  * nothing of what an application it stands in decides, and as much was known of every function it
  * asked of as when that one first asked. What it said of those functions is said again with its
  * answer, and that is all there is of it. Any other is worked out anew.
+ *
+ * <p>Any other expression is held likewise where it is read before what it stands in, or stands so
+ * deep that it may be ({@link ReadFromLessDeep}).
  */
 final class ApplicationsRead {
 
     /** What an application was read as, in {@code env} and where {@code expected} is taken: what
      *  was known of each function it {@code asked} of, and what says again what it said of them.
-     *  One that was {@code refused} said what it did before that, and was {@code read} as nothing. */
-    private record Reading(Scope env, Type expected, List<BindingOwner> within,
+     *  One that was {@code refused}, or names what denotes nothing, said what it did before that,
+     *  and was {@code read} as nothing. */
+    record Reading(Scope env, Type expected, List<BindingOwner> within,
                            OccurrenceLineage lineage,
                            Map<BindingId, OneTypeForABinding.Known> asked, Core read,
-                           CompileException refused, Runnable said,
+                           RuntimeException refused, Runnable said,
                            Said saidIn) {}
 
     private final OneTypeForABinding functions;
     private final Map<Hir.Expr, List<Reading>> readings = new IdentityHashMap<>();
-    /** What each application read more than once names, which is asked of no other. */
+    /** What each application read more than once names from outside it, which is asked of no other. */
     private final Map<Hir.Expr, Set<BindingId>> named = new IdentityHashMap<>();
     /** What was known of each function that each application being read asked of, when it first
      *  did, the innermost application last. */
     private final Deque<Map<BindingId, OneTypeForABinding.Known>> asked = new ArrayDeque<>();
+    private final ReadFromLessDeep fromLessDeep = new ReadFromLessDeep(this);
 
     ApplicationsRead(OneTypeForABinding functions) {
         this.functions = functions;
@@ -63,6 +67,18 @@ final class ApplicationsRead {
         return readings.isEmpty() ? this : new ApplicationsRead(functions);
     }
 
+    /** Where the expressions these are read among are read from. */
+    ReadFromLessDeep fromLessDeep() {
+        return fromLessDeep;
+    }
+
+    /** Begins the reading of an application in {@code env}, which is held once that is over
+     *  ({@link Begun#answers}). It stands beside what reads it and not around that: whatever stood
+     *  around would be on the call stack once for every one inside another. */
+    Begun begins(Scope env) {
+        return new Begun(env);
+    }
+
     /** Says the application being read asks of the function {@code function} binds, before it is
      *  answered. */
     void asks(BindingId function) {
@@ -71,31 +87,8 @@ final class ApplicationsRead {
         }
     }
 
-    /** {@code application} as {@code reader} reads it, or as it was read before where that is the
-     *  same. */
-    static Core of(Hir.Expr application, Scope env, CheckContext ctx, Type expected,
-                   Supplier<Core> reader) {
-        if (ctx.functions() == null) {
-            return reader.get();
-        }
-        ApplicationsRead applications = ctx.functions().applications();
-        Reading before = applications.before(application, env, ctx, expected);
-        if (before != null) {
-            return applications.again(before);
-        }
-        Begun begun = applications.new Begun(env);
-        try {
-            begun.read = reader.get();
-        } catch (CompileException e) {
-            begun.refused = e;
-        } finally {
-            begun.ends();
-        }
-        return begun.answers(application, env, ctx, expected);
-    }
-
     /** What was read {@code before}, all that it said being said again. */
-    private Core again(Reading before) {
+    Core again(Reading before) {
         alsoAsked(before.asked());
         functions.parts().restsOn(before.saidIn());
         before.said().run();
@@ -107,7 +100,7 @@ final class ApplicationsRead {
 
     /** The reading of an application. What is held of it is held here and not where it is read,
      *  which stands on the call stack once for every application it is inside. */
-    private final class Begun {
+    final class Begun {
 
         private final long decided;
         private final int said = functions.said();
@@ -115,14 +108,22 @@ final class ApplicationsRead {
         private final Said saidIn = new Said();
         private final PartsOfABody.Place place = functions.parts().opensInto(saidIn);
         private Core read;
-        private CompileException refused;
+        private RuntimeException refused;
+
+        void read(Core read) {
+            this.read = read;
+        }
+
+        void refused(RuntimeException refused) {
+            this.refused = refused;
+        }
 
         private Begun(Scope env) {
             decided = askedOfDecisions(env);
             asked.addLast(here);
         }
 
-        private void ends() {
+        void ends() {
             if (place != null) {
                 place.close();
             }
@@ -131,7 +132,7 @@ final class ApplicationsRead {
         }
 
         /** What it was read as, held for whatever comes to it again. */
-        private Core answers(Hir.Expr application, Scope env, CheckContext ctx, Type expected) {
+        Core answers(Hir.Expr application, Scope env, CheckContext ctx, Type expected) {
             if (askedOfDecisions(env) == decided) {
                 readings.computeIfAbsent(application, _ -> new ArrayList<>(1))
                         .add(new Reading(env, expected, ctx.within(), ctx.lineage(), here, read,
@@ -156,12 +157,13 @@ final class ApplicationsRead {
         return env.decisions() == null ? 0 : env.decisions().askedFromInside();
     }
 
-    private Reading before(Hir.Expr application, Scope env, CheckContext ctx, Type expected) {
+    /** What {@code application}, come to so, was read as before, or null where it was not. */
+    Reading before(Hir.Expr application, Scope env, CheckContext ctx, Type expected) {
         List<Reading> before = readings.get(application);
         if (before == null) {
             return null;
         }
-        Set<BindingId> names = named.computeIfAbsent(application, ApplicationsRead::namedIn);
+        Set<BindingId> names = namedFromOutside(application);
         for (Reading each : before) {
             if (Objects.equals(each.expected(), expected)
                     && each.env().readAgain() == env.readAgain()
@@ -178,8 +180,33 @@ final class ApplicationsRead {
         return null;
     }
 
-    /** Every binding a name in {@code e} reads. One bound inside is held by no scope {@code e} is
-     *  read in, and tells no two of them apart. */
+    /** Every binding a name in {@code e} reads that is not bound inside it. One that is is held by
+     *  no scope {@code e} is read in, and tells no two of them apart. */
+    private Set<BindingId> namedFromOutside(Hir.Expr e) {
+        Set<BindingId> before = named.get(e);
+        if (before != null) {
+            return before;
+        }
+        Set<BindingId> names = new HashSet<>();
+        Set<BindingId> bound = new HashSet<>();
+        addNamedFromOutside(e, names, bound);
+        names.removeAll(bound);
+        named.put(e, names);
+        return names;
+    }
+
+    private void addNamedFromOutside(Hir.Expr e, Set<BindingId> names, Set<BindingId> bound) {
+        Set<BindingId> before = named.get(e);
+        if (before != null) {
+            names.addAll(before);
+            return;
+        }
+        addNamedBy(e, names);
+        HelperInliner.bindersOf(e, binder -> bound.add(binder.id()));
+        forEachIn(e, each -> addNamedFromOutside(each, names, bound));
+    }
+
+    /** Every binding a name in {@code e} reads. */
     static Set<BindingId> namedIn(Hir.Expr e) {
         return namedIn(e, Set.of());
     }
@@ -195,6 +222,12 @@ final class ApplicationsRead {
         if (!apart.isEmpty() && apart.contains(e)) {
             return;
         }
+        addNamedBy(e, to);
+        forEachIn(e, each -> addNamedIn(each, apart, to));
+    }
+
+    /** Adds what {@code e} itself names. */
+    private static void addNamedBy(Hir.Expr e, Set<BindingId> to) {
         ValueName denotes = switch (e) {
             case Hir.Var.Denoting v -> v.denotes();
             case Hir.Apply call when call.answered() != null -> call.answered().denotes();
@@ -204,10 +237,13 @@ final class ApplicationsRead {
         if (denotes instanceof ValueName.Local local) {
             to.add(local.id());
         }
+    }
+
+    private static void forEachIn(Hir.Expr e, Consumer<Hir.Expr> each) {
         if (e instanceof Hir.Expansion ex) {
             // Read against the signature, and no child of what runs.
-            ex.given().forEach(given -> addNamedIn(given.value(), apart, to));
+            ex.given().forEach(given -> each.accept(given.value()));
         }
-        Hir.forEachChild(e, child -> addNamedIn(child, apart, to));
+        Hir.forEachChild(e, each);
     }
 }

@@ -84,6 +84,20 @@ class AGeneratedMethodStaysWithinTheJvmParameterSlotLimitTest {
         assertTrue(e.getMessage().contains("spin"), e.getMessage());
     }
 
+    /** The method of a value is handed the values it is built of, which its author wrote no
+     *  parameter for. The row has it run. */
+    @Test
+    void aValueIsBuiltOfMoreValuesThanAMethodTakes() {
+        String built = IntStream.range(0, 256).mapToObj(i -> "v" + i)
+                .collect(Collectors.joining(", "));
+        assertDoesNotThrow(() -> Compiler.compile("module demo\n\nlet next (n: Int): Int = n + 1\n"
+                + IntStream.range(0, 256).mapToObj(i -> "let v" + i + " = next(" + i + ")\n")
+                        .collect(Collectors.joining())
+                + "let all = List.sum([" + built + "])\n\n"
+                + "behavior f : (n: Int) -> Int\nlet f (n) = all + n\n\n"
+                + "example f\n    | (1) -> 32897\n"));
+    }
+
     @Test
     void theDependenciesABehaviorIsBuiltWithAreCounted() {
         CompileException e = assertThrows(CompileException.class,
