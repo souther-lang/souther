@@ -593,6 +593,20 @@ class CompileTypeVariableTest {
      *  though the outer one is read before what it takes is known. And the values have to go
      *  together at one of them. */
     @Test
+    void aFunctionBoundInsideAnotherSaysWhatTheOtherTakes() {
+        String use = """
+                let invoke (f: (Int) -> Int): Int = f(1)
+                let taken (f: ('a) -> 'b): List<'a> = []
+                let use (n: Int): List<%s> = taken(x -> {
+                        let g: (Int) -> Int = y -> y + x
+                        invoke(g)
+                    })
+                """;
+        assertDoesNotThrow(() -> compileCore(SEVERAL + use.formatted("Int")));
+        assertEquals("E1812", refused(use.formatted("String")).diagnostic().code());
+    }
+
+    @Test
     void whatDoesNotGoWithTheRestIsRefused() {
         eachRefused("", List.of(
                 "let f (n: Int) = last(A, B, A)",

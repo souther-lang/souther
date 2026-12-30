@@ -1026,6 +1026,39 @@ class CompileHelperBodyTypingTest {
                 """, "demo"));
     }
 
+    // --- what a function reads of the names around it ---
+
+    @Test
+    void aFunctionWithATypeWrittenOnItSaysWhatItReadsWhereverItIsHanded() {
+        for (String use : List.of("invoke(g)", "invoke(1, g)", "g(1)", "List.map(g, [ 1 ])",
+                "Set.map(g, Set.fromList([ 1 ]))", "let h = g\ninvoke(h)", "1")) {
+            String helper = """
+                    let %s
+                    let go (k) = {
+                        let g: (Int) -> Int = x -> x + k
+                        %s
+                    }
+                    """.formatted(use.startsWith("invoke(1")
+                            ? "invoke (n: Int, f: (Int) -> Int): Int = f(n)"
+                            : "invoke (f: (Int) -> Int): Int = f(1)", use);
+            assertTrue(compiles(helper + "let c (n: Int) = go(n)"), use);
+            assertFalse(compiles(helper + "let c (n: String) = go(n)"), use);
+        }
+    }
+
+    @Test
+    void aFunctionWithATypeWrittenOnItIsReadOnceHoweverDeepItStands() {
+        // Read again in each copy of the one around it, each level would be twice the last, and
+        // what the module publishes of the helper would be past what a class holds.
+        StringBuilder nested = new StringBuilder("x0 + k");
+        for (int i = 0; i < 12; i++) {
+            nested.insert(0, "{\nlet g" + i + ": (Int) -> Int = x" + i + " -> ")
+                    .append("\ng").append(i).append("(").append(i < 11 ? "x" + (i + 1) : "1")
+                    .append(")\n}");
+        }
+        assertTrue(bodyTypes("let go (k) = " + nested));
+    }
+
     // --- what the body leaves open ---
 
     @Test
