@@ -9,12 +9,12 @@ import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -65,7 +65,7 @@ class CompileTypeVariableTest {
                 module souther.gen
                 let firstOr (xs: List<'a>, fallback: 'a) = fallback
                 """;
-        assertDoesNotThrow(() -> compileCore(core));
+        checks(core);
     }
 
     @Test
@@ -183,7 +183,7 @@ class CompileTypeVariableTest {
                 let witness (f: ('a) -> Bool, x: 'a) = true
                 let use (y) = witness((z) -> z == 1, y)
                 """;
-        assertDoesNotThrow(() -> compileCore(core), "the lambda decides what `y` is");
+        checks(core);
     }
 
     /** One signature each written twice: a body every call expands, and one every call leaves
@@ -208,25 +208,27 @@ class CompileTypeVariableTest {
      */
     @Test
     void aCallAsksTheSameOfItsArgumentsWhetherItIsExpandedOrStands() {
+        StringBuilder uses = new StringBuilder(EITHER_WAY);
+        List<String> refused = new ArrayList<>();
         for (String way : List.of("", "Standing")) {
-            String uses = """
-                    partial let value (o) = beside%1$s(0, o)
-                    partial let step (x) = through%1$s((acc, v) -> List.append(acc, [v]), [0], x)
-                    partial let answer (x) = answered%1$s(n -> n + 1, x)
-                    partial let reads (xs) = sized%1$s(v -> v * 2 + List.length(xs), xs)
-                    partial let inside (o) = sized%1$s(v -> v + o, [1])
-                    """.formatted(way);
-            assertDoesNotThrow(() -> compileCore(SEVERAL + EITHER_WAY + uses + """
-                    partial let fits (o: Option<Int>): Int =
-                        value(o) + step(1) + answer(1) + reads([1]) + inside(1)
-                    """), way);
-            eachRefused(EITHER_WAY + uses, List.of(
-                    "partial let wrong (o: Option<String>): Int = value(o)",
-                    "partial let wrong (s: String): Int = step(s)",
-                    "partial let wrong (s: String): Int = answer(s)",
-                    "partial let wrong (s: List<String>): Int = reads(s)",
-                    "partial let wrong (s: String): Int = inside(s)"));
+            uses.append("""
+                    partial let value%1$s (o) = beside%1$s(0, o)
+                    partial let step%1$s (x) = through%1$s((acc, v) -> List.append(acc, [v]), [0], x)
+                    partial let answer%1$s (x) = answered%1$s(n -> n + 1, x)
+                    partial let reads%1$s (xs) = sized%1$s(v -> v * 2 + List.length(xs), xs)
+                    partial let inside%1$s (o) = sized%1$s(v -> v + o, [1])
+                    partial let fits%1$s (o: Option<Int>): Int = value%1$s(o) + step%1$s(1)
+                        + answer%1$s(1) + reads%1$s([1]) + inside%1$s(1)
+                    """.formatted(way));
+            refused.addAll(List.of(
+                    "partial let wrong (o: Option<String>): Int = value" + way + "(o)",
+                    "partial let wrong (s: String): Int = step" + way + "(s)",
+                    "partial let wrong (s: String): Int = answer" + way + "(s)",
+                    "partial let wrong (s: List<String>): Int = reads" + way + "(s)",
+                    "partial let wrong (s: String): Int = inside" + way + "(s)"));
         }
+        // What is refused is the calls listed and nothing else, so what fits is taken.
+        eachRefused(uses.toString(), refused);
     }
 
     /**
@@ -237,20 +239,20 @@ class CompileTypeVariableTest {
      */
     @Test
     void whatStandsBesideAParameterDoesNotSayItsTypeWhereSomethingTakesIt() {
+        StringBuilder uses = new StringBuilder(SEVERAL);
         for (String beside : List.of("if n > 0 then %s else o", "[%s, o]", "%s == o",
                 "last(%s, o, o)", "Map.updateOrInsert(1, o, v -> A, Map.singleton(1, %s))",
                 "match m with | None -> %s | Some x -> o")) {
-            String wide = beside.formatted("s");
-            String narrow = beside.formatted("A");
-            String given = "(n: Int, m: Option<Int>, s: S, o) = ";
-            assertDoesNotThrow(() -> compileCore(SEVERAL
-                    + "let wideFirst " + given + "(" + wide + ", takesA(o))\n"
-                    + "let wideLast " + given + "(takesA(o), " + wide + ")\n"
-                    + "let narrowFirst " + given + "(" + narrow + ", takesS(o))\n"
-                    + "let narrowLast " + given + "(takesS(o), " + narrow + ")\n"
-                    + "let call (s: S) = (wideFirst(1, None, s, A), wideLast(1, None, s, A),\n"
-                    + "    narrowFirst(1, None, s, s), narrowLast(1, None, s, s))\n"), beside);
+            uses.append("""
+                    let wideFirst%1$d (n: Int, m: Option<Int>, s: S, o) = (%2$s, takesA(o))
+                    let wideLast%1$d (n: Int, m: Option<Int>, s: S, o) = (takesA(o), %2$s)
+                    let narrowFirst%1$d (n: Int, m: Option<Int>, s: S, o) = (%3$s, takesS(o))
+                    let narrowLast%1$d (n: Int, m: Option<Int>, s: S, o) = (takesS(o), %3$s)
+                    let call%1$d (s: S) = (wideFirst%1$d(1, None, s, A), wideLast%1$d(1, None, s, A),
+                        narrowFirst%1$d(1, None, s, s), narrowLast%1$d(1, None, s, s))
+                    """.formatted(uses.length(), beside.formatted("s"), beside.formatted("A")));
         }
+        checks(uses.toString());
     }
 
     /** Of several places that take a parameter it is what all of them take, in whichever order they
@@ -267,9 +269,9 @@ class CompileTypeVariableTest {
                     (takesA(r), takesS(o))
                 }
                 """;
-        assertDoesNotThrow(() -> compileCore(SEVERAL + uses + """
+        checks(SEVERAL + uses + """
                 let fits (n: Int) = (wideFirst(A), narrowFirst(A), inAClosure([A]), bound(n, A))
-                """));
+                """);
         eachRefused(uses, List.of(
                 "let wrong (s: S) = wideFirst(s)",
                 "let wrong (s: S) = narrowFirst(s)",
@@ -301,7 +303,7 @@ class CompileTypeVariableTest {
      */
     @Test
     void whatTheArgumentsSayOfAVariableTheySayTogether() {
-        assertDoesNotThrow(() -> compileCore(SEVERAL + """
+        checks(SEVERAL + """
                 data T = B | A
                 let makesT (n: Int): T = B
                 let either (f: (Int) -> 'a, g: (Int) -> 'a, h: (Int) -> 'a, c: Bool): 'a =
@@ -335,7 +337,7 @@ class CompileTypeVariableTest {
                 partial let readAtTheSum (s: S): S = read(s, B)
                 let chosen (c: Bool): S = firstOf((if c then takesS else takesS), makesS)
                 let kept (s: S): S = keep(s, makesA)
-                """));
+                """);
     }
 
     /**
@@ -365,14 +367,14 @@ class CompileTypeVariableTest {
                     (u, t)
                 }
                 """;
-        assertDoesNotThrow(() -> compileCore(SEVERAL + uses + """
+        checks(SEVERAL + uses + """
                 let function (n: Int): Bool = byAFunction(B)
                 let position (n: Int): S = byThePosition(B)
                 let rewrites (m: Map<Int, S>): Map<Int, S> = byWhatItRewrites(m)
                 let value (o: Option<A>): A = byTheValue(o)
                 let later (o: Option<S>): (S, Bool) = byALaterUse(o)
                 let after (m: Map<Int, S>): (Map<Int, S>, Bool) = byAUseAfterAClosure(m)
-                """));
+                """);
         eachRefused(uses, List.of("let wrong (o: Option<B>): S = byTheValue(o)"));
     }
 
@@ -380,24 +382,24 @@ class CompileTypeVariableTest {
      *  each of which writes a variable of its own for it. */
     @Test
     void whatAStepAccumulatesGrowsThroughEveryCallItIsHandedTo() {
-        assertDoesNotThrow(() -> compileCore(SEVERAL + """
+        checks(SEVERAL + """
                 let inner (step: ('a, Int) -> 'a, seed: 'a, xs: Set<Int>): 'a =
                     Set.fold(step, seed, xs)
                 let outer (seed: 'a, step: ('a, Int) -> 'a, xs: Set<Int>): 'a =
                     inner(step, seed, xs)
                 let use (s: S, xs: Set<Int>): (S, List<Int>) = outer((A, []), (acc, n) -> (s, [n]), xs)
-                """));
+                """);
     }
 
     /** A value settles no variable a step may grow: what is said beside the step is said with it,
      *  where the callee applies each of them apart. */
     @Test
     void whatAStepGrowsIsWeighedWithTheFunctionBesideIt() {
-        assertDoesNotThrow(() -> compileCore(SEVERAL + """
+        checks(SEVERAL + """
                 let each (x: 'a, f: ('a) -> 'a, g: ('a) -> 'a): List<'a> = [f(x), g(x)]
                 let first (s: S): List<S> = each(A, x -> s, x -> B)
                 let second (s: S): List<S> = each(A, x -> B, x -> s)
-                """));
+                """);
     }
 
     /** What a function answers decides its own variable, though nothing says what it takes, whether
@@ -435,7 +437,7 @@ class CompileTypeVariableTest {
      *  else it takes stays open and wherever it is written among the others. */
     @Test
     void aFunctionIsReadAgainWhereWhatItTakesGrew() {
-        assertDoesNotThrow(() -> compileCore(SEVERAL + """
+        checks(SEVERAL + """
                 let ident (x: 'z): 'z = x
                 let unseen (f: ('a) -> 'b): List<'b> = []
                 let beside (x: 'a, f: ('a, 'b) -> 'a): List<'b> = []
@@ -446,7 +448,7 @@ class CompileTypeVariableTest {
                 let grown (s: S) = beside(B, (x, y) -> s)
                 let ahead (s: S) = firstTaking((x, y) -> x, x -> B, x -> s)
                 let behind (s: S) = lastTaking(x -> s, x -> B, (x, y) -> x)
-                """));
+                """);
     }
 
     /** What a value begins grows by all that the functions of a round answer together, though a
@@ -458,10 +460,10 @@ class CompileTypeVariableTest {
                 let call (x: 'a, f: ('a) -> 'a, g: ('b) -> 'a): List<'a> = []
                 partial let standing (x: 'a, f: ('a) -> 'a, g: ('b) -> 'a): List<'a> = standing(x, f, g)
                 """;
-        assertDoesNotThrow(() -> compileCore(SEVERAL + callees + """
+        checks(SEVERAL + callees + """
                 let use (s: S) = call((A, []), p -> (s, []), x -> (B, []))
                 partial let useStanding (s: S) = standing((A, []), p -> (s, []), x -> (B, []))
-                """));
+                """);
         // Neither name is taken.
         String sorting = """
                 partial let f (s: S, t: T) =
@@ -476,12 +478,12 @@ class CompileTypeVariableTest {
     @Test
     void functionsReadOneAfterAnotherFillWhatIsOpenInTurn() {
         for (String callee : List.of("", "partial ")) {
-            assertDoesNotThrow(() -> compileCore("""
+            checks("""
                     module souther.gen
                     %slet call (x: 'a, f: ('a) -> 'a, h: ('a) -> 'b, g: ('a, 'b) -> 'a): List<'a> = []
                     partial let use (n: Int) = call([], p -> [[]], p -> [1],
                         (p, q) -> if List.length(q) == 1 then [[[]]] else [[[]]])
-                    """.formatted(callee)));
+                    """.formatted(callee));
         }
     }
 
@@ -515,7 +517,7 @@ class CompileTypeVariableTest {
                 refused.put("partial let f (n: Int) = " + callee + "(" + given + ", 0)", "E1317");
             }
         }
-        assertDoesNotThrow(() -> compileCore(taken.toString()));
+        checks(taken.toString());
         eachRefused(callees, refused);
     }
 
@@ -524,14 +526,14 @@ class CompileTypeVariableTest {
     @Test
     void whatIsFilledFromAnotherVariableHasAnEnd() {
         String shifts = "p -> { let (x, y, z) = p\n ([y], [z], []) }";
-        assertDoesNotThrow(() -> compileCore("""
+        checks("""
                 module souther.gen
                 partial let call (seed: 'a, f: ('a) -> 'a, g: ('a) -> 'b): List<'b> = call(seed, f, g)
                 partial let use (n: Int) = call(([], [], []), %s, p -> { let (x, y, z) = p
                     x })
                 let applied (seed: 'a, f: ('a) -> 'a): 'a = List.fold((acc, n) -> f(acc), seed, [1])
                 let read (n: Int) = applied(([], [], []), %s)
-                """.formatted(shifts, shifts)));
+                """.formatted(shifts, shifts));
         // The last applies each function once, at less than it answers for.
         eachRefused("""
                 partial let call (seed: 'a, f: ('a) -> 'b, g: ('b) -> 'a): List<'b> = call(seed, f, g)
@@ -567,7 +569,7 @@ class CompileTypeVariableTest {
                     if n == 0 then y else f(swap(g, y, f, x, n - 1))
                 partial let use (s: S) = swap(x -> 1, s, y -> s, %s, 0)
                 """;
-        assertDoesNotThrow(() -> compileCore(SEVERAL + swap.formatted("2")));
+        checks(SEVERAL + swap.formatted("2"));
         refused(swap.formatted("\"no\""));
     }
 
@@ -581,7 +583,7 @@ class CompileTypeVariableTest {
         String emitted = asks.formatted("partial ", "if n == 0 then p(1) else asks(p, n - 1)");
         String onAnInt = "partial let use (n: Int) = asks(x -> x > 1, n)\n";
 
-        assertDoesNotThrow(() -> compileCore(SEVERAL + expanded + onAnInt));
+        checks(SEVERAL + expanded + onAnInt);
         assertEquals("E1317", refused(expanded + "let use (n: Int) = asks(takesS, n)\n")
                 .diagnostic().code());
         assertEquals("E1317", refused(emitted + onAnInt).diagnostic().code());
@@ -595,15 +597,16 @@ class CompileTypeVariableTest {
     @Test
     void aFunctionBoundInsideAnotherSaysWhatTheOtherTakes() {
         String use = """
-                let invoke (f: (Int) -> Int): Int = f(1)
-                let taken (f: ('a) -> 'b): List<'a> = []
-                let use (n: Int): List<%s> = taken(x -> {
+                : List<%s> = taken(x -> {
                         let g: (Int) -> Int = y -> y + x
                         invoke(g)
                     })
                 """;
-        assertDoesNotThrow(() -> compileCore(SEVERAL + use.formatted("Int")));
-        assertEquals("E1812", refused(use.formatted("String")).diagnostic().code());
+        eachRefused("""
+                let invoke (f: (Int) -> Int): Int = f(1)
+                let taken (f: ('a) -> 'b): List<'a> = []
+                let fits (n: Int)""" + use.formatted("Int"),
+                Map.of("let wrong (n: Int)" + use.formatted("String"), "E1812"));
     }
 
     @Test
@@ -649,6 +652,11 @@ class CompileTypeVariableTest {
         }
     }
 
+    /** {@code core}, held to every type in it checking. Nothing is emitted for a claim about types. */
+    private static void checks(String core) {
+        ACompiledModel.checks(Compilation.ofCoreSource(core));
+    }
+
     private static CompileException refused(String use) {
         return assertThrows(CompileException.class, () -> compileCore(SEVERAL + use));
     }
@@ -656,14 +664,20 @@ class CompileTypeVariableTest {
     /** Each of {@code uses}, beside {@code callees}, is refused for a type that does not go with
      *  another. */
     private static void eachRefused(String callees, List<String> uses) {
-        uses.forEach(each -> eachRefused(callees, Map.of(each, "E1317")));
+        Map<String, String> codes = new LinkedHashMap<>();
+        uses.forEach(each -> codes.put(each, "E1317"));
+        eachRefused(callees, codes);
     }
 
-    /** Each use, beside {@code callees}, is refused with the code it is given. A module says what
-     *  the first of its definitions is refused for, so each is written in one of its own. */
+    /** Each use, beside {@code callees}, is refused with the code it is given. All of them stand in
+     *  one module, each under a name of its own: a definition is refused once, for the first thing
+     *  wrong in it. */
     private static void eachRefused(String callees, Map<String, String> codes) {
-        codes.forEach((each, code) -> assertEquals(code,
-                refused(callees + each + "\n").diagnostic().code(), each));
+        StringBuilder model = new StringBuilder(SEVERAL).append(callees);
+        codes.keySet().forEach(each -> model.append(
+                each.replaceFirst("let (f|wrong) ", "let refused" + model.length() + " ")).append("\n"));
+        ACompiledModel.refusedWith(List.copyOf(codes.values()),
+                Compilation.ofCoreSource(model.toString()));
     }
 
     /** And it is the lambda that decides it. One whose own body says nothing about its parameter

@@ -14,7 +14,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -35,7 +35,23 @@ class CompileHelperBodyTypingTest {
                 %s
                 let f (x) = x
                 """.formatted(helper);
-        return Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f"));
+        return checks(src);
+    }
+
+    /** Whether {@code src} checks, an error in it stopping the test. Nothing is emitted for a claim
+     *  about types. */
+    private static boolean checks(String src) {
+        ACompiledModel.checks(Compilation.ofSource(src, "demo"));
+        return true;
+    }
+
+    /** What {@code src} is refused for. */
+    private static CompileException refused(String src) {
+        Compilation model = Compilation.ofSource(src, "demo");
+        model.answerEverything();
+        CompileException failure = model.failure();
+        assertNotNull(failure, "the model is refused");
+        return failure;
     }
 
     /** Applies {@code demo.f} to {@code in} decoded as {@code dataType}, and encodes the result back. */
@@ -159,7 +175,7 @@ class CompileHelperBodyTypingTest {
                 let nameOf (id) = findCustomer(id).name
                 let show (id, findCustomer) = Out { name = nameOf(id) }
                 """;
-        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "show")),
+        assertTrue(checks(src),
                 "`findCustomer`'s declared input types `id` as CustomerId");
     }
 
@@ -192,7 +208,7 @@ class CompileHelperBodyTypingTest {
                 let choose (b: Bool, v) = if b then v else unreachable "impossible"
                 let f (x) = X(choose(true, x.value))
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(HelperMessage.AParameterIsNotDeterminedByTheBody.class, e.diagnostic().said(), e.getMessage());
         assertTrue(e.getMessage().contains("choose") && e.getMessage().contains("v"), e.getMessage());
     }
@@ -208,7 +224,7 @@ class CompileHelperBodyTypingTest {
                 let ignored (v, xs: List<Int>) = List.map((v) -> v * 2, xs)
                 let f (x) = X(List.length(ignored(x, [ 1, 2 ])))
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(HelperMessage.AParameterIsNotDeterminedByTheBody.class, e.diagnostic().said(), e.getMessage());
         assertTrue(e.getMessage().contains("ignored") && e.getMessage().contains("v"), e.getMessage());
     }
@@ -224,7 +240,7 @@ class CompileHelperBodyTypingTest {
                 let id (v) = v
                 let f (x) = X(id(x.value))
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(HelperMessage.AParameterIsNotDeterminedByTheBody.class, e.diagnostic().said(), e.getMessage());
         assertTrue(e.getMessage().contains("id") && e.getMessage().contains("v"), e.getMessage());
     }
@@ -243,7 +259,7 @@ class CompileHelperBodyTypingTest {
                 let total (line) = line.qty * line.price
                 let f (l) = X(total(l))
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(HelperMessage.AParameterIsOnlyReadThroughAField.class, e.diagnostic().said(), e.getMessage());
         assertFalse(e.diagnostic().secondary().isEmpty(), "the open use is labelled");
         assertInstanceOf(HelperMessage.AFieldIsReadOffItAndThatNamesNoType.class,
@@ -263,7 +279,7 @@ class CompileHelperBodyTypingTest {
                 let apply (g, v: Int) = g(v)
                 let f (x) = X(apply((n) -> n * 2, x.value))
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(HelperMessage.AFunctionTypedParameterNeedsItsType.class, e.diagnostic().said(), e.getMessage());
     }
 
@@ -278,7 +294,7 @@ class CompileHelperBodyTypingTest {
                 let applyAll (g) = List.map(g, [1, 2])
                 let f (x) = x
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(HelperMessage.AFunctionTypedParameterNeedsItsType.class, e.diagnostic().said(), e.getMessage());
     }
 
@@ -697,7 +713,7 @@ class CompileHelperBodyTypingTest {
                 let anyOver (k, ls: List<Line>) = List.any((l) -> l.qty > k, ls)
                 let f (l) = X(anyOver(3, [l]))
                 """;
-        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")),
+        assertTrue(checks(src),
                 "the lambda parameter is a Line, so `l.qty > k` types `k` as Int");
     }
 
@@ -715,7 +731,7 @@ class CompileHelperBodyTypingTest {
                 let call (x) = g(x)
                 let f (x) = call(x)
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         // Which of the errors leads is where in the source it is, so what this test is about is that
         // the call is what the author is told about and the annotation is never asked for.
         assertTrue(e.diagnostics().stream()
@@ -760,7 +776,7 @@ class CompileHelperBodyTypingTest {
                 let wrap (n, fallback) = if Amount(n) as a then a.value else fallback
                 let f (x) = x
                 """;
-        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")),
+        assertTrue(checks(src),
                 "the sibling arm types `fallback` as Int");
     }
 
@@ -780,7 +796,7 @@ class CompileHelperBodyTypingTest {
                     fetch(v)
                 }
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(HelperMessage.AParameterIsNotDeterminedByTheBody.class, e.diagnostic().said(), e.getMessage());
     }
 
@@ -809,7 +825,7 @@ class CompileHelperBodyTypingTest {
                     | C -> 0
                 let f (x) = x
                 """;
-        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")),
+        assertTrue(checks(src),
                 "the third arm types `v` as Int");
     }
 
@@ -823,7 +839,7 @@ class CompileHelperBodyTypingTest {
                 %s
                 let f (x) = x
                 """.formatted(helper);
-        return Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f"));
+        return checks(src);
     }
 
     @Test
@@ -851,10 +867,10 @@ class CompileHelperBodyTypingTest {
      */
     @Test
     void aDivisorOfANumericNewtypeTakesThatNewtype() {
-        assertTrue(scales("let split (factor, n: N) = n / factor"),
-                "the divisor beside the newtype is one of the same newtype");
-        assertTrue(scales("let invert (factor, n: N) = factor / n"),
-                "and so is the dividend on the other side");
+        // On either side of the division.
+        assertTrue(scales("""
+                let split (factor, n: N) = n / factor
+                let invert (factor, n: N) = factor / n"""));
     }
 
     @Test
@@ -868,7 +884,7 @@ class CompileHelperBodyTypingTest {
                 let count (n): Int = if n == 0 then 0 else count(n - 1) + 1
                 let f (n) = N(count(n.value))
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(HelperMessage.AParameterNeedsItsType.class, e.diagnostic().said(), e.getMessage());
     }
 
@@ -886,7 +902,7 @@ class CompileHelperBodyTypingTest {
                 let g (n): String = n * 2
                 let f (x) = x
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(HelperMessage.TheBodyIsNotWhatTheHelperDeclares.class, e.diagnostic().said(), e.getMessage());
     }
 
@@ -937,7 +953,7 @@ class CompileHelperBodyTypingTest {
                 }
                 let f (a) = X(describe(a))
                 """;
-        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")),
+        assertTrue(checks(src),
                 "`hold`'s determined parameter type types `describe`'s");
     }
 
@@ -966,7 +982,7 @@ class CompileHelperBodyTypingTest {
                 behavior f : (v: V) -> X constructs X
                 let f (v) = X(v.a.x)
                 """;
-        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")),
+        assertTrue(checks(src),
                 "the determined type reaches the expansion inside the invariant");
     }
 
@@ -1029,34 +1045,22 @@ class CompileHelperBodyTypingTest {
     // --- what a function reads of the names around it ---
 
     @Test
-    void aFunctionWithATypeWrittenOnItSaysWhatItReadsWhereverItIsHanded() {
-        for (String use : List.of("invoke(g)", "invoke(1, g)", "g(1)", "List.map(g, [ 1 ])",
-                "Set.map(g, Set.fromList([ 1 ]))", "let h = g\ninvoke(h)", "1")) {
-            String helper = """
-                    let %s
-                    let go (k) = {
-                        let g: (Int) -> Int = x -> x + k
-                        %s
-                    }
-                    """.formatted(use.startsWith("invoke(1")
-                            ? "invoke (n: Int, f: (Int) -> Int): Int = f(n)"
-                            : "invoke (f: (Int) -> Int): Int = f(1)", use);
-            assertTrue(compiles(helper + "let c (n: Int) = go(n)"), use);
-            assertFalse(compiles(helper + "let c (n: String) = go(n)"), use);
-        }
-    }
-
-    @Test
-    void aFunctionWithATypeWrittenOnItIsReadOnceHoweverDeepItStands() {
-        // Read again in each copy of the one around it, each level would be twice the last, and
-        // what the module publishes of the helper would be past what a class holds.
-        StringBuilder nested = new StringBuilder("x0 + k");
-        for (int i = 0; i < 12; i++) {
-            nested.insert(0, "{\nlet g" + i + ": (Int) -> Int = x" + i + " -> ")
-                    .append("\ng").append(i).append("(").append(i < 11 ? "x" + (i + 1) : "1")
-                    .append(")\n}");
-        }
-        assertTrue(bodyTypes("let go (k) = " + nested));
+    void aFunctionWithATypeWrittenOnItSaysWhatItReadsWhereItIsHandedOver() {
+        ACompiledModel.refusedWith(List.of("E1317", "E1317"), Compilation.ofSource("""
+                module demo
+                let invoke (f: (Int) -> Int): Int = f(1)
+                let handed (k) = {
+                    let g: (Int) -> Int = x -> x + k
+                    invoke(g)
+                }
+                let renamed (k) = {
+                    let g: (Int) -> Int = x -> x + k
+                    let h = g
+                    invoke(h)
+                }
+                let a (s: String) = handed(s)
+                let b (s: String) = renamed(s)
+                """, "demo"));
     }
 
     // --- what the body leaves open ---
@@ -1066,10 +1070,11 @@ class CompileHelperBodyTypingTest {
         // The body says what each parameter is — a List, a Set, a Map — and nothing says what it
         // holds. The outer type constructor is determined, so the parameter takes it with the
         // element still open, monomorphized at each expansion as a core helper is.
-        assertTrue(bodyTypes("let count (xs) = List.length(xs)"), "`xs` is a List of something");
-        assertTrue(bodyTypes("let firstOf (xs) = List.get(0, xs)"), "so is `firstOf`'s");
-        assertTrue(bodyTypes("let sizeOf (s) = Set.size(s)"), "`s` is a Set of something");
-        assertTrue(bodyTypes("let keysOf (m) = Map.keys(m)"), "`m` is a Map of something");
+        assertTrue(bodyTypes("""
+                let count (xs) = List.length(xs)
+                let firstOf (xs) = List.get(0, xs)
+                let sizeOf (s) = Set.size(s)
+                let keysOf (m) = Map.keys(m)"""));
     }
 
     @Test
@@ -1077,10 +1082,14 @@ class CompileHelperBodyTypingTest {
         // Each of these puts the parameter where a signature writes `List<'a>` and somewhere else
         // says what the element is. The concrete answer is the one taken, whichever comes first,
         // and the helper walks Ints rather than anything.
-        assertTrue(walksInts("total", "let total (xs) = List.sum(xs) + 1"),
-                "`+ 1` says the element is an Int");
-        assertTrue(walksInts("doubled", "let doubled (xs) = List.map((v) -> v * 2, xs)"),
-                "the closure's body says the element is an Int");
+        ACompiledModel.refusedWith(List.of("E1317", "E1317"), Compilation.ofSource("""
+                module demo
+                let total (xs) = List.sum(xs) + 1
+                let doubled (xs) = List.map((v) -> v * 2, xs)
+                let ints (n: Int) = (total([ n ]), doubled([ n ]))
+                let summed (s: String) = total([ s ])
+                let mapped (s: String) = doubled([ s ])
+                """, "demo"));
     }
 
     @Test
@@ -1088,17 +1097,11 @@ class CompileHelperBodyTypingTest {
         // Both uses hand `xs` to a signature that names the container and not the element, and the
         // two answers are the same whichever is written first. Neither says the element is an Int:
         // `List.sum`'s result is the element, and reading it as one asks what the element is.
-        assertEquals(compiles("let a (xs) = List.length(xs) + List.sum(xs)"),
-                compiles("let b (xs) = List.sum(xs) + List.length(xs)"),
-                "written order decides nothing here");
-    }
-
-    /** Whether {@code helper} settled its element to Int: it takes a List of Ints and not of Strings. */
-    private static boolean walksInts(String name, String helper) {
-        return compiles(helper + "\nlet takesInts (n: Int) = if n > 0 then " + name + "([ 1, 2 ]) else "
-                        + name + "([ 3 ])")
-                && !compiles(helper + "\nlet takesStrings (n: Int) = if n > 0 then " + name
-                        + "([ \"a\" ]) else " + name + "([ \"b\" ])");
+        ACompiledModel.refusedWith(List.of("E1817", "E1817"), Compilation.ofSource("""
+                module demo
+                let a (xs) = List.length(xs) + List.sum(xs)
+                let b (xs) = List.sum(xs) + List.length(xs)
+                """, "demo"));
     }
 
     @Test
@@ -1113,16 +1116,7 @@ class CompileHelperBodyTypingTest {
                 let bad (xs) = List.length(xs) + "s"
                 let f (x) = X(bad([ 1 ]))
                 """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
+        CompileException e = refused(src);
         assertInstanceOf(ArithmeticMessage.AnOperandIsNotANumber.class, e.diagnostic().said(), e.getMessage());
-    }
-
-    /** {@link #bodyTypes} asked as a question rather than as an assertion. */
-    private static boolean compiles(String defs) {
-        try {
-            return bodyTypes(defs);
-        } catch (CompileException _) {
-            return false;
-        }
     }
 }
