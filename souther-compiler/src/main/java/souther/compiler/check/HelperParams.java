@@ -1224,6 +1224,10 @@ final class HelperParams {
             declared.clear();
             said.clear();
             for (Closure each : closures) {
+                // Reading what one answers reads all of it, and all that is written inside it.
+                if (!saysOfTheParameter(each.step().result(), arguments, target)) {
+                    continue;
+                }
                 Type answers = typed(each.lambda().body(),
                         walking(each, decided, (Type.FnOf) asked(decided, each.step())));
                 if (answers != null) {
