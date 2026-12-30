@@ -1612,8 +1612,7 @@ public final class Resolve {
      */
     private Hir.Var qualifiedName(Ast.FieldAccess fa, InForce bound) {
         Ast.Var root = rootName(fa);
-        if (root == null || bound.binderOf(root.name()) != null
-                || !(reachable.reachIn(reaches(bound), root.name()) instanceof Reach.NotInScope)) {
+        if (root == null || isAValue(root.name(), bound)) {
             return null;
         }
         WrittenName written = dottedName(fa);
@@ -1660,6 +1659,22 @@ public final class Resolve {
         Ast.Var root = rootName(fa);
         return new Hir.Var.Unanswered(written, root == null ? null : root.origin(),
                 written.region());
+    }
+
+    /** Whether {@code name} is a value here, so that what follows it is read as its fields. */
+    private boolean isAValue(String name, InForce bound) {
+        return bound.binderOf(name) != null
+                || !(reachable.reachIn(reaches(bound), name) instanceof Reach.NotInScope);
+    }
+
+    /** Whether {@code module}'s {@code name} is reached here by the module's own name, which only a
+     *  type is, and only where that name is no value and no other module's alias. */
+    private boolean isReachedByItsModule(String module, String name, SourcePos pos, InForce bound) {
+        int dot = module.indexOf('.');
+        return !isAValue(dot < 0 ? module : module.substring(0, dot), bound)
+                && symbols.scope().resolve(WrittenName.synthetic(module + "." + name, pos))
+                        instanceof Denotation.Denotes(TypeSymbol.AtModule at)
+                && at.module().equals(module);
     }
 
     /** Whether {@code chain}, or a part of it from the root, is a type here, asked without reading
@@ -1823,12 +1838,14 @@ public final class Resolve {
                 .repair(written.reportedAt(), Suggest.candidate(name, candidates));
         // A name another module of this compilation exposes is the one kind of unresolved name that
         // has somewhere to go, and it is what a name left off an import list looks like from here.
-        // Said as what is known — that module has it — rather than as an instruction, since reaching
-        // it qualified needs no import at all.
+        // An import always brings it in; its module's name in front of it is offered beside that
+        // where it would be read as this very name.
         String elsewhere = written.canonical().indexOf('.') < 0
                 ? symbols.scope().moduleExposing(name) : null;
         if (elsewhere != null) {
-            report = report.hint(new NameMessage.ItIsExposedByAnotherModule(elsewhere, name));
+            report = report.hint(isReachedByItsModule(elsewhere, name, written.pos(), bound)
+                    ? new NameMessage.ItIsExposedByAnotherModule(elsewhere, name)
+                    : new NameMessage.AnImportOfAnotherModuleBringsItIn(elsewhere, name));
         }
         return CompileException.of(report.say(new NameMessage.NoValueOfThatNameInScope(written.quoted())).build());
     }
