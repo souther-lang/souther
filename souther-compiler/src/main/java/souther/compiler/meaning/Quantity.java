@@ -328,11 +328,12 @@ public sealed interface Quantity permits DecisionAtom, Quantity.OfABinding,
         }
 
         private static boolean saysTheSame(Quantity one, Quantity other) {
-            return one instanceof WhatAnOperationAnswers left
-                    && other instanceof WhatAnOperationAnswers right
-                    ? left.operation.equals(right.operation)
-                            && left.derivation.state == right.derivation.state
-                    : one.equals(other);
+            if (one instanceof WhatAnOperationAnswers left
+                    && other instanceof WhatAnOperationAnswers right) {
+                return left.operation.equals(right.operation)
+                        && left.derivation.state == right.derivation.state;
+            }
+            return one.equals(other);
         }
 
         /**
