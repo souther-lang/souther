@@ -158,15 +158,79 @@ class ATotalOverChoicesIsAMeetingOfThemTest {
     /** The decision of a value is the comparison evaluated on each application, as a keeping is. */
     @Test
     void aChoiceOfWhatEachElementIsWorthIsOneDecisionPerApplication() {
-        List<Interaction> found = read(totalOf(AS_WORTH), "total");
+        assertEquals(Set.of(0, 1), visits(read(totalOf(AS_WORTH), "total")));
+    }
 
-        Set<Integer> visits = found.stream()
+    /**
+     * An operation in a closure is run again on each application of the closure, so its own
+     * applications are numbered on through them. One element in each of two outer applications is
+     * two evaluations, wherever the function applied to it is written.
+     */
+    @Test
+    void anOperationRunAgainByAnOuterOneGoesOnNumberingItsApplications() {
+        String again = "List.sum(List.flatMap(k -> List.map(%s, [ p ]), [ 1, 5 ]))";
+
+        assertEquals(Set.of(0, 1), visits(read("""
+                module m
+                behavior t : (p: Int) -> Int
+                let t (p) = %s
+                """.formatted(again.formatted("x -> if x > k then 1 else 2")), "t")));
+        assertEquals(Set.of(0, 1), visits(read("""
+                module m
+                behavior t : (p: Int) -> Int
+                let through (step: (Int) -> Int, p: Int): Int = %s
+                let t (p) = through(x -> if x > 1 then 1 else 2, p)
+                """.formatted(again.formatted("step")), "t")));
+    }
+
+    /**
+     * An evaluation is numbered among the evaluations of its comparison and not among the
+     * applications of the closure: one that takes the other arm evaluates nothing, and one that
+     * works the comparison out in a {@code let} it goes on not to read evaluates it all the same.
+     */
+    @Test
+    void anApplicationThatDoesNotReachTheComparisonIsNoEvaluationOfIt() {
+        String over = """
+                module m
+                behavior t : (p: Int) -> Int
+                let t (p) = List.sum(List.map(x -> %s, [ 1, -1, 2 ]))
+                """;
+
+        assertEquals(Set.of(0, 1), visits(read(
+                over.formatted("if x > 0 then (if p > x then 1 else 2) else 0"), "t")));
+        assertEquals(Set.of(0, 2), visits(read(
+                over.formatted("{ let w = if p > x then 1 else 2 if x > 0 then w else 0 }"),
+                "t")));
+    }
+
+    /** A list bound outside a closure is put together once, however many applications of the
+     *  closure answer it: the evaluations that made it are the ones they were. */
+    @Test
+    void aListBoundOutsideAClosureIsEvaluatedOnceForEveryApplicationAnsweringIt() {
+        String bound = """
+                module m
+                behavior t : (p: Int) -> Int
+                let t (p) = {
+                    let ys = List.map(x -> %s, [ 1%s ])
+                    List.sum(List.flatMap(k -> ys, [ 1, 2 ]))
+                }
+                """;
+
+        assertEquals(Set.of(0, 1), visits(read(
+                bound.formatted("if p > x then 1 else 2", ", 5"), "t")));
+        CoverageRead.Read one = readAll(
+                bound.formatted("{ let w = if p > x then 1 else 2 w }", ""), "t");
+        assertEquals(List.of(), one.interactions(), "one decision meets nothing");
+        assertEquals(List.of(), one.notJoined());
+    }
+
+    private static Set<Integer> visits(List<Interaction> found) {
+        return found.stream()
                 .flatMap(group -> group.factors().stream())
                 .flatMap(factor -> factor.outcomes().stream())
                 .flatMap(outcome -> outcome.claims().stream())
                 .map(claim -> ((ControlClaim.Visit.Nth) claim.visit()).index())
                 .collect(Collectors.toSet());
-        assertEquals(Set.of(0, 1), visits);
     }
 
     /**
@@ -307,7 +371,7 @@ class ATotalOverChoicesIsAMeetingOfThemTest {
      *  be steered by. It does not vanish from the sum for that. */
     @Test
     void aComparisonOfANumberNoInputHoldsIsADecisionNotJoinedAndNotAbsent() {
-        CoverageRead.Read read = readAll(keptBy("r.days * 2 >= 34", SUM_OF_KEPT), "total");
+        CoverageRead.Read read = readAll(keptBy("r.days * r.pay >= 34", SUM_OF_KEPT), "total");
 
         assertEquals(List.of(), read.interactions());
         assertEquals(List.of(WhyNotJoined.A_NUMBER_NO_INPUT_HOLDS), read.notJoined());

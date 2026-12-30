@@ -101,6 +101,7 @@ import souther.compiler.meaning.DecisionAtom;
 import souther.compiler.meaning.DecisionSubject;
 import souther.compiler.meaning.ReadThroughNames;
 import souther.compiler.meaning.Derivation;
+import souther.compiler.meaning.FormsReadApart;
 import souther.compiler.meaning.GivenTotals;
 import souther.compiler.meaning.Derivation.ALawJoinsWithoutWhatImpliesAnother.Disjunct;
 import souther.compiler.meaning.HowTheElementsAreAsked;
@@ -6546,8 +6547,9 @@ final class Pullback {
             LinearForm<Quantity> one = numberOf(same.one());
             LinearForm<Quantity> other = numberOf(same.other());
             if (one == null || other == null
-                    || !(one.minus(other) instanceof ExactAnswer.Held<LinearForm<Quantity>>(
-                            LinearForm<Quantity> difference))
+                    || !(FormsReadApart.difference(one, other)
+                            instanceof ExactAnswer.Held<LinearForm<Quantity>>(
+                                    LinearForm<Quantity> difference))
                     || difference.coefs().isEmpty()) {
                 return null;
             }
@@ -10239,7 +10241,7 @@ final class Pullback {
             }
         }
         if (form == null) {
-            switch (sides.get(0).minus(sides.get(1))) {
+            switch (FormsReadApart.difference(sides.get(0), sides.get(1))) {
                 case ExactAnswer.Held<LinearForm<Quantity>>(LinearForm<Quantity> held) ->
                         form = held;
                 case ExactAnswer.Unheld<LinearForm<Quantity>>(UnheldNumber why) -> {
@@ -10296,7 +10298,8 @@ final class Pullback {
             sides.add(answers != null ? LinearForm.atom(answers) : asRead.get(i));
             answered |= answers != null;
         }
-        LinearForm<Quantity> form = sides.get(0).minus(sides.get(1)).orNull();
+        LinearForm<Quantity> form =
+                FormsReadApart.difference(sides.get(0), sides.get(1)).orNull();
         return !answered || form == null
                 || !(form.coefs().isEmpty() || relatesPositionsApart(form))
                 ? null : new Related(sides, form);

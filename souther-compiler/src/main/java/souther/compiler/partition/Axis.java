@@ -140,6 +140,12 @@ public record Axis(AxisId id, NumericTerm.FromOnePosition term,
         return leftOpenBy.isEmpty() ? Outside.NOT_AN_ANSWER : Outside.OWED;
     }
 
+    /** Whether the classes hold every value of the number: the model divides them, and no rule
+     *  leaves one open or keeps one from itself. */
+    boolean everyValueIsInAClass() {
+        return !classes.isEmpty() && leftOpenBy.isEmpty() && keptFromBy.isEmpty();
+    }
+
     public Axis {
         openAt = List.copyOf(openAt);
         keptFromBy = List.copyOf(keptFromBy);

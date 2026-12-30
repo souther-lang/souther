@@ -8,6 +8,7 @@ import souther.compiler.check.Carrier;
 import souther.compiler.diag.SourceRendering;
 import souther.compiler.numeric.Count;
 import souther.compiler.numeric.NumericDomain;
+import souther.compiler.numeric.Rel;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.OfferingRequest;
@@ -94,7 +95,7 @@ class AValueSingledOutBesideALineIsAClassOfItsOwnTest {
         assertFalse(written.written().isEmpty(), "the rest of the run has a value written for it");
         for (FixtureTemplate each : written.written()) {
             long at = Long.parseLong(each.text());
-            assertTrue(at != 9 && rest.holdsTheNumberAt(Count.of(at)),
+            assertTrue(at != 9 && rest.mayStand(Rel.EQ, Count.of(at)),
                     each.text() + " is not a value of " + rest.label());
         }
     }

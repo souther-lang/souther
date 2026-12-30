@@ -2097,7 +2097,8 @@ public final class InputReads {
 
         @Override
         public InputReads handing(InputReads at, BindingId element,
-                                  ElementsWrittenOut.Stood<InputReads> value) {
+                                  ElementsWrittenOut.Stood<InputReads> value,
+                                  ElementsWrittenOut.Place.Applied<InputReads> on) {
             return at.handing(element, new Denotation(value.value(), value.at()), newtypes);
         }
 
@@ -2129,7 +2130,8 @@ public final class InputReads {
         }
 
         @Override
-        public InputReads holding(InputReads at, BindingId parameter, WhatItHolds handed) {
+        public InputReads holding(InputReads at, BindingId parameter, WhatItHolds handed,
+                                  ElementsWrittenOut.Place.Applied<InputReads> on) {
             return at.holding(parameter, handed, newtypes);
         }
 

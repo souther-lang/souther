@@ -63,16 +63,19 @@ class AForkInACopyOfTheLibraryIsReadForWhatItStatesTest {
         Found found = copiedFork(checked.behaviorBodies().get("f"), reads);
         assertNotNull(found, "the run of f holds a copy of Bool.not with a fork in it");
         Proposition stated =
-                MeaningsOfABodyReading.ofACopiedCondition(found.fork().cond(), found.at(), read);
+                MeaningsOfABodyReading.whereItStands(found.fork().cond(), found.at(), read);
         assertTrue(Proposition.stopsIn(stated).isEmpty(), () -> "read to the end: " + stated);
         assertTrue(stated.spelledOut().contains("i.n"), () -> "over the input: " + stated);
     }
 
-    /** The one place a copied fork's condition is asked for what it states. */
+    /** What asks for a statement where it stands: the ways through a run, the naming of the decision
+     *  a visit settles, and the reading itself for a comparison the model states nothing at. */
     @Test
-    void onlyTheWaysThroughARunAskIt() {
-        assertEquals(Set.of("souther.compiler.reading.NumberWays"),
-                WhatWasCompiled.callersOf(MeaningsOfABodyReading.class, "ofACopiedCondition"));
+    void onlyTheReadingsOfARunAskIt() {
+        assertEquals(Set.of("souther.compiler.reading.NumberWays",
+                        "souther.compiler.reading.CoverageNaming",
+                        "souther.compiler.partition.MeaningsOfABodyReading"),
+                WhatWasCompiled.callersOf(MeaningsOfABodyReading.class, "whereItStands"));
     }
 
     private record Found(Core.If fork, InputReads at) {}

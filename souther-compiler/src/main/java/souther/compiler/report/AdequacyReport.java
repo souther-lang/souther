@@ -8351,7 +8351,7 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
             // the decision of each application of a closure, so two combinations that differ in
             // which application came out which way are the same construct with the same outcomes.
             // Absent where it is evaluated once, which is every identity written before it.
-            case Condition.Side(var _, var statedAt, var visit, var held, var _) -> {
+            case Condition.Side(var _, var statedAt, var visit, var held, var _, var _) -> {
                 out.put("kind", "comparison");
                 constructId(out.putObject("construct"), statedAt);
                 visit.ifPresent(index -> out.put("visit", index));

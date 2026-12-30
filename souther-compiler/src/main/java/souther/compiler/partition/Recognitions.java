@@ -3,6 +3,7 @@ package souther.compiler.partition;
 import souther.compiler.inputs.Membership;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.numeric.Place;
+import souther.compiler.numeric.Rel;
 import souther.compiler.numeric.UnheldNumber;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.values.Value;
@@ -79,13 +80,13 @@ public final class Recognitions {
     }
 
     /**
-     * Whether {@code what} holds the number at {@code place}.
+     * Whether {@code what} may hold a number standing in {@code rel} to {@code place}. False is a
+     * proof that none of its numbers does.
      *
      * <p>The other way a class is asked, and the one for a reader that has a number rather than a
-     * row. A line is a place on the order of the number the rules cut, and finding which class it
-     * falls in is what says which side of it a condition admits — asked with a value instead, the
-     * question is about what stands at the position, which for a number taken of it is a different
-     * thing entirely and never the one that was drawn.
+     * row. A comparison holds a number against a place on its order, and which classes it admits is
+     * which of them hold numbers standing so — asked with a value instead, the question is about
+     * what stands at the position, which for a number taken of it is a different thing entirely.
      *
      * <p>No carrier and no term. Which order the place is on is settled by the axis it came from:
      * the classes of an axis are classes of the number it measures ({@link Axis}), so a place on
@@ -93,37 +94,22 @@ public final class Recognitions {
      * of them here could name a different one.
      *
      * <p>Read off the numbers the class holds ({@link Recognition#numbers}), which is the one
-     * answer to that. A class about a count is asked on the order the count is compared on; every
-     * other class holds one number or none — a value or a case of an ordered enumeration sits at the
-     * place written down when the class was built, and a set of the position's values, a truth, an
-     * absence or a case of a sum with no order sits nowhere and is asked nothing.
+     * answer to that. A class about a count is asked on the order the count is compared on; a value
+     * or a case of an ordered enumeration sits at the place written down when the class was built.
+     * A class that is no set of numbers may hold any.
      */
-    public static boolean holdsTheNumberAt(Recognition what, Place place) {
+    public static boolean mayStand(Recognition what, Rel rel, Place place) {
         return switch (what) {
-            case Recognition.OfACount count -> count.is().holds(place, count.carrier());
+            case Recognition.OfACount count -> count.is().someStands(rel, place, count.carrier());
             // The names a value is written under are how a row spells it, and a place wears none.
-            case Recognition.Under under -> holdsTheNumberAt(under.inner(), place);
-            case Recognition.AtAValue _, Recognition.OfCase _, Recognition.Truth _,
-                 Recognition.Held _, Recognition.OfASet _, Recognition.Nothing _ ->
-                    holdsOnlyTheNumberAt(what, place);
+            case Recognition.Under under -> mayStand(under.inner(), rel, place);
+            case Recognition.AtAValue one -> one.at() == null
+                    || rel.holds(one.at().compareTo(place));
+            case Recognition.OfCase one -> one.at() == null
+                    || rel.holds(one.at().compareTo(place));
+            case Recognition.Truth _, Recognition.Held _, Recognition.OfASet _,
+                 Recognition.Nothing _ -> true;
         };
-    }
-
-    /**
-     * Whether the number at {@code place} is the only number {@code what} holds.
-     *
-     * <p>Beside {@link #holdsTheNumberAt} and stronger. A rule naming one value tells that value
-     * from every other, and a class holding the value is the value's own class only where it holds
-     * nothing else: one holding it among others is a class the rule cuts through, and which of its
-     * values the rule admits is not something the class can say.
-     *
-     * <p>Answered from the numbers the class holds ({@link Recognition#numbers}) and never from
-     * where it sits or what it is called: a class of exactly one count, one value or one case at a
-     * place holds exactly one number ({@link NumericSet.At}). Every other kind is not one number,
-     * or is one this does not claim to know is.
-     */
-    public static boolean holdsOnlyTheNumberAt(Recognition what, Place place) {
-        return what.numbers() instanceof NumericSet.At one && one.value().sameAs(place);
     }
 
     /**

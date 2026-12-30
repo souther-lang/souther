@@ -2361,10 +2361,15 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
                                  boolean onEveryElement, Optional<ExpansionLineage> writtenIn) {
         Read drawn = readOnce(behavior, comparison, read, reads, answering,
                 conditions.comparison(comparison, reads, read), onEveryElement, writtenIn);
-        // An application states lines, the values it relates, or a stop
+        // An application states lines, the values it relates, or a stop at the places it compares
         // ({@link ComparisonAssessment#ofAnApplication}), and takes no other reading of a
-        // comparison as its own.
+        // comparison as its own. One that stopped at no place, whole or in a part, compares none,
+        // and where the values came from is for the fork it stands in to say.
         return switch (drawn) {
+            case Read.Stopped stopped when stopped.places().isEmpty() -> null;
+            case Read.Several several when several.parts().stream().anyMatch(part ->
+                    part.line() instanceof Read.Stopped stopped && stopped.places().isEmpty()) ->
+                    null;
             case Read.Stopped _, Read.Several _, Read.AgainstAnotherValue _ -> drawn;
             default -> null;
         };

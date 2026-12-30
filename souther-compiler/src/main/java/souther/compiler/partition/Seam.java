@@ -167,12 +167,14 @@ public record Seam(CutPosition at, Level below, Level above) {
      * a day count printed as the number a model wrote.
      */
     private static ExactAnswer<Optional<Level>> inUnitsOf(Optional<Level> level, Scale into) {
-        // A rule that wrote the whole of the quantity wrote it in the quantity's own units, so
-        // there is nothing to read back — including where the quantity has no numbers at all. A
-        // rule holds two strings apart and writes the whole of what it cuts, and asking such a
-        // level for its number is what {@link Level#asAnExactNumber} exists to refuse.
-        if (level.isEmpty() || into == null
-                || into.per().equals(ExactRatio.ONE)) {
+        // A level on the carrier of a quantity written whole is one of the quantity's own already,
+        // including where the quantity has no numbers at all. A rule holds two strings apart and
+        // writes the whole of what it cuts, and asking such a level for its number is what
+        // {@link Level#asAnExactNumber} exists to refuse. A level a form counted to is not one yet
+        // where the quantity has a carrier, however much of the quantity the form wrote: a line at
+        // a third of a whole number has nought and one beside it, which are values of the position.
+        if (level.isEmpty() || into == null || (into.per().equals(ExactRatio.ONE)
+                && (into.onto() == null || level.get() instanceof Level.OnACarrier))) {
             return ExactAnswer.held(level);
         }
         return level.get().asAnExactNumber().dividedBy(into.per()).flatMap(at -> {

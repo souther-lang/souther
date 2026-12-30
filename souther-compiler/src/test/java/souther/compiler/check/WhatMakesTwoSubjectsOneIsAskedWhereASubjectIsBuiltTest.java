@@ -4,6 +4,7 @@ import souther.compiler.DefaultStdlib;
 import souther.compiler.KeptCalls;
 import souther.compiler.core.Core;
 import souther.compiler.diag.SourcePos;
+import souther.compiler.query.ReadAs;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.Type;
@@ -11,7 +12,10 @@ import souther.compiler.types.ValueName;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
@@ -303,6 +307,70 @@ class WhatMakesTwoSubjectsOneIsAskedWhereASubjectIsBuiltTest {
         assertEquals(part, terms.subjectOf(
                 new Core.FieldAccess(answer, "rank", Type.INT, POS), at),
                 "and one field of one evaluation is one value");
+    }
+
+    /**
+     * One occurrence in the body of a function value is evaluated on each application of it, so it
+     * is one subject on each: the same one however often that application is read, and another on
+     * the next. What was bound outside the body was evaluated once, and is one subject on all.
+     *
+     * <p>The two elements are one value in every container here, and in the last one node written
+     * once: an application is the place it is applied at, whatever is handed over there.
+     */
+    @Test
+    void oneOccurrenceInAFunctionValueIsOneSubjectOnEachApplicationOfIt() {
+        Core one = new Core.Int(1, Type.INT, POS);
+        Core shared = listOf(one);
+        for (Core container : List.of(
+                listOf(one, new Core.Int(1, Type.INT, POS)),
+                kept("List", "map", block(3, one), kept("List", "rangeInclusive", one,
+                        new Core.Int(2, Type.INT, POS))),
+                kept("String", "codePoints", new Core.Str("aa", Type.STRING, POS)),
+                kept("List", "flatMap", block(3, shared), listOf(one, one)))) {
+            Terms terms = RuleReadings.termsOfNoClauseFiled(Symbols.none(DefaultStdlib.get()),
+                    ReadAs.THE_COMPILATION_DOES);
+            Core boundOutside = unnameable();
+            BindingId outer = binding(2);
+            Denotations at = Denotations.none().binding(outer, boundOutside, null,
+                    terms.subjectOf(boundOutside, Denotations.none()), null, null, null);
+            Core evaluated = unnameable();
+            Core applied = kept("List", "map", block(0, evaluated), container);
+
+            List<ElementsWrittenOut.Stood<Denotations>> read = terms.writtenElements(applied, at);
+            List<ElementsWrittenOut.Stood<Denotations>> again = terms.writtenElements(applied, at);
+
+            assertEquals(2, read.size(), container::toString);
+            assertEquals(subjects(terms, read), subjects(terms, again),
+                    () -> "one application read twice is one evaluation: " + container);
+            assertNotEquals(subjects(terms, read).getFirst(), subjects(terms, read).getLast(),
+                    () -> "two applications are two: " + container);
+            assertFalse(subjects(terms, read).contains(terms.subjectOf(evaluated, at)),
+                    "and neither is what is said of the body on every application");
+            ValueStanding.ReadThrough<Denotations> given = read.getFirst().at().givenTo(outer);
+            assertEquals(terms.subjectOf(boundOutside, at),
+                    terms.subjectOf(given.value(), given.at()),
+                    "what was bound outside is read where it was bound");
+        }
+    }
+
+    private static List<FactSubject> subjects(Terms terms,
+                                              List<ElementsWrittenOut.Stood<Denotations>> each) {
+        return each.stream().map(one -> terms.subjectOf(one.value(), one.at())).toList();
+    }
+
+    private static Core listOf(Core... elements) {
+        return new Core.ListLit(List.of(elements), Type.list(Type.INT), POS);
+    }
+
+    /** A function of the one name {@code parameter}, whose body is {@code body}. */
+    private static Core block(int parameter, Core body) {
+        return new Core.Block(List.of(new Core.Binder("x", binding(parameter))),
+                List.of(Type.INT), body, POS);
+    }
+
+    private static Core kept(String module, String operation, Core... args) {
+        return KeptCalls.to(ValueName.Stdlib.operation(module, operation), List.of(args),
+                Type.list(Type.INT), POS);
     }
 
     private static Core length(Core of) {

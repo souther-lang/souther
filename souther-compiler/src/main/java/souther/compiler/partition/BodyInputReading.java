@@ -57,8 +57,6 @@ public record BodyInputReading(Map<AxisId, BodyDistinction> distinctions,
      */
     public static BodyInputReading of(CoverageRead.Read read, MeasuredInput subject,
                                       PathReachability.Answers arrives) {
-        return WhatABodyTellsApart.of(read, subject.axes(),
-                subject.partitioning().rulesWithoutALine(),
-                subject.partitioning().operationsStanding(), arrives);
+        return WhatABodyTellsApart.of(read, subject.axes(), subject.partitioning(), arrives);
     }
 }
