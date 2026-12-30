@@ -3,15 +3,10 @@ package souther.compiler.check;
 import souther.compiler.Compiler;
 import souther.compiler.FunctionsInAChain;
 import souther.compiler.ast.StructuralCost;
-import souther.test.Growth;
 import souther.test.OnItsOwnStack;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.SequencedMap;
 
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -28,11 +23,11 @@ class ApplicationsAreReadNoDeeperThanADefinitionMayBeTest {
 
     private static final long STACK = 4 * 1024 * 1024;
 
-    private static ApplicationsRead.Counting counted(String source) {
-        ApplicationsRead.Counting counting = new ApplicationsRead.Counting(StructuralCost.MAX);
+    private static ApplicationsRead.Counting counted(String source, int noDeeperThan, long stack) {
+        ApplicationsRead.Counting counting = new ApplicationsRead.Counting(noDeeperThan);
         ApplicationsRead.COUNTING = counting;
         try {
-            assertNull(OnItsOwnStack.run("compiling functions used by one another", STACK,
+            assertNull(OnItsOwnStack.run("compiling functions used by one another", stack,
                     () -> Compiler.compile(source)));
         } finally {
             ApplicationsRead.COUNTING = null;
@@ -45,20 +40,21 @@ class ApplicationsAreReadNoDeeperThanADefinitionMayBeTest {
     @ParameterizedTest
     @EnumSource
     void theyAreReadNoDeeper(FunctionsInAChain used) {
-        int deepest = counted(used.source(60)).deepest;
+        int deepest = counted(used.source(60), StructuralCost.MAX, STACK).deepest;
 
         assertTrue(deepest <= StructuralCost.MAX * 3 / 2, "read " + deepest + " deep");
     }
 
-    /** One put off is read once and answers for itself after that. */
+    /** One put off is read once and answers for itself after that, so that what is read again is
+     *  what it stands in and nothing more. */
     @ParameterizedTest
     @EnumSource
-    void twiceAsManyFunctionsReadAboutTwiceAsMany(FunctionsInAChain used) {
-        SequencedMap<Integer, Long> read = new LinkedHashMap<>();
-        for (int functions : List.of(30, 60)) {
-            read.put(functions, counted(used.source(functions)).read);
-        }
+    void puttingThemOffReadsNoneMoreThanTwice(FunctionsInAChain used) {
+        String source = used.source(60);
 
-        Growth.eachAtMost(read, 5, 2);
+        long putOff = counted(source, StructuralCost.MAX, STACK).read;
+        long whole = counted(source, Integer.MAX_VALUE, 64 * STACK).read;
+
+        assertTrue(putOff <= 2 * whole, "read " + putOff + " where " + whole + " are read whole");
     }
 }

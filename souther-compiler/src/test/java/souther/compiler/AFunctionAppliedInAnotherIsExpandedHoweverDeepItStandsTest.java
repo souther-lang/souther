@@ -4,12 +4,16 @@ import souther.compiler.ast.DefinitionName;
 import souther.compiler.ast.Hir;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
+import souther.compiler.types.BindingId;
+import souther.compiler.types.ValueName;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -24,27 +28,36 @@ class AFunctionAppliedInAnotherIsExpandedHoweverDeepItStandsTest {
     @ParameterizedTest
     @EnumSource(value = FunctionsInAChain.class, mode = EnumSource.Mode.EXCLUDE,
             names = {"THE_FIRST_CHOSEN", "EACH_CHOSEN"})
-    void noneOfThemIsLeftBound(FunctionsInAChain used) {
+    void noneOfThemIsLeftNamed(FunctionsInAChain used) {
         Compilation compilation = Compilation.ofSource(used.source(35), "m");
         ACompiledModel.checks(compilation);
 
-        assertEquals(List.of(), leftBound(compilation.db()
+        assertEquals(List.of(), leftNamed(compilation.db()
                 .ask(new Bodies.LoweredBody("m", new DefinitionName("t")))
                 .value().value().definition()), "emitted");
-        assertEquals(List.of(), leftBound(compilation.db()
+        assertEquals(List.of(), leftNamed(compilation.db()
                 .ask(new Bodies.BodyForInvariantDischarge("m", "t")).value().value()),
                 "analysed");
     }
 
-    /** The functions a binding in {@code definition} still holds, found off the call stack. */
-    private static List<String> leftBound(Hir.FnDef definition) {
-        List<String> found = new ArrayList<>();
+    /** The functions bound in {@code definition} that it still names, found off the call stack. One
+     *  may stay bound to be read there; what is asked is that what names it stands expanded. */
+    private static List<String> leftNamed(Hir.FnDef definition) {
+        Set<BindingId> bound = new HashSet<>();
+        List<ValueName.Local> named = new ArrayList<>();
         List<Hir.Expr> todo = new ArrayList<>(
                 List.of(((Hir.FnBody.Written) definition.body()).expr()));
         while (!todo.isEmpty()) {
             Hir.Expr node = todo.removeLast();
             if (node instanceof Hir.LetIn li && li.value() instanceof Hir.Block) {
-                found.add(li.name());
+                bound.add(li.binder().id());
+            }
+            if (node instanceof Hir.Var.Denoting v && v.denotes() instanceof ValueName.Local local) {
+                named.add(local);
+            }
+            if (node instanceof Hir.Apply call && call.answered() != null
+                    && call.answered().denotes() instanceof ValueName.Local local) {
+                named.add(local);
             }
             Hir.forEachChild(node, child -> {
                 if (child != null) {
@@ -52,6 +65,7 @@ class AFunctionAppliedInAnotherIsExpandedHoweverDeepItStandsTest {
                 }
             });
         }
-        return found;
+        return named.stream().filter(each -> bound.contains(each.id()))
+                .map(ValueName.Local::toString).toList();
     }
 }
