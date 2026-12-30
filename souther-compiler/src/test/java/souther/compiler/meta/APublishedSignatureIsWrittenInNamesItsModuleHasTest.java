@@ -136,24 +136,6 @@ class APublishedSignatureIsWrittenInNamesItsModuleHasTest {
                 """, "import b as a", "a.stage >-> a.opened"));
     }
 
-    @Test
-    void aCaseItsModuleKeepsIsRefusedAtTheCompositionThatAnswersWithIt() {
-        assertEquals(List.of("E1629"), codes(ModulePath.EMPTY, """
-                module up exposing ( Way, Shown, choose )
-                data Shown = { n: Int }
-                data Kept = { n: Int }
-                data Way = Shown | Kept
-                behavior choose : (n: Int) -> Way constructs Shown
-                let choose (n) = Shown { n = n }
-                """, """
-                module app
-                import up ( Shown, choose )
-                behavior opened : (x: Shown) -> Int
-                let opened (x) = x.n
-                behavior run = choose >-> opened
-                """));
-    }
-
     /** What is said of {@code run} composed as {@code stages}, over a path where {@code b} declares
      *  {@code stage} in terms of the {@code Id} of a module {@code a} that nothing here imports. */
     private static List<String> saidOfRun(String stage, String imported, String stages) {

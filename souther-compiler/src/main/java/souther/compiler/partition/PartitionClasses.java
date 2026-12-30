@@ -282,7 +282,7 @@ final class PartitionClasses {
         // resolves to nothing wherever the row is pasted (issue #696).
         if (!(ruleSource.symbols().scope().reach(leaf) instanceof TypeReachName.Written names)) {
             return PartitionClass.ungeneratable(idOfCase(leaf), leaf.name(), is,
-                    WornNames.noSpellingFor(leaf));
+                    WornNames.noSpellingFor(leaf, ruleSource));
         }
         // A case of a primitive-headed union is a primitive or one of the language's own, which
         // no module declares and nothing composes field by field: naming it builds it, the same as

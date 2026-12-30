@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * Every place a qualified name may be written names the module it says, and a chain of names in an
- * expression names the one the longest part of it answers in.
+ * expression that is rooted at no value names the one the longest part of it answers in.
  *
  * <p>Asked of what is written, so nothing here is compiled. Each place names a module of its own,
  * called after the place, and one that is not read is the name missing from the answer.
@@ -150,13 +150,16 @@ class AModuleIsNamedWhereverAQualifiedNameIsWrittenTest {
         assertEquals(Set.of("a"), ofTheChain("here.b", "module here", both), "an alias");
     }
 
-    /** A name the module has is read for its fields where no module answers the chain. */
+    /** A value the module has is read for its fields, whatever a module of its name publishes. A
+     *  type it has is read for them where no module answers the chain. */
     @Test
-    void aChainOfANameTheModuleHasIsAFieldReadWhereNoModuleAnswersIt() {
+    void aChainOfANameTheModuleHasIsAFieldRead() {
         String unrelated = "module own exposing ( Other, b )\n\ndata Other = Int\nlet b = 1\n";
 
         assertEquals(Set.of(), ofTheChain("own.b", unrelated));
-        assertEquals(Set.of("own"), ofTheChain("own.Other", unrelated));
+        assertEquals(Set.of(), ofTheChain("own.Other", unrelated));
+        assertEquals(Set.of(), ofTheChain("Here.b", "module Here"));
+        assertEquals(Set.of("Here"), ofTheChain("Here.T", "module Here exposing ( T )\ndata T"));
         assertEquals(Set.of(), ofTheChain("app.Here.b", "module app.Here"),
                 "written out by the module's own name");
     }

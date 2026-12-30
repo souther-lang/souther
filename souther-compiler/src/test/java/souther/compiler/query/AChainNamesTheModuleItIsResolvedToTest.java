@@ -11,9 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -24,19 +22,25 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  *
  * <p>Asked of {@code a.b.c} in every way its parts can be answered: a module {@code a} and a module
  * {@code a.b}, each not there, there without the name, or publishing it as a type or as a value,
- * and a value {@code a} in the module that writes the chain or none. What each is resolved to is
- * the truth the other is held to, and is the same whether the modules are compiled beside or read
- * off the path.
+ * and a value {@code a} the module that writes the chain declares, imports or has none of. What
+ * each is resolved to is the truth the other is held to, and is the same whether the modules are
+ * compiled beside or read off the path. With a value {@code a} it is that value, whatever modules
+ * there are.
  */
 class AChainNamesTheModuleItIsResolvedToTest {
 
     /** What a module there may be has under the name the chain asks it for. */
     private enum Has { NO_MODULE, NOTHING, A_TYPE, A_VALUE }
 
+    /** Where the value the chain is rooted at is, in the module that writes it. */
+    private enum Root { DECLARED, IMPORTED, NONE }
+
     /** The modules the chains are read against, and the ones that write them, each way of
      *  answering a chain under a name of its own. */
     private final List<String> beside = new ArrayList<>();
     private final List<String> writing = new ArrayList<>();
+    /** The module each of those chains is of. */
+    private final List<String> said = new ArrayList<>();
 
     @Test
     void inEveryWayItsPartsAreAnswered() {
@@ -45,30 +49,43 @@ class AChainNamesTheModuleItIsResolvedToTest {
                 if (a == Has.A_TYPE && ab != Has.NO_MODULE) {
                     continue;   // a type and a module of one name are refused (E2111)
                 }
-                write(a, ab, true);
+                write(a, ab, Root.DECLARED);
+                write(a, ab, Root.IMPORTED);
                 if (a == Has.A_TYPE || ab == Has.A_TYPE) {
-                    write(a, ab, false);   // and the rest are refused, there being nothing to name
+                    write(a, ab, Root.NONE);   // the rest are refused, there being nothing to name
                 }
             }
         }
         List<String> all = new ArrayList<>(beside);
         all.addAll(writing);
 
-        Map<String, String> resolved = resolvedTo(Compilation.ofSources(all, ModulePath.EMPTY));
-        assertEquals(resolved, resolvedTo(Compilation.ofSources(writing,
+        assertEquals(said, resolvedTo(Compilation.ofSources(all, ModulePath.EMPTY)), "beside");
+        assertEquals(said, resolvedTo(Compilation.ofSources(writing,
                 ModulePath.of(Compiler.compileModules(beside)))), "off the path");
     }
 
-    private void write(Has a, Has ab, boolean aValueToo) {
+    private void write(Has a, Has ab, Root root) {
         String name = "a" + writing.size();
         module(name, "b", a);
         module(name + ".b", "c", ab);
-        writing.add("module writes." + name + "\n" + (aValueToo ? """
+        String value = """
                 data Inner = { c: Int }
                 data Outer = { b: Inner }
                 let %s = Outer { b = Inner { c = 1 } }
-                """.formatted(name) : "")
-                + "let read = " + name + ".b.c\n");
+                """.formatted(name);
+        if (root == Root.IMPORTED) {
+            beside.add("module has." + name + " exposing ( Inner, Outer, " + name + " )\n" + value);
+        }
+        writing.add("module writes." + name + "\n" + switch (root) {
+            case DECLARED -> value;
+            case IMPORTED -> "import has." + name + " ( " + name + " )\n";
+            case NONE -> "";
+        } + "let read = " + name + ".b.c\n");
+        said.add(switch (root) {
+            case DECLARED -> "writes." + name;
+            case IMPORTED -> "has." + name;
+            case NONE -> ab == Has.A_TYPE ? name + ".b" : name;
+        });
     }
 
     private void module(String name, String asked, Has has) {
@@ -83,9 +100,9 @@ class AChainNamesTheModuleItIsResolvedToTest {
     }
 
     /** The module each chain is resolved to, held to the one it was taken to name. */
-    private Map<String, String> resolvedTo(Compilation c) {
+    private List<String> resolvedTo(Compilation c) {
         ACompiledModel.resolves(c);
-        Map<String, String> out = new TreeMap<>();
+        List<String> out = new ArrayList<>();
         for (int at = 0; at < writing.size(); at++) {
             String root = "a" + at;
             String writes = "writes." + root;
@@ -96,7 +113,7 @@ class AChainNamesTheModuleItIsResolvedToTest {
                 }
             }
             assertEquals(1, to.size(), writes);
-            out.put(writes, to.iterator().next());
+            out.add(to.iterator().next());
             to.remove(writes);
             assertEquals(List.copyOf(to), c.db().ask(new Linkages.Named(writes)).value(), writes);
         }

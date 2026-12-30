@@ -343,6 +343,8 @@ Otherwise a reader is handed a value it has no name for, and the generated class
 
 This does not reach the *cases* of a sum, or of an output written as more than one case. Those are generated as a union interface that is public regardless (<<jvm-anonymous-union>>), and a case reaches a reader through the decoder or through the `+protected+` factory rather than by being named — which is what E1305's unit-data allowance rests on. A module keeping a case to itself therefore stays a decision about the union, not about this rule.
 
+[[an-answer-of-several-cases-holds-none-another-module-keeps]]An output written as more than one case is a union of the module whose behavior answers with it, and that module generates what tells its cases apart. So no case of it, nor of a sum among its cases, SHALL be one that another module declares and does not expose (E1630). The sum on its own is that other module's, which tells its cases apart itself, and a behavior MAY take it and answer with it whatever it keeps.
+
 [#imports]
 ==== Imports
 
@@ -472,6 +474,8 @@ data Line =
 ----
 
 This is what a module does when two it depends on declare the same type name — `+Amount+` in each of two bounded contexts, which is normal and not the integrator's to rename. A qualified reference MAY be written wherever a type is named: a type position (<<a-type-is-written-in-a-type-position>>), a binding pattern (<<binding-patterns>>), a `+match+` case (<<match>>), and the type a record literal constructs (<<record-literal>>). A sum's case list is the exception: its cases are declared with it (<<sum-data>>), so there is no other module to name.
+
+[[a-chain-rooted-at-a-value-reads-its-fields]]In an expression a qualified reference and a field read are written alike, and the first name says which it is. Where that name is in the value namespace — a binding in force, or a value, a function or a behavior the module declares or imports — `+a.b+` SHALL be the field `+b+` of it, and a value with no such field is refused for that (<<a-field-read-is-declared-by-the-value>>) and not read as a type of a module `+a+`. What a name the module has means therefore never turns on which modules there are to be read. A type of a module called what a value here is called is written in an expression under an alias, or imported. A type position names no value, so nothing there is read this way.
 
 Which spelling names a type is not something a check has an opinion about. A bare `+Amount+` an `+import+` brings in and a qualified `+example.pricing.Amount+` are one type, so a clause and a body that spell it differently agree, and a pattern opens the type it names however the field that holds it was written.
 
@@ -3400,7 +3404,7 @@ behavior placeOrder = validateOrder >-> priceOrder >-> allocateStock -> PlacedOr
 
 `+-> PlacedOrder | OutOfStock+` is the composition's declaration, not the output of the last stage `+allocateStock+`. Because a stage is a behavior reference (name only), the trailing `+->+` reads unambiguously as the composition's. Writing this line makes an error appear here when an upstream stage adds a case, so it does not grow silently downstream.
 
-[[a-composition-carries-only-types-its-module-can-name]]Declared or not, what a composition takes and what it answers with are its module's to publish, so each type in them MUST be one that module can name (E1629). The stages were written in their own modules' names, and the composing module can be without one of them: its alias stands where the name of the type's module would (<<qualified-reference>>), or the type is a case of an exposed sum that the declaring module does not expose. A type one stage hands to the next is in neither, and need not have a name here.
+[[a-composition-carries-only-types-its-module-can-name]]Declared or not, what a composition takes and what it answers with are its module's to publish, so each type in them MUST be one that module can name (E1629). The stages were written in their own modules' names, and the composing module is without one of them where its alias stands where the name of the type's module would (<<qualified-reference>>). A type one stage hands to the next is in neither, and need not have a name here.
 
 Input is not declared. A pipeline is point-free, and the input is decided by the first stage (<<sequential-composition>>). Only the output may be declared. A dependency (`+depends on+`) has the same distant-change risk, but a composition leaves it inferred (<<depends-on>>).
 
@@ -6728,7 +6732,17 @@ module `ids`. Give `example.reading` a different alias.
 
 Reported at the composition, whether or not it is exposed (<<a-composition-carries-only-types-its-module-can-name>>). Nothing in the composition writes the type: a stage takes it or answers with it, under a name its own module has.
 
-The other way to get here is a case that departs the mainline and that its module does not expose. Expose it there, or let a stage of that module take it.
+[#e1630]
+=== An answer of several cases holds one another module keeps
+
+[,text]
+----
+`passed` answers with one of several cases, and its module does not expose the case `up.Kept`.
+Hint: Expose `Kept` from `up`, or answer with the sum it is a case of and nothing beside it. In a
+composition, a stage `up` declares may take the case instead.
+----
+
+Reported at the behavior that answers with it (<<an-answer-of-several-cases-holds-none-another-module-keeps>>), whether the answer is written (`+-> Int | up.Rest+`, where `+Rest+` has the case) or is what a composition comes to. The case need not be written there: it may be one of a sum that is.
 
 [#e1701]
 === behavior composition type mismatch

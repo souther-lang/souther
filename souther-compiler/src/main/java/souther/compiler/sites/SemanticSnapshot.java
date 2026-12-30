@@ -115,7 +115,7 @@ public final class SemanticSnapshot {
      * something to type that does not compile.
      */
     public Optional<String> spellingOf(Type type) {
-        return TypeSpelling.of(type, symbols.scope()::reach)
+        return TypeSpelling.of(type, symbols.scope()::reachAsAType)
                 instanceof TypeSpelling.Spelled(String rendered)
                 ? Optional.of(rendered) : Optional.empty();
     }

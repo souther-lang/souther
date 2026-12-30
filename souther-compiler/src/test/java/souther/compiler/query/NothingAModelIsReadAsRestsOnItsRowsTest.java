@@ -127,6 +127,9 @@ class NothingAModelIsReadAsRestsOnItsRowsTest {
                 "length", "E1508").forEach((taken, code) ->
                 assertEquals(clean, rowsOfTheImporter(ACompiledModel.refusedWith(List.of(code),
                         taking(lib, taken))), taken));
+        // Nor the name of a module, which a value of the model would take in an expression.
+        assertEquals(clean, rowsOfTheImporter(ACompiledModel.compiles(
+                taking(lib.replace("Held(n)", "up.Held(n)"), "up"))), "up");
     }
 
     private static Compilation taking(String lib, String name) {

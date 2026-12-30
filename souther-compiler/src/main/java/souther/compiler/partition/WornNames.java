@@ -39,12 +39,7 @@ sealed interface WornNames {
     }
 
     /** A name nothing here can write, which takes the whole value with it. */
-    record Unwritable(TypeSymbol name) implements WornNames {
-
-        SearchMessage why() {
-            return noSpellingFor(name);
-        }
-    }
+    record Unwritable(SearchMessage why) implements WornNames {}
 
     /** How {@code worn} is written here, outermost first, or the first of them that has no
      *  spelling. */
@@ -53,7 +48,7 @@ sealed interface WornNames {
         for (TypeSymbol wears : worn) {
             if (!(ruleSource.symbols().scope().reach(wears)
                     instanceof TypeReachName.Written written)) {
-                return new Unwritable(wears);
+                return new Unwritable(noSpellingFor(wears, ruleSource));
             }
             names.add(written);
         }
@@ -100,12 +95,14 @@ sealed interface WornNames {
     }
 
     /** Why nothing here can write a value of {@code name}: no spelling reaches it. */
-    static SearchMessage noSpellingFor(TypeSymbol name) {
-        return name instanceof TypeSymbol.AtModule at
-                ? new SearchMessage.TheModuleDoesNotExposeIt(String.valueOf(at.module()),
-                        String.valueOf(at.name()))
-                // What the language declares is kept by nobody: a declaration of this module
-                // spells it, so the language's has no name left here.
-                : new SearchMessage.TheNameIsDeclaredHere(String.valueOf(name.name()));
+    static SearchMessage noSpellingFor(TypeSymbol name, RuleReadingSource ruleSource) {
+        if (!(name instanceof TypeSymbol.AtModule at) || name.isDeclaredByLanguage()) {
+            // What the language declares is kept by nobody: a declaration of this module spells
+            // it, so the language's has no name left here.
+            return new SearchMessage.TheNameIsDeclaredHere(String.valueOf(name.name()));
+        }
+        return ruleSource.symbols().scope().isExposed(at)
+                ? new SearchMessage.TheModulesNameMeansSomethingElseHere(at.module(), at.name())
+                : new SearchMessage.TheModuleDoesNotExposeIt(at.module(), at.name());
     }
 }

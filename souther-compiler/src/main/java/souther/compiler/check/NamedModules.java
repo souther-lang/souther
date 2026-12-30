@@ -9,6 +9,7 @@ import souther.compiler.types.TypeKey;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -39,10 +40,14 @@ public final class NamedModules {
     private final Ast.Module module;
     private final WrittenModules beside;
     private final Map<String, String> qualifiers;
-    /** What the module writes bare: what it declares, and what its import lines list. */
-    private final Set<String> bare = new HashSet<>();
     /** The types it declares, which it may write out by its own name, exposed or not. */
     private final Set<String> types = new HashSet<>();
+    /** The names its import lines list, each with the module it is listed of. */
+    private final Map<String, String> imported = new HashMap<>();
+    /** The values and the behaviors it declares, and the same with the values its attached files
+     *  declare, which only the rows name (spec §an-attached-files-values-are-for-its-rows). */
+    private final Set<String> values = new HashSet<>();
+    private final Set<String> valuesOfTheRows = new HashSet<>();
     private final List<Reference> out = new ArrayList<>();
 
     private NamedModules(Ast.Module m, WrittenModules beside) {
@@ -50,10 +55,10 @@ public final class NamedModules {
         this.beside = beside;
         this.qualifiers = Scoping.qualifiersWritten(m);
         m.defs().forEach(def -> types.add(def.name()));
-        bare.addAll(types);
-        m.behaviors().forEach(behavior -> bare.add(behavior.name()));
-        m.fns().forEach(fn -> bare.add(fn.name()));
-        m.imports().forEach(line -> bare.addAll(line.names()));
+        m.imports().forEach(line -> line.names().forEach(name -> imported.put(name, line.module())));
+        m.behaviors().forEach(behavior -> values.add(behavior.name()));
+        m.fns().forEach(fn -> (fn.role().isTheModels() ? values : valuesOfTheRows).add(fn.name()));
+        valuesOfTheRows.addAll(values);
     }
 
     /**
@@ -81,15 +86,16 @@ public final class NamedModules {
 
     /** What the examples and the fakes name. */
     private void statements() {
+        InForce rows = new InForce(valuesOfTheRows, Set.of());
         for (Ast.Example example : module.examples()) {
             for (Ast.ExampleRow row : example.rows()) {
-                all(row.inputs(), Set.of());
+                all(row.inputs(), rows);
                 for (Ast.With supplied : row.withs()) {
                     behavior(supplied.dep());
-                    expression(supplied.value(), Set.of());
+                    expression(supplied.value(), rows);
                 }
                 if (row.expected() instanceof Ast.Expected.Asserted(Ast.Expr stated)) {
-                    expression(stated, Set.of());
+                    expression(stated, rows);
                 }
             }
         }
@@ -97,9 +103,9 @@ public final class NamedModules {
             behavior(fake.target());
             for (Ast.FakeRow row : fake.rows()) {
                 if (row.matched() instanceof Ast.Matched.Arguments(List<Ast.Expr> inputs)) {
-                    all(inputs, Set.of());
+                    all(inputs, rows);
                 }
-                expression(row.output(), Set.of());
+                expression(row.output(), rows);
             }
         }
     }
@@ -115,14 +121,14 @@ public final class NamedModules {
     }
 
     /**
-     * A chain of names in an expression, whose root nothing binds.
+     * A chain of names in an expression, whose root is no value there.
      *
      * <p>Read as {@link Resolve} reads it: the longest part of it that is a type some module
      * publishes is the name, and what follows is fields read off that. A value or a behavior is
      * reached through no qualifier here, so a module that publishes one under the name answers
      * nothing. Where no module answers any part, it is a
-     * field read if the module has the root, and otherwise a name the nearest module there is was
-     * asked for and does not have.
+     * field read if the root is a type the module has, and otherwise a name the nearest module
+     * there is was asked for and does not have.
      */
     private void chain(WrittenName name) {
         String spelling = name.canonical();
@@ -145,9 +151,17 @@ public final class NamedModules {
             }
             end = dot;
         }
-        if (asked != null && !bare.contains(spelling.substring(0, end))) {
+        String root = spelling.substring(0, end);
+        if (asked != null && !types.contains(root) && !imported.containsKey(root)) {
             names(asked, name);
         }
+    }
+
+    /** Whether {@code name} is a value where {@code there} holds: one in force there, or one an
+     *  import line brings in, which is what a listed name is unless its module has a type of it. */
+    private boolean isAValue(String name, InForce there) {
+        return there.has(name) || (!types.contains(name) && imported.containsKey(name)
+                && !beside.types(imported.get(name)).contains(name));
     }
 
     private void names(String named, WrittenName at) {
@@ -202,7 +216,8 @@ public final class NamedModules {
                     Set<String> fields = new HashSet<>();
                     beside.included(new TypeKey(module.name(), data.name()))
                             .forEach(each -> fields.addAll(each.names()));
-                    data.invariants().forEach(clause -> expression(clause.expr(), fields));
+                    data.invariants().forEach(clause ->
+                            expression(clause.expr(), new InForce(values, fields)));
                 }
             }
             // The cases of a sum are written bare, as what a record includes is.
@@ -225,7 +240,7 @@ public final class NamedModules {
                 for (Ast.EnsuresClause clause : spec.ensures()) {
                     for (Ast.EnsuresArm arm : clause.arms()) {
                         types(arm.cases());
-                        expression(arm.expr(), params);
+                        expression(arm.expr(), new InForce(values, params));
                     }
                 }
             }
@@ -253,25 +268,26 @@ public final class NamedModules {
             }
             type(fn.declaredReturn());
             if (fn.body() instanceof Ast.FnBody.Written(Ast.Expr body)) {
-                expression(body, params);
+                expression(body, new InForce(
+                        fn.role().isTheModels() ? values : valuesOfTheRows, params));
             }
         }
     }
 
-    private void all(Collection<? extends Ast.Expr> expressions, Set<String> bound) {
+    private void all(Collection<? extends Ast.Expr> expressions, InForce bound) {
         expressions.forEach(each -> expression(each, bound));
     }
 
-    /** {@code e}, with the names in {@code bound} in force over it. A chain of names rooted at one
-     *  of those is a read of its fields ({@link Resolve}), whatever else is spelled that way. */
-    private void expression(Ast.Expr e, Set<String> bound) {
+    /** {@code e}, with the values of {@code bound} in force over it. A chain of names rooted at a
+     *  value is a read of its fields ({@link Resolve}), whatever else is spelled that way. */
+    private void expression(Ast.Expr e, InForce bound) {
         switch (e) {
             case Ast.Var name -> chain(name.written());
             case Ast.FieldAccess read -> {
                 Ast.Var root = Resolve.rootName(read);
                 if (root == null) {
                     expression(read.target(), bound);
-                } else if (!bound.contains(root.name())) {
+                } else if (!isAValue(root.name(), bound)) {
                     chain(Resolve.dottedName(read));
                 }
             }
@@ -286,18 +302,18 @@ public final class NamedModules {
                 if (let.opens() != null) {
                     written(let.opens().name());
                 }
-                expression(let.body(), and(bound, let.binder()));
+                expression(let.body(), bound.and(let.binder()));
             }
             case Ast.Block block -> {
-                Set<String> inside = bound;
+                InForce inside = bound;
                 for (Ast.Binder param : block.params()) {
-                    inside = and(inside, param);
+                    inside = inside.and(param);
                 }
                 expression(block.body(), inside);
             }
             case Ast.IfConstructed attempt -> {
                 expression(attempt.construct(), bound);
-                expression(attempt.then(), and(bound, attempt.binder()));
+                expression(attempt.then(), bound.and(attempt.binder()));
                 attempt.els().forEach(each -> expression(each.body(), bound));
             }
             case Ast.Match match -> {
@@ -305,7 +321,7 @@ public final class NamedModules {
                 for (Ast.Case arm : match.cases()) {
                     types(arm.caseTypes());
                     types(arm.unwrapAsserts());
-                    expression(arm.body(), and(bound, arm.binding()));
+                    expression(arm.body(), bound.and(arm.binding()));
                 }
             }
             case Ast.Apply call -> {
@@ -334,12 +350,25 @@ public final class NamedModules {
         }
     }
 
-    private static Set<String> and(Set<String> bound, Ast.Binder binder) {
-        if (binder == null || bound.contains(binder.name())) {
-            return bound;
+    /**
+     * The values in force over an expression.
+     *
+     * @param declared what the module declares, for whoever wrote the expression
+     * @param bound    what is bound around it
+     */
+    private record InForce(Set<String> declared, Set<String> bound) {
+
+        boolean has(String name) {
+            return bound.contains(name) || declared.contains(name);
         }
-        Set<String> more = new HashSet<>(bound);
-        more.add(binder.name());
-        return Collections.unmodifiableSet(more);
+
+        InForce and(Ast.Binder binder) {
+            if (binder == null || bound.contains(binder.name())) {
+                return this;
+            }
+            Set<String> more = new HashSet<>(bound);
+            more.add(binder.name());
+            return new InForce(declared, more);
+        }
     }
 }

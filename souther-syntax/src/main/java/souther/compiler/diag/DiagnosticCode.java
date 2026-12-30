@@ -136,6 +136,7 @@ public enum DiagnosticCode {
     E1627("nothing-built-rests-on-an-unwritten-behavior", "check.module.title"),
     E1628("a-published-helper-builds-only-what-its-reader-can-reach", "check.module.title"),
     E1629("a-composition-carries-only-types-its-module-can-name", "check.pipe.title"),
+    E1630("an-answer-of-several-cases-holds-none-another-module-keeps", "check.boundary.title"),
     E1701("composition-stages-type-route", "e1701.title"),
     E1702("a-stage-after-the-first-takes-one-input", "check.pipe.title"),
     E1703("a-pipeline-composes-behaviors", "check.pipe.title"),

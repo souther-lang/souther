@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * What a type name written in this module means here.
@@ -178,8 +179,28 @@ public final class TypeScope {
      * expose is a value a reader takes and cannot write. It is answered as
      * {@link TypeReachName.Unnameable} rather than as the qualified spelling, which would resolve to
      * nothing wherever it was put.
+     *
+     * <p>As a row writes it in an expression, where a value of this module takes the names under
+     * it: with a value {@code a}, {@code a.Id} is a field of that value and no type of a module
+     * {@code a}. A type position names no value, and {@link #reachAsAType} answers for one.
      */
     public TypeReachName reach(TypeSymbol type) {
+        return reach(type, qualifier -> names.isAValueToTheRows(rootOf(qualifier)));
+    }
+
+    /** The same where only a type may be written: in a signature, or before the braces of a
+     *  record. */
+    public TypeReachName reachAsAType(TypeSymbol type) {
+        return reach(type, _ -> false);
+    }
+
+    private static String rootOf(String qualifier) {
+        int dot = qualifier.indexOf('.');
+        return dot < 0 ? qualifier : qualifier.substring(0, dot);
+    }
+
+    /** {@code taken} is whether a qualifier means something else where the name is written. */
+    private TypeReachName reach(TypeSymbol type, Predicate<String> taken) {
         // A primitive's spelling, which nothing may take: `Int` is written `Int` everywhere. And
         // any type whose bare spelling means this very declaration here.
         if (type instanceof TypeSymbol.Primitive
@@ -209,7 +230,7 @@ public final class TypeScope {
         String alias = null;
         for (String each : names.aliases()) {
             if (at.module().equals(names.moduleOfAlias(each))
-                    && (alias == null || each.compareTo(alias) < 0)) {
+                    && (alias == null || each.compareTo(alias) < 0) && !taken.test(each)) {
                 alias = each;
             }
         }
@@ -217,8 +238,8 @@ public final class TypeScope {
             return new TypeReachName.ViaAlias(alias, at);
         }
         // Where this module calls another one that, the module's own name reaches the other one.
-        return names.moduleOfAlias(at.module()) != null ? new TypeReachName.Unnameable(at)
-                : new TypeReachName.ViaModule(at);
+        return names.moduleOfAlias(at.module()) != null || taken.test(at.module())
+                ? new TypeReachName.Unnameable(at) : new TypeReachName.ViaModule(at);
     }
 
     /**

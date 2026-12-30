@@ -402,6 +402,8 @@ class EveryQuestionThisCompilerDeclaresIsReachedOrOutsideABatchRunTest {
      *
      * <p>The reader names one type of it by the module's name and no import line, in an expression,
      * where the chain could as well be a field read until it is asked which types the module has.
+     * It takes a value of another, so a row composed for it writes that name, and is held to what a
+     * value here is called.
      */
     private static Compilation readingWhatIsPublished() {
         Map<String, ClassFileImage> published = Compiler.compileModules(List.of("""
@@ -410,10 +412,11 @@ class EveryQuestionThisCompilerDeclaresIsReachedOrOutsideABatchRunTest {
                 behavior twice : (n: Int) -> Int
                 let twice (n) = n + n
                 """, """
-                module lib exposing ( wide, doubled, Nothing )
+                module lib exposing ( wide, doubled, Nothing, Id )
                 import base ( twice )
 
                 data Nothing
+                data Id = Int
 
                 let wide (n: Int): Bool = n > 10
 
@@ -426,6 +429,9 @@ class EveryQuestionThisCompilerDeclaresIsReachedOrOutsideABatchRunTest {
                 import lib ( wide )
 
                 let nothing = lib.Nothing
+
+                behavior late : (id: lib.Id) -> Bool
+                let late (id) = id.value > 5
 
                 data Low
                 data High = { at: Int }

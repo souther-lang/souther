@@ -90,7 +90,10 @@ public sealed interface BehaviorMessage extends Message {
 
     record AnAliasStandsWhereTheModulesNameWould(String module, String aliased) implements BehaviorMessage, Supporting {}
 
-    record ItsModuleKeepsIt(String module, String name) implements BehaviorMessage, Supporting {}
+    @Code(DiagnosticCode.E1630)
+    record AnAnswerOfSeveralCasesHasOneItsModuleKeeps(String behavior, String type) implements BehaviorMessage, Reported {}
+
+    record ExposeTheCaseOrAnswerWithItsSumAlone(String module, String name) implements BehaviorMessage, Supporting {}
 
     @Code(DiagnosticCode.E1021)
     record ASumContainsItself(String sum, String through) implements BehaviorMessage, Reported {}

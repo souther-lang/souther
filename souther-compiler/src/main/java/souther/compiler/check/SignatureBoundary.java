@@ -103,18 +103,36 @@ final class SignatureBoundary {
     }
 
     /** Refuses a type of a composition's signature that the module declaring it has no name for.
-     *  Only another module's type can be one: every other name was refused as the shape was built. */
+     *  Only another module's type can be one, and one that module exposes: every other name was
+     *  refused as the shape was built. */
     private static void nameable(Type type, Where where, Symbols symbols) {
-        if (TypeSpelling.of(type, symbols.scope()::reach)
+        if (TypeSpelling.of(type, symbols.scope()::reachAsAType)
                 instanceof TypeSpelling.Unnameable(TypeSymbol.AtModule kept)) {
             BehaviorMessage.ACompositionCarriesATypeWithNoNameHere said =
                     new BehaviorMessage.ACompositionCarriesATypeWithNoNameHere(where.name(),
                             kept.module() + "." + kept.name());
-            throw symbols.scope().isExposed(kept)
-                    ? where.hinted(said, new BehaviorMessage.AnAliasStandsWhereTheModulesNameWould(
-                            kept.module(), symbols.scope().moduleOfQualifier(kept.module())))
-                    : where.hinted(said,
-                            new BehaviorMessage.ItsModuleKeepsIt(kept.module(), kept.name()));
+            throw where.hinted(said, new BehaviorMessage.AnAliasStandsWhereTheModulesNameWould(
+                    kept.module(), symbols.scope().moduleOfQualifier(kept.module())));
+        }
+    }
+
+    /**
+     * Refuses an answer of several cases where a module keeps one of them.
+     *
+     * <p>Such an answer is a type of the behavior's own, made here of every case there is: each is
+     * told from the rest and written out under its class. A sum its module declares is not, however
+     * many cases that keeps, since what tells them apart is the sum's and is made there.
+     */
+    private static void reachable(Type.Union union, Where where, Symbols symbols,
+                                  DeclarationKinds kinds, SumCases sums) {
+        for (TypeSymbol each : AtomSpace.subjectAtoms(union, kinds, sums)) {
+            if (each instanceof TypeSymbol.AtModule kept && !symbols.scope().isExposed(kept)) {
+                throw where.hinted(
+                        new BehaviorMessage.AnAnswerOfSeveralCasesHasOneItsModuleKeeps(
+                                where.name(), kept.module() + "." + kept.name()),
+                        new BehaviorMessage.ExposeTheCaseOrAnswerWithItsSumAlone(
+                                kept.module(), kept.name()));
+            }
         }
     }
 
@@ -154,7 +172,11 @@ final class SignatureBoundary {
         return switch (t) {
             case Type.Prim p -> new BoundaryOutput.Scalar(scalar(p, where));
             case Type.Ref r -> new BoundaryOutput.Nominal(nominal(r.name(), where, symbols));
-            case Type.Union u -> new BoundaryOutput.Cases(admittedCases(u, where, symbols));
+            case Type.Union u -> {
+                Type.Union admitted = admittedCases(u, where, symbols);
+                reachable(admitted, where, symbols, kinds, sums);
+                yield new BoundaryOutput.Cases(admitted);
+            }
             case Type.ListOf l ->
                     new BoundaryOutput.ListOf(output(l.element(), whole, where, symbols, kinds, sums));
             case Type.SetOf s ->

@@ -257,6 +257,12 @@ public final class Resolve {
             return Collections.unmodifiableMap(reached);
         }
 
+        /** Whether a row that writes {@code name} names a value by it, which is whether what follows
+         *  it is a field. */
+        public boolean isAValueToTheRows(String name) {
+            return !(reachIn(byNameInTheRows(), name) instanceof Reach.NotInScope);
+        }
+
         /**
          * What writing {@code name} here would mean, over a table one of the two already answered.
          *
@@ -1591,9 +1597,10 @@ public final class Resolve {
      * {@code probe.a.Amount}, where the module's own name is dotted — or null where it is an
      * ordinary field read.
      *
-     * <p>Only where the chain's root is unbound. A parameter or a {@code let} named {@code Map}
-     * makes {@code Map.empty} that binding's {@code empty} field, resolved the ordinary way, and no
-     * qualified name is produced.
+     * <p>Only where the chain's root is no value here. One that is — a binding in force, or what the
+     * module declares or imports — is what the root means, and what follows is its fields, whether
+     * or not it has them. So the modules there are to be read never decide what is read off a name
+     * the module has: one that comes to be on the class path changes nothing.
      *
      * <p>The whole chain is asked first, and a chain that answers nothing is left for the caller to
      * take apart — so {@code probe.a.defaultAmount.value} folds {@code probe.a.defaultAmount} and
@@ -1605,7 +1612,8 @@ public final class Resolve {
      */
     private Hir.Var qualifiedName(Ast.FieldAccess fa, InForce bound) {
         Ast.Var root = rootName(fa);
-        if (root == null || bound.binderOf(root.name()) != null) {
+        if (root == null || bound.binderOf(root.name()) != null
+                || !(reachable.reachIn(reaches(bound), root.name()) instanceof Reach.NotInScope)) {
             return null;
         }
         WrittenName written = dottedName(fa);
@@ -1639,14 +1647,13 @@ public final class Resolve {
      * as the unknown identifier it is once the chain is read as the field access it turned out to
      * be.
      *
-     * <p>Nor where a shorter part of the chain answers. {@code a.b} is a field of the {@code a}
-     * this module has, and that there is a module called {@code a} too, with no {@code b}, makes it
-     * no less one ({@link NamedModules} reads a chain by the same rule).
+     * <p>Nor where a shorter part of the chain is a type, which is then what is read
+     * ({@link NamedModules} reads a chain by the same rule).
      */
     private Hir.Var unknownMember(Ast.FieldAccess fa, WrittenName written, InForce bound) {
         WrittenName qualifier = dottedName(fa.target());
         if (qualifier == null || !isNamespace(qualifier.canonical())
-                || aPartAnswers(fa.target(), bound)) {
+                || aPartIsAType(fa.target())) {
             return null;
         }
         nothing(unknownIdentifier(written, bound));
@@ -1655,14 +1662,11 @@ public final class Resolve {
                 written.region());
     }
 
-    /** Whether {@code chain}, or a part of it from the root, is a name in scope here, asked without
-     *  reading it: what is read is the chain as it is then taken apart. */
-    private boolean aPartAnswers(Ast.Expr chain, InForce bound) {
-        WrittenName written = dottedName(chain);
-        return !(reachable.reachIn(reaches(bound), written.canonical()) instanceof Reach.NotInScope)
-                || !(symbols.scope().resolve(written) instanceof Denotation.NotInScope)
-                || (chain instanceof Ast.FieldAccess longer
-                        && aPartAnswers(longer.target(), bound));
+    /** Whether {@code chain}, or a part of it from the root, is a type here, asked without reading
+     *  it: what is read is the chain as it is then taken apart. */
+    private boolean aPartIsAType(Ast.Expr chain) {
+        return !(symbols.scope().resolve(dottedName(chain)) instanceof Denotation.NotInScope)
+                || (chain instanceof Ast.FieldAccess longer && aPartIsAType(longer.target()));
     }
 
     /** Whether {@code qualifier} names a namespace a member may be reached through: a

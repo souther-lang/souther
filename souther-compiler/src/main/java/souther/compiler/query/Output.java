@@ -369,7 +369,7 @@ public final class Output {
                     required.put(behavior, Requirements.names(each)));
             ModuleMetadata.stamp(classes, written.module(), resolved.value(),
                     written.slices(), sigs.value(), implementations.states(), required,
-                    scope.value().scope()::reach, checked.value().settledValues());
+                    scope.value().scope()::reachAsAType, checked.value().settledValues());
         }
 
     }

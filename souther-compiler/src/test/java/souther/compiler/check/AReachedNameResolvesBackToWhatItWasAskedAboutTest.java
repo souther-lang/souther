@@ -163,6 +163,26 @@ class AReachedNameResolvesBackToWhatItWasAskedAboutTest {
                 .scope().reach(TypeSymbols.declared(new TypeKey("up", "Shown"))));
     }
 
+    /** Nor, in an expression, is a type written by a qualifier a value here is called: what follows
+     *  it there is a field of the value. Where only a type may stand it is written as ever. */
+    @Test
+    void aValueTakesTheQualifierItIsCalledFromAnExpression() {
+        TypeSymbol shown = TypeSymbols.declared(new TypeKey("lib", "Shown"));
+        TypeScope byModule = scopeOf("app", LIB, "module app\n\nlet lib = 1\n").scope();
+        assertInstanceOf(TypeReachName.Unnameable.class, byModule.reach(shown));
+        assertEquals("lib.Shown", byModule.reachAsAType(shown).toString());
+
+        TypeScope byAlias = scopeOf("app", LIB, """
+                module app
+
+                import lib as low
+                import lib as up
+
+                let low = 1
+                """).scope();
+        assertEquals("up.Shown", byAlias.reach(shown).toString(), "the alias no value takes");
+    }
+
     /** The language's own data is written as itself where the module declares nothing of that
      *  spelling. */
     @Test

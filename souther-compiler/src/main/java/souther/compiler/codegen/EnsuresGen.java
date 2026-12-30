@@ -331,13 +331,17 @@ final class EnsuresGen {
      * an {@code Errors} for an answer no run produces. Which leaves those are is worked out where
      * this is emitted; the value only says which of them it is.
      *
-     * <p>The arm's own case is what is left where no leaf answers, which no arm a behavior may
-     * declare does — see {@link #answersFor}. It is what this does with an answer it cannot narrow,
-     * and not a claim that an optional's carrier is a case.
+     * <p>The arm's own case is what is left where no leaf answers. One that another module keeps
+     * is not asked after: its class is not reachable here, nor its name one this module has, so an
+     * answer of it is said as the sum the arm names. It is what this does with an answer it cannot
+     * narrow, and not a claim that an optional's carrier is a case.
      */
     private void readAnsweredCase(CodeBuilder code, ResolvedCase selected, int answer, int into) {
         Label done = code.newLabel();
         for (TypeSymbol leaf : answersFor(selected)) {
+            if (!ctx.symbols.scope().isExposed(leaf)) {
+                continue;
+            }
             Label notThis = code.newLabel();
             code.aload(answer);
             code.instanceOf(ctx.caseCarrierClass(leaf));

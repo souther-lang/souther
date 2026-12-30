@@ -815,7 +815,33 @@ public final class Names {
             public Set<String> aliases() {
                 return read().aliases();
             }
+
+            @Override
+            public boolean isAValueToTheRows(String spelling) {
+                return db.ask(new ValueOfTheRows(module, spelling)).value();
+            }
         };
+    }
+
+    /**
+     * Whether a name is a value to the rows of a module ({@link Denoting#isAValueToTheRows}).
+     *
+     * <p>Asked of one name, so that a reader hears of an edit to the module's values only where it
+     * gives or takes away the name it asked about.
+     */
+    public record ValueOfTheRows(String name, String spelling) implements Key<Boolean> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<Boolean> compute(Db db) {
+            Answer<Scoping.Scoped> scoped =
+                    db.ask(new ModuleScope(name, ModuleReading.WITH_ITS_ROWS));
+            return Answer.of(scoped.present() && scoped.value().reachable()
+                    .isAValueToTheRows(spelling));
+        }
     }
 
     /** What names mean in a module over the declarations as resolution left them — what
