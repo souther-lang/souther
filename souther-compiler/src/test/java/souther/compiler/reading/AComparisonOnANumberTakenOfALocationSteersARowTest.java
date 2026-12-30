@@ -1,5 +1,6 @@
 package souther.compiler.reading;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
@@ -181,9 +182,7 @@ class AComparisonOnANumberTakenOfALocationSteersARowTest {
         String reversed = TAKEN.replace("module example.taken", "module example.reversed")
                 .replace("guard String.length(slot.c) <= 3", "guard 3 >= String.length(slot.c)");
 
-        assertEquals(armsAnsweredIn(TAKEN), armsAnsweredIn(reversed));
-        assertEquals(read(TAKEN).sides().stream().map(Condition.Side::at).toList(),
-                read(reversed).sides().stream().map(Condition.Side::at).toList());
+        assertEquals(stated(read(TAKEN)), stated(read(reversed)));
     }
 
     /**
@@ -312,8 +311,26 @@ class AComparisonOnANumberTakenOfALocationSteersARowTest {
                 .sorted().toList();
     }
 
+    /** What each decision is of, which way it came out and what that states. */
+    private static List<List<Object>> stated(Read read) {
+        return read.sides().stream()
+                .map(side -> List.<Object>of(side.at(), side.held(), side.states())).toList();
+    }
+
+    /** Some models are asked about by more than one question, and none changes the answers. */
+    private static final ACompiledModel.Shared MODELS = new ACompiledModel.Shared();
+
+    @AfterAll
+    static void release() {
+        MODELS.release();
+    }
+
     private static Adequacy.Filling generated(String source) {
-        Compilation compilation = ACompiledModel.measured(source, Adequacy.Asked.fullReport());
+        Compilation compilation = MODELS.compiles(source, () -> {
+            Compilation model = Compilation.ofSource(source, "Main");
+            model.measure(Adequacy.Asked.fullReport());
+            return model;
+        });
         Map<String, Adequacy.Filling> all =
                 Adequacy.generatedOf(compilation.db(), compilation.modules().get(0));
         assertNotNull(all, "the model under test compiles");

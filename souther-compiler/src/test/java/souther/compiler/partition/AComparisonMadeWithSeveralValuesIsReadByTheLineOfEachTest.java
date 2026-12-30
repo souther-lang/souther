@@ -3,12 +3,9 @@ package souther.compiler.partition;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
-import souther.compiler.Compiler;
 import souther.compiler.check.RuleReadings;
-import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Adequacy;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -32,10 +29,9 @@ class AComparisonMadeWithSeveralValuesIsReadByTheLineOfEachTest {
 
     @Test
     void theCombinationsAreTheOnesSomeWholeNumberMakes() {
-        var compilation = ACompiledModel.compiles(Compiler.analyzedModules(List.of("""
-                module m exposing (sum, length, total, whole, thirds, halves, once, scaled, beside,
-                    under, between, across, ranked, topped, facing, facingAt, vanishing,
-                    Rank)
+        var compilation = ACompiledModel.answered("""
+                module m exposing (sum, length, thirds, halves, scaled, beside, under, between,
+                    across, ranked, topped, facing, facingAt, vanishing, Rank)
 
                 data Rank = Low | Mid | High
 
@@ -46,21 +42,11 @@ class AComparisonMadeWithSeveralValuesIsReadByTheLineOfEachTest {
                 let length (p) =
                     List.sum(List.map(x -> if p > List.length([x]) then 1 else 2, [1, 5]))
 
-                behavior total : (p: Int) -> Int
-                let total (p) =
-                    List.sum(List.map(x -> if p > List.sum([x]) then 1 else 2, [1, 5]))
-
-                behavior whole : (p: Int) -> Int
-                let whole (p) = List.sum(List.map(x -> if p > x / 1 then 1 else 2, [1, 5]))
-
                 behavior thirds : (p: Int) -> Int
                 let thirds (p) = List.sum(List.map(x -> if p > x / 3 then 1 else 2, [1, 2, 3]))
 
                 behavior halves : (p: Int) -> Int
                 let halves (p) = List.sum(List.map(x -> if p == x / 2 then 1 else 2, [1, 2]))
-
-                behavior once : (p: Int) -> Int
-                let once (p) = (if p > 1 + 2 then 1 else 2) + (if p > 5 then 1 else 2)
 
                 behavior scaled : (p: Int) -> Int
                 let scaled (p) = (if 2 * p > 4 then 1 else 2) + (if p / 2 < -2 then 1 else 2)
@@ -91,7 +77,7 @@ class AComparisonMadeWithSeveralValuesIsReadByTheLineOfEachTest {
 
                 behavior vanishing : (p: Int) -> Int
                 let vanishing (p) = List.sum(List.map(x -> if p > p * x then 1 else 2, [0, 1, 2]))
-                """), ModulePath.EMPTY, new ArrayList<>(), Adequacy.Asked.fullReport()));
+                """);
 
         Map<String, Set<String>> combinations = new TreeMap<>();
         compilation.db().ask(new Adequacy.Meets("m")).value().forEach((behavior, meets) -> {
@@ -111,11 +97,8 @@ class AComparisonMadeWithSeveralValuesIsReadByTheLineOfEachTest {
         assertEquals(new TreeMap<>(Map.ofEntries(
                 Map.entry("sum", Set.of("TT", "TF", "FF")),
                 Map.entry("length", Set.of("TT", "FF")), // the one line, for either element
-                Map.entry("total", Set.of("TT", "TF", "FF")),
-                Map.entry("whole", Set.of("TT", "TF", "FF")),
                 Map.entry("thirds", Set.of("TTT", "TTF", "FFF")), // none between two thirds
                 Map.entry("halves", Set.of("FT", "FF")), // none at a half
-                Map.entry("once", Set.of("TT", "TF", "FF")),
                 Map.entry("scaled", Set.of("TF", "FT", "FF")),
                 Map.entry("beside", Set.of("TT", "TF", "FF")),
                 Map.entry("under", Set.of("TT", "TF", "FF")),

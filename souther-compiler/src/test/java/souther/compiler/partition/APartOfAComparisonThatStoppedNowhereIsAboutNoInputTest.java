@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.ACompiledModel;
 import souther.compiler.query.Adequacy;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
 /**
  * A comparison of values the source wrote out, one part of which is not read, is a comparison of
  * no input in that part as it is in the whole: the measuring takes it as that and goes on.
@@ -16,7 +18,7 @@ class APartOfAComparisonThatStoppedNowhereIsAboutNoInputTest {
 
     @Test
     void theModelIsMeasured() {
-        ACompiledModel.measured("""
+        var compilation = ACompiledModel.answered("""
                 module Main
                 let ones = List.map(x -> 1, [2])
                 let h (a: Int) : Int = if a >= 0 then a else 1
@@ -24,6 +26,8 @@ class APartOfAComparisonThatStoppedNowhereIsAboutNoInputTest {
                 behavior t : (b: Bool) -> Int
                 let t (b) = if b then 1
                     else h(Option.withDefault(folded, List.find(x -> 2 == x, [0, folded])))
-                """, Adequacy.Asked.fullReport());
+                """);
+
+        assertNotNull(compilation.db().ask(new Adequacy.Coverage("Main")).value().get("t"));
     }
 }

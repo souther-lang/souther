@@ -3,6 +3,7 @@ package souther.compiler;
 import souther.compiler.diag.SourceLayouts;
 import souther.compiler.report.InEnglish;
 import souther.compiler.diag.SourceRendering;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.carrier.Membership;
@@ -87,8 +88,20 @@ class EveryFindingHasAGenerationDispositionTest {
                 | "under the cap" : (5, Policy { rate = Rate(10), cap = Cap(500) }) -> 50
             """;
 
+    /** Some models are asked about by more than one question, and none changes the answers. */
+    private static final ACompiledModel.Shared MODELS = new ACompiledModel.Shared();
+
+    @AfterAll
+    static void release() {
+        MODELS.release();
+    }
+
     private static Compilation compiled(String source) {
-        return ACompiledModel.measured(source, Adequacy.Asked.fullReport());
+        return MODELS.compiles(source, () -> {
+            Compilation model = Compilation.ofSource(source, "Main");
+            model.measure(Adequacy.Asked.fullReport());
+            return model;
+        });
     }
 
     /**

@@ -1,6 +1,5 @@
 package souther.compiler.query;
 
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -21,7 +20,6 @@ import souther.compiler.semantics.HowAClosureIsApplied;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -97,7 +95,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      */
     @Test
     void aValueHandedIntoAnArmIsReadWithTheDecisionThatTakesTheArm() {
-        Measured handed = measured("""
+        Measured handed = read("""
                 module probe.handed
 
                 data Flat
@@ -129,7 +127,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
     /** The right of an {@code &&} runs only where the left held, and is read only with that. */
     @Test
     void theRightOfAnOperatorThatStopsEarlyIsReadOnlyWhereTheLeftLetItRun() {
-        Measured both = measured("""
+        Measured both = read("""
                 module probe.both
 
                 data In = { a: Int, b: Int }
@@ -157,7 +155,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      */
     @Test
     void conditionsUnderTheCasesOfTwoSumsAreReadTogetherAcrossThem() {
-        Measured sums = measured("""
+        Measured sums = read("""
                 module probe.sums
 
                 data Sized = { amount: Int }
@@ -191,7 +189,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      */
     @Test
     void aWayUnderAStepNothingStatesKeepsEveryCombination() {
-        Measured attempted = measured("""
+        Measured attempted = read("""
                 module probe.attempted
 
                 data Flat
@@ -231,7 +229,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      */
     @Test
     void aDecisionAboutNoNamedPositionKeepsEveryCombination() {
-        Measured tier = measured("""
+        Measured tier = read("""
                 module probe.tier
 
                 data Flat
@@ -269,7 +267,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      *  together, which narrows nothing. */
     @Test
     void anAnswerSettledMoreWaysThanAreHeldApartKeepsEveryCombination() {
-        Measured many = measured("""
+        Measured many = read("""
                 module probe.many
 
                 data Flat
@@ -311,7 +309,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      */
     @Test
     void aForkReachedMoreWaysThanAreReadKeepsEveryCombinationOfItsOwnWays() {
-        Measured fork = measured("""
+        Measured fork = read("""
                 module probe.fork
 
                 data Flat
@@ -354,7 +352,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      */
     @Test
     void aRuleNoDecisionReadsKeepsEveryCombinationOfItsPosition() {
-        Measured few = measured("""
+        Measured few = read("""
                 module probe.few
 
                 import List ( all, length )
@@ -391,7 +389,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      */
     @Test
     void aComparisonOfTwoPositionsBringsInNoPositionReadOnAnotherWay() {
-        Measured pack = measured("""
+        Measured pack = read("""
                 module probe.pack
 
                 data Count = Int
@@ -427,7 +425,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      */
     @Test
     void aRunThatEndsWithoutAnAnswerReadsWhatTookItThere() {
-        Measured blank = measured("""
+        Measured blank = read("""
                 module probe.blank
 
                 data X
@@ -460,7 +458,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      */
     @Test
     void aValueDecidedInAHelperIsReadWhereItsAnswerIsUsed() {
-        Measured helper = measured("""
+        Measured helper = read("""
                 module probe.helper
 
                 data Flat
@@ -527,7 +525,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      */
     @Test
     void aWayReadInPartUnderTheCasesOfASumNarrowsNothing() {
-        Measured cases = measured("""
+        Measured cases = read("""
                 module probe.partcases
 
                 data Sized = { amount: Int }
@@ -649,7 +647,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      */
     @Test
     void aDecisionOnWhatTheWalkCarriedKeepsEveryCombination() {
-        Measured total = measured(CALLS.formatted("""
+        Measured total = read(CALLS.formatted("""
                 Yen(List.fold((sum, c) -> {
                         let x = charge(plan, c).value
                         if sum > 100 then sum else sum + x
@@ -784,7 +782,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      */
     @Test
     void aFunctionOverWhatAnotherOperationAnsweredKeepsEveryCombination() {
-        Measured total = measured("""
+        Measured total = read("""
                 module probe.paying
 
                 data Free
@@ -839,7 +837,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      */
     @Test
     void aHelperThatStopsAtAnElementInsideAFunctionNarrowsNothing() {
-        Measured total = measured("""
+        Measured total = read("""
                 module probe.legs
 
                 data Free
@@ -955,7 +953,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      */
     @Test
     void aFunctionTwoOperationsApplyNamesTheOneThatFallsShort() {
-        Measured pick = measured("""
+        Measured pick = read("""
                 module probe.both
 
                 data Free
@@ -1003,7 +1001,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      */
     @Test
     void aFunctionAlsoAppliedDirectlyIsReadAsTheCopyItIsAndTheApplicationsTheFoldMakes() {
-        Measured total = measured(calls("""
+        Measured total = read(calls("""
                 {
                     let step = (sum, c) -> sum + charge(plan, c).value
                     match List.get(0, calls) with
@@ -1035,7 +1033,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
             "List.fold((s, n) -> s + n, 0, List.map(charged, calls))",
             "List.fold((s, c) -> s + charged(c), 0, calls)"})
     void aFunctionHandedToAHelperThatCallsItselfSaysSo(String applied) {
-        Measured total = measured(calls("""
+        Measured total = read(calls("""
                 {
                     let charged: (Call) -> Int = c -> charge(plan, c).value
                     Yen(%s + applyAll(charged, calls))
@@ -1058,7 +1056,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      */
     @Test
     void aFunctionOverTwoListsOfTheInputIsReadAnApplicationAtATime() {
-        Measured total = measured("""
+        Measured total = read("""
                 module probe.two
 
                 data Free
@@ -1102,7 +1100,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      */
     @Test
     void aFunctionIsSaidToBePassedToTheOperationTheAuthorWrote() {
-        Measured total = measured("""
+        Measured total = read("""
                 module probe.rates
 
                 data Free
@@ -1169,8 +1167,6 @@ class ACombinationIsOwedWhereARunReadsBothTest {
                 example pick
                     | (Paid, [101]) -> Picked { amount = 101 }
                 """), ModulePath.EMPTY);
-        compilation.measure(Adequacy.Asked.fullReport());
-        ACompiledModel.compiles(compilation);
         Measured pick = measured(compilation, "probe.picking", "pick");
 
         assertEquals(Set.of("probe.pickers.firstOver"), pick.shortOf(),
@@ -1183,7 +1179,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      */
     @Test
     void aFunctionInsideOneThatStopsAtAnAnswerKeepsEveryCombination() {
-        Measured pick = measured("""
+        Measured pick = read("""
                 module probe.orders
 
                 data Free
@@ -1232,7 +1228,7 @@ class ACombinationIsOwedWhereARunReadsBothTest {
      */
     @Test
     void aForkInsideAFunctionReachedMoreWaysThanAreReadKeepsWhatThoseWaysRead() {
-        Measured fork = measured("""
+        Measured fork = read("""
                 module probe.forks
 
                 data Normal
@@ -1382,22 +1378,16 @@ class ACombinationIsOwedWhereARunReadsBothTest {
         }
     }
 
-    /** Each model measured once for the class: some are asked about by more than one question,
-     *  and none of the questions changes what was answered. Keyed by the model and the behavior
-     *  asked about, which is what a measure is read for. */
-    private static final Map<List<String>, Measured> MEASURED = new HashMap<>();
-
-    /** Given back when the class is done, since a fork keeps its JVM for the classes after it. */
-    @AfterAll
-    static synchronized void released() {
-        MEASURED.clear();
+    /** What {@code source} owes, for a question its rows have no part in: none is run. */
+    private static Measured read(String source, String behavior) {
+        Compilation compilation = Compilation.ofSource(source, "Main");
+        return measured(compilation, compilation.modules().get(0), behavior);
     }
 
-    private static synchronized Measured measured(String source, String behavior) {
-        return MEASURED.computeIfAbsent(List.of(source, behavior), _ -> {
-            Compilation compilation = ACompiledModel.measured(source, Adequacy.Asked.fullReport());
-            return measured(compilation, compilation.modules().get(0), behavior);
-        });
+    private static Measured measured(String source, String behavior) {
+        Compilation compilation = Compilation.ofSource(source, "Main");
+        compilation.measure(Adequacy.Asked.fullReport());
+        return measured(compilation, compilation.modules().get(0), behavior);
     }
 
     private static Measured measured(Compilation model, String module, String behavior) {

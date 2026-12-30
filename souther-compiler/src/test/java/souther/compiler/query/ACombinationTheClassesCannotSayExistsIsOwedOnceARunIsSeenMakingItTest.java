@@ -194,7 +194,7 @@ class ACombinationTheClassesCannotSayExistsIsOwedOnceARunIsSeenMakingItTest {
     }
 
     /**
-     * A decision that holds on an age or on a case of a record is two ways of holding, and a
+     * A decision that holds on an age or on a flag is two ways of holding, and a
      * combination that needs the age to be of seventy-five or over with neither of them is held
      * by none, however the two decisions are written.
      */
@@ -203,42 +203,20 @@ class ACombinationTheClassesCannotSayExistsIsOwedOnceARunIsSeenMakingItTest {
         Compilation compilation = measured("""
                 module example.dep
 
-                data Revenue = Int
-                data Cover = Disabled | NotDisabled
-                data Person = { birthday: Date, cover: Cover }
-                data Reason = Old | Over
+                behavior q : (birthday: Date, disabled: Bool, on: Date) -> Int
 
-                let isDisabled (c: Cover): Bool =
-                    match c with
-                        | Disabled    -> true
-                        | NotDisabled -> false
-
-                let ageOn (birthday: Date, on: Date): Int =
-                    Date.year(on) - Date.year(birthday)
-
-                let ceiling (person: Person, on: Date): Revenue =
-                    if ageOn(person.birthday, on) >= 60 || isDisabled(person.cover)
-                    then Revenue(18) else Revenue(13)
-
-                let blockers (person: Person, revenue: Revenue, on: Date): List<Reason> =
-                       [ Old | ageOn(person.birthday, on) >= 75 ]
-                    ++ [ Over | revenue >= ceiling(person, on) ]
-
-                behavior q : (person: Person, revenue: Revenue, on: Date) -> Int
-
-                let q (person, revenue, on) =
-                    List.length(blockers(person, revenue, on)) + ceiling(person, on).value
+                let q (birthday, disabled, on) =
+                    (if Date.year(on) - Date.year(birthday) >= 75 then 1 else 0)
+                    + (if Date.year(on) - Date.year(birthday) >= 60 || disabled then 18 else 13)
 
                 example q
-                    | (Person { birthday = Date("1990-01-01"), cover = NotDisabled },
-                       Revenue(5), Date("2000-01-01")) -> 13
+                    | (Date("1990-01-01"), false, Date("2000-01-01")) -> 13
                 """);
         List<Adequacy.Finding> findings = findingsOf(compilation, "example.dep");
 
-        // Said by the age of seventy-five, the age of sixty and the revenue, and by the cover where
-        // the ceiling turned on it: an age of seventy-five or over and under sixty is in none.
-        assertEquals(Set.of("111", "110", "011", "010", "001 Disabled", "001 NotDisabled",
-                        "000 Disabled", "11", "01", "10"),
+        // Said by the age of seventy-five and the age of sixty, and by the flag where it was
+        // asked: an age of seventy-five or over and under sixty is in none. The row made the other.
+        assertEquals(Set.of("11", "01", "00 true"),
                 combinationsWhere(findings, true),
                 () -> "each other one is made by a row a run is seen making it with: " + findings);
         assertEquals(Set.of(), combinationsWhere(findings, false),

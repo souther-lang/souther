@@ -9,6 +9,7 @@ import java.lang.classfile.constantpool.MemberRefEntry;
 import java.lang.classfile.constantpool.MethodTypeEntry;
 import java.lang.classfile.constantpool.PoolEntry;
 import java.lang.constant.ClassDesc;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -222,8 +223,11 @@ public final class WhatWasCompiled {
     public static Set<String> callersOf(Class<?> on, String method) {
         Set<ClassDesc> owners = new LinkedHashSet<>();
         owners.add(on.describeConstable().orElseThrow());
-        for (String each : implementing(on)) {
-            owners.add(ClassDesc.of(each));
+        // Nothing answers a final class but itself, so what every class is need not be read for one.
+        if (!Modifier.isFinal(on.getModifiers())) {
+            for (String each : implementing(on)) {
+                owners.add(ClassDesc.of(each));
+            }
         }
         Map<ClassDesc, Set<String>> byOwner = callsByName().getOrDefault(method, Map.of());
         Set<String> found = new TreeSet<>();
