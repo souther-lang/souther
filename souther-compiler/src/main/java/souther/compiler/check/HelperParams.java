@@ -11,6 +11,7 @@ import souther.compiler.types.ValueName;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
@@ -950,7 +951,8 @@ final class HelperParams {
             for (Reading r : readings) {
                 if (!mentions(r.expr(), target)) {
                     Type t = typed(r.expr(), r.scope());
-                    said = takes.test(t) ? withOne(said, t, false) : said;
+                    said = takes.test(t) ? said.with(t, types -> OneTypeForAVariable.come(
+                            types, false, kinds, sums)) : said;
                 }
             }
             return said.type();
@@ -962,12 +964,28 @@ final class HelperParams {
                     && !TypeOps.assignable(to, from, kinds, sums);
         }
 
-        /** {@code said} and {@code t}, or {@code said} alone where they do not go together: of
-         *  several places that take a value what all of them take, {@code taken}, and otherwise of
-         *  several values what each of them may stand as. */
-        private TypesSaid withOne(TypesSaid said, Type t, boolean taken) {
-            TypesSaid all = said.and(TypesSaid.only(t), taken, kinds, sums);
-            return all.type() == null ? said : all;
+        /**
+         * What the places reading one value have it be together, or null where they do not go
+         * together. A use of a function hands it what it takes and is handed what it answers. So
+         * what a function takes is what all its uses give it, whatever is being heard (spec
+         * §a-function-binding-has-one-type), and what it answers is read as any value is, on its
+         * own: two uses that part there still say what it takes.
+         */
+        private Type asRead(Collection<Type> types) {
+            List<Type> each = List.copyOf(types);
+            if (!(each.getFirst() instanceof Type.FnOf)) {
+                return OneTypeForAVariable.come(each, heard == Evidence.WHAT_TAKES_IT, kinds, sums);
+            }
+            return OneTypeForAVariable.atEachPosition(each, (held, given) -> {
+                if (given) {
+                    return OneTypeForAVariable.come(held, false, kinds, sums);
+                }
+                TypesSaid answered = TypesSaid.NOTHING;
+                for (Type one : held) {
+                    answered = answered.with(one, this::asRead);
+                }
+                return answered.type();
+            });
         }
 
         /**
@@ -1558,8 +1576,11 @@ final class HelperParams {
          * open one.
          */
         private void pin(Type t) {
-            if (settles(t) || (mayBeAFunction && t instanceof Type.FnOf)) {
-                pinned = withOne(pinned, t, heard == Evidence.WHAT_TAKES_IT);
+            if (settles(t)) {
+                pinned = pinned.with(t, this::asRead);
+            } else if (mayBeAFunction && t instanceof Type.FnOf) {
+                // What a use leaves open of it that use says nothing of.
+                pinned = pinned.with(eachOpen(t, _ -> Type.NOTHING), this::asRead);
             } else if (determinesOuterType(t)) {
                 offer(t);
             }
@@ -1567,12 +1588,14 @@ final class HelperParams {
 
         /** Whether nothing read from here on says more: something stated a type, and no place takes
          *  less of it and no value is more. Either may be said only where it holds a declared type:
-         *  a sum is taken as less, and a case of one stands beside more. */
+         *  a sum is taken as less, and a case of one stands beside more. A use says of a function
+         *  what that use gives it, so another always may say more. */
         private boolean answered() {
             return pinned.type() != null && !Type.mentions(pinned.type(), t ->
-                    t instanceof Type.Union || (t instanceof Type.Ref(TypeSymbol.AtModule named)
-                            && (heard == Evidence.WHAT_STANDS_BESIDE_IT_TOO
-                                    || kinds.isSum(named.key()))));
+                    t instanceof Type.FnOf || t instanceof Type.Union
+                            || (t instanceof Type.Ref(TypeSymbol.AtModule named)
+                                    && (heard == Evidence.WHAT_STANDS_BESIDE_IT_TOO
+                                            || kinds.isSum(named.key()))));
         }
 
         /**

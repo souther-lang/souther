@@ -464,6 +464,75 @@ class CompileHelperBodyTypingTest {
                 """, "demo"));
     }
 
+    /** What a function takes is what every use of it gives, so a use giving nothing says nothing and
+     *  the order they are written in decides nothing. */
+    @Test
+    void aFunctionUsedTwiceTakesWhatBothUsesGive() {
+        ACompiledModel.compiles(Compilation.ofSource("""
+                module demo
+                data A
+                data B
+                data S = A | B
+                let noneFirst (k) = {
+                    let g = x -> x + k
+                    (Option.map(g, None), Option.map(g, Some(1)))
+                }
+                let caseFirst (k, s: S) = {
+                    let g = x -> x == k
+                    (Option.map(g, Some(A)), Option.map(g, Some(s)))
+                }
+                let sumFirst (k, s: S) = {
+                    let g = x -> x == k
+                    (Option.map(g, Some(s)), Option.map(g, Some(A)))
+                }
+                let uses (s: S) = (noneFirst(1), caseFirst(s, s), sumFirst(s, s))
+                """, "demo"));
+    }
+
+    /** What a function answers is read as a value there is: of the case one use has it beside and
+     *  the sum another has, it is the sum, and two that do not go together still say what it
+     *  takes. */
+    @Test
+    void whatAFunctionUsedTwiceAnswersIsReadApartFromWhatItTakes() {
+        ACompiledModel.compiles(Compilation.ofSource("""
+                module demo
+                data A
+                data B
+                data S = A | B
+                let answered (k, s: S) = {
+                    let g = x -> k
+                    ( Option.withDefault(A, Option.map(g, Some(1))),
+                      Option.withDefault(s, Option.map(g, Some(2))) )
+                }
+                let parting (k, s: S) = {
+                    let g = x -> if x == k then s else s
+                    ( Option.withDefault(A, Option.map(g, Some(A))),
+                      Option.withDefault(B, Option.map(g, Some(s))) )
+                }
+                let uses (s: S) = (answered(s, s), parting(s, s))
+                """, "demo"));
+    }
+
+    /** Uses that say nothing of what a function takes leave it unsaid, and two that part are the
+     *  function's to answer for. */
+    @Test
+    void aFunctionWhoseUsesDoNotSayOneTypeLeavesWhatItReadsUnsaid() {
+        ACompiledModel.refusedWith(List.of("E1811"), Compilation.ofSource("""
+                module demo
+                let go (k) = {
+                    let g = x -> x + k
+                    (Option.map(g, None), Option.map(g, None))
+                }
+                """, "demo"));
+        ACompiledModel.refusedWith(List.of("E1807"), Compilation.ofSource("""
+                module demo
+                let go (k) = {
+                    let g = x -> x + k
+                    (Option.map(g, Some(1)), Option.map(g, Some("a")))
+                }
+                """, "demo"));
+    }
+
     /** What a lambda reads around it is asked for by what the call hands the lambda, wherever that
      *  is written. */
     @Test
