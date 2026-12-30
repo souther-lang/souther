@@ -8,6 +8,7 @@ import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -370,6 +371,95 @@ class CompileHelperBodyTypingTest {
                 let c (xs: List<Int>, m: Map<String, Int>) = gatheredKeys(xs, m)
                 let d (m: Map<Int, Int>, o: Map<Int, String>) = united(m, o)
                 let e (xs: List<Int>, ys: List<String>) = glue(xs, ys)
+                """, "demo"));
+    }
+
+    /** One function in each way a call is handed it, over a collection the helper leaves unwritten. */
+    private static final String ONE_FUNCTION = """
+            module demo
+            let more (x: Int): Int = x + 1
+            let given (f: (Int) -> Int, xs) = List.map(f, xs)
+            let wrapped (f: (Int) -> Int, xs) = List.map(v -> f(v), xs)
+            let bound (xs) = {
+                let f: (Int) -> Int = x -> x + 1
+                List.map(f, xs)
+            }
+            let named (xs) = List.map(more, xs)
+            let chosen (b: Bool, f: (Int) -> Int, xs) = List.map(if b then f else more, xs)
+            let lambdas (b: Bool, xs) = List.map(if b then (x -> x + 1) else (x -> x + 2), xs)
+            let kept (f: (Int) -> Bool, xs) = List.filter(f, xs)
+            let folded (f: (Int, Int) -> Int, n, xs) = List.foldRight(f, n, xs)
+            let entries (f: (Int, Int) -> Bool, m) = Map.filterEntries(f, m)
+            """;
+
+    /** A function whose type is known says all of that type to the call it is handed to, as the
+     *  lambda applying it does. */
+    @Test
+    void aFunctionSaysWhatItTakesHoweverItIsHandedOver() {
+        ACompiledModel.compiles(Compilation.ofSource(ONE_FUNCTION + """
+                let uses (xs: List<Int>, m: Map<Int, Int>) =
+                    ([ given(more, xs), wrapped(more, xs), bound(xs), named(xs),
+                       chosen(true, more, xs), lambdas(true, xs), kept(x -> x > 0, xs) ],
+                     folded((x, y) -> x + y, 0, xs), entries((k, v) -> k > v, m))
+                """, "demo"));
+        ACompiledModel.refusedWith(Collections.nCopies(9, "E1317"),
+                Compilation.ofSource(ONE_FUNCTION + """
+                let a (xs: List<String>) = given(more, xs)
+                let b (xs: List<String>) = wrapped(more, xs)
+                let c (xs: List<String>) = bound(xs)
+                let d (xs: List<String>) = named(xs)
+                let e (xs: List<String>) = chosen(true, more, xs)
+                let g (xs: List<String>) = lambdas(true, xs)
+                let h (xs: List<String>) = kept(x -> x > 0, xs)
+                let i (xs: List<String>) = folded((x, y) -> x + y, 0, xs)
+                let j (m: Map<Int, String>) = entries((k, v) -> k > v, m)
+                """, "demo"));
+    }
+
+    /** What is found of one parameter may leave open what another use states, and the order the
+     *  parameters are declared in is no part of either. */
+    @Test
+    void theOrderParametersAreDeclaredInSaysNothingOfThem() {
+        ACompiledModel.compiles(Compilation.ofSource("""
+                module demo
+                let first (d, o) = (Option.withDefault(d, o), d + 1)
+                let last (o, d) = (Option.withDefault(d, o), d + 1)
+                let chain (p, q, r) = (List.append(p, q), List.append(q, r), List.sum(r) + 1)
+                let chainBack (r, q, p) = (List.append(p, q), List.append(q, r), List.sum(r) + 1)
+                let entry (k, v, m) = (Map.insert(k, v, m), k + 1, v > 0)
+                let entryBack (m, v, k) = (Map.insert(k, v, m), k + 1, v > 0)
+                let uses (o: Option<Int>, xs: List<Int>, m: Map<Int, Int>) =
+                    ([ first(1, o), last(o, 1) ], [ chain(xs, xs, xs), chainBack(xs, xs, xs) ],
+                     [ entry(1, 1, m), entryBack(m, 1, 1) ])
+                """, "demo"));
+        ACompiledModel.refusedWith(List.of("E1317", "E1317"), Compilation.ofSource("""
+                module demo
+                let first (d, o) = (Option.withDefault(d, o), d + 1)
+                let last (o, d) = (Option.withDefault(d, o), d + 1)
+                let a (o: Option<String>) = first(1, o)
+                let b (o: Option<String>) = last(o, 1)
+                """, "demo"));
+    }
+
+    /** What a call leaves open is one variable to every parameter it reaches, through a closure
+     *  too. */
+    @Test
+    void parametersShareWhatACallLeavesOpenOfThem() {
+        String shared = """
+                module demo
+                let compared (p, q) = (List.map(v -> v == p, q), List.length(q))
+                let gathered (p, r, q) =
+                    (List.append(p, r), List.fold((x, y) -> List.append(x, [y]), q, p))
+                """;
+        ACompiledModel.compiles(Compilation.ofSource(shared + """
+                let uses (xs: List<Int>, ys: List<String>) =
+                    (compared(1, xs), compared("a", ys), gathered(xs, xs, xs), gathered(ys, ys, ys))
+                """, "demo"));
+        ACompiledModel.refusedWith(List.of("E1317", "E1317", "E1317"),
+                Compilation.ofSource(shared + """
+                let a (ys: List<String>) = compared(1, ys)
+                let b (xs: List<Int>, ys: List<String>) = gathered(xs, ys, xs)
+                let c (xs: List<Int>, ys: List<String>) = gathered(xs, xs, ys)
                 """, "demo"));
     }
 

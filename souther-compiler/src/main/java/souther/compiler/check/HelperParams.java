@@ -12,6 +12,7 @@ import souther.compiler.types.ValueName;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -256,9 +257,9 @@ final class HelperParams {
     /**
      * The type {@code body} gives each of {@code open}, by index. A parameter a later round settles
      * can settle an earlier one — {@code f(x, y)} where {@code y}'s type follows from {@code x}'s —
-     * so the rounds run to a fixpoint. {@code env} is completed as they are found, and
-     * {@code leftOpen} collects, for each parameter still open, what left it so. {@code ctx} is what
-     * the body is checked in, so that what is refused reading it here is refused there.
+     * so the rounds run to a fixpoint, and the order the parameters are declared in is no part of
+     * it. {@code leftOpen} collects, for each parameter still open, what left it so. {@code ctx} is
+     * what the body is checked in, so that what is refused reading it here is refused there.
      *
      * <p>What a body gets wrong is not decided here. A type the rest of the body disagrees with is
      * reported by the standalone check that follows, at the position of the disagreement, and a
@@ -279,33 +280,64 @@ final class HelperParams {
                 value.add(idx);
             }
         }
+        // Where the body asks two things that do not go together, which of them is kept follows the
+        // order the body reads the parameters in, and not the one they are declared in.
+        List<BindingId> read = List.copyOf(typing.bindings.readFromOutside(body));
+        value.sort(Comparator.comparingInt(
+                idx -> read.indexOf(h.params().get(idx).binder().id())));
         // Every one of them is open to the first reading, whichever is read first.
         typing.leavingOut(value.stream().map(idx -> h.params().get(idx).binder().id()).toList());
         Map<Integer, OpenUse> openUses = new HashMap<>();
         Map<BindingId, Unread> why = new HashMap<>();
-        boolean progress = true;
-        while (progress) {
-            progress = false;
-            for (int idx : value) {
-                Hir.Binder param = h.params().get(idx).binder();
-                if (env.holds(param.id())) {
-                    continue;
+        // Every parameter still asked about is read against the same thing, what the rounds before
+        // found. Weaker evidence is taken only where no stronger says anything more of any of them:
+        // a type stated whole by what takes the parameter, then one stated by what it stands beside,
+        // then one that leaves what the parameter holds open. Only a parameter found so is asked
+        // about again, for what the others turn out to be may state it whole. Each round finds one
+        // or states one, so the rounds end.
+        Set<Integer> asked = new LinkedHashSet<>(value);
+        boolean learning = true;
+        while (learning) {
+            Map<Integer, Type> stated = new LinkedHashMap<>();
+            Map<Integer, Type> leftOpenInside = new LinkedHashMap<>();
+            List<Integer> reading = List.copyOf(asked);
+            for (Evidence evidence : Evidence.values()) {
+                List<Integer> withheld = new ArrayList<>();
+                for (int idx : reading) {
+                    Hir.Binder param = h.params().get(idx).binder();
+                    Scope beside = besideOf(h, idx, env, found);
+                    Type t = typing.typeOf(param, body, beside, answers, found.get(idx),
+                            othersOf(h, idx, beside), evidence);
+                    if (states(t)) {
+                        stated.put(idx, t);
+                        continue;
+                    }
+                    if (typing.withheld()) {
+                        withheld.add(idx);
+                    }
+                    if (t != null) {
+                        // What a call left open is a variable of the body to every reader after it.
+                        leftOpenInside.put(idx, generalize(t, new HashMap<>()));
+                    } else if (!found.containsKey(idx)) {
+                        openUses.put(idx, typing.openUse());
+                        why.put(param.id(), typing.why());
+                    }
                 }
-                Type t = typing.typeOf(param, body, env, answers, othersOf(h, idx, env));
-                if (t == null) {
-                    openUses.put(idx, typing.openUse());
-                    why.put(param.id(), typing.why());
-                } else {
-                    why.remove(param.id());
-                    env = env.with(param, t);
-                    found.put(idx, t);
-                    progress = true;
+                if (!stated.isEmpty()) {
+                    break;
                 }
+                reading = withheld;
             }
+            leftOpenInside.keySet().removeAll(found.keySet());
+            Map<Integer, Type> learned = stated.isEmpty() ? leftOpenInside : stated;
+            learned.keySet().forEach(idx -> why.remove(h.params().get(idx).binder().id()));
+            found.putAll(learned);
+            asked.removeAll(stated.keySet());
+            learning = !learned.isEmpty();
         }
         for (int idx : value) {
             BindingId param = h.params().get(idx).binder().id();
-            if (!env.holds(param)) {
+            if (!found.containsKey(idx)) {
                 leftOpen.put(idx, new LeftOpen(openUses.get(idx), refused(param, why)));
             }
         }
@@ -318,6 +350,22 @@ final class HelperParams {
             settled.put(e.getKey(), typing.asSettled(e.getValue()));
         }
         return settled;
+    }
+
+    /** Whether {@code t} says all of what a value is. */
+    private static boolean states(Type t) {
+        return t != null && !Type.mentions(t, x -> x instanceof Type.Open);
+    }
+
+    /** {@code env} with what is {@code found} of every parameter of {@code h} but {@code idx}. */
+    private static Scope besideOf(Hir.FnDef h, int idx, Scope env, Map<Integer, Type> found) {
+        Scope beside = env;
+        for (Map.Entry<Integer, Type> each : found.entrySet()) {
+            if (each.getKey() != idx) {
+                beside = beside.with(h.params().get(each.getKey()).binder(), each.getValue());
+            }
+        }
+        return beside;
     }
 
     /**
@@ -510,28 +558,35 @@ final class HelperParams {
          * was — the body asked for two different things and neither is what it is.
          */
         Type typeOf(Hir.Binder target, Hir.Expr body, Scope env, Type answers) {
-            return typeOf(target, body, env, answers, List.of());
+            Type t = typeOf(target, body, env, answers, null, List.of(), Evidence.WHAT_TAKES_IT);
+            return (states(t) || !withheld) ? t : typeOf(target, body, env, answers, t, List.of(),
+                    Evidence.WHAT_STANDS_BESIDE_IT_TOO);
         }
 
-        Type typeOf(Hir.Binder target, Hir.Expr body, Scope env, Type answers, List<Type> others) {
+        /** The same, going by {@code evidence} alone, with {@code others} what the parameters beside
+         *  this one are known to be. {@code soFar} is what an earlier reading gave and left open
+         *  inside, or null: it is one more reading of the same value. */
+        Type typeOf(Hir.Binder target, Hir.Expr body, Scope env, Type answers, Type soFar,
+                    List<Type> others, Evidence evidence) {
             this.otherParameters = others;
-            this.heard = Evidence.WHAT_TAKES_IT;
+            this.heard = evidence;
             this.letsRead = new HashMap<>();
-            Type taken = readFor(target, body, env, answers);
-            if (pinned.type() == null && withheld) {
-                // Nothing the parameter is handed to says what it is, so what it stands beside does.
-                this.heard = Evidence.WHAT_STANDS_BESIDE_IT_TOO;
-                this.letsRead = new HashMap<>();
-                visit(body, env, target.id(), answers);
-                return found();
+            this.readings.forParameter();
+            if (soFar != null) {
+                offer(soFar);
             }
-            return taken;
+            return readFor(target, body, env, answers);
+        }
+
+        /** Whether the values the parameter stands beside have more to say than the last
+         *  {@link #typeOf} heard. */
+        boolean withheld() {
+            return withheld;
         }
 
         /** What one reading of {@code body} by what is {@link #heard} gives {@code target}. */
         private Type readFor(Hir.Binder target, Hir.Expr body, Scope env, Type answers) {
             this.pinned = TypesSaid.NOTHING;
-            this.readings.forParameter();
             this.openUse = null;
             this.why = Unread.NOTHING;
             this.besides = Unread.NOTHING;
@@ -856,6 +911,7 @@ final class HelperParams {
             UsesOf uses = known.get(binding.id());
             if (uses == null) {
                 BodyTyping within = new BodyTyping(ctx, freshening, leftOut, bindings);
+                within.otherParameters = otherParameters;
                 within.heard = heard;
                 within.letsRead = known;
                 Type take = within.readFor(binding, body, env, expected);
@@ -919,28 +975,44 @@ final class HelperParams {
         }
 
         /** An argument of a call: what the callee declares there, null being nothing, in the
-         *  variables of that one application, and what stands there. */
-        private record Argument(Type declared, Hir.Expr value) {
+         *  variables of that one application, what stands there, and what that is declared as where
+         *  it comes from, or null where only reading it says. */
+        private record Argument(Type declared, Hir.Expr value, Type arrivesAs) {
 
             /** The arguments of {@code ex}, in the order the call writes them. A function the body
              *  still names is bound as well as given, and is one argument. */
             static List<Argument> of(Hir.Expansion ex) {
                 Map<Integer, Argument> written = new TreeMap<>();
-                ex.given().forEach(g -> written.put(g.argument(), of(g.declaredType(), g.value())));
-                ex.bound().forEach(b -> written.put(b.argument(), of(b.declaredType(), b.value())));
+                ex.bound().forEach(b -> written.put(b.argument(),
+                        new Argument(resolved(b.declaredType()), b.value(), null)));
+                ex.given().forEach(g -> written.put(g.argument(),
+                        new Argument(resolved(g.declaredType()), g.value(), g.arrivesAs() == null
+                                ? null : Elaborator.instantiated(resolved(g.arrivesAs()), ex))));
                 return List.copyOf(written.values());
             }
 
-            private static Argument of(Hir.RetType declared, Hir.Expr value) {
-                return new Argument(
-                        declared == null ? null : TypeOps.resolveParamType(declared), value);
+            private static Type resolved(Hir.RetType written) {
+                return written == null ? null : TypeOps.resolveParamType(written);
             }
 
-            /** The lambda standing there and what it is declared as, or null where none does. */
-            Closure closure() {
-                return declared instanceof Type.FnOf step && value instanceof Hir.Block lambda
-                        && lambda.params().size() == step.params().size()
-                        ? new Closure(step, lambda) : null;
+            /** The lambdas standing there, each with what it is declared as. A function given whose
+             *  type is known is none: it is an argument like any other, of that type. */
+            List<Closure> closures() {
+                return declared instanceof Type.FnOf step && arrivesAs == null
+                        ? lambdasOf(value)
+                                .filter(each -> each.params().size() == step.params().size())
+                                .map(each -> new Closure(step, each)).toList()
+                        : List.of();
+            }
+
+            /** Whether what stands there has a type before the call says what it is handed. */
+            boolean hasItsType() {
+                return arrivesAs != null || lambdasOf(value).findAny().isEmpty();
+            }
+
+            private static Stream<Hir.Block> lambdasOf(Hir.Expr e) {
+                return e instanceof Hir.Block lambda ? Stream.of(lambda)
+                        : Elaborator.answeredBy(e).stream().flatMap(Argument::lambdasOf);
             }
         }
 
@@ -954,7 +1026,9 @@ final class HelperParams {
          * at one follows from what stands at the others. A value given says that a variable is no
          * narrower than the value. A place that takes the variable says that it is no wider than
          * what is taken there, and there are two kinds of those: a function given, which is handed
-         * it, and the position the call stands in, which is handed the result. What is asked is the
+         * it, and the position the call stands in, which is handed the result. A function that has
+         * its type says both at once, of what it takes and of what it answers; a lambda has its
+         * type from the call, and is read for each. What is asked is the
          * widest that all of those take ({@link Substitution#whatTakes}), and what the values come
          * to where nothing takes it and no other use in the body says what the parameter is
          * ({@link Substitution#widest}).
@@ -977,11 +1051,12 @@ final class HelperParams {
             List<Type> said = new ArrayList<>();
             for (Argument each : arguments) {
                 // One holding the parameter is the question being worked out.
-                if (!isOpen(each.declared()) || each.declared() instanceof Type.FnOf
+                if (!isOpen(each.declared()) || !each.hasItsType()
                         || mentions(each.value(), target)) {
                     continue;
                 }
-                Neighbour is = read(each.value(), env);
+                Neighbour is = each.arrivesAs() == null ? read(each.value(), env)
+                        : new Neighbour(each.arrivesAs(), Unread.NOTHING);
                 Unread left = is.type() == null ? is.why() : whyOpen(each.value(), env);
                 besides = besides.and(left);
                 if (saysOfTheParameter(each.declared(), arguments, target)) {
@@ -996,8 +1071,8 @@ final class HelperParams {
             if (result != null && determinesOuterType(expected)) {
                 say(decided, List.of(taking(result)), List.of(taking(expected)));
             }
-            List<Closure> closures = arguments.stream().map(Argument::closure)
-                    .filter(Objects::nonNull).toList();
+            List<Closure> closures = arguments.stream().flatMap(each -> each.closures().stream())
+                    .toList();
             // An application inside a closure is told apart from this one by standing in it.
             Scope inside = env.deciding(decided);
             declared.clear();
@@ -1219,14 +1294,16 @@ final class HelperParams {
          * {@code env} with the lambda's own parameters bound to the types the call gives them. A
          * combinator says what it hands its closure — {@code List.map} over a {@code List<Int>} walks
          * Ints — so an operand beside the lambda's parameter is a value of known type, as it is
-         * anywhere else. A parameter the call does not settle (an accumulator seeded with {@code []})
-         * is left unbound rather than bound to a bottom nothing follows from.
+         * anywhere else, and so is one that is what another parameter of the helper holds, whatever
+         * that turns out to be. A parameter the call says neither of (an accumulator seeded with
+         * {@code []}) is left unbound rather than bound to a bottom nothing follows from.
          */
         private Scope walking(Scope env, Hir.Block lambda, Type.FnOf step) {
             Scope walked = env;
             for (int i = 0; i < lambda.params().size() && i < step.params().size(); i++) {
                 Type t = step.params().get(i);
-                if (settles(t)) {
+                if (determinesOuterType(t) && !Type.mentions(t,
+                        x -> x instanceof Type.Open v && !saysWhatAnotherHolds(v))) {
                     walked = walked.with(lambda.params().get(i), t);
                 } else {
                     leftOut.put(lambda.params().get(i).id(), besides);
@@ -1250,7 +1327,7 @@ final class HelperParams {
             List<Argument> arguments = new ArrayList<>();
             for (int i = 0; i < call.args().size(); i++) {
                 arguments.add(new Argument(applied.signature().params().get(i),
-                        call.args().get(i)));
+                        call.args().get(i), null));
             }
             // What this call decided for the variables it left open, and over it what this walk
             // solved. The decision belongs to the call, so every parameter reading it reads the same

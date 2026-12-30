@@ -2168,7 +2168,7 @@ public final class Elaborator {
      * instantiated when this call was expanded — and the two are read against each other once both
      * stand at variables this application decides.
      */
-    private static Type instantiated(Type declared, Hir.Expansion ex) {
+    static Type instantiated(Type declared, Hir.Expansion ex) {
         Map<String, Type> theirs = new HashMap<>();
         Type.mentions(declared, t -> {
             if (t instanceof Type.Var v) {
