@@ -20,7 +20,6 @@ import souther.compiler.types.Type;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -291,8 +290,9 @@ class AComparisonOnANumberTakenOfALocationSteersARowTest {
                 }
                 """;
 
-        assertEquals(List.of(Optional.empty(), Optional.empty()),
-                read(spread).sides().stream().map(Condition.Side::place).toList(),
+        assertEquals(List.of(false, false),
+                read(spread).sides().stream().map(side -> side.states().orElse(null)
+                        instanceof Condition.Side.Stated.AtAPlace).toList(),
                 "no position answers the number, so neither way of it is a side of a line on one");
     }
 

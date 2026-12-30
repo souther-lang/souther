@@ -1,13 +1,11 @@
 package souther.compiler.partition;
 
-import souther.compiler.check.ComparisonClaim;
-import souther.compiler.types.ModelOccurrence;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.Refinement;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Place;
-import souther.compiler.numeric.Towards;
+import souther.compiler.numeric.Rel;
 import souther.compiler.observe.Figure;
 import souther.compiler.observe.WorkFigure;
 import souther.compiler.inputs.Requirements;
@@ -163,6 +161,18 @@ public final class InteractionCells {
 
         static Steering exactly(Cell cell) {
             return new Steering(List.of(cell), true);
+        }
+
+        /** {@code cell} with {@code axis} left the classes {@code open}, or no cell where that is
+         *  none of them. */
+        static Steering at(Cell cell, int axis, boolean[] open, boolean exact) {
+            cell.allowed()[axis] = open;
+            for (boolean each : open) {
+                if (each) {
+                    return new Steering(List.of(cell), exact);
+                }
+            }
+            return new Steering(List.of(), true);
         }
 
         /** Nothing said of the rows: every row, which is a region and not a fact. */
@@ -492,9 +502,9 @@ public final class InteractionCells {
                                        MeasuredInput.MeasuredAxes axes) {
         List<Cell> out = new ArrayList<>();
         for (List<souther.compiler.reading.Condition> way : ways) {
-            Cell placed = narrowedBy(way, axes);
-            if (placed != null) {
-                out.add(placed);
+            Steering placed = narrowedBy(way, axes);
+            if (placed.exact()) {
+                out.addAll(placed.cells());
             }
         }
         return out;
@@ -513,17 +523,7 @@ public final class InteractionCells {
                                          MeasuredInput.MeasuredAxes axes) {
         List<RowRegion.Cell> out = new ArrayList<>();
         for (List<souther.compiler.reading.Condition> way : ways) {
-            Cell cell = Cell.anything(axes.axes());
-            for (souther.compiler.reading.Condition each : way) {
-                Cell said = admittedBy(each, axes);
-                if (said != null) {
-                    cell = cell.and(said);
-                    if (cell == null) {
-                        break;
-                    }
-                }
-            }
-            if (cell != null) {
+            for (Cell cell : narrowedBy(way, axes).cells()) {
                 out.add(RowRegion.Cell.of(cell, axes.axes()));
             }
         }
@@ -720,10 +720,8 @@ public final class InteractionCells {
             return Steering.union(ways);
         }
         return switch (ConditionPlacement.of(condition, axes)) {
-            case ConditionPlacement.AtAPosition(int axis) -> {
-                Cell said = admittedAt(condition, axes.axes(), axis, standingOf(condition));
-                yield said == null ? Steering.unsaid(axes.axes()) : Steering.exactly(said);
-            }
+            case ConditionPlacement.AtAPosition(int axis) ->
+                    admittedAt(condition, axes.axes(), axis, standingOf(condition));
             case ConditionPlacement.UnderTheCases under -> underTheCases(condition, under, axes);
             case ConditionPlacement.AtNoPosition _, ConditionPlacement.Unnamed _ ->
                     Steering.unsaid(axes.axes());
@@ -736,10 +734,9 @@ public final class InteractionCells {
         List<Steering> eachCase = new ArrayList<>();
         for (ConditionPlacement.UnderACase each : under.underEach()) {
             Steering taken = takenBy(each.taken(), axes.axes());
-            Cell said = each.measured()
-                    ? admittedAt(condition, axes.axes(), each.axis(), each.at()) : null;
-            eachCase.add(taken.and(said == null ? Steering.unsaid(axes.axes())
-                    : Steering.exactly(said)));
+            eachCase.add(taken.and(each.measured()
+                    ? admittedAt(condition, axes.axes(), each.axis(), each.at())
+                    : Steering.unsaid(axes.axes())));
         }
         return Steering.union(eachCase);
     }
@@ -787,25 +784,18 @@ public final class InteractionCells {
         return cell;
     }
 
-    /** What {@code holds} leaves open, or null where any of it narrows nothing or narrows it away. */
-    private static Cell narrowedBy(List<souther.compiler.reading.Condition> holds,
-                                   MeasuredInput.MeasuredAxes axes) {
-        Cell cell = Cell.anything(axes.axes());
+    /** What {@code holds} leaves open together. */
+    private static Steering narrowedBy(List<souther.compiler.reading.Condition> holds,
+                                       MeasuredInput.MeasuredAxes axes) {
+        Steering left = Steering.exactly(Cell.anything(axes.axes()));
         for (souther.compiler.reading.Condition each : holds) {
-            Cell said = admittedBy(each, axes);
-            if (said == null) {
-                return null;
-            }
-            cell = cell.and(said);
-            if (cell == null) {
-                return null;
-            }
+            left = left.and(admittedBy(each, axes));
         }
-        return cell;
+        return left;
     }
 
     /**
-     * Which classes {@code condition} leaves its position, or null where it names none.
+     * Which classes {@code condition} leaves its position, or every one where it names none.
      *
      * <p>Where the condition stands is {@link ConditionPlacement}'s answer, which is the one a
      * body's distinctions are read from as well ({@link BodyDistinction}); what it leaves there is
@@ -817,13 +807,13 @@ public final class InteractionCells {
      * between cells and no one of them. Declined here, as a condition that narrows nothing is,
      * rather than read as one of the cases.
      */
-    static Cell admittedBy(souther.compiler.reading.Condition condition,
-                           MeasuredInput.MeasuredAxes axes) {
+    static Steering admittedBy(souther.compiler.reading.Condition condition,
+                               MeasuredInput.MeasuredAxes axes) {
         return switch (ConditionPlacement.of(condition, axes)) {
             case ConditionPlacement.AtAPosition(int axis) ->
                     admittedAt(condition, axes.axes(), axis, standingOf(condition));
             case ConditionPlacement.UnderTheCases _, ConditionPlacement.AtNoPosition _,
-                 ConditionPlacement.Unnamed _ -> null;
+                 ConditionPlacement.Unnamed _ -> Steering.unsaid(axes.axes());
         };
     }
 
@@ -834,8 +824,8 @@ public final class InteractionCells {
     }
 
     /**
-     * Which classes {@code condition} leaves the position {@code axis} measures, or null where it
-     * names none of them.
+     * Which classes {@code condition} leaves the position {@code axis} measures, as the one cell
+     * that holds every row settling it: exact where each class goes one way throughout.
      *
      * <p>The one reading of a condition into classes, once where it stands is known.
      *
@@ -843,7 +833,7 @@ public final class InteractionCells {
      *                 one it is a name worn over; nothing for a comparison, whose number says which
      *                 axis it is
      */
-    static Cell admittedAt(souther.compiler.reading.Condition condition, List<Axis> axes,
+    static Steering admittedAt(souther.compiler.reading.Condition condition, List<Axis> axes,
                            int axis, TermPath standing) {
         return switch (condition) {
             case souther.compiler.reading.Condition.Case one -> {
@@ -856,8 +846,7 @@ public final class InteractionCells {
                 boolean ofTheUnion = axes.get(axis).path().equals(standing) && !classes.isEmpty()
                         && classes.stream()
                                 .allMatch(each -> each.selects() instanceof Refinement.SumCase);
-                Cell cell = Cell.anything(axes);
-                Arrays.fill(cell.allowed()[axis], false);
+                boolean[] open = new boolean[classes.size()];
                 for (String name : one.names()) {
                     int at = -1;
                     for (int c = 0; c < classes.size(); c++) {
@@ -867,47 +856,23 @@ public final class InteractionCells {
                         }
                     }
                     if (at >= 0) {
-                        cell.allowed()[axis][at] = true;
+                        open[at] = true;
                     } else if (!ofTheUnion) {
-                        yield null;
+                        yield Steering.unsaid(axes);
                     }
                 }
-                yield cell;
+                yield Steering.at(Cell.anything(axes), axis, open, true);
             }
-            case souther.compiler.reading.Condition.Side one -> {
-                // Which construct of the model the decision was about, since a rule is stated at
-                // one and the decision was recorded at whichever materialisation of it ran. Empty
-                // where the model states nothing there — a comparison inside one of the language's
-                // own operations — and no rule draws a line on such a place, so there is no cut of
-                // this axis it could be the reading of.
-                ModelOccurrence states =
-                        ModelOccurrence.statedAt(one.statedAt()).orElse(null);
-                if (states == null) {
-                    yield null;
-                }
-                boolean onAVisit = one.visit().isPresent();
-                Cut line = cutAt(axes.get(axis), one, states, onAVisit);
-                yield line == null ? null
-                        : sideOf(axes, axis, line, guardOf(line, states, onAVisit), one.held());
-            }
+            // What this one decision states, and never which rule drew a line there. One comparison
+            // applied to several values draws a line for each, two of them may be at one place
+            // facing different ways, and which way this one came out is a side of its own.
+            case souther.compiler.reading.Condition.Side one -> one.states().orElse(null)
+                    instanceof souther.compiler.reading.Condition.Side.Stated.AtAPlace(
+                            Place at, Rel rel, _)
+                    ? standing(axes, axis, rel, at) : Steering.unsaid(axes);
             // A fork this reading could not name a position for narrows nothing.
-            case souther.compiler.reading.Condition.Arm _ -> null;
+            case souther.compiler.reading.Condition.Arm _ -> Steering.unsaid(axes);
         };
-    }
-
-    /** Everything open, and {@code axis} every class but {@code but}. */
-    private static Cell allBut(List<Axis> axes, int axis, int but) {
-        Cell cell = Cell.anything(axes);
-        cell.allowed()[axis][but] = false;
-        return cell;
-    }
-
-    /** Everything open but {@code axis}, which is left the class {@code one}. */
-    private static Cell only(List<Axis> axes, int axis, int one) {
-        Cell cell = Cell.anything(axes);
-        Arrays.fill(cell.allowed()[axis], false);
-        cell.allowed()[axis][one] = true;
-        return cell;
     }
 
     /**
@@ -978,114 +943,26 @@ public final class InteractionCells {
     }
 
     /**
-     * Which classes a comparison coming out {@code held} leaves, by the line {@code guard} drew at
-     * {@code line}, or null where the line names no classes.
-     */
-    static Cell sideOf(List<Axis> axes, int axis, Cut line,
-                               LineOrigin.ComparisonOrigin guard, boolean held) {
-        int home = holding(axes.get(axis), line);
-        if (home < 0) {
-            return null;
-        }
-        // A rule that names one value has no side its values are true on: what it
-        // distinguishes is that value from every other. So the cell is the value's own
-        // class, or every class but that one — the value where the rule is wanted to hold
-        // at it, which an equality held and an inequality broken both are.
-        //
-        // Only where the class says it is that one value and nothing else. A class holding
-        // it among others is one the rule cuts through, and no set of classes is what the
-        // rule admits.
-        if (guard.facts().claim() instanceof ComparisonClaim.Singled named) {
-            if (!axes.get(axis).classes().get(home).holdsOnlyTheNumberAt(line.at())) {
-                return null;
-            }
-            return named.holdsAtTheValue() == held
-                    ? only(axes, axis, home) : allBut(axes, axis, home);
-        }
-        // Which side the comparison is true on, from the two facts the order carries: which
-        // side of it the cut value itself sits on, and whether the comparison holds there.
-        // The whole side and not its nearest class: the comparison admits every value out
-        // that way, and a reading that answered with one of them would have said more than
-        // the rule does — which is what makes two of them impossible to take together.
-        if (!(guard.facts().claim() instanceof ComparisonClaim.Cut order)) {
-            return null;
-        }
-        boolean wantedIsHomeSide = order.holdsAtTheValue() == held;
-        // The side the cell wants: the one the rule is satisfied on where it wants the rule
-        // met, and the other where it wants it broken.
-        Towards wanted = held ? order.satisfyingSide() : order.satisfyingSide().opposite();
-        List<PartitionClass> classes = axes.get(axis).classes();
-        Cell cell = Cell.anything(axes);
-        boolean any = false;
-        for (int c = 0; c < classes.size(); c++) {
-            boolean on = c == home ? wantedIsHomeSide : classes.get(c).reaches(wanted, line);
-            cell.allowed()[axis][c] = on;
-            any |= on;
-        }
-        return any ? cell : null;
-    }
-
-    /**
-     * The cut {@code decided} is read by, or null where there is none: drawn by the rule stated at
-     * {@code states}, at the place the decision holds its number against.
+     * The classes that may hold a number standing in {@code rel} to {@code at}, exact where the
+     * relation cuts through none of them.
      *
-     * <p>Both, because one construct draws cuts that are not where this decision turns. Comparing
-     * a position with each of {@code 1} and {@code 5} is one comparison and two cuts, and which
-     * side of the first a row is on says nothing of how the second came out. And a comparison of
-     * two positions holds neither against a place, though it draws a cut where the order of one
-     * ends and it can come out one way only.
-     */
-    private static Cut cutAt(Axis axis, souther.compiler.reading.Condition.Side decided,
-                             ModelOccurrence states, boolean onAVisit) {
-        Place at = decided.place().map(Place::key).orElse(null);
-        for (Cut each : axis.cuts()) {
-            if (each.key().equals(at) && guardOf(each, states, onAVisit) != null) {
-                return each;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Which rule of the cut the one stated at {@code states} is, where which way it comes out is
-     * which side of the cut a value is.
+     * <p>Every class the relation leaves a number of and not the nearest: it admits every value out
+     * that way, and a reading that answered with one of them would have said more than the rule
+     * does — which is what makes two of them impossible to take together.
      *
-     * <p>Not a line of a statement of several. Which way {@code Int.max(a, b) > 5} came out says
-     * nothing about which side of {@code a = 5} the row was on, since {@code b} may have settled
-     * it — so such a line names no class, and the condition narrows nothing here.
-     *
-     * <p>A decision about one visit to a comparison is about one application of it, and the line of
-     * the number that application compares is its own: a comparison applied to each element states
-     * a line per element, and which way the comparison came out on that application is which
-     * side of that application's line the row is on.
+     * <p>No class left is no row only where the classes are every value a run may bring. Where the
+     * axis holds values back from them, one of those may stand so.
      */
-    private static LineOrigin.ComparisonOrigin guardOf(Cut cut, ModelOccurrence states,
-                                                       boolean onAVisit) {
-        for (LineOrigin origin : cut.origins()) {
-            if (origin instanceof LineOrigin.ComparisonOrigin guard
-                    && (onAVisit ? guard.decidesItsApplication() : guard.comesOutBySides())
-                    && guard.read().states().equals(states)) {
-                return guard;
-            }
+    private static Steering standing(List<Axis> axes, int axis, Rel rel, Place at) {
+        Axis measured = axes.get(axis);
+        StatementsOnClasses.Settled settled =
+                StatementsOnClasses.Settled.ofANumberStanding(measured, rel, at);
+        boolean[] open = new boolean[measured.classes().size()];
+        for (int c = 0; c < open.length; c++) {
+            open[c] = !settled.no()[c];
         }
-        return null;
-    }
-
-    /**
-     * Which class of the axis holds the number the line is drawn at, or -1 where none does.
-     *
-     * <p>Asked with the place the line is at, on the order of the number the axis measures. The
-     * classes of that axis are classes of that number, so the two meet as they stand — asked with a
-     * value of the position instead, a class about something taken of it is handed the taken number
-     * where it expects what stands there, and every class says no.
-     */
-    private static int holding(Axis axis, Cut line) {
-        List<PartitionClass> classes = axis.classes();
-        for (int c = 0; c < classes.size(); c++) {
-            if (classes.get(c).holdsTheNumberAt(line.at())) {
-                return c;
-            }
-        }
-        return -1;
+        Steering left = Steering.at(Cell.anything(axes), axis, open, settled.throughout());
+        return left.impossible() && !measured.everyValueIsInAClass()
+                ? Steering.unsaid(axes) : left;
     }
 }

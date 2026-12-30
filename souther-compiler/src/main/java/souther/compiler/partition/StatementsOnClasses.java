@@ -6,6 +6,7 @@ import souther.compiler.meaning.Relation;
 import souther.compiler.meaning.Spelling;
 import souther.compiler.meaning.StatementReading;
 import souther.compiler.numeric.ExactRatio;
+import souther.compiler.numeric.Place;
 import souther.compiler.numeric.Rel;
 import souther.compiler.types.ModelOccurrence;
 
@@ -22,8 +23,8 @@ import java.util.Set;
  * What statements joining relations come to on the classes of one axis: for each class, whether a
  * statement holds throughout it, fails throughout it, or is not settled there.
  *
- * <p>A relation is settled on the classes by the line some comparison drew for it
- * ({@link InteractionCells#sideOf}). One no line was drawn for — it decides nowhere, or it comes
+ * <p>A relation is settled on the classes at the line some comparison drew for it
+ * ({@link Settled#ofANumberStanding}). One no line was drawn for — it decides nowhere, or it comes
  * out the same for every row — is not taken to be anything: it is settled only where a relation
  * that was drawn implies it or is implied by it, which is a fact about the two relations and
  * not about the reading. Where neither is so, it is unknown, and a statement that depends on it is
@@ -40,7 +41,44 @@ final class StatementsOnClasses {
      * @param yes the classes it holds throughout
      * @param no  the classes it fails throughout; a class in neither is not settled
      */
-    record Settled(boolean[] yes, boolean[] no) {}
+    record Settled(boolean[] yes, boolean[] no) {
+
+        /**
+         * What is known of the number {@code axis} measures standing in {@code rel} to {@code at}.
+         *
+         * <p>Off the relation and the numbers each class holds, and off no line. A line is drawn by
+         * a rule, and several rules, or one rule applied several times, may draw theirs at one place
+         * and face different ways.
+         *
+         * <p>The classes hold no value in common, so where one of them is the value at {@code at}
+         * and nothing else, every other holds only values beside it — which is what is known of a
+         * class that is no set of numbers.
+         */
+        static Settled ofANumberStanding(Axis axis, Rel rel, Place at) {
+            List<PartitionClass> classes = axis.classes();
+            boolean valueIsAClass = classes.stream()
+                    .anyMatch(each -> !each.mayStand(Rel.NE, at));
+            boolean[] yes = new boolean[classes.size()];
+            boolean[] no = new boolean[classes.size()];
+            for (int c = 0; c < yes.length; c++) {
+                PartitionClass each = classes.get(c);
+                boolean besideIt = valueIsAClass && each.mayStand(Rel.NE, at);
+                yes[c] = !each.mayStand(rel.denied(), at) || (besideIt && rel == Rel.NE);
+                no[c] = !each.mayStand(rel, at) || (besideIt && rel == Rel.EQ);
+            }
+            return new Settled(yes, no);
+        }
+
+        /** Whether every class is settled. */
+        boolean throughout() {
+            for (int c = 0; c < yes.length; c++) {
+                if (!yes[c] && !no[c]) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
 
     /**
      * Where a statement holds among the classes, and which comparisons of the model it accounts
@@ -185,19 +223,15 @@ final class StatementsOnClasses {
                 if (!named && !only) {
                     continue;
                 }
-                InteractionCells.Cell cell = InteractionCells.sideOf(axes, axis, cut, guard, true);
-                if (cell == null) {
+                Settled there = Settled.ofANumberStanding(axes.get(axis),
+                        guard.facts().claim().statedRelation(), cut.at());
+                if (!there.throughout()) {
                     return null;
                 }
                 if (only) {
                     soleLineOf = sole;
                 }
-                boolean[] yes = cell.allowed()[axis].clone();
-                boolean[] no = new boolean[classes];
-                for (int c = 0; c < classes; c++) {
-                    no[c] = !yes[c];
-                }
-                return new Settled(yes, no);
+                return there;
             }
         }
         return null;
@@ -281,13 +315,8 @@ final class StatementsOnClasses {
      */
     Evaluated evaluate(Proposition stated, Set<ModelOccurrence> within) {
         Settled settled = settled(stated);
-        if (settled == null) {
+        if (settled == null || !settled.throughout()) {
             return null;
-        }
-        for (int c = 0; c < classes; c++) {
-            if (!settled.yes()[c] && !settled.no()[c]) {
-                return null;
-            }
         }
         return new Evaluated(settled.yes().clone(), explained(within));
     }

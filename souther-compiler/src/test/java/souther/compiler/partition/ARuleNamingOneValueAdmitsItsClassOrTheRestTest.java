@@ -87,11 +87,12 @@ class ARuleNamingOneValueAdmitsItsClassOrTheRestTest {
             if (!namesOneValue(side, axes.get(axis))) {
                 continue;
             }
-            InteractionCells.Cell cell = InteractionCells.admittedBy(side, measured);
-            if (cell == null) {
+            InteractionCells.Steering said = InteractionCells.admittedBy(side, measured);
+            if (!said.exact()) {
                 out.put(side.held(), PLACED_NOTHING);
                 continue;
             }
+            InteractionCells.Cell cell = said.cells().getFirst();
             List<String> classes = new ArrayList<>();
             for (int c = 0; c < axes.get(axis).classes().size(); c++) {
                 if (cell.allowed()[axis][c]) {

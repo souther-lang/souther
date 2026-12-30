@@ -212,8 +212,8 @@ public sealed interface Recognition {
      * answered by choosing one value that is in both. Asked apart, each class offers a value of its
      * own, and a location offered two values is a row nothing writes.
      *
-     * <p>The one answer to which numbers a class holds. Whether it holds the number at a place is
-     * read off this ({@link Recognitions#holdsTheNumberAt}), so a class asked about a line and the
+     * <p>The one answer to which numbers a class holds. Whether it may hold one standing in some
+     * relation to a place is read off this ({@link Recognitions#mayStand}), so a class asked about a line and the
      * same class asked for a value are about one set of numbers.
      */
     default NumericSet numbers() {

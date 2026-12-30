@@ -305,12 +305,6 @@ public sealed interface Condition {
             }
         }
 
-        /** The place of its order this holds the number against, where it holds it against one. */
-        public Optional<Place> place() {
-            return states.orElse(null) instanceof Stated.AtAPlace held
-                    ? Optional.of(held.place()) : Optional.empty();
-        }
-
         /**
          * {@code left} with what this states taken in: as it was where the number is held against a
          * place on an order that counts nothing, which no sum is written on, or where the

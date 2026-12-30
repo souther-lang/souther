@@ -7,6 +7,7 @@ import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.RuleReadings;
 import souther.compiler.check.Carrier;
 import souther.compiler.inputs.Membership;
+import souther.compiler.numeric.Rel;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
 
@@ -91,7 +92,7 @@ class ALineFallsInAClassOnTheOrderItWasDrawnOnTest {
 
         List<PartitionClass> holding(Cut line) {
             return axis.classes().stream()
-                    .filter(each -> each.holdsTheNumberAt(line.at())).toList();
+                    .filter(each -> each.mayStand(Rel.EQ, line.at())).toList();
         }
     }
 

@@ -160,9 +160,11 @@ final class ElementEvaluations {
      * @param statementsCountIt whether the answer is a count that a comparison is made of, which
      *                     the reading of statements takes up: what it counts is the statements that
      *                     hold, and an element kept by what a quantifier states is one of them
-     * @param folded       the constant a truth comes to on every run, where it comes to one
+     * @param settled      the one way a truth comes out on every run, where it is shown to come out
+     *                     one
      * @param sameOnEveryRun whether a truth is made of what is written and nothing a run is handed,
-     *                     so that it comes out the same on every run whether or not it folds. Nothing
+     *                     so that it comes out the same on every run whether or not which way is
+     *                     shown. Nothing
      *                     a row chooses varies it, so it is no decision; which way it comes out is
      *                     not worked out, so whether an occurrence it keeps is there is not known,
      *                     which a count of them says ({@link Joined#fixed}) and a join of what else
@@ -172,7 +174,7 @@ final class ElementEvaluations {
     static Result of(List<ReadMeaning.Occurrence> occurrences,
                      Predicate<ReadMeaning.Occurrence> contributes, boolean valueMatters,
                      boolean statementsCountIt,
-                     Function<Denotation, Optional<Object>> folded,
+                     Function<Denotation, Optional<Boolean>> settled,
                      Predicate<Denotation> sameOnEveryRun,
                      Function<Denotation, ValueChoices.Of> choicesOf) {
         List<Deciding> deciding = new ArrayList<>();
@@ -184,7 +186,7 @@ final class ElementEvaluations {
             if (!contributes.test(occurrence)) {
                 continue;
             }
-            switch (fateOf(occurrence, valueMatters, statementsCountIt, folded, sameOnEveryRun,
+            switch (fateOf(occurrence, valueMatters, statementsCountIt, settled, sameOnEveryRun,
                     choicesOf)) {
                 case Fate.Absent _ -> { }
                 case Fate.Statement _ -> fixedKnown = false;
@@ -329,7 +331,7 @@ final class ElementEvaluations {
      */
     private static Fate fateOf(ReadMeaning.Occurrence occurrence, boolean valueMatters,
                                boolean statementsCountIt,
-                               Function<Denotation, Optional<Object>> folded,
+                               Function<Denotation, Optional<Boolean>> settled,
                                Predicate<Denotation> sameOnEveryRun,
                                Function<Denotation, ValueChoices.Of> choicesOf) {
         List<ReadMeaning.Occurrence.Kept> keptBy = new ArrayList<>();
@@ -339,8 +341,8 @@ final class ElementEvaluations {
         for (ReadMeaning.Occurrence.Kept kept : occurrence.keptWhere()) {
             if (kept instanceof ReadMeaning.Occurrence.Kept.ATruth(Denotation truth, boolean holds,
                                                                    OptionalInt _)) {
-                if (folded.apply(truth).orElse(null) instanceof Boolean settled) {
-                    if (settled != holds) {
+                if (settled.apply(truth).orElse(null) instanceof Boolean always) {
+                    if (always != holds) {
                         return new Fate.Absent();
                     }
                     continue;

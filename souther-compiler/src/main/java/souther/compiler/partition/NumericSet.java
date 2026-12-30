@@ -4,8 +4,10 @@ import souther.compiler.check.Carrier;
 import souther.compiler.numeric.Count;
 import souther.compiler.numeric.Endpoint;
 import souther.compiler.numeric.ExactAnswer;
+import souther.compiler.numeric.Granularity;
 import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Place;
+import souther.compiler.numeric.Rel;
 import souther.compiler.numeric.WholeNumberSet;
 
 import java.math.BigDecimal;
@@ -77,10 +79,30 @@ public sealed interface NumericSet permits NumericSet.OfRuns, NumericSet.InTheNu
          * extent alone, would offer the hole as a member and never the values around it.
          */
         List<Place> turnsAt();
+
+        @Override
+        default boolean someStands(Rel rel, Place at, Carrier on) {
+            boolean whole = on.spacing() == Granularity.DISCRETE;
+            return region(on).meet(LevelRegion.where(rel, new Level.OnACarrier(on, at))).parts()
+                    .stream().anyMatch(run -> !whole || holdsAWholeNumber(run));
+        }
+
+        /** Whether {@code run} holds a whole number, which it does as far as can be told where an
+         *  end of it is not worked out: two and three have a run between them and none in it. */
+        private static boolean holdsAWholeNumber(LevelInterval run) {
+            LevelInterval.WholeNumbers within = run.wholeNumbers();
+            return within == null || within.least() == null || within.most() == null
+                    || within.least().compareTo(within.most()) <= 0;
+        }
     }
 
     /** Exactly the value a rule singled out. */
     record At(Place value) implements OfRuns {
+
+        @Override
+        public boolean someStands(Rel rel, Place at, Carrier on) {
+            return rel.holds(value.compareTo(at));
+        }
 
         @Override
         public boolean holds(Place at, Carrier carrier) {
@@ -316,6 +338,21 @@ public sealed interface NumericSet permits NumericSet.OfRuns, NumericSet.InTheNu
             return null;
         }
 
+        @Override
+        public boolean someStands(Rel rel, Place at, Carrier on) {
+            NumericDomain.Bounds ends = extent();
+            boolean below = ends.min() == null || ends.min().at().compareTo(at) < 0;
+            boolean above = ends.max() == null || ends.max().at().compareTo(at) > 0;
+            return switch (rel) {
+                case LT -> below;
+                case GT -> above;
+                case NE -> below || above;
+                case EQ -> holds(at, on);
+                case LE -> below || holds(at, on);
+                case GE -> above || holds(at, on);
+            };
+        }
+
         private static Endpoint end(BigInteger at) {
             return at == null ? null : Endpoint.inclusive(Count.of(new BigDecimal(at)));
         }
@@ -329,6 +366,16 @@ public sealed interface NumericSet permits NumericSet.OfRuns, NumericSet.InTheNu
      * exactly where a second walk is not.
      */
     boolean holds(Place at, Carrier carrier);
+
+    /**
+     * Whether some of these numbers stands in {@code rel} to {@code at}, on the order {@code on}.
+     *
+     * <p>False is a proof that none does, so none standing in the relation's denial is a proof that
+     * every one stands in it. Asked of the numbers and never of where a class of them stands among
+     * the classes beside it: a value singled out of a run is a class, and the rest of the run is
+     * one on both sides of it, so classes stand in no one order of the values.
+     */
+    boolean someStands(Rel rel, Place at, Carrier on);
 
     /**
      * The ends outside which this holds nothing, open at either end where it runs as far as the

@@ -34,7 +34,8 @@ class AComparisonMadeWithSeveralValuesIsReadByTheLineOfEachTest {
     void theCombinationsAreTheOnesSomeWholeNumberMakes() {
         var compilation = ACompiledModel.compiles(Compiler.analyzedModules(List.of("""
                 module m exposing (sum, length, total, whole, thirds, halves, once, scaled, beside,
-                    under, between, across, ranked, Rank)
+                    under, between, across, ranked, topped, facing, facingAt, vanishing,
+                    Rank)
 
                 data Rank = Low | Mid | High
 
@@ -78,6 +79,18 @@ class AComparisonMadeWithSeveralValuesIsReadByTheLineOfEachTest {
 
                 behavior ranked : (r: Rank, p: Int, q: Int) -> Int
                 let ranked (r, p, q) = (if r > Low then 1 else 2) + (if p > q then 1 else 2)
+
+                behavior topped : (r: Rank) -> Int
+                let topped (r) = (if r > Low then 1 else 2) + (if r <= High then 1 else 2)
+
+                behavior facing : (p: Int) -> Int
+                let facing (p) = List.sum(List.map(x -> if p / x > 0 then 1 else 2, [-1, 1]))
+
+                behavior facingAt : (p: Int) -> Int
+                let facingAt (p) = List.sum(List.map(x -> if x * p >= 0 then 1 else 2, [-1, 1]))
+
+                behavior vanishing : (p: Int) -> Int
+                let vanishing (p) = List.sum(List.map(x -> if p > p * x then 1 else 2, [0, 1, 2]))
                 """), ModulePath.EMPTY, new ArrayList<>(), Adequacy.Asked.fullReport()));
 
         Map<String, Set<String>> combinations = new TreeMap<>();
@@ -108,7 +121,12 @@ class AComparisonMadeWithSeveralValuesIsReadByTheLineOfEachTest {
                 Map.entry("under", Set.of("TT", "TF", "FF")),
                 Map.entry("between", Set.of("TF", "FT", "FF")),
                 Map.entry("across", Set.of("TT", "TF", "FT", "FF")),
-                Map.entry("ranked", Set.of("TT", "TF", "FT", "FF")))), combinations);
+                Map.entry("ranked", Set.of("TT", "TF", "FT", "FF")),
+                Map.entry("topped", Set.of("TT", "FT")), // none above the last
+                Map.entry("facing", Set.of("TF", "FT", "FF")), // one line, two sides of it
+                Map.entry("facingAt", Set.of("TT", "TF", "FT")),
+                Map.entry("vanishing", Set.of("TF", "FT", "FF")))), // no decision with one
+                combinations);
     }
 
     /** Which way each comparison of a combination came out, in the order they are made. */

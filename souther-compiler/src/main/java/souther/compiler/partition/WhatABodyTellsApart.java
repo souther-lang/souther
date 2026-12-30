@@ -14,7 +14,6 @@ import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.Place;
 import souther.compiler.numeric.Rel;
 import souther.compiler.inputs.RuleWithoutALine;
-import souther.compiler.inputs.StandingQuestion;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.reading.CoverageRead;
 import souther.compiler.reading.Decision;
@@ -75,8 +74,6 @@ final class WhatABodyTellsApart {
     private final List<Axis> axes;
     /** The rules the reading of the input found no line in, with why. */
     private final List<RuleWithoutALine> noLine;
-    /** The questions about the rules of the input nothing answered. */
-    private final List<StandingQuestion> unanswered;
     /** The case each arm of a {@code match} is, where the tree the operations stand in names it. */
     private final ArmsNamed armsNamed;
     /** Which positions what decides a fork may turn on, where the same tree reads it. */
@@ -97,7 +94,6 @@ final class WhatABodyTellsApart {
         this.measured = measured;
         this.axes = measured.axes();
         this.noLine = divided.rulesWithoutALine();
-        this.unanswered = divided.unanswered();
         this.armsNamed = divided.operationsStanding().armsNamed();
         this.dependencies = divided.operationsStanding().dependencies();
         this.arrives = arrives;
@@ -525,19 +521,26 @@ final class WhatABodyTellsApart {
     private Placed.About about(souther.compiler.reading.Condition each, int at,
                                TermPath standing) {
         // A comparison in a closure applied to rows written out is stated once and decided on each
-        // application, so the line one of them drew is no more than one of its readings: what the
-        // decision admits is asked of every application the closure is handed.
+        // application, and one decision that is not told which of them it is may be any: what it
+        // admits is asked of every application the closure is handed.
         if (each instanceof souther.compiler.reading.Condition.Side side) {
             Placed.About applied = whereTheApplicationsLeave(side, at);
             if (applied != null) {
                 return applied;
             }
         }
-        InteractionCells.Cell cell = InteractionCells.admittedAt(each, axes, at, standing);
-        if (cell != null) {
+        // What the decision itself states of the number, where a row holds one there. A comparison
+        // of an element is made once for each of them, and which one a decision is about is not
+        // told.
+        InteractionCells.Steering said =
+                each instanceof souther.compiler.reading.Condition.Side
+                        && axes.get(at).path().insideAContainer()
+                ? InteractionCells.Steering.unsaid(axes)
+                : InteractionCells.admittedAt(each, axes, at, standing);
+        if (said.exact()) {
             List<Boolean> admitted = new ArrayList<>();
-            for (boolean one : cell.allowed()[at]) {
-                admitted.add(one);
+            for (int c = 0; c < axes.get(at).classes().size(); c++) {
+                admitted.add(!said.impossible() && said.cells().getFirst().admits(at, c));
             }
             return new Placed.About(at, List.copyOf(admitted));
         }

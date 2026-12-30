@@ -8,6 +8,7 @@ import souther.compiler.core.Core;
 import souther.compiler.coverage.ControlClaim;
 import souther.compiler.coverage.ControlPlace;
 import souther.compiler.coverage.CoverageSites;
+import souther.compiler.flow.AWayThrough;
 import souther.compiler.flow.Arrival;
 import souther.compiler.flow.Naming;
 import souther.compiler.flow.Truth;
@@ -16,13 +17,16 @@ import souther.compiler.flow.UnwordedTruth;
 import souther.compiler.flow.WayWritten;
 import souther.compiler.inputs.CaseCompared;
 import souther.compiler.inputs.ComparedNumbers;
+import souther.compiler.inputs.Denotation;
 import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.InputTruth;
 import souther.compiler.inputs.WhatAConditionRuns;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.inputs.ValuesAt;
 import souther.compiler.meaning.MeaningsOfABody;
+import souther.compiler.meaning.Proposition;
 import souther.compiler.partition.MeaningsOfABodyReading;
+import souther.compiler.partition.WhatTheDeclarationsLeave;
 import souther.compiler.types.TypeSymbol;
 
 import java.util.ArrayList;
@@ -144,6 +148,26 @@ final class CoverageNaming implements Naming<Outcome> {
         return ControlClaim.of(outcome)
                 .map(claim -> one(new Decision(condition, claim)))
                 .orElse(null);
+    }
+
+    /**
+     * The one way {@code truth} comes out where the declarations prove no run brings it out the
+     * other, or empty where it may come out either way as far as they show.
+     *
+     * <p>A way no run takes is no way to come out, whichever reader meets it, so this is the answer
+     * a fork's arms and a comparison's outcomes are read by ({@link NumberWays}). What is the same
+     * on every run is no decision: {@code p > p * x} is one with {@code x} nought and none with it
+     * one.
+     */
+    Optional<Boolean> settled(Denotation truth) {
+        Proposition states = MeaningsOfABodyReading.whereItStands(truth.value(), truth.at(),
+                numbers.reading());
+        if (WhatTheDeclarationsLeave.whetherRuledOut(states, true, numbers.reading())
+                instanceof AWayThrough.RuledOut) {
+            return Optional.of(false);
+        }
+        return WhatTheDeclarationsLeave.whetherRuledOut(states, false, numbers.reading())
+                instanceof AWayThrough.RuledOut ? Optional.of(true) : Optional.empty();
     }
 
     /**

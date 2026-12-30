@@ -1226,10 +1226,12 @@ class ACombinationIsOwedWhereARunReadsBothTest {
     /**
      * Inside a function applied to each element, a fork reached more ways than are read is read
      * without what held above it, as anywhere else — the destination's arm among it. A way read so
-     * is written without more than the element, so every combination with what it reads stays.
+     * is written without more than the element, so every combination with what it reads stays. The
+     * usage no comparison holds of goes to the other arm, whose ways are few enough to be read
+     * whole, and none of them is a premium call's.
      */
     @Test
-    void aForkInsideAFunctionReachedMoreWaysThanAreReadKeepsEveryCombination() {
+    void aForkInsideAFunctionReachedMoreWaysThanAreReadKeepsWhatThoseWaysRead() {
         Measured fork = measured("""
                 module probe.forks
 
@@ -1264,7 +1266,6 @@ class ACombinationIsOwedWhereARunReadsBothTest {
                         "i.usage: 100 < x <= 1000 and x /= 500 × Normal",
                         "i.usage: 1000 < x × Normal",
                         "i.usage: x <= 100 × Premium", "i.usage: = 500 × Premium",
-                        "i.usage: 100 < x <= 1000 and x /= 500 × Premium",
                         "i.usage: 1000 < x × Premium"),
                 fork.owedBetween("i.usage", "calls[*].dest"),
                 "the ways into the usage's arm were read without the destination above them");
