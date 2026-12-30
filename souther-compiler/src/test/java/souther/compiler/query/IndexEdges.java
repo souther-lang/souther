@@ -429,8 +429,10 @@ final class IndexEdges {
         holds(out, Output.EvaluationLinked.class, "arms", WhatAComponentHolds.HOW_TO_READ_IT);
         holds(out, Output.Examples.class, "sourceId", WhatAComponentHolds.HOW_TO_READ_IT);
         holds(out, Adequacy.Obligations.class, "scope", WhatAComponentHolds.HOW_TO_READ_IT);
+        holds(out, Bodies.PackageNamed.class, "name", WhatAComponentHolds.HOW_TO_READ_IT);
         holds(out, Front.AttachedTo.class, "id", WhatAComponentHolds.HOW_TO_READ_IT);
         holds(out, Front.Declares.class, "id", WhatAComponentHolds.HOW_TO_READ_IT);
+        holds(out, Front.ModulesNamed.class, "part", WhatAComponentHolds.HOW_TO_READ_IT);
         holds(out, Front.LayoutOf.class, "id", WhatAComponentHolds.HOW_TO_READ_IT);
         holds(out, Front.ModuleOf.class, "id", WhatAComponentHolds.HOW_TO_READ_IT);
         holds(out, Front.Parsed.class, "id", WhatAComponentHolds.HOW_TO_READ_IT);
@@ -461,6 +463,7 @@ final class IndexEdges {
         names(out, ToBeChangedFirst.class, "behavior");
         names(out, Adequacy.ConditionsReadToAStop.class, "behavior");
         names(out, Bodies.WrittenIntoBody.class, "fn");
+        names(out, Front.WrittenFields.class, "named");
         names(out, Machines.OfDeclaration.class, "named");
         names(out, Names.CasesListedBy.class, "named");
         names(out, Names.CompilationDeclares.class, "named");

@@ -1,6 +1,7 @@
 package souther.compiler.query;
 
 import souther.compiler.ACompiledModel;
+import souther.compiler.Compiler;
 import souther.compiler.TestDay;
 import souther.compiler.meta.ModulePath;
 
@@ -45,12 +46,13 @@ class EditingAnAttachedFileAsksNothingOfAnImporterAgainTest {
                 | "held" : (first) -> 1
             """;
 
-    /** Named by nothing but what the rows come to name. */
-    private static final String ELSEWHERE = """
+    /** On the path, and named by nothing but what the rows come to name: the edit is what has it
+     *  read. */
+    private static final ModulePath ELSEWHERE = ModulePath.of(Compiler.compile("""
             module elsewhere exposing ( Other )
 
             data Other = Int
-            """;
+            """));
 
     /** A value of another module added, the one a row names written another way, and a helper added
      *  that recurses and that only a row reaches. The row states what the stand-in does. */
@@ -67,11 +69,14 @@ class EditingAnAttachedFileAsksNothingOfAnImporterAgainTest {
                 | "held" : (first) -> 2
             """;
 
-    /** An importer that says nothing of what {@code lib}'s behaviors answer. */
+    /** An importer that says nothing of what {@code lib}'s behaviors answer. It declares a type,
+     *  whose class may not be called what a package of any module is. */
     private static final String READS = """
             module reads
 
             import lib ( Id, next, least )
+
+            data Own
 
             behavior after : (id: Id) -> Int
             let after (id) = next(id.value) + least
@@ -104,13 +109,17 @@ class EditingAnAttachedFileAsksNothingOfAnImporterAgainTest {
 
     @Test
     void savingThoseWhoseStatementsAreReadAgainstItsRows() {
-        Compilation c = Compilation.ofDocuments(sources(LIB, ROWS), Set.of(), ModulePath.EMPTY)
+        Compilation c = Compilation.ofDocuments(sources(LIB, ROWS), Set.of(), ELSEWHERE)
                 .writtenOn(TestDay.DATE);
         ACompiledModel.compiles(c);
         assertEquals(1, disagreements(c), "the stand-in and the row answer one input differently");
 
         assertEquals(THE_STATEMENTS, workedOutAgain(c, sources(LIB, ROWS_REWRITTEN)));
         assertEquals(0, disagreements(c), "the row states what the stand-in does");
+        assertEquals(Set.of("stands.in Disagreements"),
+                workedOutAgain(c, sources(LIB, ROWS_REWRITTEN.replace(
+                        "let spare", "let further = 2\n\nlet spare"))),
+                "where a module is named moves nothing but where the statements stand");
 
         // What keeps the answers above from being those of a store that works nothing out again.
         Set<String> ofTheModel = workedOutAgain(c, sources(
@@ -157,7 +166,6 @@ class EditingAnAttachedFileAsksNothingOfAnImporterAgainTest {
         byId.put("rows.sou", rows);
         byId.put("reads.sou", READS);
         byId.put("stands.sou", STANDS_IN);
-        byId.put("elsewhere.sou", ELSEWHERE);
         return byId;
     }
 }

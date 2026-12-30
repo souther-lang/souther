@@ -39,6 +39,7 @@ import souther.compiler.diag.Region;
 import souther.compiler.diag.QuotedFrom;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.diag.SourceProvenance;
+import souther.compiler.meta.ReadableModule;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.Denotation;
@@ -70,15 +71,44 @@ public final class Names {
     private Names() {}
 
     /**
-     * What every registry over this store answers {@link Registry#declares} with.
+     * What every registry over this store answers alike, whichever rung it hands declarations over
+     * at: that something is declared, what a module exposes, and which modules there are are not
+     * facts about a rung.
      *
-     * <p>One answer and not one per rung, because being declared is not a fact about a rung. Written
-     * here rather than defaulted on the interface so that a registry reading this store cannot be
-     * left answering it out of the declaration it happens to hold, which is what puts where a
-     * declaration stands into a reader that asked only whether it was there.
+     * <p>{@link Registry#declares} is answered here rather than left to the interface so that a
+     * registry reading this store cannot answer it out of the declaration it happens to hold,
+     * which is what puts where a declaration stands into a reader that asked only whether it was
+     * there.
      */
-    private static boolean declared(Db db, TypeKey address) {
-        return Boolean.TRUE.equals(db.ask(new CompilationDeclares(address)).value());
+    private abstract static class OfTheCompilation<D> implements Registry<D> {
+
+        private final Db db;
+
+        private OfTheCompilation(Db db) {
+            this.db = db;
+        }
+
+        @Override
+        public final boolean declares(TypeKey address) {
+            return Boolean.TRUE.equals(db.ask(new CompilationDeclares(address)).value());
+        }
+
+        @Override
+        public final Set<String> exposedBy(String moduleName) {
+            Set<String> exposed = db.ask(new Front.PublishedNames(moduleName)).value();
+            return exposed == null ? Set.of() : exposed;
+        }
+
+        @Override
+        public final boolean hasModule(String moduleName) {
+            return db.ask(new Front.HasModule(moduleName)).value();
+        }
+
+        @Override
+        public final Set<String> moduleNames() {
+            Set<String> names = db.ask(new Front.ModuleNames()).value();
+            return names == null ? Set.of() : names;
+        }
     }
 
     /**
@@ -115,16 +145,11 @@ public final class Names {
      * was holding would say so.
      */
     static Registry<Hir.Def> resolvedRegistry(Db db) {
-        return new Registry<Hir.Def>() {
+        return new OfTheCompilation<Hir.Def>(db) {
             @Override
             public Hir.Def declaration(TypeKey address) {
                 Answer<Hir.Def> def = db.ask(new ResolvedDeclaration(address));
                 return def.present() ? def.value() : null;
-            }
-
-            @Override
-            public boolean declares(TypeKey address) {
-                return declared(db, address);
             }
 
             @Override
@@ -137,20 +162,6 @@ public final class Names {
             public List<Hir.Def> inDeclarationOrder(String moduleName) {
                 return inTheOrderTheSourceWritesThem(db, moduleName, declaredIn(moduleName));
             }
-
-            @Override
-            public Set<String> exposedBy(String moduleName) {
-                // `exposing` is written in the source and no pass rewrites it, so which stage this
-                // registry reads makes no difference to the answer.
-                Set<String> exposed = db.ask(new Front.PublishedNames(moduleName)).value();
-                return exposed == null ? Set.of() : exposed;
-            }
-
-            @Override
-            public Set<String> moduleNames() {
-                Set<String> names = db.ask(new Front.ModuleNames()).value();
-                return names == null ? Set.of() : names;
-            }
         };
     }
 
@@ -161,16 +172,11 @@ public final class Names {
      * resolve, and asking for its resolved form here would be this module waiting on its own.
      */
     public static Registry<Ast.Def> writtenRegistry(Db db) {
-        return new Registry<Ast.Def>() {
+        return new OfTheCompilation<Ast.Def>(db) {
             @Override
             public Ast.Def declaration(TypeKey address) {
                 Answer<Ast.Def> def = db.ask(new Declaration(address));
                 return def.present() ? def.value() : null;
-            }
-
-            @Override
-            public boolean declares(TypeKey address) {
-                return declared(db, address);
             }
 
             @Override
@@ -184,18 +190,6 @@ public final class Names {
                 Answer<DeclaredNames.Index<Ast.Def>> defs = db.ask(new Declarations(moduleName));
                 return defs.present() ? defs.value().inDeclarationOrder() : List.of();
             }
-
-            @Override
-            public Set<String> exposedBy(String moduleName) {
-                Set<String> exposed = db.ask(new Front.PublishedNames(moduleName)).value();
-                return exposed == null ? Set.of() : exposed;
-            }
-
-            @Override
-            public Set<String> moduleNames() {
-                Set<String> names = db.ask(new Front.ModuleNames()).value();
-                return names == null ? Set.of() : names;
-            }
         };
     }
 
@@ -208,16 +202,11 @@ public final class Names {
      * representation could be derived for the declaration it asked about.
      */
     static Registry<Normalized.Def> normalizedRegistry(Db db) {
-        return new Registry<Normalized.Def>() {
+        return new OfTheCompilation<Normalized.Def>(db) {
             @Override
             public Normalized.Def declaration(TypeKey address) {
                 Answer<Normalized.Def> def = db.ask(new Shapes.NormalizedDef(address));
                 return def.present() ? def.value() : null;
-            }
-
-            @Override
-            public boolean declares(TypeKey address) {
-                return declared(db, address);
             }
 
             @Override
@@ -230,18 +219,6 @@ public final class Names {
             @Override
             public List<Normalized.Def> inDeclarationOrder(String moduleName) {
                 return inTheOrderTheSourceWritesThem(db, moduleName, declaredIn(moduleName));
-            }
-
-            @Override
-            public Set<String> exposedBy(String moduleName) {
-                Set<String> exposed = db.ask(new Front.PublishedNames(moduleName)).value();
-                return exposed == null ? Set.of() : exposed;
-            }
-
-            @Override
-            public Set<String> moduleNames() {
-                Set<String> names = db.ask(new Front.ModuleNames()).value();
-                return names == null ? Set.of() : names;
             }
         };
     }
@@ -262,17 +239,12 @@ public final class Names {
      * {@link #normalizedRegistry} is, and it is missing none of them.
      */
     static Registry<Derived.Def> derivedRegistry(Db db) {
-        return new Registry<Derived.Def>() {
+        return new OfTheCompilation<Derived.Def>(db) {
             @Override
             public Derived.Def declaration(TypeKey address) {
                 Answer<Derived.Def> def =
                         db.ask(new Shapes.DerivedDef(address));
                 return def.present() ? def.value() : null;
-            }
-
-            @Override
-            public boolean declares(TypeKey address) {
-                return declared(db, address);
             }
 
             @Override
@@ -285,18 +257,6 @@ public final class Names {
             @Override
             public List<Derived.Def> inDeclarationOrder(String moduleName) {
                 return inTheOrderTheSourceWritesThem(db, moduleName, declaredIn(moduleName));
-            }
-
-            @Override
-            public Set<String> exposedBy(String moduleName) {
-                Set<String> exposed = db.ask(new Front.PublishedNames(moduleName)).value();
-                return exposed == null ? Set.of() : exposed;
-            }
-
-            @Override
-            public Set<String> moduleNames() {
-                Set<String> names = db.ask(new Front.ModuleNames()).value();
-                return names == null ? Set.of() : names;
             }
         };
     }
@@ -344,7 +304,7 @@ public final class Names {
                 }
                 return Answer.of(declared, reports);
             }
-            Front.FromPath.OnThePath fromPath = Front.onThePath(db, name);
+            ReadableModule fromPath = Front.onThePath(db, name);
             // Indexed where it was read back, and a set of declarations a module may not have is an
             // artifact this compiler refused to read — so there is nothing left here to refuse.
             return fromPath == null ? Answer.absent()
@@ -940,7 +900,7 @@ public final class Names {
             try {
                 resolution = Resolve.resolving(available.value(),
                         scoped.value().meanings().writtenSymbols(writtenRegistry(db),
-                                library(db)),
+                                Front.asWritten(db), library(db)),
                         scoped.value().values());
             } catch (CompileException e) {
                 return Answer.absent(e);
@@ -2137,8 +2097,8 @@ public final class Names {
             }
             Map<String, List<NamedModules.Reference>> deps = new LinkedHashMap<>();
             for (String name : declared) {
-                deps.put(name, Front.namingAModule(db,
-                        db.ask(new Front.ModulesNamed(name)).value().byTheModel()));
+                deps.put(name, db.ask(new Front.ModulesNamed(name,
+                        NamedModules.Part.THE_MODEL)).value());
             }
             Map<String, Report> found = new LinkedHashMap<>();
             Set<String> members = new LinkedHashSet<>();

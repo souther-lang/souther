@@ -1,6 +1,5 @@
 package souther.compiler.check;
 
-import souther.compiler.ast.Ast;
 import souther.compiler.ast.Hir;
 import souther.compiler.ast.WrittenName;
 import souther.compiler.diag.CompileException;
@@ -636,28 +635,16 @@ public final class TypeOps {
      * cannot be repaired from characters by anything that met one.
      */
     static Map<String, BindingId> fieldBindingsAsWritten(TypeSymbol.AtModule declared,
-                                                         Ast.Data data, SyntaxSymbols symbols) {
+                                                         WrittenModules modules) {
         Map<String, BindingId> bindings = new LinkedHashMap<>();
-        walkWrittenFields(data, declared, symbols, new LinkedHashSet<>(), bindings);
-        return bindings;
-    }
-
-    /** The same walk over a declaration as it was written: an include is a spelling, and what it
-     *  denotes is asked of the scope the declaration was written in. */
-    private static void walkWrittenFields(Ast.Data data, TypeSymbol.AtModule declared, SyntaxSymbols symbols,
-                                          Set<TypeSymbol> seen, Map<String, BindingId> out) {
-        BindingOwner owner = new BindingOwner.OfFields(declared);
-        int ordinal = 0;
-        for (Ast.Field field : data.fields()) {
-            out.putIfAbsent(field.name(), new BindingId(owner, ordinal++));
-        }
-        for (Ast.Name include : data.includes()) {
-            TypeSymbol source = symbols.scope().resolve(include.name()).type();
-            if (source instanceof TypeSymbol.AtModule at && seen.add(at)
-                    && symbols.declarations().declaration(at) instanceof Ast.Data included) {
-                walkWrittenFields(included, at, symbols, seen, out);
+        for (WrittenModules.Fields each : modules.included(declared.key())) {
+            BindingOwner owner = new BindingOwner.OfFields(TypeSymbols.declared(each.record()));
+            int ordinal = 0;
+            for (String field : each.names()) {
+                bindings.putIfAbsent(field, new BindingId(owner, ordinal++));
             }
         }
+        return bindings;
     }
 
     /**

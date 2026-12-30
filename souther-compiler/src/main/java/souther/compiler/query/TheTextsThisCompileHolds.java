@@ -83,15 +83,7 @@ public final class TheTextsThisCompileHolds implements TextsOfModules {
     }
 
     private LaidOutText laidOutAsRead(String module) {
-        Answer<Front.FromPath.Of> path = db.ask(new Front.FromPath());
-        if (!path.present()) {
-            return null;
-        }
-        Front.FromPath.OnThePath found = path.value().modules().get(module);
-        if (found == null) {
-            return null;
-        }
-        ReadableModule read = found.read();
+        ReadableModule read = Front.onThePath(db, module);
         return read == null ? null : read.laidOutText();
     }
 }

@@ -9,11 +9,14 @@ import souther.compiler.check.ModuleUniverse;
 import souther.compiler.check.Registry;
 import souther.compiler.check.Resolve;
 import souther.compiler.check.Scoping;
+import souther.compiler.check.WrittenModules;
 import souther.compiler.query.Front;
+import souther.compiler.types.TypeKey;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -41,7 +44,7 @@ import java.util.Set;
  */
 public final class PublishedUniverse {
 
-    private final PublishedClasses classes;
+    private final Carried carried;
     /**
      * What reading each module off these classes came back with — the one record of it, and what
      * everything else here is derived from.
@@ -76,7 +79,45 @@ public final class PublishedUniverse {
 
     private PublishedUniverse(PublishedClasses classes, Stdlib stdlib) {
         this.stdlib = stdlib;
-        this.classes = classes;
+        this.carried = new Carried(classes, stdlib, new HashMap<>());
+    }
+
+    /**
+     * The modules these classes carry, each read once.
+     *
+     * <p>Apart from {@link #readbacks}, which holds the ones this universe has taken in. A chain
+     * of names is read against what a module of some name publishes before it is settled whether
+     * the chain names that module, and one that was only asked about is not one of these.
+     */
+    private record Carried(PublishedClasses classes, Stdlib stdlib,
+                           Map<String, Readback<ReadableModule>> read)
+            implements WrittenModules {
+
+        private Readback<ReadableModule> read(String module) {
+            return read.computeIfAbsent(module,
+                    name -> ModuleReadback.read(name, classes, stdlib.names()));
+        }
+
+        /** The module as it is written, or null where there is none to read. */
+        private Ast.Module written(String module) {
+            return read(module) instanceof Readback.Ready<ReadableModule>(ReadableModule readable)
+                    ? readable.module() : null;
+        }
+
+        @Override
+        public boolean has(String module) {
+            return !(read(module) instanceof Readback.NotReady.SaysNothing<ReadableModule>);
+        }
+
+        @Override
+        public Set<String> types(String module) {
+            return WrittenModules.typesOf(written(module));
+        }
+
+        @Override
+        public Fields fieldsOf(TypeKey record) {
+            return Fields.of(written(record.module()), record);
+        }
     }
 
     /** The universe those classes declare. Nothing is read until a module is asked for. */
@@ -133,7 +174,7 @@ public final class PublishedUniverse {
             // What the reading answered, kept as it answered it. Which of the states a name is in
             // used to be asked again of the classes afterwards, because a reading that failed
             // answered null however it failed.
-            Readback<ReadableModule> readback = ModuleReadback.read(name, classes, stdlib.names());
+            Readback<ReadableModule> readback = carried.read(name);
             readbacks.put(name, readback);
             if (!(readback instanceof Readback.Ready<ReadableModule>(ReadableModule readable))) {
                 continue;
@@ -141,7 +182,7 @@ public final class PublishedUniverse {
             // Which modules a module reaches, answered where the compiler answers it: an import line
             // names one, and so does a type or a behavior written with a qualifier, which needs no
             // import at all, and so does a dependency one of its behaviors is constructed with.
-            for (String reaches : Front.reaches(readable, classes)) {
+            for (String reaches : Front.reaches(readable, carried)) {
                 if (tried.add(reaches)) {
                     toRead.addLast(reaches);
                 }
@@ -262,7 +303,7 @@ public final class PublishedUniverse {
                     ScopeRefusals.of(scoped.refused()));
         }
         Resolve.Resolution resolution = Resolve.resolving(readable.module(),
-                scoped.meanings().writtenSymbols(registry, stdlib), scoped.values());
+                scoped.meanings().writtenSymbols(registry, carried, stdlib), scoped.values());
         if (!resolution.unresolved().isEmpty()) {
             // What resolution has for each of them is a report, written for an author holding the
             // file and quoting the line — a line of the text this reading assembled. So what

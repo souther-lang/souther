@@ -250,7 +250,7 @@ public final class TypeScope {
         if (alias != null) {
             return alias;
         }
-        return registry.moduleNames().contains(qualifier) ? qualifier : null;
+        return registry.hasModule(qualifier) ? qualifier : null;
     }
 
     /** Every qualifier a reference may carry here — what a "did you mean" may offer for one. */

@@ -91,7 +91,16 @@ public interface Registry<D> {
      * member dropped. Empty when this compilation has no such module. */
     Set<String> exposedBy(String moduleName);
 
-    /** Every module name in this compilation. A qualifier is one of these or an import alias. */
+    /**
+     * Whether there is a module of that name, whatever can be read of it. A qualifier is one of
+     * these or an import alias.
+     *
+     * <p>Not {@link #moduleNames} containing it. That is every module there is, which a reader
+     * settling what one name means is not asking about.
+     */
+    boolean hasModule(String moduleName);
+
+    /** Every module name in this compilation, for a report that offers or walks them. */
     Set<String> moduleNames();
 
     /** Nothing is declared anywhere — for signatures written over primitives and type variables. */
@@ -178,6 +187,11 @@ public interface Registry<D> {
             public Set<String> exposedBy(String moduleName) {
                 Declared<D> module = has.get(moduleName);
                 return module == null ? Set.of() : module.exposed();
+            }
+
+            @Override
+            public boolean hasModule(String moduleName) {
+                return has.containsKey(moduleName);
             }
 
             @Override

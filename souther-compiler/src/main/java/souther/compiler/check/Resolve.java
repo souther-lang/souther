@@ -1119,7 +1119,8 @@ public final class Resolve {
      * declaring declaration's, so this is where an editor is answered from either way.
      */
     private void declareFields(Ast.Data d, TypeSymbol.AtModule declared) {
-        Map<String, BindingId> bindings = TypeOps.fieldBindingsAsWritten(declared, d, symbols);
+        Map<String, BindingId> bindings =
+                TypeOps.fieldBindingsAsWritten(declared, symbols.modules());
         for (Ast.Field field : d.fields()) {
             BindingId binding = bindings.get(field.name());
             if (binding != null) {
@@ -1147,7 +1148,7 @@ public final class Resolve {
         // which binding each field is is answered in one place, so the pass that emits this
         // invariant reaches the same ones without working them out again
         for (Map.Entry<String, BindingId> f
-                : TypeOps.fieldBindingsAsWritten(declared, d, symbols).entrySet()) {
+                : TypeOps.fieldBindingsAsWritten(declared, symbols.modules()).entrySet()) {
             bound = inForce(bound, f.getKey(), f.getValue(),
                     writtenHere.getOrDefault(f.getKey(), d.written()));
         }
@@ -1618,16 +1619,30 @@ public final class Resolve {
      * front is not a namespace — {@code unknown.member} — nothing is said, and the root is reported
      * as the unknown identifier it is once the chain is read as the field access it turned out to
      * be.
+     *
+     * <p>Nor where a shorter part of the chain answers. {@code a.b} is a field of the {@code a}
+     * this module has, and that there is a module called {@code a} too, with no {@code b}, makes it
+     * no less one ({@link NamedModules} reads a chain by the same rule).
      */
     private Hir.Var unknownMember(Ast.FieldAccess fa, WrittenName written, InForce bound) {
         WrittenName qualifier = dottedName(fa.target());
-        if (qualifier == null || !isNamespace(qualifier.canonical())) {
+        if (qualifier == null || !isNamespace(qualifier.canonical())
+                || aPartAnswers(fa.target())) {
             return null;
         }
         nothing(unknownIdentifier(written, bound));
         Ast.Var root = rootName(fa);
         return new Hir.Var.Unanswered(written, root == null ? null : root.origin(),
                 written.region());
+    }
+
+    /** Whether {@code chain}, or a part of it from the root, is a name in scope here, asked without
+     *  reading it: what is read is the chain as it is then taken apart. */
+    private boolean aPartAnswers(Ast.Expr chain) {
+        WrittenName written = dottedName(chain);
+        return !(reachable.reachIn(reaches, written.canonical()) instanceof Reach.NotInScope)
+                || !(symbols.scope().resolve(written) instanceof Denotation.NotInScope)
+                || (chain instanceof Ast.FieldAccess longer && aPartAnswers(longer.target()));
     }
 
     /** Whether {@code qualifier} names a namespace a member may be reached through: a

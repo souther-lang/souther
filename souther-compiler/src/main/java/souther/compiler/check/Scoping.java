@@ -482,8 +482,9 @@ public final class Scoping {
 
         /** What {@code Resolve} reads this module against, over the declarations as they were
          *  written. */
-        public SyntaxSymbols writtenSymbols(Registry<Ast.Def> registry, Stdlib stdlib) {
-            return SyntaxSymbols.of(module, registry, denoting(), stdlib);
+        public SyntaxSymbols writtenSymbols(Registry<Ast.Def> registry, WrittenModules modules,
+                                            Stdlib stdlib) {
+            return SyntaxSymbols.of(module, registry, modules, denoting(), stdlib);
         }
 
         /** These meanings as the operations a scope performs on them — what a reader that already

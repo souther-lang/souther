@@ -7,7 +7,9 @@ import souther.compiler.meta.ModulePath;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -65,6 +67,90 @@ class AModuleIsReachedHoweverItIsNamedTest {
                 List.of(namingTheApp(BY_THE_MODEL), BY_THE_ROWS, APP), ModulePath.EMPTY));
         ACompiledModel.resolves(Compilation.ofSources(
                 List.of(BY_THE_MODEL, namingTheApp(BY_THE_ROWS), APP), ModulePath.EMPTY));
+    }
+
+    /**
+     * What a chain of names is resolved to and which module it is taken to name are one answer.
+     * Each module here that imports {@code reads} would close a cycle if a chain were taken to name
+     * it, and each chain is one that spells it: the {@code outer} that publishes an
+     * {@code inner}, beside a module {@code outer.inner}; the {@code thing} that has no
+     * {@code size}; and the {@code held} a record of another module has as its field.
+     */
+    @Test
+    void aModuleAChainOnlySpellsIsNoneItReaches() {
+        ACompiledModel.compiles(Compilation.ofSources(List.of("""
+                module reads
+
+                import shared ( Base )
+
+                data Thing = { size: Int }
+
+                data Box = { ...Base }
+                    invariant held.size > 0
+
+                let thing = Thing { size = 1 }
+
+                behavior asks : (n: Int) -> Int
+                let asks (n) = outer.inner.Id(n).value + thing.size
+
+                example asks
+                    | "row" : (1) -> 2
+                """, """
+                module shared exposing ( Base, Held )
+
+                data Held = { size: Int }
+                data Base = { ...Holds }
+                data Holds = { held: Held }
+                """, """
+                module outer.inner exposing ( Id )
+
+                data Id = Int
+                """, """
+                module outer exposing ( inner )
+
+                import reads
+
+                let inner = 1
+                """, """
+                module thing exposing ( Other )
+
+                import reads
+
+                data Other = Int
+                """, """
+                module held exposing ( size )
+
+                import reads
+
+                let size = 1
+                """), ModulePath.EMPTY));
+    }
+
+    /** Nor is it read, so what it needs and has not got is nothing to tell this module of. */
+    @Test
+    void aModuleAChainOnlySpellsIsNotReadOffThePath() {
+        ModulePath path = ModulePath.of(Compiler.compileModules(List.of("""
+                module thing exposing ( Other )
+
+                data Other = { gone: gone.Gone }
+                """, """
+                module gone exposing ( Gone )
+
+                data Gone = Int
+                """)).entrySet().stream()
+                .filter(each -> each.getKey().startsWith("thing"))
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue)));
+        Compilation c = ACompiledModel.resolves(Compilation.ofSources(List.of("""
+                module app
+
+                data Thing = { size: Int }
+
+                let thing = Thing { size = 1 }
+
+                let read = thing.size
+                """), path));
+
+        assertEquals(Set.of(), c.db().ask(new Front.FromPath()).value().modules().keySet());
     }
 
     private static String namingTheApp(String module) {

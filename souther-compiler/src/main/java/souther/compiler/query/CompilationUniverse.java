@@ -118,7 +118,6 @@ public record CompilationUniverse(Db db) implements ModuleUniverse {
         // Knowing a name and having a module to give under it are two questions. A module the path
         // holds and this compilation refuses is one an author named wrongly, not one nobody has
         // heard of, and told both they are left with two reports that cannot both be true.
-        Set<String> known = db.ask(new Front.ModuleNames()).value();
-        return known != null && known.contains(name) ? InSight.UNREADABLE : InSight.UNKNOWN;
+        return db.ask(new Front.HasModule(name)).value() ? InSight.UNREADABLE : InSight.UNKNOWN;
     }
 }

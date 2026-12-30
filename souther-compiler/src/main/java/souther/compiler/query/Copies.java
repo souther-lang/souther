@@ -14,6 +14,7 @@ import souther.compiler.copied.CopyContract;
 import souther.compiler.copied.CopyRecord;
 import souther.compiler.copied.CopyTarget;
 import souther.compiler.meta.PublishedCopies;
+import souther.compiler.meta.ReadableModule;
 import souther.compiler.types.ReachName;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
@@ -146,7 +147,7 @@ public final class Copies {
 
         @Override
         public Answer<Of> compute(Db db) {
-            Front.FromPath.OnThePath onThePath = Front.onThePath(db, name);
+            ReadableModule onThePath = Front.onThePath(db, name);
             if (onThePath != null && !db.ask(new Linkages.Held(name)).present()) {
                 return Answer.absent();
             }
@@ -378,7 +379,7 @@ public final class Copies {
     /** What {@code module} offers to be copied as its classes record it — or null where the path
      *  does not carry it. */
     static Map<CopyTarget, CopyRecord> offeredOnThePath(Db db, String module) {
-        Front.FromPath.OnThePath onThePath = Front.onThePath(db, module);
+        ReadableModule onThePath = Front.onThePath(db, module);
         return onThePath == null ? null : onThePath.providedCopies();
     }
 

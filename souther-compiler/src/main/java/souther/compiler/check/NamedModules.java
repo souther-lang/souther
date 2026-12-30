@@ -4,11 +4,11 @@ import souther.compiler.Reserved;
 import souther.compiler.ast.Ast;
 import souther.compiler.ast.WrittenName;
 import souther.compiler.diag.SourcePos;
+import souther.compiler.types.TypeKey;
 
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -19,8 +19,8 @@ import java.util.Set;
  * written anywhere one may be. A qualified name needs no import line (spec §qualified-reference),
  * so the lines alone are not all of them.
  *
- * <p>Read off what is written, before any name is resolved. Which modules a compile reads, and
- * which of them close a cycle, is settled before there is a scope to resolve a name in.
+ * <p>Read off what the modules write, before any name is resolved. Which modules a compile reads,
+ * and which of them close a cycle, is settled before there is a scope to resolve a name in.
  *
  * <p>Two answers and not one. A module is the same module with its rows and without (spec
  * §example-placement), so what only its rows name is something the rows are run with and nothing
@@ -31,89 +31,140 @@ public final class NamedModules {
     /**
      * One place a module is named.
      *
-     * @param module what the qualifier or the import line names. Whether there is a module of that
-     *               name is not asked. The module itself only where an import line says it: one that
-     *               imports itself is a cycle, and one that writes its own name out is not
-     * @param member the name reached through the qualifier, or null on an import line
-     * @param field  whether the characters are a field read as well: {@code a.b} in an expression
-     *               is the {@code b} of a module {@code a} where that module publishes one, and the
-     *               field of a value otherwise
+     * @param module what is named there. The module itself only where an import line says it: one
+     *               that imports itself is a cycle, and one that writes its own name out is not
      */
-    public record Reference(String module, String member, boolean field, SourcePos pos) {}
+    public record Reference(String module, SourcePos pos) {}
 
+    /** Whose names are read: the model's, or those only the rows write. */
+    public enum Part { THE_MODEL, THE_ROWS }
+
+    private final Ast.Module module;
+    private final WrittenModules beside;
     private final Map<String, String> qualifiers;
-    private final String own;
-    private final Map<String, Ast.Data> records = new HashMap<>();
+    /** What the module writes bare: what it declares, and what its import lines list. */
+    private final Set<String> bare = new HashSet<>();
+    /** The types it declares, which it may write out by its own name, exposed or not. */
+    private final Set<String> types = new HashSet<>();
     private final List<Reference> out = new ArrayList<>();
 
-    private NamedModules(Ast.Module m) {
+    private NamedModules(Ast.Module m, WrittenModules beside) {
+        this.module = m;
+        this.beside = beside;
         this.qualifiers = Scoping.qualifiersWritten(m);
-        this.own = m.name();
-        for (Ast.Def def : m.defs()) {
-            if (def instanceof Ast.Data data) {
-                records.put(data.name(), data);
-            }
-        }
+        m.defs().forEach(def -> types.add(def.name()));
+        bare.addAll(types);
+        m.behaviors().forEach(behavior -> bare.add(behavior.name()));
+        m.fns().forEach(fn -> bare.add(fn.name()));
+        m.imports().forEach(line -> bare.addAll(line.names()));
     }
 
-    /** What the model of {@code m} names: its import lines, its declarations, and the definitions
-     *  that are the model's. */
-    public static List<Reference> byTheModel(Ast.Module m) {
-        NamedModules walk = new NamedModules(m);
-        for (Ast.Import line : m.imports()) {
-            walk.out.add(new Reference(line.module(), null, false, line.pos()));
+    /**
+     * What {@code part} of {@code m} names. The model's are its import lines, its declarations and
+     * the definitions that are the model's; the rows' are the examples, the fakes, and the
+     * definitions an attached file declares for them.
+     *
+     * @param beside the modules {@code m} is written beside, and {@code m}
+     */
+    public static List<Reference> by(Part part, Ast.Module m, WrittenModules beside) {
+        NamedModules walk = new NamedModules(m, beside);
+        switch (part) {
+            case THE_MODEL -> walk.model();
+            case THE_ROWS -> walk.rows();
         }
-        m.exposedOutputs().values().forEach(walk::type);
-        m.defs().forEach(walk::declaration);
-        m.behaviors().forEach(walk::behavior);
-        walk.definitions(m, true);
         return Collections.unmodifiableList(walk.out);
     }
 
-    /** What the rows of {@code m} name: the examples, the fakes, and the definitions an attached
-     *  file declares for them. */
-    public static List<Reference> byTheRows(Ast.Module m) {
-        NamedModules walk = new NamedModules(m);
-        walk.definitions(m, false);
-        for (Ast.Example example : m.examples()) {
+    private void model() {
+        for (Ast.Import line : module.imports()) {
+            out.add(new Reference(line.module(), line.pos()));
+        }
+        module.exposedOutputs().values().forEach(this::type);
+        module.defs().forEach(this::declaration);
+        module.behaviors().forEach(this::behavior);
+        definitions(true);
+    }
+
+    private void rows() {
+        definitions(false);
+        for (Ast.Example example : module.examples()) {
             for (Ast.ExampleRow row : example.rows()) {
-                walk.all(row.inputs(), Set.of());
+                all(row.inputs(), Set.of());
                 for (Ast.With supplied : row.withs()) {
-                    walk.behavior(supplied.dep());
-                    walk.expression(supplied.value(), Set.of());
+                    behavior(supplied.dep());
+                    expression(supplied.value(), Set.of());
                 }
                 if (row.expected() instanceof Ast.Expected.Asserted(Ast.Expr stated)) {
-                    walk.expression(stated, Set.of());
+                    expression(stated, Set.of());
                 }
             }
         }
-        for (Ast.Fake fake : m.fakes()) {
-            walk.behavior(fake.target());
+        for (Ast.Fake fake : module.fakes()) {
+            behavior(fake.target());
             for (Ast.FakeRow row : fake.rows()) {
                 if (row.matched() instanceof Ast.Matched.Arguments(List<Ast.Expr> inputs)) {
-                    walk.all(inputs, Set.of());
+                    all(inputs, Set.of());
                 }
-                walk.expression(row.output(), Set.of());
+                expression(row.output(), Set.of());
             }
         }
-        return Collections.unmodifiableList(walk.out);
     }
 
-    private void written(WrittenName name, boolean field) {
+    /** A name written where only a declaration may be named, so everything before its last part is
+     *  the qualifier. */
+    private void written(WrittenName name) {
         String spelling = name.canonical();
         int dot = spelling.lastIndexOf('.');
-        if (dot < 0 || Reserved.isQualifier(spelling.substring(0, dot))) {
-            return;
+        if (dot >= 0 && !Reserved.isQualifier(spelling.substring(0, dot))) {
+            names(Scoping.moduleNamedBy(spelling, qualifiers), name);
         }
-        String module = Scoping.moduleNamedBy(spelling, qualifiers);
-        if (!module.equals(own)) {
-            out.add(new Reference(module, spelling.substring(dot + 1), field, name.pos()));
+    }
+
+    /**
+     * A chain of names in an expression, whose root nothing binds.
+     *
+     * <p>Read as {@link Resolve} reads it: the longest part of it that is a type some module
+     * publishes is the name, and what follows is fields read off that. A value or a behavior is
+     * reached through no qualifier here, so a module that publishes one under the name answers
+     * nothing. Where no module answers any part, it is a
+     * field read if the module has the root, and otherwise a name the nearest module there is was
+     * asked for and does not have.
+     */
+    private void chain(WrittenName name) {
+        String spelling = name.canonical();
+        String asked = null;
+        int end = spelling.length();
+        for (int dot = spelling.lastIndexOf('.'); dot >= 0;
+                dot = spelling.lastIndexOf('.', dot - 1)) {
+            String qualifier = spelling.substring(0, dot);
+            if (Reserved.isQualifier(qualifier)) {
+                return;
+            }
+            String named = qualifiers.getOrDefault(qualifier, qualifier);
+            Set<String> answers = named.equals(module.name()) ? types : beside.types(named);
+            if (answers.contains(spelling.substring(dot + 1, end))) {
+                names(named, name);
+                return;
+            }
+            if (asked == null && beside.has(named)) {
+                asked = named;
+            }
+            end = dot;
+        }
+        if (asked != null && !bare.contains(spelling.substring(0, end))) {
+            names(asked, name);
+        }
+    }
+
+    private void names(String named, WrittenName at) {
+        if (!named.equals(module.name())) {
+            out.add(new Reference(named, at.pos()));
         }
     }
 
     private void types(List<Ast.Name> names) {
         if (names != null) {
-            names.forEach(each -> written(each.name(), false));
+            names.forEach(each -> written(each.name()));
         }
     }
 
@@ -132,7 +183,7 @@ public final class NamedModules {
             }
             case Ast.TypeRef ref -> {
                 if (ref.written() != null) {
-                    written(ref.written(), false);
+                    written(ref.written());
                 }
                 type(ref.arg());
                 if (ref.tupleElems() != null) {
@@ -145,7 +196,7 @@ public final class NamedModules {
     /** A name in the behavior namespace, where the qualifier of a codec is a type's. */
     private void behavior(Ast.Var name) {
         if (!Resolve.namesABoundaryEdge(name.name())) {
-            written(name.written(), false);
+            written(name.written());
         }
     }
 
@@ -153,28 +204,15 @@ public final class NamedModules {
         switch (def) {
             case Ast.Data data -> {
                 data.fields().forEach(field -> type(field.type()));
-                Set<String> fields = new HashSet<>();
-                fieldsOf(data, new HashSet<>(), fields);
-                data.invariants().forEach(clause -> expression(clause.expr(), fields));
+                if (!data.invariants().isEmpty()) {
+                    Set<String> fields = new HashSet<>();
+                    beside.included(new TypeKey(module.name(), data.name()))
+                            .forEach(each -> fields.addAll(each.names()));
+                    data.invariants().forEach(clause -> expression(clause.expr(), fields));
+                }
             }
             // The cases of a sum are written bare, as what a record includes is.
             case Ast.SumData _, Ast.UnitData _ -> { }
-        }
-    }
-
-    /** The names an invariant of {@code data} reads as its fields: its own, and those of the
-     *  records of this module it includes. One included from another module says its fields there,
-     *  and no spelling here does. */
-    private void fieldsOf(Ast.Data data, Set<String> seen, Set<String> into) {
-        if (!seen.add(data.name())) {
-            return;
-        }
-        data.fields().forEach(field -> into.add(field.name()));
-        for (Ast.Name include : data.includes()) {
-            Ast.Data included = records.get(include.name().canonical());
-            if (included != null) {
-                fieldsOf(included, seen, into);
-            }
         }
     }
 
@@ -212,8 +250,8 @@ public final class NamedModules {
         }
     }
 
-    private void definitions(Ast.Module m, boolean theModels) {
-        for (Ast.FnDef fn : m.fns()) {
+    private void definitions(boolean theModels) {
+        for (Ast.FnDef fn : module.fns()) {
             if (fn.role().isTheModels() != theModels) {
                 continue;
             }
@@ -237,16 +275,17 @@ public final class NamedModules {
      *  of those is a read of its fields ({@link Resolve}), whatever else is spelled that way. */
     private void expression(Ast.Expr e, Set<String> bound) {
         switch (e) {
-            case Ast.Var name -> written(name.written(), true);
+            case Ast.Var name -> chain(name.written());
             case Ast.FieldAccess read -> {
                 Ast.Var root = Resolve.rootName(read);
-                if (root != null && !bound.contains(root.name())) {
-                    written(Resolve.dottedName(read), true);
+                if (root == null) {
+                    expression(read.target(), bound);
+                } else if (!bound.contains(root.name())) {
+                    chain(Resolve.dottedName(read));
                 }
-                expression(read.target(), bound);
             }
             case Ast.NewData made -> {
-                written(made.typeName().name(), false);
+                written(made.typeName().name());
                 made.inits().forEach(each -> expression(each.value(), bound));
                 all(made.spreads(), bound);
             }
@@ -254,7 +293,7 @@ public final class NamedModules {
                 expression(let.value(), bound);
                 type(let.declaredType());
                 if (let.opens() != null) {
-                    written(let.opens().name(), false);
+                    written(let.opens().name());
                 }
                 expression(let.body(), and(bound, let.binder()));
             }

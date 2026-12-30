@@ -931,12 +931,13 @@ public final class Compilation {
         if (about == null) {
             return found;
         }
-        Front.FromPath.OnThePath onThePath = Front.onThePath(db, found.module());
-        if (onThePath == null || onThePath.reachedFrom().isEmpty()) {
+        List<SourcePos> reachedFrom = db.ask(new Front.FromPath()).value().modules()
+                .getOrDefault(found.module(), List.of());
+        if (reachedFrom.isEmpty()) {
             return found;
         }
         return new Db.Found(found.module(), found.sourceId(), Report.of(
-                said.reachedFrom(onThePath.reachedFrom(), about,
+                said.reachedFrom(reachedFrom, about,
                         new ModuleMessage.ItIsReachedFromHereToo())));
     }
 

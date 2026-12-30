@@ -57,6 +57,7 @@ class AnEditReadsThePathAgainOnlyWhereItNamesAnotherModuleTest {
         Compilation c = Compilation.ofDocuments(sources(APP), Set.of(), LIB)
                 .writtenOn(TestDay.DATE);
         ACompiledModel.resolves(c);
+        c.db().ask(new Front.FromPath());
         c.update(sources(edited), Set.of(), TestDay.DATE);
         Set<String> again = new TreeSet<>();
         c.db().tell(new Answering() {
@@ -81,6 +82,7 @@ class AnEditReadsThePathAgainOnlyWhereItNamesAnotherModuleTest {
             }
         });
         ACompiledModel.resolves(c);
+        c.db().ask(new Front.FromPath());
         return again;
     }
 

@@ -87,6 +87,7 @@ import souther.compiler.diag.msg.ModuleMessage;
 import souther.compiler.diag.msg.Reported;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.meta.ModuleReadback;
+import souther.compiler.meta.ReadableModule;
 import souther.compiler.claims.ClaimDiagnostics;
 import souther.compiler.claims.Claims;
 import souther.compiler.claims.UnreachableClaims;
@@ -157,7 +158,7 @@ public final class Bodies {
 
         @Override
         public Answer<BehaviorBodies> compute(Db db) {
-            Front.FromPath.OnThePath onThePath = Front.onThePath(db, name);
+            ReadableModule onThePath = Front.onThePath(db, name);
             if (onThePath != null) {
                 // A module off the path published where each of its behaviors gets its body,
                 // because the fn that decides is not published with it.
@@ -1165,7 +1166,7 @@ public final class Bodies {
 
         @Override
         public Answer<Map<String, List<BehaviorRequirement>>> compute(Db db) {
-            Front.FromPath.OnThePath onThePath = Front.onThePath(db, name);
+            ReadableModule onThePath = Front.onThePath(db, name);
             if (onThePath != null) {
                 // What a module built against another version of its dependencies says it requires
                 // is not taken in. Why is said where the module is held to them (BuiltAgainst).
@@ -1195,7 +1196,7 @@ public final class Bodies {
      * published once the module has been held to what it was built against ({@link BuiltAgainst}).
      */
     private static Answer<Map<String, List<BehaviorRequirement>>> published(
-            Front.FromPath.OnThePath onThePath) {
+            ReadableModule onThePath) {
         Map<String, List<BehaviorRequirement>> published = new LinkedHashMap<>();
         onThePath.behaviorRequirements().forEach((behavior, dependencies) -> {
             List<BehaviorRequirement> each = new ArrayList<>();
@@ -1230,7 +1231,7 @@ public final class Bodies {
 
         @Override
         public Answer<Boolean> compute(Db db) {
-            Front.FromPath.OnThePath onThePath = Front.onThePath(db, name);
+            ReadableModule onThePath = Front.onThePath(db, name);
             if (onThePath == null) {
                 return Answer.of(Boolean.TRUE);
             }
@@ -1240,7 +1241,7 @@ public final class Bodies {
                     // A module nothing in this compilation has is said where the path is read, and one
                     // compiled here is not one the module's classes find at all
                     // (Front.NeedsThisCompilation).
-                    Front.FromPath.OnThePath there = Front.onThePath(db, dependency.module());
+                    ReadableModule there = Front.onThePath(db, dependency.module());
                     if (there != null && !declaresBehavior(there.module(), dependency.name())) {
                         reports.add(Report.raised(builtAgainstAnother(
                                 new ModuleMessage.ItWasBuiltRequiringWhatTheModuleDoesNotDeclare(
@@ -3884,7 +3885,7 @@ public final class Bodies {
                 // One answer wherever the module came from: what its own check settled, read off
                 // that check where this compilation holds the module's source and off what it
                 // published where it does not.
-                Front.FromPath.OnThePath onThePath = Front.onThePath(db, declared);
+                ReadableModule onThePath = Front.onThePath(db, declared);
                 Preserved.SettledValues settled;
                 if (onThePath != null) {
                     settled = onThePath.valueAnswers();
@@ -3952,13 +3953,22 @@ public final class Bodies {
     }
 
     /**
+     * The package that makes {@code name} one ({@link PackagesOfTheModulesKnown}), or none.
+     *
+     * <p>Asked of one name, so that a module added to the compilation is a reason to ask again
+     * only of a module with a type called what a package of the new one is.
+     */
+    public record PackageNamed(String name) implements Key<Optional<String>> {
+        @Override
+        public Answer<Optional<String>> compute(Db db) {
+            return Answer.of(Optional.ofNullable(
+                    db.ask(new PackagesOfTheModulesKnown()).value().get(name)));
+        }
+    }
+
+    /**
      * The class of {@code name} that is called what a package is called, or none. The names
      * alone, which the check of the module says as a report at the place they stand.
-     *
-     * <p>A question of its own and not a step of the module's check, because it reads every
-     * module's name: a module added to the compilation moves what this is answered from and, for
-     * every module but one that clashes with it, not the answer. The check reads the answer, and
-     * so is not run again for a module the new one says nothing about.
      */
     public record AClassNamedAsAPackage(String name)
             implements Key<Optional<JvmClassNames.NamedAsAPackage>> {
@@ -3975,7 +3985,7 @@ public final class Bodies {
             }
             ModulePath path = db.ask(new Front.Path()).value();
             return Answer.of(JvmClassNames.aClassNamedAsAPackage(lowering.value().settled(),
-                    db.ask(new PackagesOfTheModulesKnown()).value(),
+                    named -> db.ask(new PackageNamed(named)).value().orElse(null),
                     cls -> path != null && path.bytes(cls) != null));
         }
     }
