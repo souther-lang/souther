@@ -12,6 +12,7 @@ import souther.compiler.check.RuleReadings;
 import souther.compiler.check.TypeCardinality;
 import souther.compiler.inputs.InputDomain;
 import souther.compiler.partition.GenerationOutcome;
+import souther.compiler.partition.Generator;
 import souther.compiler.partition.PointRole;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.BorderObligationPointAssessment;
@@ -529,25 +530,50 @@ class EveryFindingHasAGenerationDispositionTest {
      * An arm nothing was composed for is answered from the reading of the body, whatever the
      * positions came to.
      *
-     * <p>The way into this arm is a comparison between a value the body works out and a position
-     * beside it, and the ways to such a value could not all be written down — so the reading has an
-     * answer about the arm before any position is looked at. No position of this model is divided
-     * either, and the search over the classes has nothing to walk; read as though that were what
-     * happened to the arm, the answer was that a strategy took the arm and recorded neither a row
-     * nor a reason, which is this compiler failing to say rather than anything about the model.
+     * <p>The way into this arm is what an operation over a list answers, and the ways to that could
+     * not all be written down — so the reading has an answer about the arm before any position is
+     * looked at. No position of this model is divided either, and the search over the classes has
+     * nothing to walk; read as though that were what happened to the arm, the answer would be that
+     * a strategy took the arm and recorded neither a row nor a reason, which is this compiler
+     * failing to say rather than anything about the model.
      */
     @Test
     void anArmNothingWasComposedForIsAnsweredFromTheReadingOfTheBody() {
-        Compilation compilation = compiled(POLICY);
-        List<Adequacy.GenerationDisposition> arms =
-                filling(compilation, "example.policy", "fee").generation().stream()
-                        .filter(d -> d.finding().kind() == Adequacy.Kind.ARM_UNREACHED).toList();
-
-        assertEquals(1, arms.size());
         assertEquals(new GenerationOutcome.NotSupported(
                         GenerationOutcome.NotSupported.Reason.THE_WAYS_INTO_THIS_ARM_ARE_NOT_ENUMERABLE),
-                arms.get(0).outcome(),
-                "the reading says the ways into this arm are not enumerable: " + arms);
+                ofTheArmNoRowTakes(compiled("""
+                        module example.listed
+
+                        behavior listed : (day: Int, days: List<Int>) -> Int
+                        let listed (day, days) = if List.any(d -> d == day, days) then 1 else 0
+
+                        example listed
+                            | "on no day" : (5, [6]) -> 0
+                        """), "example.listed", "listed"));
+    }
+
+    /**
+     * A way in that is read and is about no class of any position is said to be that: a comparison
+     * between a value the body works out and a position beside it is named by what it states, and
+     * no position of this model is divided.
+     */
+    @Test
+    void anArmWhoseWayInPlacesAtNoClassSaysSo() {
+        GenerationOutcome.CannotGenerate outcome = assertInstanceOf(
+                GenerationOutcome.CannotGenerate.class,
+                ofTheArmNoRowTakes(compiled(POLICY), "example.policy", "fee"));
+        assertEquals(List.of(Generator.UnresolvedCombination.Reason.THE_WAY_IN_PLACES_AT_NO_CLASS),
+                outcome.why().stream().map(each -> each.why().reason()).toList());
+    }
+
+    /** What generation came to for the one arm of {@code behavior} no row goes through. */
+    private static GenerationOutcome ofTheArmNoRowTakes(Compilation compilation, String module,
+                                                        String behavior) {
+        List<Adequacy.GenerationDisposition> arms =
+                filling(compilation, module, behavior).generation().stream()
+                        .filter(d -> d.finding().kind() == Adequacy.Kind.ARM_UNREACHED).toList();
+        assertEquals(1, arms.size(), () -> "one arm no row takes: " + arms);
+        return arms.getFirst().outcome();
     }
 
     /**

@@ -8,6 +8,7 @@ import souther.compiler.inputs.Quantities;
 import souther.compiler.inputs.TermOrders;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.DecisionAtom;
+import souther.compiler.meaning.PositionsAStatementReads;
 import souther.compiler.meaning.Proposition;
 import souther.compiler.meaning.Relation;
 import souther.compiler.numeric.Count;
@@ -154,11 +155,16 @@ public sealed interface Condition {
      *                 ({@link Stated#of}); empty where that is no one relation over them. It says
      *                 nothing {@code statedAt}, {@code visit} and {@code held} do not already
      *                 decide
+     * @param reads    every place of the input the comparison is about, of which {@code at} is one
+     *                 number: a comparison of two positions, or of a sum of several, is a decision
+     *                 on each of them. Empty where it reads something that is no place. The others
+     *                 decide this too
      */
     record Side(NumericTerm at, ConstructOccurrence statedAt, OptionalInt visit, boolean held,
-                Optional<Stated> states) implements Condition {
+                Optional<Stated> states, Optional<List<TermPath>> reads) implements Condition {
 
         public Side {
+            reads = reads.map(List::copyOf);
             Objects.requireNonNull(visit, "a comparison is decided on some visit, or on the one");
             Objects.requireNonNull(states, "a comparison states a relation or says it states none");
         }
@@ -175,7 +181,8 @@ public sealed interface Condition {
                                  Quantities declared) {
             NumericTerm at = numberOf(statement, written);
             return at == null ? Optional.empty() : Optional.of(new Side(at, statedAt, visit, held,
-                    Stated.of(statement, at, held, declared)));
+                    Stated.of(statement, at, held, declared),
+                    PositionsAStatementReads.everyPlaceOf(statement)));
         }
 
         /**
@@ -329,7 +336,7 @@ public sealed interface Condition {
          * buckets as there are counts, and a lookup among thousands of them compares deep values
          * against all the others in its bucket.
          *
-         * <p>Without what it states, which the others decide.
+         * <p>Without what it states and reads, which the others decide.
          */
         @Override
         public int hashCode() {

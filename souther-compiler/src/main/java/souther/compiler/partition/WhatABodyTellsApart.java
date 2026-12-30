@@ -60,7 +60,7 @@ import java.util.Set;
 final class WhatABodyTellsApart {
 
     /** The ways read so far at one position: what each admitted there, and which comparisons
-     *  admitted it. */
+     *  about it were decided on them. */
     private final List<List<boolean[]>> splits = new ArrayList<>();
     private final List<Set<ModelOccurrence>> comparisonsRead = new ArrayList<>();
     /** Whether some way said something about the position this reading does not put to its
@@ -246,9 +246,13 @@ final class WhatABodyTellsApart {
         /**
          * About the positions {@code ats}, and putting nothing it says there to classes: an arm of
          * a fork whose deciding statement may turn on those positions and no other
-         * ({@link ForkDependencies}).
+         * ({@link ForkDependencies}), or a comparison that reads them all.
+         *
+         * @param stoodAt the ones of them a row deciding it stands at: the number a comparison is
+         *                said of, and none where what is read of a position holds of a row that has
+         *                nothing there
          */
-        record AboutThese(List<Integer> ats) implements Placed {}
+        record AboutThese(List<Integer> ats, List<Integer> stoodAt) implements Placed {}
 
         /** About nothing this run measures a position of. */
         record AboutNoPosition() implements Placed {}
@@ -318,7 +322,8 @@ final class WhatABodyTellsApart {
                         return statement;
                     }
                 }
-                return ats.isEmpty() ? new Placed.AboutNoPosition() : new Placed.AboutThese(ats);
+                return ats.isEmpty() ? new Placed.AboutNoPosition()
+                        : new Placed.AboutThese(ats, List.of());
             }
         }
         return switch (ConditionPlacement.of(each, measured)) {
@@ -327,9 +332,19 @@ final class WhatABodyTellsApart {
             // position's value — whether a construction holds its rules can refuse a case of what
             // it is built from — and the condition says nothing of which.
             case ConditionPlacement.Unnamed _ -> new Placed.SubjectUnknown();
-            case ConditionPlacement.AtNoPosition _ -> new Placed.AboutNoPosition();
-            case ConditionPlacement.AtAPosition(int at) ->
-                    about(each, at, InteractionCells.standingOf(each));
+            case ConditionPlacement.AtNoPosition _ -> {
+                List<Integer> ats = everyAxisReadBy(each);
+                yield ats.isEmpty() ? new Placed.AboutNoPosition()
+                        : new Placed.AboutThese(ats, List.of());
+            }
+            // Where the classes of the one number it is said of do not say what it admits, it is
+            // about every position it reads: one holding two positions against each other, or a sum
+            // of several against a line, is a decision on all of them.
+            case ConditionPlacement.AtAPosition(int at) -> {
+                Placed.About one = about(each, at, InteractionCells.standingOf(each));
+                List<Integer> ats = one.admitted() == null ? everyAxisReadBy(each) : List.of();
+                yield ats.isEmpty() ? one : new Placed.AboutThese(ats, List.of(at));
+            }
             case ConditionPlacement.UnderTheCases(var underEach) -> {
                 List<Placed.UnderACase> out = new ArrayList<>();
                 for (ConditionPlacement.UnderACase one : underEach) {
@@ -340,6 +355,13 @@ final class WhatABodyTellsApart {
                 yield new Placed.UnderTheCases(List.copyOf(out));
             }
         };
+    }
+
+    /** The axes of every position {@code each}, a comparison, reads; none where it is no
+     *  comparison or where what it reads is not all known. */
+    private List<Integer> everyAxisReadBy(souther.compiler.reading.Condition each) {
+        return each instanceof souther.compiler.reading.Condition.Side side
+                ? side.reads().map(this::axesReading).orElse(List.of()) : List.of();
     }
 
     /**
@@ -702,6 +724,7 @@ final class WhatABodyTellsApart {
                 // What a statement reads of a position puts no row there: that no element of a
                 // list is `South` is read of the elements and holds of a list with none.
                 case Placed.AboutThese it -> {
+                    it.stoodAt().forEach(at -> direct.stands[at] = true);
                     for (int at : it.ats()) {
                         direct.admit(new Placed.About(at, null), each);
                     }
@@ -759,8 +782,8 @@ final class WhatABodyTellsApart {
         for (int at = 0; at < axes.size(); at++) {
             if (taken.here[at] != null) {
                 splits.get(at).add(taken.here[at]);
-                comparisonsRead.get(at).addAll(taken.stated.get(at));
             }
+            comparisonsRead.get(at).addAll(taken.stated.get(at));
             unread[at] |= taken.unread[at];
         }
     }
@@ -1127,6 +1150,10 @@ final class WhatABodyTellsApart {
     private static void admit(Placed.About one, souther.compiler.reading.Condition each,
                               boolean[][] here, boolean[] unreadHere,
                               List<Set<ModelOccurrence>> statedHere) {
+        // Read at the position whether or not the classes there say what it admits.
+        if (each instanceof souther.compiler.reading.Condition.Side side) {
+            ModelOccurrence.statedAt(side.statedAt()).ifPresent(statedHere.get(one.at())::add);
+        }
         if (one.admitted() == null) {
             unreadHere[one.at()] = true;
             return;
@@ -1143,9 +1170,6 @@ final class WhatABodyTellsApart {
         }
         for (int c = 0; c < here[one.at()].length; c++) {
             here[one.at()][c] &= one.admitted().get(c);
-        }
-        if (each instanceof souther.compiler.reading.Condition.Side side) {
-            ModelOccurrence.statedAt(side.statedAt()).ifPresent(statedHere.get(one.at())::add);
         }
         statedHere.get(one.at()).addAll(one.explains());
     }
@@ -1250,19 +1274,6 @@ final class WhatABodyTellsApart {
                         && !(rule instanceof RuleRef.Comparison comparison
                                 && written.contains(comparison.origin()));
             }
-        }
-        // A comparison about the position with no line here, read or not, unless it was read to
-        // the end and divides nothing: one holding two positions against each other is about both,
-        // and the decision of it is said of one.
-        for (RuleWithoutALine each : noLine) {
-            ruleNoDecisionRead |= each.rule() instanceof RuleRef.Comparison
-                    && filedAt(each.at(), axis)
-                    && !(each.why() instanceof BlockReason.ReadToEndWithoutLine read
-                            && dividesNothing(read));
-        }
-        for (StandingQuestion each : unanswered) {
-            ruleNoDecisionRead |= each instanceof StandingQuestion.NothingClassifiesIt unread
-                    && unread.rule() instanceof RuleRef.Comparison && filedAt(unread.at(), axis);
         }
         return ruleNoDecisionRead;
     }

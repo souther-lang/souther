@@ -386,6 +386,38 @@ class ACombinationIsOwedWhereARunReadsBothTest {
     }
 
     /**
+     * A comparison of two positions together is a rule a decision reads, at both of them: it brings
+     * neither together with a position only the other way reads.
+     */
+    @Test
+    void aComparisonOfTwoPositionsBringsInNoPositionReadOnAnotherWay() {
+        Measured pack = measured("""
+                module probe.pack
+
+                data Count = Int
+                    invariant value >= 0 && value <= 20
+                data Boxed
+                data Loose
+                data How = Boxed | Loose
+
+                behavior pack : (how: How, straws: Count, bars: Count, pieces: Count) -> Int
+
+                let pack (how, straws, bars, pieces) = match how with
+                    | Boxed -> if straws.value + 2 * bars.value <= 16 then 1 else 2
+                    | Loose -> if pieces.value <= 5 then 3 else 4
+
+                example pack
+                    | (Boxed, Count(0), Count(0), Count(0)) -> 1
+                """, "pack");
+
+        assertEquals(Set.of("how × straws", "how × bars", "how × pieces", "straws × bars"),
+                pack.evidence().pairs().space().stream()
+                        .map(pair -> pair.between().one().term() + " × "
+                                + pair.between().other().term())
+                        .collect(Collectors.toSet()));
+    }
+
+    /**
      * A run that ends at an {@code unreachable} answers nothing and still decided what took it
      * there, so the two classes it read on the way are owed like any others.
      *
@@ -1236,11 +1268,9 @@ class ACombinationIsOwedWhereARunReadsBothTest {
                         "i.usage: 1000 < x × Premium"),
                 fork.owedBetween("i.usage", "calls[*].dest"),
                 "the ways into the usage's arm were read without the destination above them");
-        // And by the usage's rules, which no decision on a way read whole reads: the ways to them
-        // are the ones past the bound.
+        // And by nothing else: the usage's rules are read by decisions, on the ways past the bound.
         Set<WhyKept> pastTheBound = Set.of(
-                new WhyKept.AWayReadInPart(PathAccess.Unsupported.Why.MORE_WAYS_IN_THAN_ARE_READ),
-                new WhyKept.ARuleNoDecisionReads(new AxisId("total", "i.usage")));
+                new WhyKept.AWayReadInPart(PathAccess.Unsupported.Why.MORE_WAYS_IN_THAN_ARE_READ));
         assertTrue(!fork.kept().isEmpty()
                         && fork.kept().values().stream().allMatch(pastTheBound::equals),
                 () -> "kept by the ways past the bound: " + fork.kept());
