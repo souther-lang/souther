@@ -11,12 +11,10 @@ import souther.compiler.types.BindingOwner;
 import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -118,8 +116,8 @@ final class OneTypeForABinding {
     }
 
     private Beside beside = Beside.THE_REST;
-    /** The places whose type the bodies being read are to answer, the outermost first. */
-    private final Deque<Stated> stated = new ArrayDeque<>();
+    /** The place whose type the body being read is to answer, or null where there is none. */
+    private Stated stated;
     /** How many expressions the one being read stands in, a function's body standing in what has it
      *  read. */
     private int deep;
@@ -183,7 +181,7 @@ final class OneTypeForABinding {
                            Map<Hir.Expr, Type> read) {}
 
     /** What a function answers is to be of type {@code wanted} at {@code at}. */
-    private record Stated(Type wanted, SourcePos at) {}
+    private record Stated(Type wanted, SourcePos at, Stated around) {}
 
     /** A use of what {@code function} binds, giving it {@code given}, which is said at {@code at}.
      *  Where it is {@code read}, that is what the function was read as taking there. */
@@ -436,11 +434,10 @@ final class OneTypeForABinding {
     /** What puts back all that is said now, and the places the bodies being read are to answer. */
     Runnable asItIsNow() {
         Runnable unread = mark();
-        List<Stated> statedNow = List.copyOf(stated);
+        Stated statedNow = stated;
         return () -> {
             unread.run();
-            stated.clear();
-            stated.addAll(statedNow);
+            stated = statedNow;
         };
     }
 
@@ -951,10 +948,14 @@ final class OneTypeForABinding {
      *  outermost place that is to answer something holding one of that type, a body read for that
      *  only passing it on, or {@code at} itself where there is none. */
     private SourcePos whereWritten(Type.FnOf wanted, SourcePos at) {
-        return stated.stream()
-                .filter(each -> Type.mentions(each.wanted(), part -> part instanceof Type.FnOf one
-                        && one.params().equals(wanted.params())))
-                .map(Stated::at).findFirst().orElse(at);
+        SourcePos written = at;
+        for (Stated each = stated; each != null; each = each.around()) {
+            if (Type.mentions(each.wanted(), part -> part instanceof Type.FnOf one
+                    && one.params().equals(wanted.params()))) {
+                written = each.at();
+            }
+        }
+        return written;
     }
 
     /**
@@ -970,11 +971,12 @@ final class OneTypeForABinding {
                 && Stream.concat(takes.stream(), Stream.of(wanted))
                         .allMatch(each -> known(each) && Elaborator.settled(each))) {
             asks(function.li().binder().id());
-            stated.addLast(new Stated(wanted, at));
+            Stated around = stated;
+            stated = new Stated(wanted, at, around);
             try {
                 answered(function, new At(takes, wanted, goingOn));
             } finally {
-                stated.removeLast();
+                stated = around;
             }
         }
     }

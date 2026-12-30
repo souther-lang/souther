@@ -40,8 +40,16 @@ import java.util.function.Supplier;
  * <p>So one read before what it stands in is read answers for it there, and that is how the
  * applications of a body are read one inside another no deeper than a definition may be, however
  * deep the body is. An expansion puts a body where each application of it stands, which makes one
- * as deep as all the bodies it is made of together. An application deeper than that is read from
- * where the outermost one is ({@link #readsFromHere}), and what it stands in is read after it.
+ * as deep as all the bodies it is made of together. An application deeper than that is read before
+ * what it stands in, and from less deep: from where the innermost application no more than half as
+ * deep is ({@link #readsFromHere}).
+ *
+ * <p>What stands between those two is read again from its start, so what that loses is to be paid
+ * for by what it gains. The outermost application past half of the bound is therefore read from
+ * there too, with all that stands in it: as many as stand beside one another past the bound are
+ * read in that one reading. Each time a reading is abandoned, no more than half the bound of
+ * applications one inside another are lost and as many are read for good, and nothing that stands
+ * around where they are read from is come to again.
  *
  * <p>It is read as it was come to, with all that was said by then: what a function takes is found
  * from its uses in the order the body has them, and that is the order they are read in.
@@ -66,7 +74,8 @@ final class ApplicationsRead {
      *  did, the innermost application last. */
     private final Deque<Map<BindingId, OneTypeForABinding.Known>> asked = new ArrayDeque<>();
 
-    /** Where the applications being read are read from, or null where none is. */
+    /** Where the applications too deep to be read where they stand are read from, or null where
+     *  none is being read. */
     private From from;
 
     /** An application to be read by {@code reader}, and what it is read in. */
@@ -85,22 +94,52 @@ final class ApplicationsRead {
         }
     }
 
-    /** The outermost of the applications being read, {@code deep} expressions down, and the
-     *  {@code next} to be read from there. One that is {@code readWhereItStands} is one that what it
-     *  is read as from there does not answer for. */
-    private static final class From {
-        private final int deep;
-        private final Set<Hir.Expr> readWhereItStands = Collections.newSetFromMap(new IdentityHashMap<>());
-        private Waiting next;
+    /** One that is being read, or waits to be: {@code deep} expressions down is where it is read,
+     *  and {@code asItWasComeTo} puts back all that was said since it was come to. */
+    private record Waiting(ToRead toRead, int deep, Runnable asItWasComeTo) {}
 
-        private From(int deep) {
+    /** An application being read {@code deep} expressions down, which is no more than half as deep
+     *  as one may be, counted from the {@code outermost} being read. Those {@code beingRead} from
+     *  there are past that, each inside the one before it. One that is {@code readWhereItStands} is
+     *  one that what it is read as from there does not answer for. */
+    private static final class From {
+        private final int outermost;
+        private final int deep;
+        private final Deque<Waiting> beingRead = new ArrayDeque<>();
+        private final Set<Hir.Expr> readWhereItStands = Collections.newSetFromMap(new IdentityHashMap<>());
+        /** What is to be read from there before all else, the last of them first. */
+        private final Deque<Waiting> waiting = new ArrayDeque<>();
+
+        private From(int outermost, int deep) {
+            this.outermost = outermost;
             this.deep = deep;
         }
-    }
 
-    /** One that is being read from there, or waits for one in it to be, and what puts back all that
-     *  was said since it was come to. */
-    private record Waiting(ToRead toRead, Runnable asItWasComeTo) {}
+        /** Whether what is so {@code deep} is past where others may be read from. */
+        private boolean isPastHalf(int deep) {
+            return deep - outermost > noDeeperThan() / 2;
+        }
+
+        private boolean isTooDeep(Waiting application) {
+            return application.deep() - outermost > noDeeperThan() && mayBePutOff(application);
+        }
+
+        private boolean mayBePutOff(Waiting application) {
+            return !readWhereItStands.contains(application.toRead().application());
+        }
+
+        /** Has {@code tooDeep} read before what is being read, and after it the outermost of those
+         *  it stands in from there. */
+        private void puts(Waiting tooDeep) {
+            beingRead.stream().filter(each -> each.deep() > deep && mayBePutOff(each)).findFirst()
+                    .ifPresent(each -> waiting.push(fromHere(each)));
+            waiting.push(fromHere(tooDeep));
+        }
+
+        private Waiting fromHere(Waiting application) {
+            return new Waiting(application.toRead(), deep, application.asItWasComeTo());
+        }
+    }
 
     ApplicationsRead(OneTypeForABinding functions) {
         this.functions = functions;
@@ -126,62 +165,64 @@ final class ApplicationsRead {
         if (ctx.functions() == null) {
             return reader.get();
         }
+        if (COUNTING != null) {
+            COUNTING.comeTo++;
+        }
         ApplicationsRead applications = ctx.functions().applications();
         Reading before = applications.before(application, env, ctx, expected);
         if (before != null) {
             return applications.again(before);
         }
-        ToRead here = new ToRead(application, env, ctx, expected, reader);
+        ToRead toRead = new ToRead(application, env, ctx, expected, reader);
+        Waiting here = new Waiting(toRead, ctx.functions().deep(), toRead.asItIsNow());
         From from = applications.from;
-        if (from == null) {
+        if (from == null || !from.isPastHalf(here.deep())) {
             return applications.readsFromHere(here);
         }
-        if (ctx.functions().deep() - from.deep > noDeeperThan()
-                && !from.readWhereItStands.contains(application)) {
-            from.next = new Waiting(here, here.asItIsNow());
+        if (from.isTooDeep(here)) {
+            from.puts(here);
             throw new ReadBeforeWhatItStandsIn();
         }
         return applications.reads(here);
     }
 
     /**
-     * What {@code outermost} is read as, each application too deep in it being read before it.
+     * What {@code whole} is read as, each application too deep in it being read before it where no
+     * other in it is nearer.
      *
      * <p>One too deep is read here as it was come to, and then what it was too deep in is read from
      * its start, as that was come to. That comes to the same application again, which is answered
-     * by what it was read as, and says there what it said.
+     * by what it was read as, and says there what it said. Where it was not, it is read where it
+     * stands, so that none is put off for ever.
      */
-    private Core readsFromHere(ToRead outermost) {
-        from = new From(functions.deep());
-        Deque<Waiting> waiting = new ArrayDeque<>();
-        waiting.push(new Waiting(outermost, outermost.asItIsNow()));
+    private Core readsFromHere(Waiting whole) {
+        From around = from;
+        from = new From(around == null ? whole.deep() : around.outermost, whole.deep());
+        Deque<Waiting> waiting = from.waiting;
+        waiting.push(whole);
         try {
             while (true) {
-                ToRead here = waiting.getFirst().toRead();
+                Waiting here = waiting.getFirst();
+                here.asItWasComeTo().run();
                 try {
-                    if (waiting.size() == 1) {
+                    if (here == whole) {
                         return reads(here);
                     }
-                    readsAhead(here);
-                    waiting.pop().asItWasComeTo().run();
-                    if (!isAnswered(here)) {
-                        from.readWhereItStands.add(here.application());
+                    boolean readBefore = isAnswered(here.toRead());
+                    if (!readBefore) {
+                        readsAhead(here);
+                        here.asItWasComeTo().run();
                     }
-                    waiting.getFirst().asItWasComeTo().run();
+                    if (readBefore || !isAnswered(here.toRead())) {
+                        from.readWhereItStands.add(here.toRead().application());
+                    }
+                    waiting.pop();
                 } catch (ReadBeforeWhatItStandsIn _) {
-                    from.next.asItWasComeTo().run();
-                    ToRead deeper = from.next.toRead();
-                    if (isAnswered(deeper)) {
-                        // By what it was read as from here, and that did not answer where it stands.
-                        from.readWhereItStands.add(deeper.application());
-                        waiting.getFirst().asItWasComeTo().run();
-                    } else {
-                        waiting.push(new Waiting(deeper, deeper.asItIsNow()));
-                    }
+                    // what is to be read first waits before it now
                 }
             }
         } finally {
-            from = null;
+            from = around;
         }
     }
 
@@ -191,7 +232,7 @@ final class ApplicationsRead {
                 application.expected()) != null;
     }
 
-    private void readsAhead(ToRead ahead) {
+    private void readsAhead(Waiting ahead) {
         try {
             var _ = reads(ahead);
         } catch (CompileException | Unanswerable _) {
@@ -202,10 +243,12 @@ final class ApplicationsRead {
     /** Where a test in this package counts, and null everywhere else. */
     static Counting COUNTING;
 
-    /** How many applications were read, and how many expressions the deepest of them was read in,
-     *  where one is put off that is {@code noDeeperThan} so many. */
+    /** How often an application was come to, how many of those times it was read, and how many
+     *  expressions the deepest was read in, where one is put off that is deeper than
+     *  {@code noDeeperThan}. */
     static final class Counting {
         private final int noDeeperThan;
+        long comeTo;
         long read;
         int deepest;
 
@@ -218,12 +261,14 @@ final class ApplicationsRead {
         return COUNTING == null ? StructuralCost.MAX : COUNTING.noDeeperThan;
     }
 
-    private Core reads(ToRead here) {
+    private Core reads(Waiting reading) {
+        ToRead here = reading.toRead();
         Counting counting = COUNTING;
         if (counting != null) {
             counting.read++;
-            counting.deepest = Math.max(counting.deepest, functions.deep());
+            counting.deepest = Math.max(counting.deepest, reading.deep());
         }
+        from.beingRead.addLast(reading);
         Begun begun = new Begun(here.env());
         try {
             begun.read = here.reader().get();
@@ -231,6 +276,7 @@ final class ApplicationsRead {
             begun.refused = e;
         } finally {
             begun.ends();
+            from.beingRead.removeLast();
         }
         return begun.answers(here.application(), here.env(), here.ctx(), here.expected());
     }

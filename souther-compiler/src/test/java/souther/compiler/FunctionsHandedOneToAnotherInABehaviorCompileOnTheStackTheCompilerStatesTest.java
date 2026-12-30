@@ -6,6 +6,8 @@ import souther.test.OnItsOwnStack;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
+import java.time.Duration;
+
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
@@ -26,6 +28,6 @@ class FunctionsHandedOneToAnotherInABehaviorCompileOnTheStackTheCompilerStatesTe
         String source = used.behavior(60);
 
         assertNull(OnItsOwnStack.run("compiling functions handed one to another",
-                4 * 1024 * 1024, () -> Compiler.compile(source)));
+                4 * 1024 * 1024, Duration.ofMinutes(10), () -> Compiler.compile(source)));
     }
 }
