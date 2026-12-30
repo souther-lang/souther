@@ -32,7 +32,6 @@ import souther.runtime.InvariantFailure;
 
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -290,11 +289,10 @@ public final class JvmProgramExecution implements ProgramExecution {
             throws ReflectiveOperationException {
         Class<?> fns = Class.forName(SoutherJvmAbi.nameOf(
                 new GeneratedClass.Helpers(module)).binaryName(), true, loader);
-        Class<?>[] taken = new Class<?>[handed.length];
-        Arrays.fill(taken, Object.class);
-        Method method = fns.getDeclaredMethod(Backend.helperMethod(name), taken);
+        Method method = fns.getDeclaredMethod(Backend.helperMethod(name),
+                Backend.helperTakes(handed.length));
         method.setAccessible(true);
-        return method.invoke(null, handed);
+        return method.invoke(null, Backend.helperArguments(handed));
     }
 
     /**
