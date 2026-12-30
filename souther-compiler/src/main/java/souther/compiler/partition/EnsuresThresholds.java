@@ -242,8 +242,8 @@ public final class EnsuresThresholds {
         // witness of a count, which is found at a row getting to a comparison of a body.
         ComparisonAssessment whole = ComparisonAssessment.of(out.behavior(), comparison.stated(),
                 Citation.of(e.pos()), read,
-                reads, ClosureApplications.OUTSIDE, answer, answering, false,
-                WhatConditionsState.of(read), Optional.empty(), ComparisonWitnesses.AtAComparison.NONE);
+                reads, ClosureApplications.OUTSIDE, answer, answering, false, Optional.empty(),
+                        ComparisonWitnesses.AtAComparison.NONE);
         // A statement of several relations holds a line for each only where the statement turns
         // on it, and a clause has nowhere to hold that: no way leads to it for a condition to be
         // carried on. So its lines are said not to be drawn, rather than drawn and owed rows the

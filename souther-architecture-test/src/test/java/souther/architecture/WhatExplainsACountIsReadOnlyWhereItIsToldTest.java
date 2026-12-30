@@ -155,7 +155,7 @@ class WhatExplainsACountIsReadOnlyWhereItIsToldTest {
                         + "Lsouther/compiler/inputs/InputReads;"
                         + "Lsouther/compiler/partition/ClosureApplications;"
                         + "Ljava/util/Set;Lsouther/compiler/coverage/Arrivals;Z"
-                        + "Lsouther/compiler/partition/WhatConditionsState;Ljava/util/Optional;"
+                        + "Ljava/util/Optional;"
                         + "Lsouther/compiler/partition/ComparisonWitnesses$AtAComparison;)"
                         + "Lsouther/compiler/partition/ComparisonAssessment$Assessed;")));
         by.put(READ_ON_BY_THE_LINES_ASSESSED, Set.of(AMethod.of(

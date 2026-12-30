@@ -29,7 +29,6 @@ import souther.compiler.report.AdequacyReport;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 
@@ -101,7 +100,7 @@ class ARangeWrittenAsOnePartIsNotTakenApartIntoFewerWaysTest {
                 inputs.declared(rules), ElementBindings.of(analysis, rules.newtypes()),
                 inputs.dependencies());
         return Pullback.ofATruth(Core.withoutStanding(analysis.core()), reads,
-                inputs.reading(rules), Optional.empty()).proposition();
+                inputs.reading(rules)).proposition();
     }
 
     /** Every way of choosing a case where some line of {@code stated} decides, over its lines. */

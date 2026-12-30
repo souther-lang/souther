@@ -409,7 +409,7 @@ class AMembershipIsReadAsTheQuantifierItMeansTest {
                         rules().symbols(), rules().newtypes(),
                         new ConditionNumbering(module(), behavior,
                                 ConditionOccurrence.Reading.DIVIDING)),
-                reading, holding, WhatConditionsState.of(reading)).entries();
+                reading, holding).entries();
         return stated;
     }
 

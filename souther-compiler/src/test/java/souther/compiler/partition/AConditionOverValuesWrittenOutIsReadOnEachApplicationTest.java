@@ -19,7 +19,6 @@ import souther.compiler.query.Compilation;
 import souther.compiler.types.AnApplicationOfACall;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -285,7 +284,7 @@ class AConditionOverValuesWrittenOutIsReadOnEachApplicationTest {
         Core.If fork = assertInstanceOf(Core.If.class, Core.withoutStanding(model.analysis.core()),
                 "the body is the fork");
         return HELD.over(() -> Pullback.ofATruth(fork.cond(), model.reads,
-                model.inputs.reading(model.rules), Optional.empty()).proposition());
+                model.inputs.reading(model.rules)).proposition());
     }
 
     private static MeaningsOfABody meaningsOf(Model model) {

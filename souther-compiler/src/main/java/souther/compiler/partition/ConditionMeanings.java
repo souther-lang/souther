@@ -58,23 +58,23 @@ record ConditionMeanings(souther.compiler.inputs.InputReading read) {
     /** What {@code condition} coming out {@code held} states, and where it states nothing, that —
      *  with which copies of the model's code each thing it states was read off. */
     ReachingCuts.Stating stating(Condition condition, boolean held) {
-        return ReachingCuts.stating(condition, read, held, WhatConditionsState.of(read));
+        return ReachingCuts.stating(condition, read, held);
     }
 
     /** What holds exactly where {@code stated} does not, the one denial of it every reader of
-     *  this reading is handed ({@link WhatConditionsState#denied}). */
+     *  this reading is handed ({@link Denial}). */
     Proposition denied(Proposition stated) {
-        return WhatConditionsState.of(read).denied(stated);
+        return Denial.of(stated, read);
     }
 
     /** What {@code condition} coming out true states, whole ({@link DemandReading#statedBy}). */
     Proposition statedBy(Condition condition) {
-        return DemandReading.statedBy(condition, read, WhatConditionsState.of(read));
+        return DemandReading.statedBy(condition, read);
     }
 
     /** What a run entering arm {@code part} of {@code fork} states ({@link Pullback#ofTheArms}). */
     Proposition entered(Core fork, int part, InputReads reads) {
-        return WhatConditionsState.of(read).arm(fork, part, reads).proposition();
+        return Pullback.ofTheArm(fork, part, reads, read).proposition();
     }
 
     /**
@@ -101,9 +101,9 @@ record ConditionMeanings(souther.compiler.inputs.InputReading read) {
     }
 
     /** The position of the input the arms of {@code fork} divide between them, where they do
-     *  ({@link WhatConditionsState#inputDividedBy}). */
-    Optional<WhatConditionsState.DividedInput> inputDividedBy(Core.Match fork, InputReads reads) {
-        return WhatConditionsState.of(read).inputDividedBy(fork, reads);
+     *  ({@link DividedInput#by}). */
+    Optional<DividedInput> inputDividedBy(Core.Match fork, InputReads reads) {
+        return DividedInput.by(fork, reads, read);
     }
 
     /** What taking arm {@code part} of {@code attempt}, written at {@code at}, says of the input. */

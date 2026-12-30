@@ -20,7 +20,6 @@ import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 
 import java.util.List;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -126,7 +125,7 @@ class AComparisonOfAChosenValueIsTheChoiceOfItsComparisonsTest {
         Fork fork = fork(body);
         StatedComparison comparison = BooleanMeaning.asAComparison(fork.condition())
                 .orElseThrow(() -> new AssertionError(body + " is a comparison"));
-        return Pullback.ofAComparison(comparison, fork.reads(), fork.read(), Optional.empty())
+        return Pullback.ofAComparisonOnTheInput(comparison, fork.reads(), fork.read()).stated()
                 .proposition();
     }
 
@@ -156,7 +155,7 @@ class AComparisonOfAChosenValueIsTheChoiceOfItsComparisonsTest {
 
     private static Pullback.Pulled pulled(String body) {
         Fork fork = fork(body);
-        return Pullback.ofATruth(fork.condition(), fork.reads(), fork.read(), Optional.empty());
+        return Pullback.ofATruth(fork.condition(), fork.reads(), fork.read());
     }
 
     private record Fork(Core condition, InputReads reads, InputReading read) {}

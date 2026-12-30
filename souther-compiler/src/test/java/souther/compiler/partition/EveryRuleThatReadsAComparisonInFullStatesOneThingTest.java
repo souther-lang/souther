@@ -31,7 +31,6 @@ import souther.compiler.types.ValueName;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.function.IntPredicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -162,7 +161,7 @@ class EveryRuleThatReadsAComparisonInFullStatesOneThingTest {
         conditions.forEach((condition, ruledOut) -> {
             Reading reading = reading(condition);
             Proposition stated = Pullback.ofATruth(reading.truth(), reading.reads(),
-                    reading.read(), Optional.empty()).proposition();
+                    reading.read()).proposition();
             assertEquals(ruledOut, WhatTheDeclarationsLeave.whetherRuledOut(stated, true,
                     reading.read()) instanceof AWayThrough.RuledOut, () -> condition + ": " + stated);
             assertFalse(WhatTheDeclarationsLeave.whetherRuledOut(stated, false, reading.read())
@@ -204,7 +203,7 @@ class EveryRuleThatReadsAComparisonInFullStatesOneThingTest {
         assertTrue(byEach.size() >= 2, () -> "more than one rule takes " + condition + ": "
                 + byEach);
         Pullback.Pulled pulled = Pullback.ofATruth(reading.truth(), reading.reads(),
-                reading.read(), Optional.empty());
+                reading.read());
         Derivation.AComparisonAt comparison = assertInstanceOf(Derivation.AComparisonAt.class,
                 pulled.meaning().how(), "said to be the comparison's");
         assertInstanceOf(Derivation.AnEmptinessCheck.class, comparison.read(),

@@ -20,7 +20,6 @@ import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 
 import java.util.List;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -129,7 +128,7 @@ class ASignOfAnOrderIsReadAsTheOrderOfItsArgumentsTest {
     /** What the condition of the one fork of a body written {@code body} states. */
     private static Pullback.Pulled pulled(String body) {
         Fork fork = fork(body);
-        return Pullback.ofATruth(fork.condition(), fork.reads(), fork.read(), Optional.empty());
+        return Pullback.ofATruth(fork.condition(), fork.reads(), fork.read());
     }
 
     /** The condition of the one fork of a body written {@code body}, as the reading meets it. */

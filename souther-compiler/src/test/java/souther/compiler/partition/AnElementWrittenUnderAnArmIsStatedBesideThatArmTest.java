@@ -275,7 +275,7 @@ class AnElementWrittenUnderAnArmIsStatedBesideThatArmTest {
             e = Core.withoutStanding(let.body());
         }
         Core.If fork = assertInstanceOf(Core.If.class, e, "the body is one fork");
-        return Pullback.ofATruth(fork.cond(), reads, inputs.reading(rules), Optional.empty());
+        return Pullback.ofATruth(fork.cond(), reads, inputs.reading(rules));
     }
 
     private static AnalysisBody analysisOf(String lets, String truth) {

@@ -181,7 +181,7 @@ final class CoverageNaming implements Naming<Outcome> {
      */
     Optional<Boolean> evaluates(Denotation from, Core part) {
         Core here = Core.withoutStanding(from.value());
-        if (Evaluated.runsWhenever(here, part)) {
+        if (here == Core.withoutStanding(part)) {
             return Optional.of(true);
         }
         for (Evaluated.Step step : Evaluated.inOrder(here)) {

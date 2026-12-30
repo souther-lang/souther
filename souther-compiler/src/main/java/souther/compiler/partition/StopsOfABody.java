@@ -105,15 +105,13 @@ final class StopsOfABody {
     }
 
     private final WhereARunMayStop where;
-    private final WhatConditionsState conditions;
     private final InputReading read;
     private final ValueTemplates definitions;
     private List<AtAStep> judged;
 
-    StopsOfABody(WhereARunMayStop where, WhatConditionsState conditions, InputReading read,
+    StopsOfABody(WhereARunMayStop where, InputReading read,
                  ValueTemplates definitions) {
         this.where = where;
-        this.conditions = conditions;
         this.read = read;
         this.definitions = definitions;
         this.readsWith = Pullback.whatEveryReadingReadsWith(read);
@@ -653,7 +651,7 @@ final class StopsOfABody {
         if (met.isEmpty()) {
             return new AConstructionOnTheWay.Asked.NotRead();
         }
-        return conditions.whereItsOperatorsAnswer(made, names == null ? met.get().reads() : names,
+        return Pullback.whereItsOperatorsAnswer(made, names == null ? met.get().reads() : names,
                         read).asks().stream()
                 .filter(ask -> ask.of(made)).findFirst()
                 .<AConstructionOnTheWay.Asked>map(AConstructionOnTheWay.Asked.Read::new)
@@ -1100,7 +1098,6 @@ final class StopsOfABody {
         List<List<TakenConstraint.Affine>> keptBy = new ArrayList<>();
         List<List<List<TakenConstraint.Affine>>> droppedBy = new ArrayList<>();
         FormRange range = new FormRange(ExactRatio.ZERO, ExactRatio.ZERO);
-        WhatConditionsState conditions = WhatConditionsState.of(read);
         for (ReadMeaning.Occurrence each : written.asWritten()) {
             LinearForm<NumericTerm> form = worth.apply(each.value());
             if (form == null) {
@@ -1115,7 +1112,7 @@ final class StopsOfABody {
                 List<TakenConstraint.Affine> keptHere = new ArrayList<>();
                 List<List<TakenConstraint.Affine>> droppedHere = new ArrayList<>();
                 for (ReadMeaning.Occurrence.Kept one : each.keptWhere()) {
-                    Proposition asked = conditions.kept(one, read);
+                    Proposition asked = KeptTruths.stated(one, read);
                     if (asked instanceof Proposition.Always(boolean holds) && holds) {
                         continue;
                     }
@@ -1590,7 +1587,8 @@ final class StopsOfABody {
             for (int part = 0; part < choice.arms().size(); part++) {
                 Choice.Arm arm = choice.arms().get(part);
                 List<List<TakenConstraint.Affine>> entering =
-                        alternativesOf(conditions.arm(node, part, value.at()).proposition());
+                        alternativesOf(Pullback.ofTheArm(node, part, value.at(), read)
+                                .proposition());
                 if (entering == null) {
                     entering = wayToAStepMetOnce(arm.answers());
                 }
@@ -2084,10 +2082,7 @@ final class StopsOfABody {
         List<UndividedByARelation.IntOperation> onEveryRun = new ArrayList<>();
         Set<Core> through = Collections.newSetFromMap(new IdentityHashMap<>());
         for (BeforeAStep.Part part : parts) {
-            Set<Core> runs = Collections.newSetFromMap(new IdentityHashMap<>());
-            if (part.every()) {
-                Evaluated.runningWhenever(part.node(), runs);
-            }
+            Set<Core> runs = part.every() ? WhatRunsWhenever.itself(part.node(), read) : Set.of();
             if (!past(part.node(), part.names(), left, runs,
                     new GotPast(operations, divisors, onEveryRun), through)) {
                 return null;

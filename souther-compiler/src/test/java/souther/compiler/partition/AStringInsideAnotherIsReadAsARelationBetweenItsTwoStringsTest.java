@@ -30,7 +30,6 @@ import souther.compiler.semantics.StringContainment;
 import souther.compiler.types.ValueName;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
@@ -91,7 +90,7 @@ class AStringInsideAnotherIsReadAsARelationBetweenItsTwoStringsTest {
                 inputs.declared(rules), ElementBindings.of(analysis, rules.newtypes()),
                 inputs.dependencies());
         Core.If fork = assertInstanceOf(Core.If.class, Core.withoutStanding(analysis.core()));
-        return Pullback.ofATruth(fork.cond(), reads, read, Optional.empty()).proposition();
+        return Pullback.ofATruth(fork.cond(), reads, read).proposition();
     }
 
     /** The string looked for is the first argument and the string looked in the second, and where

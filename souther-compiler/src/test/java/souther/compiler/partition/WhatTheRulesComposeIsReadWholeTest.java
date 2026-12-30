@@ -26,7 +26,6 @@ import souther.compiler.types.WrittenOwner;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -292,7 +291,7 @@ class WhatTheRulesComposeIsReadWholeTest {
             e = Core.withoutStanding(let.body());
         }
         Core.If fork = assertInstanceOf(Core.If.class, e, behavior + " is one fork");
-        return Pullback.ofATruth(fork.cond(), reads, read.input(), Optional.empty())
+        return Pullback.ofATruth(fork.cond(), reads, read.input())
                 .proposition();
     }
 }

@@ -469,7 +469,7 @@ sealed interface ClosureApplications {
                     boolean aTruth = Type.BOOL.equals(block.body().type());
                     List<Proposition> regions = new ArrayList<>();
                     if (saysWhereEachIsMade) {
-                        each.forEach(one -> regions.add(WhatConditionsState.of(read)
+                        each.forEach(one -> regions.add(Pullback
                                 .whereItsOperatorsAnswer(block.body(), one.reads(), read)
                                 .answers().orElse(null)));
                     }
@@ -479,8 +479,8 @@ sealed interface ClosureApplications {
                             || regions.stream().anyMatch(Objects::nonNull))) {
                         answers = new ArrayList<>();
                         for (int at = 0; at < each.size(); at++) {
-                            Proposition states = aTruth ? WhatConditionsState.of(read)
-                                    .truth(block.body(), each.get(at).reads(), read).proposition()
+                            Proposition states = aTruth ? Pullback.ofATruth(block.body(),
+                                    each.get(at).reads(), read).proposition()
                                     : WhereAnApplicationIsMade.nothingAsked();
                             answers.add(WhereAnApplicationIsMade.whereItAnswers(regions.get(at),
                                     states));
@@ -621,13 +621,12 @@ sealed interface ClosureApplications {
                     yield notSaid(around.metOn(), containers, read,
                             ReadingGap.REACH_IS_NO_VALUE_OF_THE_ROW);
                 }
-                WhatConditionsState conditions = WhatConditionsState.of(read);
-                Proposition answered = conditions.truth(block.body(), entered, read)
+                Proposition answered = Pullback.ofATruth(block.body(), entered, read)
                         .proposition();
                 yield around.metOn().stoppingIn(
                         held.get().position(),
                         how == HowAClosureIsApplied.UNTIL_ONE_HOLDS ? answered
-                                : conditions.denied(answered));
+                                : Denial.of(answered, read));
             }
         };
     }
@@ -659,13 +658,12 @@ sealed interface ClosureApplications {
 
     /**
      * What each thing an element was kept by states, read where it was decided
-     * ({@link WhatConditionsState#kept}). One this cannot read is said as one it did not read, and
+     * ({@link KeptTruths#stated}). One this cannot read is said as one it did not read, and
      * not as one that holds: an application it decides is one a run may not make.
      */
     private static List<Proposition> keptBy(List<ReadMeaning.Occurrence.Kept> keptWhere,
                                             InputReading read) {
-        WhatConditionsState conditions = WhatConditionsState.of(read);
-        return keptWhere.stream().map(kept -> conditions.kept(kept, read)).toList();
+        return keptWhere.stream().map(kept -> KeptTruths.stated(kept, read)).toList();
     }
 
     /**
@@ -765,9 +763,8 @@ sealed interface ClosureApplications {
     default ClosureApplications taking(Core condition, boolean holding, InputReading read) {
         return switch (this) {
             case Each(var each) -> new Each(each.stream().map(one -> {
-                WhatConditionsState conditions = WhatConditionsState.of(read);
-                Proposition stated = conditions.truth(condition, one.reads(), read).proposition();
-                Proposition past = holding ? stated : conditions.denied(stated);
+                Proposition stated = Pullback.ofATruth(condition, one.reads(), read).proposition();
+                Proposition past = holding ? stated : Denial.of(stated, read);
                 return (Proposition.leavesSomethingUnread(past)
                         && pastOnTheFirstStep(condition, holding, one, read)
                         ? one.heldPast(past) : one.madePast(past))
@@ -802,7 +799,7 @@ sealed interface ClosureApplications {
         for (Map.Entry<BindingId, Denotation> seed : one.carriedIntoTheFirst().entrySet()) {
             first = first.handing(seed.getKey(), seed.getValue(), read.newtypes());
         }
-        return WhatConditionsState.of(read).truth(condition, first, read).proposition()
+        return Pullback.ofATruth(condition, first, read).proposition()
                 instanceof Proposition.Always(boolean holds) && holds == holding;
     }
 

@@ -5,9 +5,9 @@ import souther.compiler.check.RuleReadingContext;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.Symbols;
 
-import java.util.HashMap;
 import java.util.Map;
-import java.util.function.Function;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * One behavior's input as it was read: where its positions are, what its rules leave the numbers at
@@ -35,7 +35,7 @@ public final class InputReading {
     private final InputDomain domain;
     private final Quantities quantities;
     private final RuleReadingSource rules;
-    private final Map<Class<?>, Object> derived = new HashMap<>();
+    private final Map<InputWork<?>, Object> settled = new ConcurrentHashMap<>();
 
     InputReading(InputDomain domain, Quantities quantities, RuleReadingSource rules) {
         if (domain == null || quantities == null) {
@@ -48,32 +48,53 @@ public final class InputReading {
     }
 
     /**
-     * What {@code make} works out of this reading, worked out once for it and kept with it.
+     * What {@code work} comes to over this reading, answered the first time it is asked and handed
+     * to whoever asks after that ({@link InputWork}).
      *
-     * <p>For what is a function of this reading alone and asked by several readers of it. Kept by
-     * each reader for itself, it is worked out once per reader, and the readers of one input are
-     * many; kept here, it is worked out once for the reading they share. One value of each kind,
-     * so {@code make} is the one way of working that kind out.
+     * <p>A question is a record, which is what makes two askings of it one question; anything that
+     * compares by which object it is would be answered again at each asking.
      *
-     * <p>What is kept here is the answer of a question that its key and this reading settle, and
-     * that is asked of no reader's state: a question worked out by a function of them, or by a
-     * reader made for the question and for nothing else. It is not a reading in the middle of a
-     * reader that has met elements, been told what a candidate says, or carries a walk's names:
-     * what the reader is left with is part of what such a reading comes to, and one kept here and
-     * taken by another reader is taken where that is not the same, and leaves out what it left.
-     * Those are kept inside the reader, compared with the state they were made in and told again
-     * ({@code SharedReads}, {@code Pullback#kept}).
-     *
-     * <p>Readers of one input ask from more than one thread, so what {@code make} makes is safe to
-     * be asked by several at once.
+     * <p>Answered and then kept, and not computed in place: answering one asks others of this, and
+     * several threads ask. Two threads that ask the same at once are handed the one answer that was
+     * kept first.
      */
-    public synchronized <T> T derived(Class<T> kind, Function<InputReading, T> make) {
-        Object kept = derived.get(kind);
-        if (kept == null) {
-            kept = make.apply(this);
-            derived.put(kind, kept);
+    public <A, W extends Record & InputWork<A>> A settled(W work) {
+        // Holds because an entry is only ever put by answering its key, and a key that is an
+        // InputWork<A> comes to an A.
+        @SuppressWarnings("unchecked")
+        A known = (A) settled.get(work);
+        if (known != null) {
+            return known;
         }
-        return kind.cast(kept);
+        A made = Objects.requireNonNull(work.workedOut(new Answering(this)),
+                "a question comes to an answer, empty or not");
+        @SuppressWarnings("unchecked")
+        A before = (A) settled.putIfAbsent(work, made);
+        return before == null ? made : before;
+    }
+
+    /** How many questions of {@code kind} this has answered. */
+    public long settledOf(Class<?> kind) {
+        return settled.keySet().stream().filter(kind::isInstance).count();
+    }
+
+    /**
+     * That a question of {@link #read} is being answered, which is what the making of an analysis
+     * asks for: made by {@link #settled} and by nothing else, so whoever holds one was asked a
+     * question whose answer is kept.
+     */
+    public static final class Answering {
+
+        private final InputReading read;
+
+        private Answering(InputReading read) {
+            this.read = read;
+        }
+
+        /** The reading the question is asked of. */
+        public InputReading read() {
+            return read;
+        }
     }
 
     /** Where this input's positions are and what stands at each of them. */

@@ -23,7 +23,6 @@ import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -554,7 +553,7 @@ class WhatAConditionStatesIsTheSameHoweverItIsSpeltTest {
         Core.If fork = assertInstanceOf(Core.If.class, Core.withoutStanding(analysis.core()),
                 "the body is the fork");
         Proposition stated =
-                Pullback.ofATruth(fork.cond(), reads, inputs.reading(rules), Optional.empty())
+                Pullback.ofATruth(fork.cond(), reads, inputs.reading(rules))
                         .proposition();
         // A model that does not check has no fork to read, whatever its condition says.
         ACompiledModel.compiles(compilation);

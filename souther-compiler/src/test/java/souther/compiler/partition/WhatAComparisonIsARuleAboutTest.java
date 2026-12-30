@@ -72,8 +72,7 @@ class WhatAComparisonIsARuleAboutTest {
         return ComparisonAssessment.of("f", read.comparison().stated(),
                 Citation.of(read.binary().pos()), read.reading(), read.reads(),
                 ClosureApplications.OUTSIDE, Set.of(read.rule()),
-                Arrivals.inTheTree(read.binary()), false,
-                WhatConditionsState.of(read.reading()), Optional.empty(),
+                Arrivals.inTheTree(read.binary()), false, Optional.empty(),
                 ComparisonWitnesses.AtAComparison.NONE);
     }
 

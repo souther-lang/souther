@@ -465,7 +465,7 @@ class ARemainderOverAnElementOfAListOfWholeNumbersIsReadAsARemainderTest {
             throw new AssertionError("the last statement is a comparison: " + last);
         }
         List<Quantity.RemainderOfADividend> found = new ArrayList<>();
-        remaindersIn(WhatConditionsState.of(read).comparison(comparison, last.reads(), read)
+        remaindersIn(Pullback.ofAComparisonOnTheInput(comparison, last.reads(), read)
                 .stated().proposition(), found);
         assertEquals(1, found.size(), found::toString);
         return found.getFirst();

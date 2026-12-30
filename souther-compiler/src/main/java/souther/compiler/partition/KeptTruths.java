@@ -1,16 +1,18 @@
 package souther.compiler.partition;
 
+import souther.compiler.inputs.Denotation;
 import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.ReadMeaning;
 import souther.compiler.meaning.Proposition;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalInt;
 
 /**
  * Which occurrences of a container written out are there on some row: each thing an occurrence was
  * kept by — a truth, or an arm a run takes — read where it was decided
- * ({@link WhatConditionsState#kept}).
+ * ({@link #stated}).
  *
  * <p>The one decision every reader of an occurrence takes. A truth that holds on no row drops the
  * occurrence for every reader alike — no run hands it to a closure, nothing stated of it is part of
@@ -22,6 +24,24 @@ import java.util.List;
 final class KeptTruths {
 
     private KeptTruths() {
+    }
+
+    /**
+     * What an occurrence of a container written out being kept by {@code kept} states: its truth
+     * coming out the way it was kept by, or its arm being the one a run takes — each read as any
+     * truth or arm of a fork is.
+     */
+    static Proposition stated(ReadMeaning.Occurrence.Kept kept, InputReading read) {
+        return switch (kept) {
+            case ReadMeaning.Occurrence.Kept.ATruth(Denotation truth, boolean holds,
+                                                    OptionalInt _) -> {
+                Proposition stated = Pullback.ofATruth(truth.value(), truth.at(), read)
+                        .proposition();
+                yield holds ? stated : Denial.of(stated, read);
+            }
+            case ReadMeaning.Occurrence.Kept.AnArm(Denotation fork, int part) ->
+                    Pullback.ofTheArm(fork.value(), part, fork.at(), read).proposition();
+        };
     }
 
     /** What decides, for a reading of {@code read}'s input, which occurrences are there. */
@@ -36,7 +56,7 @@ final class KeptTruths {
         }
         List<ReadMeaning.Occurrence.Kept> out = new ArrayList<>();
         for (ReadMeaning.Occurrence.Kept kept : keptWhere) {
-            switch (WhatConditionsState.of(read).kept(kept, read)) {
+            switch (stated(kept, read)) {
                 case Proposition.Always(boolean holds) when !holds -> {
                     return null;
                 }

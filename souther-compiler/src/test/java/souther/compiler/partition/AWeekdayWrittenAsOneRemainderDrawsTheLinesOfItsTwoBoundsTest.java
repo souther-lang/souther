@@ -25,7 +25,6 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -77,7 +76,7 @@ class AWeekdayWrittenAsOneRemainderDrawsTheLinesOfItsTwoBoundsTest {
                 inputs.declared(rules), ElementBindings.of(analysis, rules.newtypes()),
                 inputs.dependencies());
         Proposition stated = Pullback.ofATruth(Core.withoutStanding(analysis.core()), reads,
-                inputs.reading(rules), Optional.empty()).proposition();
+                inputs.reading(rules)).proposition();
         List<Proposition.Compared> out = new ArrayList<>();
         for (WhereEachLineDecides.Decides each : WhereEachLineDecides.in(stated,
                 inputs.reading(rules).quantities()::countsWhole)) {

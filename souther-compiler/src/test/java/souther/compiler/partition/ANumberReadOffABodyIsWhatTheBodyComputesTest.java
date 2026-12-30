@@ -379,7 +379,7 @@ class ANumberReadOffABodyIsWhatTheBodyComputesTest {
         List<OnTheWay> stated = ReachingCuts.stating(Condition.of(analysis.core(), reads,
                         rules.symbols(), rules.newtypes(), new ConditionNumbering(module, behavior,
                                 ConditionOccurrence.Reading.DIVIDING)),
-                reading, true, WhatConditionsState.of(reading)).entries();
+                reading, true).entries();
         assertEquals(1, stated.size(), () -> "one statement: " + stated);
         RowDemand.ForTheRun run = assertInstanceOf(RowDemand.ForTheRun.class,
                 assertInstanceOf(OnTheWay.TakenIn.class, stated.getFirst()).demand(),

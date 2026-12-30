@@ -28,7 +28,6 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -144,7 +143,7 @@ class ASearchOverWhatAFilterKeptIsReadAsTheSearchOfEveryCandidateTest {
                 inputs.declared(rules), ElementBindings.of(analysis, rules.newtypes()),
                 inputs.dependencies());
         return Pullback.ofATruth(Core.withoutStanding(analysis.core()), reads,
-                inputs.reading(rules), Optional.empty()).proposition();
+                inputs.reading(rules)).proposition();
     }
 
     /** The numbers of {@code g}'s input the model measures in whole numbers. */

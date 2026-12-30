@@ -495,7 +495,7 @@ record DecisionMeanings(ConditionMeanings states, DecisionSubjects subjects,
      */
     private Optional<DecidedCondition.Narrowed> asACaseOfTheInput(Core.Match match, int part,
                                                                   InputReads reads) {
-        Optional<WhatConditionsState.DividedInput> divided = states.inputDividedBy(match, reads);
+        Optional<DividedInput> divided = states.inputDividedBy(match, reads);
         if (divided.isEmpty() || !divided.get().answered().containsKey(part)) {
             return Optional.empty();
         }

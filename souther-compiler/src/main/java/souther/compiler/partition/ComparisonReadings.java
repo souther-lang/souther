@@ -539,7 +539,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
     private record Body(String behavior, InputReading read,
                         Arrivals answering, Templates templates,
                         List<OutcomeMet> outcomes, List<ForkDecided> decided, StatedHere stated,
-                        WhatConditionsState conditions, CallContext context, Core root,
+                                CallContext context, Core root,
                         InputReads atTheRoot, ArmsNamed.Gathered armsNamed,
                         ForkDependencies.Gathered dependencies,
                         WithinOneApplication.Gathered oneApplication,
@@ -551,7 +551,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
          *  its own tree, and the copy that call makes of each construct in it. */
         Body inside(Core helperBody, CallContext called, InputReads reads, WayIn at) {
             return new Body(behavior, read, Arrivals.inTheTree(helperBody), templates, outcomes,
-                    decided, stated, conditions, called, helperBody, reads, armsNamed,
+                    decided, stated, called, helperBody, reads, armsNamed,
                     dependencies, oneApplication, witnesses, ways, constructions, whole,
                     helperBody, Optional.of(at), metOnly);
         }
@@ -666,8 +666,9 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                                     ClosureApplications applying, InputReads names, Body in) {
                         ModelOccurrence.statedAt(occurrence).filter(stops::isTold).ifPresent(
                                 stands -> BooleanMeaning.asAComparison(e).ifPresent(comparison ->
-                                        stops.reading(stands, in.conditions()
-                                                .comparison(comparison, names, read).stated()
+                                        stops.reading(stands,
+                                                Pullback.ofAComparisonOnTheInput(comparison, names,
+                                                        read).stated()
                                                 .proposition())));
                     }
 
@@ -700,7 +701,6 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         ConditionNumbering numbering =
                 new ConditionNumbering(read.symbols().module(), behavior,
                         ConditionOccurrence.Reading.DIVIDING);
-        WhatConditionsState conditions = WhatConditionsState.of(read);
         // Whether a node answers a value is asked of the tree it stands in: the body, or the
         // template of a value the body builds. A reading that follows a name given a build is in
         // the template from there on, and is answered there — asked of the body instead, a node of
@@ -716,7 +716,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         WaysToNodes ways = new WaysToNodes();
         WhereARunMayStop constructions = new WhereARunMayStop();
         walk(body, new Body(behavior, read, answering,
-                        templates, outcomes, decided, stated, conditions,
+                        templates, outcomes, decided, stated,
                         CallContext.OF_THE_BODY, body, reads, armsNamed, dependencies,
                         oneApplication, witnesses, ways, constructions, body, body,
                         Optional.empty(), metOnly),
@@ -734,7 +734,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                 // No root a way is read from: what stood on the way to a template is every build's
                 // way joined, which no walk down the template says.
                 walk(template, new Body(behavior, read, answering,
-                        templates, outcomes, decided, stated, conditions,
+                        templates, outcomes, decided, stated,
                         CallContext.OF_THE_BODY, null, null, armsNamed, dependencies,
                         oneApplication, witnesses, ways, constructions, body, template,
                         Optional.empty(), metOnly),
@@ -746,7 +746,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         return new ComparisonReadings(readings, forks, numbering.metAt(), outcomes, decided,
                 new WhereTheOperationsStand(armsNamed.named(), dependencies.read(),
                         oneApplication.read()),
-                new StopsOfABody(constructions, conditions, read, templates.definitions()));
+                new StopsOfABody(constructions, read, templates.definitions()));
     }
 
     /** How one build of a value was reached: where it is and the tree it stands in, what stood on
@@ -868,7 +868,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         }
         WhatARunMayEndFor.WithDefinitions endings = in.templates().endings();
         Function<Denotation, StopEvidence> evaluating =
-                in.conditions().comparison(comparison, reads, in.read()).evaluating();
+                Pullback.ofAComparisonOnTheInput(comparison, reads, in.read()).evaluating();
         UndividedByARelation.Working first = firstIn(e, reads, evaluating, endings,
                 UndividedByARelation.Working.NO_STOPS);
         return new WorkedOutFirst(first.operations().isEmpty() ? Optional.empty()
@@ -1456,14 +1456,14 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
             boolean ofTheRelationItself = part == comparison || ofTheRelation.contains(part);
             boolean holdsIt = part != comparison && Core.writes(part, comparison);
             Pullback.OperatorsAnswer operators = holdsIt
-                    ? in.conditions().whereItsOperatorsAnswerLeavingOut(part, comparison, made,
+                    ? Pullback.whereItsOperatorsAnswerLeavingOut(part, comparison, made,
                             reads, in.read())
                     : ofTheRelationItself
-                    ? in.conditions().whereTheRelationsOwnOperatorsAnswer(part, reads, in.read())
+                    ? Pullback.whereTheRelationsOwnOperatorsAnswer(part, reads, in.read())
                     : made.contains(Core.withoutStanding(part))
-                    ? in.conditions().whereItsOperatorsAnswerLeavingOut(part, null, made, reads,
+                    ? Pullback.whereItsOperatorsAnswerLeavingOut(part, null, made, reads,
                             in.read())
-                    : in.conditions().whereItsOperatorsAnswer(part, reads, in.read());
+                    : Pullback.whereItsOperatorsAnswer(part, reads, in.read());
             DemandReading.Answered ofIt = operators.answers().isPresent()
                     ? DemandReading.regionAnswered(operators.answers().get(), in.read())
                             .atTheEndsOfARepresentation(operators.atTheEnds()
@@ -1818,7 +1818,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
             // comparison read here, and names none.
             Supplier<Map<Quantity.HowManyMeet, Core>> readOff =
                     stated.statement() instanceof Stated.AComparison(var comparison)
-                            ? () -> in.conditions().comparison(comparison, reads, in.read())
+                            ? () -> Pullback.ofAComparisonOnTheInput(comparison, reads, in.read())
                                     .readOff()
                             : Map::of;
             // Which elements the comparison reads, by the names that stand for them.
@@ -1841,7 +1841,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                     case Stated.AComparison(var comparison) -> {
                         ComparisonAssessment.Assessed assessed = ComparisonAssessment.ofEach(
                                 in.behavior(), comparison, where, in.read(), reads, applying,
-                                Set.of(), in.answering(), false, in.conditions(),
+                                Set.of(), in.answering(), false,
                                 Optional.of(stands.lineage().expansionProjection()), witnesses);
                         readOn = assessed.readOn();
                         standing = new BoundaryPolicy.Standing.Admitted(onItsRunsWhereUnread(
@@ -1859,26 +1859,27 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
             Optional<Proposition> stopsWhere = standing instanceof BoundaryPolicy.Standing.Admitted
                     && stated.statement() instanceof Stated.AComparison(var comparison)
                     ? Optional.ofNullable(Cutting.whereTheRunStops(comparison, in.read(), reads,
-                            applying, in.conditions()))
+                            applying))
                     : Optional.empty();
             // And what each application of the closure it stands in works out, likewise.
             Optional<List<Cutting.OnAnApplication>> worksOutOnEach =
                     standing instanceof BoundaryPolicy.Standing.Admitted
                     && stated.statement() instanceof Stated.AComparison(var comparison)
-                    ? Cutting.whatEachApplicationWorksOut(comparison, in.read(), applying,
-                            in.conditions())
+                    ? Cutting.whatEachApplicationWorksOut(comparison, in.read(), applying)
                     : Optional.empty();
             // And what a run getting to it works out, where it is read once.
             Optional<StopEvidence> stopsIn = worksOutOnEach.isEmpty()
                     && standing instanceof BoundaryPolicy.Standing.Admitted
                     && stated.statement() instanceof Stated.AComparison(var comparison)
-                    ? Optional.of(in.conditions().comparison(comparison, reads, in.read()).stops()
+                    ? Optional.of(Pullback.ofAComparisonOnTheInput(comparison, reads, in.read())
+                            .stops()
                             .get())
                     : Optional.empty();
             // And what a run taking each arm of a choice it is read through works out there.
             List<StopEvidence.OnAnArm> onTheArms = stopsIn.isPresent()
                     && stated.statement() instanceof Stated.AComparison(var comparison)
-                    ? in.conditions().comparison(comparison, reads, in.read()).onTheArms().get()
+                    ? Pullback.ofAComparisonOnTheInput(comparison, reads, in.read())
+                            .onTheArms().get()
                     : List.of();
             // What a line of it is looked for beside is the way as statements of the elements the
             // comparison reads: a condition on the way read of another element of one of its
@@ -1928,8 +1929,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                                 : applying.taking(both.left(), runsWhenLeftIs, in.read()), flow,
                         (readsNothing || applying.saysWhatStandsInIt()) ? assumed
                                 : taking(Condition.of(both.left(), reads, symbols, in.newtypes(),
-                                        numbering), runsWhenLeftIs, in.read(), assumed,
-                                        in.conditions(), numbering),
+                                        numbering), runsWhenLeftIs, in.read(), assumed, numbering),
                         live, out, forks, numbering);
             }
             // Where only where each construct stands is asked, the condition is walked for the
@@ -1962,12 +1962,12 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                 // What the condition coming out each way says, once: what each arm is entered
                 // under, and what a run seen down it is known to have done.
                 List<OnTheWay> holding = numbering.said(
-                        ReachingCuts.stating(condition, in.read(), true, in.conditions()));
+                        ReachingCuts.stating(condition, in.read(), true));
                 List<OnTheWay> failing = numbering.said(
-                        ReachingCuts.stating(condition, in.read(), false, in.conditions()));
+                        ReachingCuts.stating(condition, in.read(), false));
                 if (live) {
                     outcomesIn(condition, assumed, holding, failing, in.read(), in.outcomes(),
-                            in.conditions(), in.context(), numbering);
+                            in.context(), numbering);
                     if (iff.occurrence() != null) {
                         in.decided().add(new ForkDecided(in.context().of(iff.occurrence()),
                                 assumed, holding, failing));
@@ -2006,7 +2006,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                 if (iff.occurrence() != null) {
                     ModelOccurrence.statedAt(in.context().of(iff.occurrence())).ifPresent(fork ->
                             in.dependencies().forkReads(fork, DemandReading.statedBy(condition,
-                                    in.read(), in.conditions()),
+                                    in.read()),
                                     comparisonsWritten(iff.cond(), in)));
                 }
                 appliedCondition(iff, applying, in);
@@ -2077,7 +2077,8 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                     walk(arm.body(), in, reads.choosing(taken, symbols, in.newtypes()),
                             applying.choosing(taken, symbols, in.newtypes(),
                                     readsNothing ? null : on ->
-                                    in.conditions().arm(match, which, on).proposition()), flow,
+                                    Pullback.ofTheArm(match, which, on, in.read())
+                                            .proposition()), flow,
                             readsNothing ? assumed
                                     : entering(match, arm, part, in.read(), reads, assumed,
                                             numbering),
@@ -2179,7 +2180,8 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                     walk(arm.answers(), in, reads.choosing(arm.decidedBy(), symbols, in.newtypes()),
                             applying.choosing(arm.decidedBy(), symbols, in.newtypes(),
                                     readsNothing ? null : on ->
-                                    in.conditions().arm(attempt, which, on).proposition()), flow,
+                                    Pullback.ofTheArm(attempt, which, on, in.read())
+                                            .proposition()), flow,
                             readsNothing ? assumed
                                     : past(assumed, numbering.said(attempting(attempt, part,
                                             in.read(), reads, numbering))),
@@ -2351,7 +2353,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                 return null;
             }
             Proposition leftAnswered =
-                    in.conditions().truth(both.left(), reads, in.read()).proposition();
+                    Pullback.ofATruth(both.left(), reads, in.read()).proposition();
             return right.past(both.op().rightRunsWhenLeftIs() ? leftAnswered
                     : leftAnswered.denied());
         }
@@ -2381,14 +2383,14 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
      */
     private static Proposition enteredBy(Core fork, Core arm, InputReads reads, Body in) {
         if (fork instanceof Core.If iff) {
-            Proposition holds = in.conditions().truth(iff.cond(), reads, in.read()).proposition();
+            Proposition holds = Pullback.ofATruth(iff.cond(), reads, in.read()).proposition();
             return arm == iff.then() ? holds : holds.denied();
         }
         if (fork instanceof Core.Match || fork instanceof Core.IfConstructed) {
             List<Choice.Arm> arms = Choice.of(fork).arms();
             for (int part = 0; part < arms.size(); part++) {
                 if (arms.get(part).answers() == arm) {
-                    return in.conditions().arm(fork, part, reads).proposition();
+                    return Pullback.ofTheArm(fork, part, reads, in.read()).proposition();
                 }
             }
         }
@@ -2417,8 +2419,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
      */
     private static void outcomesIn(Condition condition, List<OnTheWay> assumed,
                                    List<OnTheWay> holding, List<OnTheWay> failing,
-                                   InputReading read, List<OutcomeMet> out,
-                                   WhatConditionsState conditions, CallContext context,
+                                   InputReading read, List<OutcomeMet> out, CallContext context,
                                    ConditionNumbering numbering) {
         switch (condition) {
             // Beside the way as statements of the elements the condition reads, as a line is.
@@ -2426,19 +2427,19 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                     ElementsOnTheWay.keptToOneElementEach(assumed,
                             one.elementsNamed(read.rules().newtypes())),
                     holding != null ? holding
-                            : ReachingCuts.stating(condition, read, true, conditions).entries(),
+                            : ReachingCuts.stating(condition, read, true).entries(),
                     failing != null ? failing
-                            : ReachingCuts.stating(condition, read, false, conditions).entries(),
+                            : ReachingCuts.stating(condition, read, false).entries(),
                     context));
             // The right part runs where the left leaves the answer open, which under a conjunction
             // is the left holding and under a disjunction the left failing.
             case Condition.Joined joined -> {
-                outcomesIn(joined.left(), assumed, null, null, read, out, conditions, context,
+                outcomesIn(joined.left(), assumed, null, null, read, out, context,
                         numbering);
                 boolean leftHolding = joined.how().under(true) == ConditionJoin.BOTH;
                 outcomesIn(joined.right(),
-                        taking(joined.left(), leftHolding, read, assumed, conditions, numbering),
-                        null, null, read, out, conditions, context, numbering);
+                        taking(joined.left(), leftHolding, read, assumed, numbering),
+                        null, null, read, out, context, numbering);
             }
         }
     }
@@ -2475,10 +2476,10 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
      */
     static List<OnTheWay> taking(Condition condition, boolean holding,
                                          souther.compiler.inputs.InputReading read,
-                                         List<OnTheWay> assumed, WhatConditionsState conditions,
+                                         List<OnTheWay> assumed,
                                          ConditionNumbering numbering) {
         return past(assumed, numbering.said(
-                ReachingCuts.stating(condition, read, holding, conditions)));
+                ReachingCuts.stating(condition, read, holding)));
     }
 
     /** What stood before, and then what was {@code stated} past it. */
@@ -2688,14 +2689,14 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
          * Whether what a comparison states is carried past it ({@link Pullback#carriesPast}).
          *
          * <p>What it states is kept where every other reader of the comparison under these names
-         * takes it ({@link WhatConditionsState#comparison}), and where it is not carried past it is
-         * read next for the rule it is.
+         * takes it ({@link Pullback#ofAComparisonOnTheInput}), and where it is not carried past it
+         * is read next for the rule it is.
          */
         boolean carriesPast(Core e, StatedComparison statement,
                             Supplier<WhatNamesStandFor> names) {
             WhatNamesStandFor standing = names.get();
-            return Pullback.carriesPast(e, WhatConditionsState.of(standing.read())
-                    .comparison(statement, standing.reads(), standing.read()).stated());
+            return Pullback.carriesPast(e, Pullback.ofAComparisonOnTheInput(statement,
+                    standing.reads(), standing.read()).stated());
         }
 
         /**
@@ -2742,8 +2743,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                 return Optional.empty();
             }
             Cutting.Read read = Cutting.ofALawComparison(behavior, law.comparison(),
-                    standing.read(), law.reads(), answering,
-                    WhatConditionsState.of(standing.read()), onEveryElement,
+                    standing.read(), law.reads(), answering, onEveryElement,
                     Optional.of(application.occurrence().lineage().expansionProjection()));
             return read == null ? Optional.empty()
                     : Optional.of(new Cutting.AppliedOn(read, stated.meaning().how(),
@@ -2759,10 +2759,9 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                     new Asked(application, standing.reads(), onEveryElement), _ -> {
                 // Whether an optional holds a value is what it states, as a truth is what it
                 // answers.
-                WhatConditionsState state = WhatConditionsState.of(standing.read());
                 Pullback.Pulled stated = (Type.BOOL.equals(application.type())
-                        ? state.truth(application, standing.reads(), standing.read())
-                        : state.presence(application, standing.reads(), standing.read()))
+                        ? Pullback.ofATruth(application, standing.reads(), standing.read())
+                        : Pullback.ofAPresence(application, standing.reads(), standing.read()))
                         .forTheLines();
                 boolean itsOwn = stated.turnsOn().stream().anyMatch(leaf ->
                         Core.withoutStanding(leaf.from().value()) == application);
@@ -2827,8 +2826,8 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         }
         switch (applying) {
             case ClosureApplications.Each(var each) -> each.forEach(one ->
-                    in.dependencies().applied(decides.get(), in.conditions()
-                            .truth(iff.cond(), one.reads(), in.read()).proposition(),
+                    in.dependencies().applied(decides.get(), Pullback.ofATruth(iff.cond(),
+                            one.reads(), in.read()).proposition(),
                             one.reached()));
             case ClosureApplications.None _ -> { }
             case ClosureApplications.Outside _, ClosureApplications.NotSaid _ ->
@@ -2858,8 +2857,8 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         }
         switch (applied) {
             case ClosureApplications.Each(var each) -> each.forEach(one -> {
-                Proposition stated = in.conditions()
-                        .truth(block.body(), one.reads(), in.read()).proposition();
+                Proposition stated = Pullback.ofATruth(block.body(), one.reads(), in.read())
+                        .proposition();
                 in.dependencies().answerReads(answers.get(), stated);
                 in.dependencies().applied(answers.get(), stated, one.reached());
             });
@@ -2917,8 +2916,8 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                     return new Atom(atom, List.of(), List.of());
                 }
                 case Stated.AComparison(var comparison) -> {
-                    Proposition stated = WhatConditionsState.of(read)
-                            .comparison(comparison, atom.at(), read).stated().proposition();
+                    Proposition stated = Pullback.ofAComparisonOnTheInput(comparison, atom.at(),
+                            read).stated().proposition();
                     if (!Proposition.leavesSomethingUnread(stated)) {
                         return new Atom(atom, List.of(), List.of());
                     }

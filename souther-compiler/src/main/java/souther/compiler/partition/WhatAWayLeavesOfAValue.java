@@ -3,6 +3,7 @@ package souther.compiler.partition;
 import souther.compiler.inputs.Denotation;
 import souther.compiler.inputs.InputNumber;
 import souther.compiler.inputs.InputReading;
+import souther.compiler.inputs.InputWork;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.SearchRegion;
 import souther.compiler.inputs.TermPath;
@@ -66,17 +67,21 @@ final class WhatAWayLeavesOfAValue {
      * many places of one, stand on one way.
      */
     static WhatAWayLeavesOfAValue along(InputReading read, List<OnTheWay> onTheWay) {
-        return read.derived(OfEachWay.class, _ -> new OfEachWay(new ConcurrentHashMap<>())).left()
-                .computeIfAbsent(List.copyOf(onTheWay), way ->
-                        Reachability.of(new WayToTheBorder(way), read.quantities().region())
-                                instanceof Reachability.Reaching reaching
-                                ? Optional.of(new WhatAWayLeavesOfAValue(read, reaching.region(),
-                                        way))
-                                : Optional.empty()).orElse(null);
+        return read.settled(new Along(List.copyOf(onTheWay))).orElse(null);
     }
 
-    /** What each way of one input leaves; nothing where no row takes it. */
-    private record OfEachWay(Map<List<OnTheWay>, Optional<WhatAWayLeavesOfAValue>> left) {}
+    /** What the way {@code way} leaves; nothing where no row takes it. */
+    private record Along(List<OnTheWay> way)
+            implements InputWork<Optional<WhatAWayLeavesOfAValue>> {
+
+        @Override
+        public Optional<WhatAWayLeavesOfAValue> workedOut(InputReading.Answering by) {
+            return Reachability.of(new WayToTheBorder(way), by.read().quantities().region())
+                    instanceof Reachability.Reaching reaching
+                    ? Optional.of(new WhatAWayLeavesOfAValue(by.read(), reaching.region(), way))
+                    : Optional.empty();
+        }
+    }
 
     /**
      * Whether working out {@code value} ends no run of its own on any run along the way: its

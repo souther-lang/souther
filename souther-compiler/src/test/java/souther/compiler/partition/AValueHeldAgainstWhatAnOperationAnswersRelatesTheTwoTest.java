@@ -19,7 +19,6 @@ import souther.compiler.query.Compilation;
 import souther.compiler.report.AdequacyReport;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -259,7 +258,7 @@ class AValueHeldAgainstWhatAnOperationAnswersRelatesTheTwoTest {
                 inputs.dependencies());
         Core.If fork = assertInstanceOf(Core.If.class, Core.withoutStanding(analysis.core()),
                 "the body is the fork");
-        return Pullback.ofATruth(fork.cond(), reads, inputs.reading(rules), Optional.empty())
+        return Pullback.ofATruth(fork.cond(), reads, inputs.reading(rules))
                 .proposition();
     }
 }

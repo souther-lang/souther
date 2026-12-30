@@ -27,7 +27,6 @@ import souther.compiler.semantics.TakenAs;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -216,6 +215,6 @@ class HowManyASearchAnswersIsCountedOverTheNodesItReachesTest {
                 inputs.declared(rules), ElementBindings.of(analysis, rules.newtypes()),
                 inputs.dependencies());
         Core.If fork = assertInstanceOf(Core.If.class, Core.withoutStanding(analysis.core()));
-        return Pullback.ofATruth(fork.cond(), reads, read, Optional.empty()).proposition();
+        return Pullback.ofATruth(fork.cond(), reads, read).proposition();
     }
 }

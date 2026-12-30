@@ -21,7 +21,6 @@ import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -193,7 +192,7 @@ class AConditionOnADependencysAnswerIsTheColumnTheTableHoldsTest {
             e = Core.withoutStanding(let.body());
         }
         Core.If fork = assertInstanceOf(Core.If.class, e, "the body is one fork");
-        return Pullback.ofATruth(fork.cond(), reads, inputs.reading(rules), Optional.empty())
+        return Pullback.ofATruth(fork.cond(), reads, inputs.reading(rules))
                 .proposition();
     }
 }

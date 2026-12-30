@@ -89,7 +89,7 @@ final class WhatAForkTests {
     /** What was read of the parts the truth of {@code atom} turns on. */
     static PartsRead partsRead(Core atom, WhatNamesStandFor names) {
         Pullback.Pulled truth =
-                WhatConditionsState.of(names.read()).truth(atom, names.reads(), names.read());
+                Pullback.ofATruth(atom, names.reads(), names.read());
         List<WhyUnread> stops = Proposition.stopsIn(truth.proposition());
         if (stops.stream().anyMatch(why -> why.figure().isPresent())) {
             return new PartsRead.Incomplete(stops);

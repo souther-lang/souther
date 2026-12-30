@@ -227,7 +227,7 @@ class AnElementComesRoundToTheClassItsCongruenceLeavesAtTheRowTest {
         if (!(last.statement() instanceof ComparisonReadings.Stated.AComparison(var comparison))) {
             throw new AssertionError("the last statement is a comparison: " + last);
         }
-        Proposition stated = WhatConditionsState.of(read).comparison(comparison, last.reads(), read)
+        Proposition stated = Pullback.ofAComparisonOnTheInput(comparison, last.reads(), read)
                 .stated().proposition();
         Quantity.OfABinding element = OnOneElement.theElementOf(stated).orElseThrow();
         List<Quantity.RemainderOfADividend> found = new ArrayList<>();

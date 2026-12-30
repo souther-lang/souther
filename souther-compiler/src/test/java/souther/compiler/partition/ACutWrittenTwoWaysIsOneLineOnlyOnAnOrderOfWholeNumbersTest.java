@@ -16,7 +16,6 @@ import souther.compiler.query.Adequacy;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -47,7 +46,7 @@ class ACutWrittenTwoWaysIsOneLineOnlyOnAnOrderOfWholeNumbersTest {
                 inputs.declared(rules), ElementBindings.of(analysis, rules.newtypes()),
                 inputs.dependencies());
         Proposition stated = Pullback.ofATruth(Core.withoutStanding(analysis.core()), reads,
-                inputs.reading(rules), Optional.empty()).proposition();
+                inputs.reading(rules)).proposition();
         int lines = WhereEachLineDecides.in(stated, inputs.reading(rules).quantities()::countsWhole)
                 .size();
         ACompiledModel.compiles(compilation);

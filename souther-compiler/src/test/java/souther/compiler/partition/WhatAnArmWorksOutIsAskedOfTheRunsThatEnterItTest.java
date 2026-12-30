@@ -28,7 +28,7 @@ class WhatAnArmWorksOutIsAskedOfTheRunsThatEnterItTest {
     }
 
     /** Whether the left side ends no run, and how many conditions were read to say so. */
-    private record Asked(boolean endsNoRun, int conditionsRead) {}
+    private record Asked(boolean endsNoRun, long conditionsRead) {}
 
     private static Asked askedOfTheLeftSide(String body) {
         ReadComparisons read = ReadComparisons.ofTheAnalysis("""
@@ -49,7 +49,7 @@ class WhatAnArmWorksOutIsAskedOfTheRunsThatEnterItTest {
         InputReading fresh = read.inputs().reading(read.rules());
         boolean endsNoRun = WorkedOutToReachIt.of(fresh)
                 .endsNoRunWhereItWasPassedOver(new Denotation(stated.left(), only.reads()));
-        return new Asked(endsNoRun, WhatConditionsState.of(fresh).readings());
+        return new Asked(endsNoRun, Pullback.conditionsRead(fresh));
     }
 
     @Test

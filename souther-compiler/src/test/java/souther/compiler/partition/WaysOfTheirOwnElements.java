@@ -552,7 +552,7 @@ final class WaysOfTheirOwnElements {
         return ReachingCuts.stating(Condition.of(analysis.core(), reads, rules.symbols(),
                         rules.newtypes(), new ConditionNumbering(module, behavior,
                                 ConditionOccurrence.Reading.DIVIDING)),
-                reading, true, WhatConditionsState.of(reading)).entries();
+                reading, true).entries();
     }
 
     /** The lines drawn on {@code x.gate} past {@code guard}, each as what it is on and the points
@@ -666,7 +666,7 @@ final class WaysOfTheirOwnElements {
                         rules().symbols(), rules().newtypes(),
                         new ConditionNumbering(module(), behavior,
                                 ConditionOccurrence.Reading.DIVIDING)),
-                reading, true, WhatConditionsState.of(reading)).entries();
+                reading, true).entries();
     }
 
     private String module() {
