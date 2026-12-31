@@ -114,45 +114,39 @@ class ACaseIsRefutedOnlyWhereNoTruthOfItsOpenPartsMakesItHoldTest {
      * Alternatives of two questions, each question in one of them, and past them all eight
      * alternatives of three more, one for each way the three come out: a statement that holds
      * under no truth, which a search refutes only by trying the eight again under every way of
-     * meeting the pairs before them. Which questions, and which way each is held, is drawn.
+     * meeting the pairs before them. Which questions, and which way the second of each pair is
+     * held, is drawn. The parts of a statement stand in the order they spell, so that the pairs are
+     * before the eight, they ask the questions spelled first and each begins with a denial.
      */
     private static Proposition clauses(Random random, Map<Proposition, Integer> asked) {
         List<Integer> questions = new ArrayList<>();
         for (int question = 0; question < MANY_QUESTIONS; question++) {
             questions.add(question);
         }
-        Collections.shuffle(questions, random);
+        Collections.shuffle(questions.subList(0, 2 * PAIRS), random);
+        Collections.shuffle(questions.subList(2 * PAIRS, MANY_QUESTIONS), random);
         List<Proposition> all = new ArrayList<>();
         for (int pair = 0; pair < PAIRS; pair++) {
-            all.add(anyOf(List.of(
-                    question(questions.get(2 * pair), random.nextBoolean(), asked),
-                    question(questions.get(2 * pair + 1), random.nextBoolean(), asked)), asked));
+            all.add(new Proposition.Any(List.of(
+                    question(Math.min(questions.get(2 * pair), questions.get(2 * pair + 1)), false),
+                    question(Math.max(questions.get(2 * pair), questions.get(2 * pair + 1)),
+                            random.nextBoolean()))));
         }
         for (int way = 0; way < 8; way++) {
             List<Proposition> literals = new ArrayList<>();
             for (int at = 0; at < 3; at++) {
-                literals.add(question(questions.get(2 * PAIRS + at), (way & 1 << at) != 0, asked));
+                literals.add(question(questions.get(2 * PAIRS + at), (way & 1 << at) != 0));
             }
-            all.add(anyOf(literals, asked));
+            all.add(new Proposition.Any(literals));
         }
         Proposition stated = new Proposition.All(all);
-        asked.put(stated, 0);
+        ask(stated, asked);
         return stated;
     }
 
-    private static Proposition question(int question, boolean holds,
-                                        Map<Proposition, Integer> asked) {
-        Proposition literal = new Proposition.Truth(
-                new DecisionSubject.AnInput(TermPath.of("q" + question)), holds);
-        asked.put(literal, holds ? question + 1 : -(question + 1));
-        return literal;
-    }
-
-    private static Proposition anyOf(List<Proposition> alternatives,
-                                     Map<Proposition, Integer> asked) {
-        Proposition any = new Proposition.Any(alternatives);
-        asked.put(any, 0);
-        return any;
+    private static Proposition question(int question, boolean holds) {
+        return new Proposition.Truth(
+                new DecisionSubject.AnInput(TermPath.of("q%02d".formatted(question))), holds);
     }
 
     /** The search as it was when it walked the statement itself, a table of what each part came
@@ -264,30 +258,35 @@ class ACaseIsRefutedOnlyWhereNoTruthOfItsOpenPartsMakesItHoldTest {
             case 0, 1 -> {
                 int question = random.nextInt(questions);
                 boolean holds = random.nextBoolean();
-                Proposition part = new Proposition.Truth(
-                        new DecisionSubject.AnInput(TermPath.of("q" + question)), holds);
-                asked.put(part, holds ? question + 1 : -(question + 1));
-                yield part;
+                yield question(question, holds);
             }
-            case 2 -> {
-                Proposition part = new Proposition.Truth(
-                        new DecisionSubject.AnInput(TermPath.of("r" + random.nextInt(3))), true);
-                asked.put(part, 0);
-                yield part;
-            }
+            case 2 -> new Proposition.Truth(
+                    new DecisionSubject.AnInput(TermPath.of("r" + random.nextInt(3))), true);
             default -> {
                 List<Proposition> parts = new ArrayList<>();
                 for (int each = 0; each < 2 + random.nextInt(2); each++) {
                     parts.add(statement(random, depth - 1, questions, asked, shared));
                 }
-                Proposition joined = kind == 3 ? new Proposition.All(parts)
-                        : new Proposition.Any(parts);
-                asked.put(joined, 0);
-                yield joined;
+                List<Proposition> each = parts.stream().distinct().toList();
+                yield each.size() == 1 ? each.getFirst() : kind == 3 ? new Proposition.All(each)
+                        : new Proposition.Any(each);
             }
         };
+        ask(made, asked);
         shared.add(made);
         return made;
+    }
+
+    /** Files {@code stated} and every statement in it under the question it asks, one way or the
+     *  other, or under none. Asked of the statement made and not of the parts it was made from:
+     *  parts another statement has too are the ones that one holds. */
+    private static void ask(Proposition stated, Map<Proposition, Integer> asked) {
+        int question = stated instanceof Proposition.Truth(DecisionSubject.AnInput(var at, var _),
+                boolean holds, var _) && at.toString().startsWith("q")
+                ? (holds ? 1 : -1) * (Integer.parseInt(at.toString().substring(1)) + 1) : 0;
+        if (asked.put(stated, question) == null) {
+            stated.partsHeld().forEach(part -> ask(part, asked));
+        }
     }
 
     private static boolean everyTruthFails(Proposition stated, Map<Proposition, Integer> asked,

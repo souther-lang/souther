@@ -10,6 +10,7 @@ import souther.compiler.meaning.Proposition;
 import souther.compiler.meaning.Quantity;
 import souther.compiler.meaning.Relation;
 import souther.compiler.meaning.WhyNotTaken;
+import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.Rel;
 import souther.compiler.observe.WorkFigure;
@@ -20,9 +21,9 @@ import souther.compiler.types.BindingOwner;
 import souther.compiler.types.Type;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -57,7 +58,19 @@ class ADisjunctionPastWhatAPathTakesAloneProvesNothingTest {
 
     /** One of {@code parts} things, none of which ever holds. */
     private static Proposition.Any noneHolding(int parts) {
-        return new Proposition.Any(Collections.nCopies(parts, new Proposition.Always(false)));
+        return noneHolding(0, parts);
+    }
+
+    /** The same, the first of them the one numbered {@code from}. */
+    private static Proposition.Any noneHolding(int from, int parts) {
+        return new Proposition.Any(IntStream.range(from, from + parts)
+                .<Proposition>mapToObj(each -> aboveNought(-1 - each)).toList());
+    }
+
+    /** That {@code number} is above nought, which is the same on every row. */
+    private static Proposition aboveNought(int number) {
+        return new Proposition.Compared(new Relation.Affine(
+                new LinearForm<>(ExactRatio.of(number), Map.of()), Rel.GT), true);
     }
 
     @Test
@@ -83,9 +96,9 @@ class ADisjunctionPastWhatAPathTakesAloneProvesNothingTest {
     void thePartsInsideOneAnotherAreCountedTogether() {
         int inside = (MOST - 2) / 2;
         Proposition within = new Proposition.Any(List.of(noneHolding(inside),
-                noneHolding(MOST - 2 - inside)));
+                noneHolding(inside, MOST - 2 - inside)));
         Proposition past = new Proposition.Any(List.of(noneHolding(inside),
-                noneHolding(MOST - 1 - inside)));
+                noneHolding(inside, MOST - 1 - inside)));
 
         assertTrue(inside < MOST && MOST - 1 - inside < MOST, "each alone is within the figure");
         assertTrue(assumed(within).known().reachesNothing());
@@ -115,7 +128,7 @@ class ADisjunctionPastWhatAPathTakesAloneProvesNothingTest {
     @Test
     void twoLeftAreKeptUndecidedOnThePath() {
         Predicates.Assumed asked = assumed(new Proposition.Any(List.of(
-                new Proposition.Always(true), new Proposition.Always(true))));
+                aboveNought(1), aboveNought(2))));
 
         assertEquals(1, asked.known().declinedChoices().size());
     }
@@ -128,7 +141,7 @@ class ADisjunctionPastWhatAPathTakesAloneProvesNothingTest {
     void aChoiceUndecidedOnAPathThatReachesNothingSaysNothingWasLeftUnread() {
         Predicates.Assumed asked = assumed(new Proposition.All(List.of(
                 new Proposition.Any(List.of(
-                        new Proposition.Always(true), new Proposition.Always(true))),
+                        aboveNought(1), aboveNought(2))),
                 new Proposition.Always(false))));
 
         assertTrue(asked.known().reachesNothing());
@@ -139,7 +152,7 @@ class ADisjunctionPastWhatAPathTakesAloneProvesNothingTest {
     @Test
     void twoLeftThatWereBothTakenWholeNameThePathsLimit() {
         Predicates.Assumed asked = assumed(new Proposition.Any(List.of(
-                new Proposition.Always(true), new Proposition.Always(true))));
+                aboveNought(1), aboveNought(2))));
 
         assertEquals(List.of(new WhyNotTaken.OutsideDomain(
                 WhyNotTaken.DomainLimit.A_PATH_KNOWS_NO_ALTERNATIVES)), asked.notTaken());

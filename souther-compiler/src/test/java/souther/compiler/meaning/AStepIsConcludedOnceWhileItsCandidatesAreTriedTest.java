@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.semantics.ConditionJoin;
 
+import java.util.HashMap;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -52,5 +53,32 @@ class AStepIsConcludedOnceWhileItsCandidatesAreTriedTest {
         Conclusion numbering = new Conclusion(Optional.empty());
         Proposition part = numbering.of(PART);
         assertSame(part, numbering.of(PART));
+    }
+
+    /** What a step states is settled by the step, so a condition holding one concluded already
+     *  takes it, whichever condition it was concluded for. */
+    @Test
+    void aConditionTakesWhatWasConcludedWhereNothingInItIsNumbered() {
+        Conclusion trying = Conclusion.reusing();
+        Proposition whole = trying.of(WHOLE);
+        Conclusion condition = new Conclusion(Optional.empty(), trying);
+        assertSame(whole, condition.of(WHOLE));
+        assertEquals(0, condition.stepsConcluded());
+        assertEquals(new HashMap<>(new Conclusion(Optional.empty()).everyStepOf(WHOLE)),
+                new HashMap<>(condition.everyStepOf(WHOLE)));
+    }
+
+    /** A part nothing read is numbered in the condition it is a part of, so that part and what
+     *  holds it are concluded for each, and the rest is taken. */
+    @Test
+    void whatIsNumberedIsConcludedForTheConditionItIsIn() {
+        Derivation stopped = new Derivation.Stopped(new WhyUnread.NoMeasureOfItsSize(), false);
+        Derivation both = new Derivation.Joined(ConditionJoin.BOTH, WHOLE, stopped);
+        Conclusion trying = Conclusion.reusing();
+        trying.of(new Derivation.Stopped(new WhyUnread.NoMeasureOfItsSize(), false));
+        trying.of(both);
+        Conclusion condition = new Conclusion(Optional.empty(), trying);
+        assertEquals(new Conclusion(Optional.empty()).of(both), condition.of(both));
+        assertEquals(2, condition.stepsConcluded(), "the part numbered and what holds it");
     }
 }

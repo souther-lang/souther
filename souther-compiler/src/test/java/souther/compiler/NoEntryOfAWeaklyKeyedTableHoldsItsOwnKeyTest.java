@@ -102,6 +102,9 @@ class NoEntryOfAWeaklyKeyedTableHoldsItsOwnKeyTest {
             },
             "souther.compiler.meaning.SharedPropositions#KEPT", () ->
                     KEPT.add(CompoundSamples.numberAtLeastZero("n").denied()),
+            "souther.compiler.meaning.SharedPropositions#PARTS", () ->
+                    KEPT.add(CompoundSamples.holding(Proposition.All.class,
+                            CompoundSamples.truth("p"), CompoundSamples.truth("q"), null)),
             "souther.compiler.meaning.SharedPropositions#CHOICES", () -> {
                 Proposition counted = count();
                 CountsWrittenOut.of(counted);

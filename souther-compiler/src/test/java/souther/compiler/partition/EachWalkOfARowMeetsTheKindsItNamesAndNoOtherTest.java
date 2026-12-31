@@ -111,15 +111,17 @@ class EachWalkOfARowMeetsTheKindsItNamesAndNoOtherTest {
         }
     }
 
-    /** The parts are asked in order and the first that settles it ends the asking. */
+    /** The parts are asked in order and the first that settles it ends the asking. They stand in
+     *  the order they spell, so the one that settles it is one spelled before what is carried. */
     @Test
     void aJoinedStatementEndsWhereAPartSettlesIt() {
         Proposition carried = new Proposition.Carried(ACarriedValue.made(), true);
-        assertFalse(AStatementAtARow.askable(new Proposition.All(List.of(UNREAD, carried))));
-        assertFalse(AStatementAtARow.askable(new Proposition.Any(List.of(UNREAD, carried))));
+        Proposition settles = new Proposition.Any(List.of(X, UNREAD));
+        assertFalse(AStatementAtARow.askable(new Proposition.All(List.of(settles, carried))));
+        assertFalse(AStatementAtARow.askable(new Proposition.Any(List.of(settles, carried))));
         // The part ended at is what keeps it from being thrown for: asked, it is.
         assertThrows(IllegalStateException.class,
-                () -> AStatementAtARow.askable(new Proposition.All(List.of(X, carried))));
+                () -> AStatementAtARow.askable(new Proposition.All(List.of(carried, X))));
     }
 
     private static final NumericTerm TERM_X = new NumericTerm.ValueOf(TermPath.of("x"));

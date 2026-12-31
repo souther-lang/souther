@@ -4,8 +4,10 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
 import souther.compiler.inputs.InputReading;
+import souther.compiler.meaning.Proposition;
 import souther.compiler.query.Compilation;
 
+import java.util.List;
 import java.util.function.IntFunction;
 import java.util.stream.Stream;
 
@@ -57,7 +59,40 @@ class WhatIsKeptOfReadingsGrowsWithTheNamesReadTest {
                 "as much more for the same number of names");
     }
 
+    /**
+     * And so of everything the answers hold, whatever kind of thing it is, and of the statements
+     * among it. A conjunction of one
+     * part more than another holds that part and the way to it, and the rest is the other's. The
+     * way is as long as the halvings of the parts, so twice as many more names leave a little over
+     * twice as much more, where parts laid out in each statement leave four times.
+     */
+    @Test
+    void everythingHeldGrowsWithTheNamesAndNotWithTheirSquare() {
+        IntFunction<String> beside = i -> "n > " + (3 + i);
+        WhatAnswersHold sixteen = read("n > 3", beside, 16);
+        WhatAnswersHold thirtyTwo = read("n > 3", beside, 32);
+        WhatAnswersHold sixtyFour = read("n > 3", beside, 64);
+        for (Class<?> kind : List.of(Object.class, Proposition.class)) {
+            long more = thirtyTwo.places(kind) - sixteen.places(kind);
+            long twiceAsManyMore = sixtyFour.places(kind) - thirtyTwo.places(kind);
+            assertTrue(twiceAsManyMore < 2.4 * more, "places holding " + kind.getSimpleName()
+                    + ": " + more + " more, and then " + twiceAsManyMore);
+        }
+    }
+
     private static Left left(String first, IntFunction<String> beside, int names) {
+        InputReading read = asked(first, beside, names);
+        WhatAnswersHold held = WhatAnswersHold.of(read);
+        return new Left(Stream.of(Pullback.Left.class, Pullback.Leaf.class, Pullback.Trial.class,
+                Pullback.OnThisArm.class).mapToLong(held::places).sum(),
+                Pullback.stepsTried(read));
+    }
+
+    private static WhatAnswersHold read(String first, IntFunction<String> beside, int names) {
+        return WhatAnswersHold.of(asked(first, beside, names));
+    }
+
+    private static InputReading asked(String first, IntFunction<String> beside, int names) {
         StringBuilder body = new StringBuilder("let a0 = " + first + "\n");
         for (int i = 1; i < names; i++) {
             body.append("    let a%d = a%d && %s%n".formatted(i, i - 1, beside.apply(i)));
@@ -69,10 +104,6 @@ class WhatIsKeptOfReadingsGrowsWithTheNamesReadTest {
                     %s    a%d
                 }
                 """.formatted(body, names - 1), "Main"));
-        InputReading read = EveryAnswerOfABody.ofTheTruthsItNames(compilation, "m").read();
-        WhatAnswersHold held = WhatAnswersHold.of(read);
-        return new Left(Stream.of(Pullback.Left.class, Pullback.Leaf.class, Pullback.Trial.class,
-                Pullback.OnThisArm.class).mapToLong(held::places).sum(),
-                Pullback.stepsTried(read));
+        return EveryAnswerOfABody.ofTheTruthsItNames(compilation, "m").read();
     }
 }

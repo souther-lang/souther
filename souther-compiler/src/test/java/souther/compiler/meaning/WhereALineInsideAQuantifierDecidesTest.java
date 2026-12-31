@@ -343,9 +343,9 @@ class WhereALineInsideAQuantifierDecidesTest {
     }
 
     /**
-     * Two quantifiers asking the same parts of their elements, written in two orders and so
-     * spelled apart: neither is said to hold only where the other does, which would leave every
-     * way out where the two come out apart, and the two could be told apart by no one part.
+     * Two quantifiers asking the same parts of their elements, written in two orders: neither is
+     * said to hold only where the other does, which would leave every way out where the two come
+     * out apart, and the two could be told apart by no one part.
      */
     @Test
     void twoQuantifiersAskingTheSamePartsHoldNeitherOnlyWhereTheOtherDoes() {
@@ -356,7 +356,6 @@ class WhereALineInsideAQuantifierDecidesTest {
         Proposition.Some other = new Proposition.Some(CONTAINER,
                 new Proposition.All(List.of(n, k)), true);
 
-        assertFalse(one.spelledOut().equals(other.spelledOut()), "spelled apart");
         assertFalse(one.elementAsked().holdsOnlyWhere(other.elementAsked()));
         assertFalse(other.elementAsked().holdsOnlyWhere(one.elementAsked()));
     }

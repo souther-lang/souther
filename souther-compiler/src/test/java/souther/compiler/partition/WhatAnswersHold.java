@@ -44,10 +44,9 @@ final class WhatAnswersHold {
                     hold(open, key);
                     hold(open, value);
                 });
-                case Collection<?> several -> {
-                    several.forEach(each -> hold(open, each));
-                    hold(open, fieldsOf(at));
-                }
+                // One of this compiler's is what its fields hold and not what it hands out.
+                case Collection<?> several when !ofThisCompiler(at.getClass()) ->
+                        several.forEach(each -> hold(open, each));
                 case Optional<?> one -> one.ifPresent(each -> hold(open, each));
                 default -> hold(open, at.getClass().isArray() ? elementsOf(at) : fieldsOf(at));
             }
@@ -81,14 +80,18 @@ final class WhatAnswersHold {
 
     /** What the fields of {@code at} hold, where its class is one of this compiler's. */
     private static Object[] fieldsOf(Object at) {
-        return ofThisCompiler(at.getClass()).stream()
+        return fieldsIn(at.getClass()).stream()
                 .map(field -> valueOf(field, at)).toArray();
     }
 
-    private static Collection<Field> ofThisCompiler(Class<?> of) {
+    private static boolean ofThisCompiler(Class<?> of) {
+        return of.getName().startsWith("souther.");
+    }
+
+    private static Collection<Field> fieldsIn(Class<?> of) {
         return FIELDS.computeIfAbsent(of, each -> {
             Collection<Field> out = new ArrayDeque<>();
-            for (Class<?> in = each; in != null && in.getName().startsWith("souther.");
+            for (Class<?> in = each; in != null && ofThisCompiler(in);
                     in = in.getSuperclass()) {
                 for (Field field : in.getDeclaredFields()) {
                     if (!Modifier.isStatic(field.getModifiers())

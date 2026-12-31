@@ -7,6 +7,7 @@ import souther.compiler.types.ModelOccurrence;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -77,11 +78,11 @@ public final class Conclusion {
         private boolean linesToldFromRows;
         private final Map<Derivation, List<Kept>> kept = new IdentityHashMap<>();
         private final Map<Derivation, Kept> last = new IdentityHashMap<>();
-        /** The carried values each step being concluded has read so far, innermost last. */
-        private final Deque<Set<ACarriedValue>> reading = new ArrayDeque<>();
-        /** Whether each step being concluded has met, at it or under it, a stop other than coming
-         *  to too many parts, innermost last. Kept only where steps are kept ({@link #reusing}). */
-        private final Deque<boolean[]> stopping = new ArrayDeque<>();
+        /** What each step being concluded has met so far, innermost last. */
+        private final Deque<Met> concluding = new ArrayDeque<>();
+        /** The concluding steps are taken from where what they come to is the same wherever they
+         *  stand ({@link Conclusion#Conclusion(Optional, Conclusion)}), or null where none is. */
+        private final Shared beside;
         /** Whether a statement stops for nothing but coming to too many parts. */
         private final StatementReading<Boolean> onlyPastTheParts =
                 Proposition.stopsOnlyPastThePartsReading();
@@ -101,28 +102,49 @@ public final class Conclusion {
         private Shared askedOfRows;
 
         private Shared(Optional<ModelOccurrence> where, boolean reusing) {
-            this(where, reusing, PARTS, false);
+            this(where, reusing, PARTS, false, null);
         }
 
         private Shared(Optional<ModelOccurrence> where, boolean reusing,
-                       CompositionBudget countedTo) {
-            this(where, reusing, countedTo, false);
-        }
-
-        private Shared(Optional<ModelOccurrence> where, boolean reusing,
-                       CompositionBudget countedTo, boolean drawingLines) {
+                       CompositionBudget countedTo, boolean drawingLines, Shared beside) {
             this.where = where;
             this.reusing = reusing;
             this.mostParts = countedTo.maximum();
             this.drawingLines = drawingLines;
+            this.beside = beside;
         }
     }
 
-    /** What a step came to, how each carried value it read was supposed then — absent where
-     *  nothing supposed it — and whether it, or a step under it, stopped for something besides
-     *  coming to too many parts. */
-    private record Kept(Map<ACarriedValue, Optional<Boolean>> read, Proposition concluded,
-                        boolean stoppedBesidesItsSize) {}
+    /** What a step being concluded has met, at it or under it. */
+    private static final class Met {
+        /** The carried values read. */
+        private final Set<ACarriedValue> read = new HashSet<>();
+        /** The steps this one asked for, as each was concluded. */
+        private final List<Kept> under = new ArrayList<>();
+        /** Whether something stopped besides coming to too many parts. Told only where steps are
+         *  kept ({@link Shared#reusing}). */
+        private boolean stopped;
+        /** Whether something turned on which condition is concluded and for whom: a part nothing
+         *  read was numbered, or lines were told from rows. */
+        private boolean ofThisCondition;
+    }
+
+    /**
+     * What a step came to.
+     *
+     * @param step                  the step
+     * @param read                  how each carried value it read was supposed then, absent where
+     *                              nothing supposed it
+     * @param concluded             what it came to
+     * @param stoppedBesidesItsSize whether it, or a step under it, stopped for something besides
+     *                              coming to too many parts
+     * @param ofThisCondition       whether what it came to is of the condition concluded and no
+     *                              other ({@link Met#ofThisCondition})
+     * @param under                 the steps it asked for, as each was concluded
+     */
+    private record Kept(Derivation step, Map<ACarriedValue, Optional<Boolean>> read,
+                        Proposition concluded, boolean stoppedBesidesItsSize,
+                        boolean ofThisCondition, List<Kept> under) {}
 
     private final Shared shared;
     private final Map<ACarriedValue, Boolean> supposed;
@@ -139,6 +161,18 @@ public final class Conclusion {
         this(new Shared(where, true), Map.of());
     }
 
+    /**
+     * The same, a step that comes to one thing wherever it stands taken from {@code beside}, which
+     * concluded it: what a step states is settled by the step but for the numbers of the parts
+     * nothing read and for which of rows and lines are asked, so every other step is concluded
+     * once whichever conditions hold it.
+     *
+     * @param beside a concluding that keeps its steps ({@link #reusing})
+     */
+    public Conclusion(Optional<ModelOccurrence> where, Conclusion beside) {
+        this(new Shared(where, true, PARTS, false, beside.shared), Map.of());
+    }
+
     private Conclusion(Shared shared, Map<ACarriedValue, Boolean> supposed) {
         this.shared = shared;
         this.supposed = supposed;
@@ -151,7 +185,7 @@ public final class Conclusion {
      * second.
      */
     public static Conclusion drawingLines(Optional<ModelOccurrence> where) {
-        return new Conclusion(new Shared(where, false, PARTS, true), Map.of());
+        return new Conclusion(new Shared(where, false, PARTS, true, null), Map.of());
     }
 
     /**
@@ -161,6 +195,7 @@ public final class Conclusion {
      */
     boolean concludingLinesApart() {
         shared.linesToldFromRows = true;
+        ofThisCondition();
         return shared.drawingLines;
     }
 
@@ -174,7 +209,7 @@ public final class Conclusion {
             return this;
         }
         if (shared.askedOfRows == null) {
-            shared.askedOfRows = new Shared(shared.where, false, PARTS, false);
+            shared.askedOfRows = new Shared(shared.where, false);
         }
         return new Conclusion(shared.askedOfRows, supposed);
     }
@@ -252,41 +287,91 @@ public final class Conclusion {
 
     /** What {@code step} concludes. */
     public Proposition of(Derivation step) {
-        if (shared.reusing) {
-            for (Kept each : shared.kept.getOrDefault(step, List.of())) {
-                if (agrees(each.read())) {
-                    readAll(each.read().keySet());
-                    stoppedUnder(each.stoppedBesidesItsSize());
-                    shared.last.put(step, each);
-                    return each.concluded();
+        return concluded(step).concluded();
+    }
+
+    private Kept concluded(Derivation step) {
+        Kept concluded = known(step);
+        if (concluded == null) {
+            concluded = concludedAfresh(step);
+            if (shared.reusing) {
+                shared.kept.computeIfAbsent(step, _ -> new ArrayList<>()).add(concluded);
+            }
+        }
+        shared.last.put(step, concluded);
+        Met into = shared.concluding.peek();
+        if (into != null) {
+            into.read.addAll(concluded.read().keySet());
+            into.under.add(concluded);
+            into.stopped |= concluded.stoppedBesidesItsSize();
+            into.ofThisCondition |= concluded.ofThisCondition();
+        }
+        return concluded;
+    }
+
+    /** What {@code step} came to where it was concluded already under what this supposes of the
+     *  values it reads, or null where it was not. */
+    private Kept known(Derivation step) {
+        if (!shared.reusing) {
+            return null;
+        }
+        for (Kept each : shared.kept.getOrDefault(step, List.of())) {
+            if (agrees(each.read())) {
+                return each;
+            }
+        }
+        if (shared.beside != null) {
+            for (Kept each : shared.beside.kept.getOrDefault(step, List.of())) {
+                if (!each.ofThisCondition() && agrees(each.read())) {
+                    return each;
                 }
             }
         }
-        shared.reading.push(new HashSet<>());
-        shared.stopping.push(new boolean[1]);
+        return null;
+    }
+
+    private Kept concludedAfresh(Derivation step) {
+        Met met = new Met();
+        shared.concluding.push(met);
         Proposition out;
-        Set<ACarriedValue> read;
-        boolean stopped;
         try {
             out = step.conclusion(this);
+            // Asked of what the step came to before it is given up for coming to too many parts:
+            // the statement it is given up as says that and nothing of the stops inside it.
+            met.stopped |= shared.reusing && !shared.onlyPastTheParts.read(out);
+            out = withinTheParts(out);
         } finally {
-            read = shared.reading.pop();
-            stopped = shared.stopping.pop()[0];
+            shared.concluding.pop();
         }
-        // Asked of what the step came to before it is given up for coming to too many parts: the
-        // statement it is given up as says that and nothing of the stops inside it.
-        stopped |= shared.reusing && !shared.onlyPastTheParts.read(out);
-        out = withinTheParts(out);
         Map<ACarriedValue, Optional<Boolean>> how = new HashMap<>();
-        read.forEach(each -> how.put(each, Optional.ofNullable(supposed.get(each))));
-        Kept concluded = new Kept(Map.copyOf(how), out, stopped);
-        if (shared.reusing) {
-            shared.kept.computeIfAbsent(step, _ -> new ArrayList<>()).add(concluded);
-        }
-        readAll(read);
-        stoppedUnder(stopped);
-        shared.last.put(step, concluded);
+        met.read.forEach(each -> how.put(each, Optional.ofNullable(supposed.get(each))));
+        return new Kept(step, Map.copyOf(how), out, met.stopped, met.ofThisCondition,
+                List.copyOf(met.under));
+    }
+
+    /**
+     * What each step {@code how} is concluded by came to, under what this supposes: the steps
+     * asked for in concluding it and no other, so one of a rule that was tried and not kept is not
+     * among them.
+     */
+    public Map<Derivation, Proposition> everyStepOf(Derivation how) {
+        Map<Derivation, Proposition> out = new IdentityHashMap<>();
+        everyStep(concluded(how), out, Collections.newSetFromMap(new IdentityHashMap<>()));
         return out;
+    }
+
+    /** In the order they were concluded, so that where one was concluded again it is told as it
+     *  was the last time. */
+    private void everyStep(Kept at, Map<Derivation, Proposition> into, Set<Kept> met) {
+        if (!met.add(at)) {
+            return;
+        }
+        for (Kept each : at.under()) {
+            everyStep(each, into, met);
+        }
+        if (agrees(at.read())) {
+            into.put(at.step(), at.concluded());
+        }
     }
 
     /**
@@ -303,11 +388,11 @@ public final class Conclusion {
         return !shared.reusing || last == null || last.stoppedBesidesItsSize();
     }
 
-    /** That the step being concluded has {@code stopped} at it or under it. */
-    private void stoppedUnder(boolean stopped) {
-        boolean[] into = shared.stopping.peek();
-        if (stopped && into != null) {
-            into[0] = true;
+    /** That what the step being concluded comes to is of this condition and no other. */
+    private void ofThisCondition() {
+        Met into = shared.concluding.peek();
+        if (into != null) {
+            into.ofThisCondition = true;
         }
     }
 
@@ -353,6 +438,7 @@ public final class Conclusion {
         ways.conditions().forEach((truth, condition) -> conditions.put(truth, of(condition)));
         Proposition reading = of(ways.reading());
         long owed = numbersOwed(cases);
+        ofThisCondition();
         Spelling spelled = new Proposition.WaysToWrite(kept, conditions, reading, ways.forms(),
                 ways.sum(), ways.count(), ways.counted(), ways.fixed(), shared.where, 0, owed)
                 .spelled();
@@ -474,7 +560,7 @@ public final class Conclusion {
      * counted once and then known.
      */
     static Conclusion countingTo(CompositionBudget figure) {
-        return new Conclusion(new Shared(Optional.empty(), false, figure), Map.of());
+        return new Conclusion(new Shared(Optional.empty(), false, figure, false, null), Map.of());
     }
 
     /** How many parts {@code stated} comes to written out, as {@link #countingTo} counts. */
@@ -647,13 +733,17 @@ public final class Conclusion {
     }
 
     Proposition.Unread unread(Derivation.Stopped stopped) {
+        ofThisCondition();
         return new Proposition.Unread(shared.where, shared.unread++, stopped.why(),
                 stopped.fixed(), true, stopped.couldBe());
     }
 
     /** What {@code carried} is supposed to have come out as, or itself where nothing supposes it. */
     Proposition carried(ACarriedValue carried) {
-        readAll(Set.of(carried));
+        Met into = shared.concluding.peek();
+        if (into != null) {
+            into.read.add(carried);
+        }
         Boolean holds = supposed.get(carried);
         return holds != null ? new Proposition.Always(holds) : new Proposition.Carried(carried, true);
     }
@@ -666,13 +756,5 @@ public final class Conclusion {
             }
         }
         return true;
-    }
-
-    /** That the step being concluded read {@code carried}. */
-    private void readAll(Set<ACarriedValue> carried) {
-        Set<ACarriedValue> into = shared.reading.peek();
-        if (into != null) {
-            into.addAll(carried);
-        }
     }
 }

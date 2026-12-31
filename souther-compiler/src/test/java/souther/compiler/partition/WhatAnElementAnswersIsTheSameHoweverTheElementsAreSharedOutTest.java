@@ -144,10 +144,12 @@ class WhatAnElementAnswersIsTheSameHoweverTheElementsAreSharedOutTest {
         Proposition inside = new Proposition.Present(at(CURRENCY), true);
         Proposition around = new Proposition.Present(at(FLOOR), true);
         decided.put(Proposition.All.class, new Boolean[] {
-            sameWhereverTheyAreWritten(new Proposition.All(List.of(inside, inside))),
+            sameWhereverTheyAreWritten(new Proposition.All(List.of(inside,
+                    new Proposition.Truth(at(AMOUNT), true)))),
             sameWhereverTheyAreWritten(new Proposition.All(List.of(inside, around)))});
         decided.put(Proposition.Any.class, new Boolean[] {
-            sameWhereverTheyAreWritten(new Proposition.Any(List.of(inside, inside))),
+            sameWhereverTheyAreWritten(new Proposition.Any(List.of(inside,
+                    new Proposition.Truth(at(AMOUNT), true)))),
             sameWhereverTheyAreWritten(new Proposition.Any(List.of(inside, around)))});
         decided.put(Proposition.WhereItAnswers.class, new Boolean[] {
             sameWhereverTheyAreWritten(new Proposition.WhereItAnswers(inside, inside)),

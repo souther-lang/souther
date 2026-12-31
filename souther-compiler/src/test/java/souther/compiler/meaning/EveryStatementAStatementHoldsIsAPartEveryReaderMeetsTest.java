@@ -184,7 +184,7 @@ class EveryStatementAStatementHoldsIsAPartEveryReaderMeetsTest {
     }
 
     private static boolean holdsStatements(Type type) {
-        if (type == Proposition.class) {
+        if (type == Proposition.class || type == PartsInOrder.class) {
             return true;
         }
         return type instanceof ParameterizedType generic

@@ -1286,7 +1286,7 @@ public sealed interface Proposition {
      * @param spelling spelled from the parts' own when it is made, whatever is handed in
      * @param denial   a new one when it is made, whatever is handed in
      */
-    record All(List<Proposition> parts, Spelling spelling, @DecidedByTheRest Denial denial)
+    record All(PartsInOrder parts, Spelling spelling, @DecidedByTheRest Denial denial)
             implements Proposition {
 
         @Override
@@ -1302,15 +1302,14 @@ public sealed interface Proposition {
         private static final Spelling OPENING = Spelling.of("all[");
 
         public All(List<Proposition> parts) {
-            this(parts, null, null);
+            this(PartsInOrder.of(parts), null, null);
         }
 
         public All {
-            parts = List.copyOf(parts);
             if (parts.size() < 2) {
                 throw new IllegalArgumentException("a conjunction is of two or more parts");
             }
-            spelling = spellingOf(OPENING, parts);
+            spelling = Spelling.of(OPENING, parts.spelling(), Spelling.CLOSE);
             denial = new Denial();
         }
 
@@ -1327,7 +1326,7 @@ public sealed interface Proposition {
      * @param spelling spelled from the parts' own when it is made, whatever is handed in
      * @param denial   a new one when it is made, whatever is handed in
      */
-    record Any(List<Proposition> parts, Spelling spelling, @DecidedByTheRest Denial denial)
+    record Any(PartsInOrder parts, Spelling spelling, @DecidedByTheRest Denial denial)
             implements Proposition {
 
         @Override
@@ -1343,15 +1342,14 @@ public sealed interface Proposition {
         private static final Spelling OPENING = Spelling.of("any[");
 
         public Any(List<Proposition> parts) {
-            this(parts, null, null);
+            this(PartsInOrder.of(parts), null, null);
         }
 
         public Any {
-            parts = List.copyOf(parts);
             if (parts.size() < 2) {
                 throw new IllegalArgumentException("a disjunction is of two or more parts");
             }
-            spelling = spellingOf(OPENING, parts);
+            spelling = Spelling.of(OPENING, parts.spelling(), Spelling.CLOSE);
             denial = new Denial();
         }
 
@@ -2959,30 +2957,28 @@ public sealed interface Proposition {
     }
 
     private static Proposition joined(List<Proposition> parts, boolean every) {
-        // In the order of their spellings, a part whose spelling is already kept left out.
-        List<Proposition> kept = new ArrayList<>();
+        PartsInOrder kept = PartsInOrder.NONE;
         for (Proposition part : parts) {
-            List<Proposition> flat = switch (part) {
-                case All all when every -> all.parts();
-                case Any any when !every -> any.parts();
-                default -> List.of(part);
-            };
-            for (Proposition one : flat) {
-                if (one instanceof Always(boolean holds)) {
-                    if (holds != every) {
-                        return one;
-                    }
-                    continue;
+            switch (part) {
+                case Always(boolean holds) when holds != every -> {
+                    return part;
                 }
-                keptInOrder(kept, one);
+                case Always _ -> { }
+                case All all when every -> kept = kept.and(all.parts());
+                case Any any when !every -> kept = kept.and(any.parts());
+                default -> kept = kept.and(part);
             }
         }
         if (kept.size() > 1 && kept.stream().anyMatch(Some.class::isInstance)) {
-            List<Proposition> joinedAsKept = List.copyOf(kept);
-            kept.removeIf(one -> saidByAContainerHolding(one, joinedAsKept, every));
+            List<Proposition> joined = kept;
+            List<Proposition> said = joined.stream()
+                    .filter(one -> !saidByAContainerHolding(one, joined, every)).toList();
+            if (said.size() < joined.size()) {
+                kept = PartsInOrder.of(said);
+            }
         }
         if (every && kept.size() > 1) {
-            Proposition byCases = byTheCases(List.copyOf(kept));
+            Proposition byCases = byTheCases(kept);
             if (byCases != null) {
                 return byCases;
             }
@@ -2990,46 +2986,8 @@ public sealed interface Proposition {
         return switch (kept.size()) {
             case 0 -> new Always(every);
             case 1 -> kept.getFirst();
-            default -> SharedPropositions.shared(every ? new All(List.copyOf(kept))
-                    : new Any(List.copyOf(kept)));
+            default -> SharedPropositions.shared(every ? new All(kept, null, null)
+                    : new Any(kept, null, null));
         };
-    }
-
-    /**
-     * {@code one} put among {@code kept}, which is in the order of its spellings with no two
-     * spelled alike, where its spelling puts it — left out where one spelled alike is kept.
-     *
-     * <p>Asked of the last first. Parts are mostly handed over in that order already — the parts of
-     * a conjunction this made, put through something that changes a few of them, or with one more
-     * beside them — and a part that goes after every one kept is placed by one comparison, where a
-     * search from the middle would take as many as the halvings. A part that does not is searched
-     * for.
-     */
-    private static void keptInOrder(List<Proposition> kept, Proposition one) {
-        Spelling spelled = one.spelling();
-        int last = kept.size() - 1;
-        int afterLast = last < 0 ? 1 : spelled.compareTo(kept.get(last).spelling());
-        if (afterLast > 0) {
-            kept.add(one);
-            return;
-        }
-        if (afterLast == 0) {
-            return;
-        }
-        int low = 0;
-        int high = last - 1;
-        while (low <= high) {
-            int middle = (low + high) >>> 1;
-            int against = spelled.compareTo(kept.get(middle).spelling());
-            if (against == 0) {
-                return;
-            }
-            if (against > 0) {
-                low = middle + 1;
-            } else {
-                high = middle - 1;
-            }
-        }
-        kept.add(low, one);
     }
 }

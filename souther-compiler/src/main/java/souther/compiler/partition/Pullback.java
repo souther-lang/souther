@@ -274,7 +274,6 @@ final class Pullback {
         /** Whether the meaning names where the condition stands
          *  ({@link Conclusion#namesWhereItStands}), which here is nowhere. */
         private final boolean namesWhereItStands;
-        private volatile List<Leaf> turnsOn;
 
         /**
          * What a condition states, no rule having told what a run works out in getting to it.
@@ -340,14 +339,15 @@ final class Pullback {
         /** What the condition means standing at {@code construct}: the same, with each part
          *  nothing read named as one of that construct's. */
         Meaning meaningAt(Optional<ModelOccurrence> construct) {
-            return namesWhereItStands ? new Conclusion(construct).meaningOf(meaning.how())
+            return namesWhereItStands ? new Conclusion(construct, left.trying())
+                    .meaningOf(meaning.how())
                     : meaning;
         }
 
         /** A concluding of a condition standing nowhere, for the lines alone or for anybody. */
-        private static Conclusion concluding(boolean ofTheLines) {
+        private static Conclusion concluding(boolean ofTheLines, WhatWasLeft left) {
             return ofTheLines ? Conclusion.drawingLines(Optional.empty())
-                    : new Conclusion(Optional.empty());
+                    : new Conclusion(Optional.empty(), left.trying());
         }
 
         /**
@@ -362,11 +362,11 @@ final class Pullback {
             if (parts.isEmpty()) {
                 return List.of();
             }
-            Conclusion conclusion = concluding(ofTheLines);
-            conclusion.meaningOf(meaning.how());
+            Conclusion conclusion = concluding(ofTheLines, left);
+            Map<Derivation, Proposition> steps = conclusion.everyStepOf(meaning.how());
             List<Leaf> leaves = new ArrayList<>();
             for (Met each : parts) {
-                Proposition part = conclusion.concludedAt(each.step());
+                Proposition part = steps.get(each.step());
                 if (part == null) {
                     continue;
                 }
@@ -413,18 +413,10 @@ final class Pullback {
          * <p>One expression stating one part is one part, however many times it was met: a closure
          * read on each of its applications meets the same comparison once on each, and an author
          * wrote it once.
+         *
+         * <p>Gathered for whoever asks and not kept, as {@link #leaves} is.
          */
         List<Leaf> turnsOn() {
-            List<Leaf> had = turnsOn;
-            if (had != null) {
-                return had;
-            }
-            List<Leaf> made = turnsOnWorkedOut();
-            turnsOn = made;
-            return made;
-        }
-
-        private List<Leaf> turnsOnWorkedOut() {
             Set<Spelling> parts = new HashSet<>();
             partsOf(proposition(), parts);
             List<Leaf> out = new ArrayList<>();
@@ -528,9 +520,11 @@ final class Pullback {
      * @param readOff the call each count of elements it read itself was read off
      * @param apart   the expression whose own statement is no part of what is asked, or null
      *                where every part is
+     * @param trying  what the steps read come to, as the input keeps it
+     *                ({@link KeptByTheInput#trying})
      */
     private record WhatWasLeft(List<Left> met, Map<Quantity.HowManyMeet, Core> readOff,
-                               Denotation apart) {
+                               Denotation apart, Conclusion trying) {
 
         /** The parts met, each once, in the order they were met. */
         List<Met> parts() {
@@ -551,7 +545,7 @@ final class Pullback {
      *  itself. */
     private WhatWasLeft left(Denotation apart) {
         return new WhatWasLeft(EachOnce.of(met),
-                Collections.unmodifiableMap(new LinkedHashMap<>(readOff)), apart);
+                Collections.unmodifiableMap(new LinkedHashMap<>(readOff)), apart, trying);
     }
 
     /**
@@ -1717,12 +1711,12 @@ final class Pullback {
         // here what a call binds stands inside the quantifier or the count it made, which is
         // told nothing of names from outside it, so only what the whole was read off is told.
         Derivation whole = Derivation.ReadThrough.of(stated, freeInTheRoot);
-        Conclusion asked = Pulled.concluding(false);
+        Conclusion asked = Pulled.concluding(false, left);
         Pulled pulled = new Pulled(asked.meaningOf(whole), left, false, null,
                 asked.namesWhereItStands());
         Pulled drawn = pulled;
         if (asked.toldLinesFromRows()) {
-            Conclusion lines = Pulled.concluding(true);
+            Conclusion lines = Pulled.concluding(true, left);
             drawn = pulled.withTheLines(new Pulled(lines.meaningOf(whole), left, true, null,
                     lines.namesWhereItStands()));
         }
@@ -12865,9 +12859,9 @@ final class Pullback {
          * input hold it. Held by each reader for itself, a derivation handed to a reader would be
          * concluded again from the bottom by every one it is handed to.
          *
-         * <p>For trying and for nothing else. What a condition states to whoever asks after it
-         * numbers the parts nothing read of that condition, and is concluded for that condition
-         * ({@link Pullback#pulled}).
+         * <p>What a condition states to whoever asks after it numbers the parts nothing read of
+         * that condition, and is concluded for that condition, with each step that numbers none
+         * taken from here ({@link Pullback#pulled}).
          */
         private final Conclusion trying = Conclusion.reusing();
     }

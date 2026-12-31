@@ -171,7 +171,7 @@ class ASpellingIsItsTextWithoutWritingItOutTest {
     @Test
     void aPropositionHoldsItsPartsSpellingsAndNotTheirText() {
         Proposition nested = new Proposition.Truth(
-                new DecisionSubject.AnInput(TermPath.of("x".repeat(1_000))), true);
+                new DecisionSubject.AnInput(TermPath.of("a".repeat(1_000))), true);
         List<String> copied = new ArrayList<>();
         for (int i = 0; i < 50; i++) {
             Proposition beside = new Proposition.Truth(

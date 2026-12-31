@@ -258,18 +258,15 @@ public final class Spelling implements Comparable<Spelling> {
                     continue;
                 }
             }
-            if (mineBetween) {
-                if (mine.next() == null) {
+            if (mineBetween || theirsBetween) {
+                // The longer of two pieces that begin at one place is gone into first, so that a
+                // piece both hold there is met whatever each holds it inside of.
+                Reading into = !theirsBetween || (mineBetween
+                        && mine.next().length >= theirs.next().length) ? mine : theirs;
+                if (into.next() == null) {
                     return byLength(other);
                 }
-                mine.enter();
-                continue;
-            }
-            if (theirsBetween) {
-                if (theirs.next() == null) {
-                    return byLength(other);
-                }
-                theirs.enter();
+                into.enter();
                 continue;
             }
             int run = Math.min(mine.left(), theirs.left());

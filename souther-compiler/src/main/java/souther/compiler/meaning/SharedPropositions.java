@@ -32,6 +32,9 @@ import java.util.function.Supplier;
 final class SharedPropositions {
 
     private static final Map<Proposition, WeakReference<Proposition>> KEPT = new WeakHashMap<>();
+    /** The parts several conjunctions or disjunctions have together ({@link PartsInOrder}). */
+    private static final Map<PartsInOrder.Node, WeakReference<PartsInOrder.Node>> PARTS =
+            new WeakHashMap<>();
     /**
      * The choices each count is written out as, held as long as the count is. Held strongly: what
      * is written out names the count's statements and never the count, so it keeps nothing alive
@@ -74,13 +77,22 @@ final class SharedPropositions {
 
     /** The proposition equal to {@code made} that is kept, or {@code made}, kept from now on. */
     static Proposition shared(Proposition made) {
-        synchronized (KEPT) {
-            WeakReference<Proposition> held = KEPT.get(made);
-            Proposition kept = held == null ? null : held.get();
+        return theOneKept(KEPT, made);
+    }
+
+    /** The parts equal to {@code made} that are kept, or {@code made}, kept from now on. */
+    static PartsInOrder.Node shared(PartsInOrder.Node made) {
+        return theOneKept(PARTS, made);
+    }
+
+    private static <T> T theOneKept(Map<T, WeakReference<T>> in, T made) {
+        synchronized (in) {
+            WeakReference<T> held = in.get(made);
+            T kept = held == null ? null : held.get();
             if (kept != null) {
                 return kept;
             }
-            KEPT.put(made, new WeakReference<>(made));
+            in.put(made, new WeakReference<>(made));
             return made;
         }
     }

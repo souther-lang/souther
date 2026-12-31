@@ -36,8 +36,8 @@ record EveryAnswerOfABody(AnalysisBody analysis, InputReading read, InputReads r
                         inputs.dependencies()), rules);
     }
 
-    /** Asked what each value the body binds a name to states, a truth each of them, where every
-     *  one of the names is bound. */
+    /** Asked what each value the body binds a name to states, a truth each of them, and what it
+     *  turns on, holding and failing, where every one of the names is bound. */
     static EveryAnswerOfABody ofTheTruthsItNames(Compilation compilation, String behavior) {
         EveryAnswerOfABody asked = unasked(compilation, behavior);
         List<Core> truths = new ArrayList<>();
@@ -53,7 +53,11 @@ record EveryAnswerOfABody(AnalysisBody analysis, InputReading read, InputReads r
             });
             at = let.body();
         }
-        truths.forEach(truth -> Pullback.ofATruth(truth, under[0], asked.read));
+        truths.forEach(truth -> {
+            Pullback.Pulled stated = Pullback.ofATruth(truth, under[0], asked.read);
+            stated.turnsOn();
+            stated.proposition().denied();
+        });
         return asked;
     }
 
