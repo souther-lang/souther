@@ -213,25 +213,27 @@ public sealed interface OnTheWay {
         boolean statesAs(OnTheWay other) {
             return other instanceof TakenIn that && anchor.equals(that.anchor)
                     && demand.equals(that.demand)
-                    && named.ofNoOneElement().equals(that.named.ofNoOneElement());
+                    && named.of(null).equals(that.named.of(null));
         }
 
-        /** This, which {@code same} states on another way: of its element where {@code inTheOther}
-         *  has that stand for the element {@code same} is of, or for none yet, and otherwise of
-         *  none. */
-        TakenIn asOneWith(TakenIn same, Map<OneValue, OneValue> inTheOther) {
-            OneValue there = same.named.ofARun();
-            return named.ofARun() != null && there != null && there.equals(
-                    inTheOther.computeIfAbsent(named.ofARun(), _ -> there))
-                    ? this : new TakenIn(anchor, demand, named.ofNoOneElement());
+        /** This, of {@code element}. */
+        TakenIn of(OneValue.OfARun element) {
+            return new TakenIn(anchor, demand, named.of(element));
         }
 
-        /** Whether {@code follows} is a remainder that follows from this, among others the same
-         *  condition states ({@link RowDemand.OnARemainder#from}). */
+        /** What this states, whichever element of a run it is of. */
+        TakenIn ofNoOneElement() {
+            return named.ofARun() == null ? this : of(null);
+        }
+
+        /** Whether {@code follows} is a remainder that follows from this, among others said of the
+         *  same element ({@link RowDemand.OnARemainder#from}): or from what this says on one of
+         *  the ways it was put together from. */
         boolean isStatedFor(OnTheWay follows) {
-            return follows instanceof TakenIn(var at, RowDemand.OnARemainder remainder, var _,
-                    var _) && anchor.equals(at) && demand instanceof RowDemand.ForTheRun run
-                    && remainder.from().contains(run);
+            return named.ofARun() != null && follows instanceof TakenIn(var _,
+                    RowDemand.OnARemainder remainder, var _, var _)
+                    && remainder.from().stream().anyMatch(each ->
+                            each.named.ofARun().isOnSomeWay(named.ofARun()) && statesAs(each));
         }
 
         /**

@@ -6,6 +6,7 @@ import souther.compiler.publish.CanonicalSelection;
 import souther.compiler.publish.PublicationOrders;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -143,8 +144,8 @@ public record CompositionAccount(List<ReachabilityGap> onTheWay,
     public CompositionAccount inTheOrderOf(WayToTheBorder way, AnswersDemanded demands) {
         List<OnTheWay> conditions = way.ofOneElementEach().stated();
         List<ReachabilityGap> input = new ArrayList<>(onTheWay);
-        input.sort(Comparator.comparingInt((ReachabilityGap gap) ->
-                        placeIn(conditions, aboutOf(gap)))
+        input.sort(Comparator.comparing((ReachabilityGap gap) ->
+                        placesIn(conditions, aboutOf(gap)), LEXICALLY)
                 .thenComparing(CompositionAccount::rankOf, LEXICALLY)
                 .thenComparing(CompositionAccount::figuresOf,
                         published(PublicationOrders.COMPOSITION_BUDGETS))
@@ -231,16 +232,19 @@ public record CompositionAccount(List<ReachabilityGap> onTheWay,
         };
     }
 
-    /** Where {@code about} is stated, which for one that follows from statements along an
-     *  alternative is where the last of them is. */
-    private static int placeIn(List<OnTheWay> conditions, OnTheWay about) {
-        int last = conditions.size() - 1;
-        while (last >= 0 && !(conditions.get(last) instanceof OnTheWay.TakenIn stated
-                && stated.isStatedFor(about))) {
-            last--;
+    /** Where {@code about} is stated, which for one that follows from statements is where each of
+     *  them is, the last first: it stands where the last of them does, and two that follow from a
+     *  last one in common are told apart by the ones before it. */
+    private static List<Integer> placesIn(List<OnTheWay> conditions, OnTheWay about) {
+        List<Integer> of = new ArrayList<>();
+        for (int at = conditions.size() - 1; at >= 0; at--) {
+            if (conditions.get(at) instanceof OnTheWay.TakenIn stated
+                    && stated.isStatedFor(about)) {
+                of.add(at);
+            }
         }
-        return (last < 0 || conditions.contains(about))
-                ? placeIn(conditions, (Object) about) : last;
+        return of.isEmpty() ? List.of(placeIn(conditions, about))
+                : Collections.unmodifiableList(of);
     }
 
     private static int placeIn(List<?> stated, Object what) {

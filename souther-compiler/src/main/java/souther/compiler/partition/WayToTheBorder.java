@@ -773,8 +773,8 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
         Step<HeldTogether, Reachability> leftToTheRun(OnTheWay entry, ElementsNamed elements) {
             return switch (ofAnElement.taking(entry)) {
                 case RemaindersOfAnElement.Taken.NoElementLeft(var statements) ->
-                        new Step.Closed<>(new Reachability.NumbersLeaveNone(
-                                List.copyOf(statements)));
+                        new Step.Closed<>(new Reachability.NumbersLeaveNone(statements.stream()
+                                .map(OnTheWay.TakenIn::demand).toList()));
                 case RemaindersOfAnElement.Taken.Held(var with, var follows) ->
                         new HeldTogether(values, counts, numbers, remainders, with)
                                 .inTurn(follows.values(), (so, each) -> so.leaving(each, elements));

@@ -30,7 +30,6 @@ import souther.compiler.types.TypeSymbol;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -1086,12 +1085,12 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
          *
          * <p>What every copy asks, where several read it: a row at the line comes through one of
          * them, so what the part asks of it is what all of them ask, kept as the way to a line is
-         * ({@link #commonTo}).
+         * ({@link WhatTwoWaysShare}).
          */
         void asks(ModelOccurrence states, Proposition atom, WhatAnAtomSays says) {
             byAtom.merge(new AnAtomOfACase(states, atom), says, (one, other) ->
-                    new WhatAnAtomSays(commonTo(one.holding(), other.holding()),
-                            commonTo(one.failing(), other.failing())));
+                    new WhatAnAtomSays(WhatTwoWaysShare.of(one.holding(), other.holding()),
+                            WhatTwoWaysShare.of(one.failing(), other.failing())));
         }
 
         /**
@@ -1169,43 +1168,8 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
         /** What a row owes whichever of two ways it reaches one line by, held as a statement of
          *  every element the line is read of by either. */
         private static WayToTheBorder commonTo(WayToTheBorder one, WayToTheBorder other) {
-            return new WayToTheBorder(commonTo(one.onTheWay(), other.onTheWay()),
+            return new WayToTheBorder(WhatTwoWaysShare.of(one.onTheWay(), other.onTheWay()),
                     one.border().and(other.border()));
-        }
-
-        /**
-         * What a row owes whichever of two ways it reaches one rule by: what both state, and a
-         * decline from either — a condition one way could not take in is one the account cannot say
-         * it took in, so it stays.
-         *
-         * <p>Both stating one thing is not both stating it of one value. Two statements kept are
-         * of one element only where each way states the two of one ({@link OneValue}): an element
-         * of {@code one} goes on standing for the first element {@code other} states the same of,
-         * and a statement {@code other} makes of any other is kept as of none.
-         */
-        private static List<OnTheWay> commonTo(List<OnTheWay> one, List<OnTheWay> other) {
-            Map<OneValue, OneValue> inTheOther = new HashMap<>();
-            // Inside a choice both hold, an element is itself.
-            OnTheWay.eachOnce(one.stream().filter(other::contains).toList(), each -> {
-                if (each instanceof OnTheWay.TakenIn taken && taken.named().ofARun() != null) {
-                    inTheOther.put(taken.named().ofARun(), taken.named().ofARun());
-                }
-            });
-            List<OnTheWay> common = new ArrayList<>();
-            for (OnTheWay each : one) {
-                if (other.contains(each)) {
-                    common.add(each);
-                } else if (each instanceof OnTheWay.TakenIn stated) {
-                    other.stream().filter(stated::statesAs).findFirst().ifPresent(same ->
-                            common.add(stated.asOneWith((OnTheWay.TakenIn) same, inTheOther)));
-                }
-            }
-            for (OnTheWay each : List.of(one, other).stream().flatMap(List::stream).toList()) {
-                if (each instanceof OnTheWay.Declined && !common.contains(each)) {
-                    common.add(each);
-                }
-            }
-            return List.copyOf(common);
         }
 
         ReachingCuts made() {

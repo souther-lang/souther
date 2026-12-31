@@ -34,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -86,7 +87,7 @@ class AStatementHoldingAnElementToOneClassSaysWhatRemaindersARunLeavesTest {
                 demand(put.get(2)));
         assertEquals(Optional.of(WholeNumberRuns.one(BigInteger.valueOf(6), BigInteger.valueOf(6))),
                 ofTheInput().leftBy(follows), "floorMod(d - a + 8, 7) at nought is d - a at 6");
-        assertEquals(List.of(demand(turn), demand(sunday)), follows.from());
+        assertEquals(List.of(turn, sunday), follows.from());
     }
 
     @Test
@@ -117,6 +118,58 @@ class AStatementHoldingAnElementToOneClassSaysWhatRemaindersARunLeavesTest {
         assertClosed(way(eitherWay(ofOne, ofOneAgain), inputLeaves(7, 1)));
         assertOpen(way(eitherWay(ofOne, ofTwo), inputLeaves(7, 1)));
         assertOpen(way(eitherWay(ofTwo, ofOne), inputLeaves(7, 1)));
+        // A statement one way makes of another element takes nothing from the two both make of one.
+        OnTheWay odd = forTheRun(remainder(Map.of(N, ExactRatio.ONE), 1, 2), Rel.EQ, 0, true);
+        List<OnTheWay> ofOneAndOdd = List.of(odd, turn(N, 5), sunday(N, 7));
+        List<OnTheWay> oddOfAnother = List.of(at(condition(2), odd),
+                at(condition(1), turn(N, 5)), at(condition(1), sunday(N, 7)));
+        assertClosed(way(eitherWay(ofOneAndOdd, oddOfAnother), inputLeaves(7, 1)));
+        assertClosed(way(eitherWay(oddOfAnother, ofOneAndOdd), inputLeaves(7, 1)));
+    }
+
+    /** What follows is stated by the statements of the element it follows from, and not by the
+     *  same one made of another element. */
+    @Test
+    void whatFollowsIsStatedByNoStatementOfAnotherElement() {
+        OnTheWay ofAnother = at(condition(1), turn(N, 5));
+        List<OnTheWay> put = RemaindersOfAnElement.withWhatFollows(
+                List.of(ofAnother, turn(N, 5), sunday(N, 7)));
+        assertEquals(List.of(false, true, true), put.subList(0, 3).stream()
+                .map(each -> ((OnTheWay.TakenIn) each).isStatedFor(put.get(3))).toList());
+    }
+
+    /** What follows from what two ways share is stated by the statements each way makes of the
+     *  element it stands for there, and by no other. */
+    @Test
+    void whatFollowsFromWhatTwoWaysShareIsStatedByTheStatementsOfEach() {
+        List<OnTheWay> shared = eitherWay(List.of(turn(N, 5), sunday(N, 7)),
+                List.of(at(condition(1), turn(N, 5)), at(condition(1), sunday(N, 7))));
+        OnTheWay follows = RemaindersOfAnElement.withWhatFollows(shared).getLast();
+        assertEquals(List.of(true, true, false), List.of(0, 1, 2).stream()
+                .map(each -> ((OnTheWay.TakenIn) at(condition(each), turn(N, 5)))
+                        .isStatedFor(follows)).toList());
+    }
+
+    /** Two that follow from one statement beside two alternatives come in one order, whichever
+     *  was composed first. */
+    @Test
+    void whatFollowsAlongTwoAlternativesComesInOneOrder() {
+        OnTheWay one = sunday(N, 7);
+        OnTheWay other = forTheRun(remainder(sundayForm(N), 6, 7), Rel.EQ, 1, true);
+        OnTheWay turn = turn(N, 5);
+        List<ReachabilityGap> gaps = new ArrayList<>();
+        for (OnTheWay each : List.of(one, other)) {
+            gaps.add(new ReachabilityGap.ProvedImpossible((OnTheWay.TakenIn)
+                    RemaindersOfAnElement.withWhatFollows(List.of(each, turn)).get(1)));
+        }
+        WayToTheBorder way =
+                new WayToTheBorder(List.of(either(1, List.of(one), List.of(other)), turn));
+        assertEquals(inOrder(gaps, way), inOrder(gaps.reversed(), way));
+    }
+
+    private static CompositionAccount inOrder(List<ReachabilityGap> gaps, WayToTheBorder way) {
+        return new CompositionAccount(gaps, List.of(), Set.of())
+                .inTheOrderOf(way, AnswersDemanded.NOTHING);
     }
 
     /** Choices of one binding at applications of their own bear on nothing of each other, so the

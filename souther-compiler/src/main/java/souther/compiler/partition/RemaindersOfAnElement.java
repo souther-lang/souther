@@ -77,7 +77,7 @@ final class RemaindersOfAnElement {
      * @param waiting the statements weighing it that leave no remainder of the input's numbers at
      *                the class, and may at one of fewer elements
      */
-    private record Said(Congruences members, List<RowDemand.ForTheRun> holding,
+    private record Said(Congruences members, List<OnTheWay.TakenIn> holding,
                         List<OnTheWay.TakenIn> waiting) {
 
         static final Said NOTHING = new Said(null, List.of(), List.of());
@@ -96,15 +96,15 @@ final class RemaindersOfAnElement {
                     Map<OnTheWay.TakenIn, RowDemand.OnARemainder> follows) implements Taken {}
 
         /** {@code statements} hold an element to classes with no element in common. */
-        record NoElementLeft(List<RowDemand.ForTheRun> statements) implements Taken {}
+        record NoElementLeft(List<OnTheWay.TakenIn> statements) implements Taken {}
     }
 
     /** The element {@code demand} is a statement of, where it is one this reads: a relation, only a
      *  run checks, that weighs one element and no other, and holds it to a class or weighs it in
      *  remainders that come round. */
     static Optional<Quantity.OfABinding> readsOf(RowDemand demand) {
-        return demand instanceof RowDemand.ForTheRun run
-                && run.statement() instanceof Proposition.Compared stated
+        return (demand instanceof RowDemand.ForTheRun run
+                && run.statement() instanceof Proposition.Compared stated)
                 ? OnOneElement.theElementOf(stated).filter(element ->
                         classOf(stated, element) != null
                                 || TheElementComesRound.inItsRemainders(stated).isPresent())
@@ -127,12 +127,12 @@ final class RemaindersOfAnElement {
         RowDemand.ForTheRun run = (RowDemand.ForTheRun) stated.demand();
         Said before = Objects.requireNonNullElse(said.get(element), Said.NOTHING);
         Congruences members = before.members();
-        List<RowDemand.ForTheRun> holding = before.holding();
+        List<OnTheWay.TakenIn> holding = before.holding();
         List<OnTheWay.TakenIn> asked = List.of(stated);
         List<OnTheWay.TakenIn> waiting = new ArrayList<>(before.waiting());
         if (classOf((Proposition.Compared) run.statement(), element.binding())
                 instanceof Congruences one) {
-            holding = and(holding, run);
+            holding = and(holding, stated);
             members = members == null ? one : members.meet(one);
             if (members == null) {
                 return new Taken.NoElementLeft(holding);
@@ -145,12 +145,12 @@ final class RemaindersOfAnElement {
         }
         Map<OnTheWay.TakenIn, RowDemand.OnARemainder> follows = new LinkedHashMap<>();
         for (OnTheWay.TakenIn each : asked) {
-            RowDemand.ForTheRun weighed = (RowDemand.ForTheRun) each.demand();
             Optional<RowDemand.OnARemainder> left = members == null ? Optional.empty()
-                    : leftAt(new AtTheMembers(weighed, element.binding(), members));
+                    : leftAt(new AtTheMembers((RowDemand.ForTheRun) each.demand(),
+                            element.binding(), members));
             if (left.isPresent()) {
                 follows.put(each, new RowDemand.OnARemainder(left.get().remainder(),
-                        left.get().leaves(), and(holding, weighed)));
+                        left.get().leaves(), and(holding, each)));
             } else {
                 waiting.add(each);
             }
@@ -190,7 +190,7 @@ final class RemaindersOfAnElement {
             out.add(each);
             if (each instanceof OnTheWay.TakenIn stated && follows.containsKey(each)) {
                 out.add(new OnTheWay.TakenIn(stated.anchor(), follows.get(each),
-                        stated.named().ofNoOneElement()));
+                        stated.named().of(null)));
             }
         }
         return List.copyOf(out);

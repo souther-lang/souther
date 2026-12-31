@@ -44,14 +44,15 @@ public record NamedElements(ConditionOccurrence condition, ElementsNamed element
     /** The same, of an entry that asks {@code demand}. */
     static NamedElements of(ConditionOccurrence condition, ElementsNamed elements,
                             RowDemand demand) {
-        NamedElements named = of(condition, elements);
-        return RemaindersOfAnElement.readsOf(demand).map(element -> new NamedElements(
-                named.condition(), elements, new OneValue.OfARun(condition, element)))
-                .orElse(named);
+        return of(condition, elements).of(RemaindersOfAnElement.readsOf(demand)
+                .map(element -> new OneValue.OfARun(new OneValue.Met(condition), element))
+                .orElse(null));
     }
 
-    /** These, of an entry not known to be of the same element as another. */
-    NamedElements ofNoOneElement() {
-        return of(condition, elements);
+    /** These, of an entry that is a statement of {@code element}, or where that is null of none
+     *  known to be the one another is of. */
+    NamedElements of(OneValue.OfARun element) {
+        return element == null ? of(condition, elements)
+                : new NamedElements(condition, elements, element);
     }
 }
