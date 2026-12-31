@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * What a reading takes choices as on the way it is on, and how many readings of one condition that
@@ -87,9 +86,6 @@ final class ChoicesTaken {
     private final Taken taken;
     private final Map<BindingId, Long> widths;
     private final Map<BindingId, Denotation> settled;
-    /** These without what they say of a name, by the name, made as each is asked for: one value
-     *  read twice is read under the one set of choices. */
-    private final Map<BindingId, ChoicesTaken> leavingOpen;
     private ChoicesTaken untaken;
 
     /**
@@ -111,7 +107,6 @@ final class ChoicesTaken {
         this.taken = taken;
         this.widths = Map.copyOf(widths);
         this.settled = Map.copyOf(settled);
-        this.leavingOpen = settled.isEmpty() ? Map.of() : new ConcurrentHashMap<>();
         long applications = applicationsNotThrough(Set.of());
         if (readings % applications != 0) {
             throw new IllegalStateException("the applications of closures are among the"
@@ -169,11 +164,9 @@ final class ChoicesTaken {
         if (value == null) {
             return null;
         }
-        return value.on(leavingOpen.computeIfAbsent(binding, name -> {
-            Map<BindingId, Denotation> others = new HashMap<>(settled);
-            others.remove(name);
-            return new ChoicesTaken(readings, taken, widths, others);
-        }));
+        Map<BindingId, Denotation> others = new HashMap<>(settled);
+        others.remove(binding);
+        return value.on(new ChoicesTaken(readings, taken, widths, others));
     }
 
     /** Whether some name is read as one of the values it may hold. */

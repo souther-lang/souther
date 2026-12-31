@@ -23,7 +23,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
@@ -124,7 +123,7 @@ class WhatANameHoldsIsSettledWhereItIsBoundTest {
         InputReads bound = top().and(binder(X), value)
                 .taking(choice, new Denotation(read(K), top()), 2);
 
-        assertSame(held(X, bound.and(binder(Y), read(N))).at(),
+        assertEquals(held(X, bound.and(binder(Y), read(N))).at(),
                 held(X, bound.and(binder(SPARE), read(K))).at());
     }
 

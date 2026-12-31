@@ -135,18 +135,6 @@ public final class InputReads {
     /** Which readings this was found the same as but for what was handed
      *  ({@link #sameButForWhatIsHanded}). */
     private final KnownAlike sameButHanded = new KnownAlike();
-    /** The readings made from this one by a step a walk takes again. No part of what this reading
-     *  is. */
-    private final StepsFrom<InputReads> steps = new StepsFrom<>();
-
-    /** The steps from one reading to another a walk takes again ({@link StepsFrom}), each taken
-     *  from a reading with no choice taken. */
-    private enum Step {
-        /** Inside what a binder binds ({@link #and}). */
-        INSIDE,
-        /** With some choices taken ({@link #on}). */
-        ON_CHOICES
-    }
     /** Where each node {@link #pathOf} was asked of stands here, under the declarations
      *  {@link #pathsUnder}; null until it is first asked. No part of what this reading is. */
     private Map<Core, ValuesAt> paths;
@@ -299,9 +287,7 @@ public final class InputReads {
         if (choices.equals(this.choices)) {
             return this;
         }
-        return choices.equals(ChoicesTaken.NONE) ? bare
-                : bare.steps.madeBy(Step.ON_CHOICES, choices, null,
-                        () -> new InputReads(bare, choices));
+        return choices.equals(ChoicesTaken.NONE) ? bare : new InputReads(bare, choices);
     }
 
     /** {@code held}, a value something here holds, read with the choices taken here. */
@@ -2823,13 +2809,10 @@ public final class InputReads {
         if (name == null) {
             return this;
         }
-        return bare.steps.madeBy(Step.INSIDE, attempt.binder(), attempt, () -> {
-            InputReads built = bare.with(names.binding(name,
-                    new Denotation(attempt.construct(), bare),
-                    Bindings.How.BUILT_BY_AN_ATTEMPT));
-            return bare.with(names.binding(name, new Denotation(attempt.construct(), built),
-                    Bindings.How.BUILT_BY_AN_ATTEMPT));
-        }).on(choices);
+        InputReads built = with(names.binding(name, new Denotation(attempt.construct(), bare),
+                Bindings.How.BUILT_BY_AN_ATTEMPT));
+        return with(names.binding(name, new Denotation(attempt.construct(), built),
+                Bindings.How.BUILT_BY_AN_ATTEMPT));
     }
 
     /**
@@ -2896,17 +2879,14 @@ public final class InputReads {
 
     /**
      * The same, inside what {@code binder} binds: its name holds {@code value}, read here.
-     *
-     * <p>Here with no choice taken, so that the reading inside is one for every reading that takes
-     * other choices of the same names, and the names are what it is made of.
      */
     public InputReads and(Core.Binder binder, Core value) {
         if (binder == null || binder.binding() == null || value == null) {
             return this;
         }
-        return bare.steps.madeBy(Step.INSIDE, binder, value, () -> bare.with(names.binding(
-                binder.binding(), new Denotation(Core.withoutStanding(value), bare),
-                Bindings.How.GIVEN_BY_THE_BODY))).on(choices);
+        return with(names.binding(binder.binding(),
+                new Denotation(Core.withoutStanding(value), bare),
+                Bindings.How.GIVEN_BY_THE_BODY));
     }
 
     /**
