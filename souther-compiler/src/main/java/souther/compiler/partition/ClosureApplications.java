@@ -691,8 +691,8 @@ sealed interface ClosureApplications {
      *  {@code from}, or null where as many are not made there. */
     private static InputReads onApplication(int ordinal, int of, Core.Block block, InputReads from,
                                             InputReading read) {
-        return Pullback.applicationsOf(block, from, read)
-                instanceof InputReads.Applications.Each(var each, var _) && each.size() == of
+        return (Pullback.applicationsOf(block, from, read)
+                instanceof InputReads.Applications.Each(var each, var _) && each.size() == of)
                 ? each.get(ordinal).reads() : null;
     }
 

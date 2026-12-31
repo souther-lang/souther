@@ -237,7 +237,7 @@ public final class InputReads {
         if (this == that || sameButHanded.to(that.sameButHanded)) {
             return true;
         }
-        boolean same = choices.equals(that.choices) && (this != bare || that != that.bare
+        boolean same = choices.equals(that.choices) && ((this != bare || that != that.bare)
                 ? bare.sameButForWhatIsHanded(that.bare)
                 : alternatives.equals(that.alternatives)
                         && declared.equals(that.declared)
@@ -494,9 +494,9 @@ public final class InputReads {
     /** What {@code binding} is read as here ({@link #settling}), where the names here leave open
      *  which of several values it holds — or null where it is not said or they do not. */
     private Denotation settledAs(BindingId binding) {
-        return choices.settlesAny() && names.handedOverTo(binding) == null
+        return (choices.settlesAny() && names.handedOverTo(binding) == null
                 && (alternatives.containsKey(binding)
-                        || names.roleOf(binding) instanceof BindingRole.Element)
+                        || names.roleOf(binding) instanceof BindingRole.Element))
                 ? choices.settled(binding) : null;
     }
 
@@ -1573,8 +1573,8 @@ public final class InputReads {
         Core written = Core.withoutStanding(scrutinee);
         Core lookup = written instanceof Core.Read
                 ? standing(scrutinee, symbols, newtypes).value() : written;
-        return AnOperationApplied.of(lookup) instanceof AnOperationApplied looked
-                && looked.lookup() != null
+        return (AnOperationApplied.of(lookup) instanceof AnOperationApplied looked
+                && looked.lookup() != null)
                 ? inside.with(inside.names.opening(arm.binder().binding(),
                         new LookupOpened(lookup, new EnteredArm(arm.binder().binding()))))
                 : inside;
@@ -2141,8 +2141,8 @@ public final class InputReads {
      * an arm opening that lookup bound ({@link WhatItHolds.AtAnIndex}) — or null.
      */
     public PickedAtAnIndex pickedAtAnIndex(Core e) {
-        return Core.withoutStanding(e) instanceof Core.Read read
-                && applied.picked().get(read.binding()) instanceof PickedAtAnIndex picked
+        return (Core.withoutStanding(e) instanceof Core.Read read
+                && applied.picked().get(read.binding()) instanceof PickedAtAnIndex picked)
                 ? picked.on(choices) : null;
     }
 
@@ -4257,8 +4257,8 @@ public final class InputReads {
             reads = held.at();
         }
         // An application's value reads no name, so it is read here as anywhere.
-        return new Denotation(at instanceof Core.Read read
-                && reads.roleOf(read.binding()) instanceof BindingRole.WrittenOut(var value)
+        return new Denotation((at instanceof Core.Read read
+                && reads.roleOf(read.binding()) instanceof BindingRole.WrittenOut(var value))
                 ? Core.withoutStanding(value) : at, reads);
     }
 
@@ -5107,7 +5107,7 @@ public final class InputReads {
             return true;
         }
         boolean equal = choices.equals(that.choices) && hashCode() == that.hashCode()
-                && (this != bare || that != that.bare ? bare.equals(that.bare)
+                && ((this != bare || that != that.bare) ? bare.equals(that.bare)
                         : names.equals(that.names)
                                 && alternatives.equals(that.alternatives)
                                 && declared.equals(that.declared)

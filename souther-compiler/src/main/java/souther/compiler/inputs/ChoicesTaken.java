@@ -93,6 +93,8 @@ final class ChoicesTaken {
     private ChoicesTaken untaken;
 
     /**
+     * What is taken on one way, and how many readings of a condition that makes it one of.
+     *
      * @param readings how many readings of one condition reading it here is one of: the product of
      *                 how many values each closure on the way down is applied to, and how many arms
      *                 each choice taken on the way down has

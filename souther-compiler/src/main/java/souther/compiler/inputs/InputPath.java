@@ -279,8 +279,8 @@ final class InputPath {
      */
     private PathResolution named(Core e, InputReads reads) {
         PathResolution named = nameOf(e, reads);
-        return asked == ElementQuestion.WHAT_IT_IS_MADE_OF
-                && named instanceof PathResolution.NotAPosition && !addsNothingOfItsParts(e)
+        return (asked == ElementQuestion.WHAT_IT_IS_MADE_OF
+                && named instanceof PathResolution.NotAPosition && !addsNothingOfItsParts(e))
                 ? madeOfTheParts(e, reads) : named;
     }
 
@@ -324,7 +324,7 @@ final class InputPath {
      * the input follows a part that is, and says the places a rule about it is about.
      */
     private PathResolution partOf(Core part, InputReads reads) {
-        return !aPositionIsAnOrigin && of(part, reads, newtypes) instanceof PathResolution.At
+        return (!aPositionIsAnOrigin && of(part, reads, newtypes) instanceof PathResolution.At)
                 ? new PathResolution.NotAPosition() : named(part, reads);
     }
 

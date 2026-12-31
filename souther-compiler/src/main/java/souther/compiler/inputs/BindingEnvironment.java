@@ -617,8 +617,8 @@ final class BindingEnvironment {
      * {@code if ... as} is given whichever arm it answers.
      */
     Denotation builtFor(BindingId binding) {
-        return bound.of(binding) instanceof Bindings.Bound(var as, var how)
-                && how == Bindings.How.BUILT_BY_AN_ATTEMPT ? as : null;
+        return (bound.of(binding) instanceof Bindings.Bound(var as, var how)
+                && how == Bindings.How.BUILT_BY_AN_ATTEMPT) ? as : null;
     }
 
     /**
@@ -685,8 +685,8 @@ final class BindingEnvironment {
     /** What {@code binding} was handed on the way here ({@link BindingRole.HandedOver}), whatever
      *  else it is, or null. */
     Denotation handedOverTo(BindingId binding) {
-        return bound.of(binding) instanceof Bindings.Bound(var as, var how)
-                && how == Bindings.How.HANDED_OVER ? as : null;
+        return (bound.of(binding) instanceof Bindings.Bound(var as, var how)
+                && how == Bindings.How.HANDED_OVER) ? as : null;
     }
 
     /** Whether any name was handed a value on the way here ({@link #handedOverTo}). */
@@ -701,7 +701,7 @@ final class BindingEnvironment {
      * place, and what it was given says whose.
      */
     Denotation givenWhereItStands(BindingId binding) {
-        return roots.containsKey(binding) && handedOverTo(binding) == null ? boundTo(binding)
+        return (roots.containsKey(binding) && handedOverTo(binding) == null) ? boundTo(binding)
                 : null;
     }
 
