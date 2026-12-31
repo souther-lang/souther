@@ -237,6 +237,28 @@ class AChainOfLetsIsReadInWorkThatGrowsWithItsLengthTest {
         });
     }
 
+    /** Every name of the chain is read with an arm of the greater taken, and in the body of one
+     *  closure for each element another hands on. */
+    @Test
+    void aChainInAClosureOverTheGreaterOfAnElementAndANumber() {
+        assertGrowsWithTheLength(links -> {
+            StringBuilder body = new StringBuilder("let a0 = Int.max(t, x)");
+            for (int i = 1; i <= links; i++) {
+                body.append("\n        let a%d = a%d + a%d - j".formatted(i, i - 1, i - 1));
+            }
+            return """
+                    module m
+
+                    behavior f : (x: Int, j: Int) -> Bool
+                    let f (x, j) =
+                        List.any(t -> {
+                            %s
+                            List.any(s -> s <= a%d, [1, 2])
+                        }, [1, 2])
+                    """.formatted(body, links);
+        });
+    }
+
     @Test
     void aChainOfNamesEachHoldingARemainderOfTheOneBeforeAndThatOneBeside() {
         assertGrowsWithTheLength(links -> {

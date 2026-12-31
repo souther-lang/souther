@@ -4,9 +4,13 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.core.Core;
 import souther.compiler.diag.SourcePos;
+import souther.compiler.inputs.DeclaredInput;
+import souther.compiler.inputs.InputReads;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.Type;
+
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -52,13 +56,19 @@ class ASearchSaysHowOldWhatItTurnedBackAtWasTest {
         assertEquals(0, gone.oldestTurnedBackAt, "the oldest of what it turned back at");
     }
 
+    /** One value come to along two ways is read in two readings made apart, and is one value. */
     @Test
-    void aBindingReadThroughAgainIsTurnedBackAtAsAValueIs() {
+    void readingsAreToldApartByWhatTheyAreAndNotByWhereTheyWereMade() {
         Pullback.Gone gone = new Pullback.Gone();
-        BindingId binding = new BindingId(OWNER, 7);
+        Core value = node(0);
 
-        assertTrue(gone.firstReadingThrough(binding));
-        assertFalse(gone.firstReadingThrough(binding));
-        assertEquals(0, gone.oldestTurnedBackAt);
+        assertTrue(gone.firstGoingInto(value, readingOf("n")));
+        assertFalse(gone.firstGoingInto(value, readingOf("n")));
+        assertTrue(gone.firstGoingInto(value, readingOf("k")));
+    }
+
+    private static InputReads readingOf(String parameter) {
+        return InputReads.ofWhatIsDeclared(Map.of(new BindingId(OWNER, 0), parameter),
+                DeclaredInput.NONE);
     }
 }

@@ -35,6 +35,25 @@ public record Denotation(Core value, InputReads at) {
         return there == at ? this : new Denotation(value, there);
     }
 
+    /**
+     * Whether what {@code that} is read to is what this is: the readings are one but for what was
+     * handed on the way to them ({@link InputReads#butForWhatIsHanded}), and the value is one in
+     * both, whatever was handed to a name it reads being among what it is
+     * ({@link BindingEnvironment#valueOf}).
+     *
+     * <p>Said of what the two are and not of what reading one of them asked after, so an answer
+     * kept by it is right whether or not the reading that made it was itself given kept answers.
+     */
+    public boolean isReadAs(Denotation that) {
+        return at.butForWhatIsHanded().equals(that.at.butForWhatIsHanded())
+                && at.valueOf(value).equals(that.at.valueOf(that.value));
+    }
+
+    /** A number that is the same for any two {@link #isReadAs} calls the same. */
+    public int readAsHash() {
+        return at.butForWhatIsHanded().hashCode();
+    }
+
     /** Asked wherever the names a value is read in are a key, so it does not walk the value. */
     @Override
     public int hashCode() {

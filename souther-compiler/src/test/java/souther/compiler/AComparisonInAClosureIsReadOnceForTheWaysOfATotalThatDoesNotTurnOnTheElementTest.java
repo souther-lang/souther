@@ -236,12 +236,7 @@ class AComparisonInAClosureIsReadOnceForTheWaysOfATotalThatDoesNotTurnOnTheEleme
                     Ok
                 }
                 """.formatted(table(inner), table(outer)));
-        assertFalse(report.contains(SPLIT_PAST_THE_WAYS), report);
-        // The fork's own truth is read over every application of both closures, which is as many
-        // readings as the comparison is split into at most and more than are made in all. Nothing
-        // else states the fork, so what stopped it is said and not taken for an answer.
-        assertTrue(report.contains("(" + CompositionBudget.TOTAL_READINGS_OF_ONE_CONDITION.name()
-                + ","), report);
+        assertFalse(report.contains("READINGS_OF_ONE_CONDITION"), report);
     }
 
     private static String monthsRepeated(int times) {

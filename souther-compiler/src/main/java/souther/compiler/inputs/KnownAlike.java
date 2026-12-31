@@ -11,19 +11,23 @@ package souther.compiler.inputs;
  *
  * <p>By classes and not by pairs: alike is an equivalence, so two values each found alike to a third
  * are alike without having met. A relation that is none is not to be kept here.
+ *
+ * <p>Asking changes nothing. What one of these stands under is said once, when two classes become
+ * one, and never again, so whoever asks beside another asking or finding reads at worst that nothing
+ * is known yet. The class standing lower goes under the other, which keeps the way up as short as
+ * the number of times a class can double.
  */
 final class KnownAlike {
 
-    /** One this was found alike to, null where this stands for its class. */
-    private KnownAlike of;
+    /** One this was found alike to, null as long as this stands for its class. */
+    private volatile KnownAlike of;
+    /** How long the longest way up to this is. Read and written only as two classes become one. */
+    private int height;
 
     private KnownAlike standingForItsClass() {
         KnownAlike at = this;
-        while (at.of != null) {
-            if (at.of.of != null) {
-                at.of = at.of.of;
-            }
-            at = at.of;
+        for (KnownAlike above = at.of; above != null; above = at.of) {
+            at = above;
         }
         return at;
     }
@@ -37,16 +41,19 @@ final class KnownAlike {
      * The value holding this and the one holding {@code other} were found alike.
      *
      * <p>One at a time over every class there is: two threads putting two classes under each other
-     * would leave neither with one standing for it. Asking takes no turn, and reads at worst that
-     * nothing is known yet.
+     * would leave neither with one standing for it.
      */
     void foundTo(KnownAlike other) {
         synchronized (KnownAlike.class) {
             KnownAlike mine = standingForItsClass();
             KnownAlike theirs = other.standingForItsClass();
-            if (mine != theirs) {
-                mine.of = theirs;
+            if (mine == theirs) {
+                return;
             }
+            KnownAlike lower = mine.height < theirs.height ? mine : theirs;
+            KnownAlike upper = lower == mine ? theirs : mine;
+            upper.height = Math.max(upper.height, lower.height + 1);
+            lower.of = upper;
         }
     }
 }

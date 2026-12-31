@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.OptionalInt;
+import java.util.function.Function;
 
 /**
  * What a name a body reads stands for, said in terms of the behavior's input.
@@ -239,6 +240,15 @@ public sealed interface ReadMeaning {
             return new Occurrence(value.on(choices),
                     keptWhere.stream().map(each -> each.on(choices)).toList(),
                     answered, within, written);
+        }
+
+        /** All of this in one order, with what {@code as} makes of it for each value in it. */
+        List<Object> saidWith(Function<Denotation, Object> as) {
+            return List.of(as.apply(value), keptWhere.stream().map(each -> switch (each) {
+                case Kept.ATruth(var truth, var holds, var application) ->
+                        List.of(as.apply(truth), holds, application);
+                case Kept.AnArm(var fork, var part) -> List.of(as.apply(fork), part);
+            }).toList(), answered, within, written);
         }
 
         /** The {@code written}th element of its container, which nothing keeps out. */

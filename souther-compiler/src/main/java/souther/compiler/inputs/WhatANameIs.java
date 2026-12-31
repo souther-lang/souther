@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * What a name is, as what bound it last says: everything there is to say of it, in one value.
@@ -178,6 +179,20 @@ record WhatANameIs(Optional<TermPath> at, Optional<Given> given,
 
     private Denotation givenAs(How how) {
         return (given.isPresent() && given.get().how() == how) ? given.get().value() : null;
+    }
+
+    /**
+     * All of this in one order, with what {@code as} makes of it for each value in it: what the name
+     * is where a value is less than all that it is read in ({@link ValueRead}).
+     */
+    List<Object> saidWith(Function<Denotation, Object> as) {
+        return List.of(at, given.map(each -> List.of(each.how(), as.apply(each.value()))), opened,
+                entry, inAnAnswer.map(each -> List.of(each.evaluation(), each.steps(),
+                        each.arguments().stream().map(argument ->
+                                as.apply(new Denotation(argument, each.at()))).toList())),
+                oneOf.map(values -> values.stream().map(each -> each.saidWith(as)).toList()),
+                picked.map(each -> List.of(each.index(), each.handedByAnApplication(),
+                        as.apply(each.list()))), turnsOn, onAnApplication);
     }
 
     /** Whether there is something here a reader looks for among the names rather than by one. */

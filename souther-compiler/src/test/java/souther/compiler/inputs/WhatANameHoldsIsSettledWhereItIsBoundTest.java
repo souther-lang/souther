@@ -24,6 +24,7 @@ import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -104,7 +105,62 @@ class WhatANameHoldsIsSettledWhereItIsBoundTest {
         InputReads reads = top().and(binder(X), choice);
 
         assertEquals(new ValuesAt.NotAPosition(), standsAt(X, reads));
-        assertEquals(AT_K, standsAt(X, reads.taking(choice, new Denotation(read(K), top()), 2)));
+        assertEquals(AT_K, standsAt(X, reads.taking(new Denotation(choice, reads),
+                new Denotation(read(K), top()), 2)));
+    }
+
+    /** One node read of a name that is one value and then another, as a closure's body is on two
+     *  applications: two choices, and what was taken of the first is not taken of the second. */
+    @Test
+    void aChoiceTakenIsNotTakenOfWhatTheSameNodeIsOnceANameItReadsIsAnotherValue() {
+        Core choice = sum(read(X), read(K));
+        Denotation first = new Denotation(choice,
+                top().handing(X, new Denotation(integer(3), top()), NEWTYPES));
+        Denotation second = new Denotation(choice,
+                top().handing(X, new Denotation(integer(7), top()), NEWTYPES));
+        InputReads taken = top().taking(first, new Denotation(read(K), top()), 2);
+
+        assertTrue(taken.takes(first));
+        assertFalse(taken.takes(second));
+    }
+
+    /** A name the value does not read makes no other of it, though one it does read was given what
+     *  it is where that name was bound already. */
+    @Test
+    void aChoiceIsOneWhateverIsBoundBesideTheNamesItReads() {
+        Core choice = sum(read(X), read(K));
+        Core given = sum(read(N), read(N));
+        Denotation narrow = new Denotation(choice, top().and(binder(X), given));
+        Denotation wide = new Denotation(choice,
+                top().and(binder(SPARE), read(K)).and(binder(X), given));
+
+        assertTrue(top().taking(narrow, new Denotation(read(K), top()), 2).takes(wide));
+    }
+
+    /** A name read as one of what it may be, and then bound again: what was given it before is that
+     *  one still, and the name as it is bound now is none of them. */
+    @Test
+    void aNameBoundAgainIsNotReadAsWhatItWasSettledAsBefore() {
+        Denotation one = new Denotation(integer(1), top());
+        BindingEnvironment bound = NothingBound.yet().binding(X, oneOf(one.value(), integer(2)));
+        InputReads again = bound.binding(Y, WhatANameIs.of(new Denotation(read(X), bound.reading()),
+                WhatANameIs.How.GIVEN_BY_THE_BODY)).binding(X, oneOf(integer(3), integer(4)))
+                .reading().settling(new Denotation(read(X), bound.reading()), one);
+
+        assertEquals(integer(1), again.denotes(read(Y), SYMBOLS, NEWTYPES).value());
+        assertEquals(List.of(integer(3), integer(4)), assertInstanceOf(ReadMeaning.OneOf.class,
+                again.meaningOf(read(X), SYMBOLS, NEWTYPES)).everyValueItMayBe().stream()
+                .map(Denotation::value).toList());
+    }
+
+    private static Core integer(long value) {
+        return new Core.Int(value, Type.INT, POS);
+    }
+
+    private static WhatANameIs oneOf(Core first, Core second) {
+        return WhatANameIs.oneOf(List.of(
+                ReadMeaning.Occurrence.always(new Denotation(first, top()), 0),
+                ReadMeaning.Occurrence.always(new Denotation(second, top()), 1)));
     }
 
     /** One of the values a name may hold, settled after another name was given it. */
@@ -115,7 +171,8 @@ class WhatANameHoldsIsSettledWhereItIsBoundTest {
                 HeldIn.Part.ELEMENT, HowAClosureIsApplied.TO_EVERY_ELEMENT, false))), Map.of(),
                 ElementProvenance.NONE, Map.of())).and(binder(Y), read(X));
 
-        assertEquals(AT_K, standsAt(Y, reads.settling(X, new Denotation(read(K), reads))));
+        assertEquals(AT_K, standsAt(Y, reads.settling(new Denotation(read(X), reads),
+                new Denotation(read(K), reads))));
     }
 
     /** So a question asked of the value is one question, whatever was bound on the ways to it. */
@@ -124,7 +181,7 @@ class WhatANameHoldsIsSettledWhereItIsBoundTest {
         Core choice = sum(read(N), read(K));
         Core value = sum(read(N), read(N));
         InputReads bound = top().and(binder(X), value)
-                .taking(choice, new Denotation(read(K), top()), 2);
+                .taking(new Denotation(choice, top()), new Denotation(read(K), top()), 2);
 
         assertEquals(held(X, bound.and(binder(Y), read(N))).at(),
                 held(X, bound.and(binder(SPARE), read(K))).at());
@@ -208,6 +265,33 @@ class WhatANameHoldsIsSettledWhereItIsBoundTest {
             }
         }
         assertTrue(same[0][2], "the name is given the same, on applications handing other values");
+    }
+
+    /** What a value is read to turns on what was handed to the names it reads, itself or through
+     *  what they were given, and on nothing handed to another. */
+    @Test
+    void aValueIsReadAsAnotherWhereTheNamesItReadsWereHandedTheSame() {
+        InputReads one = givenX(handed(NothingBound.yet(), 1)).reading();
+        InputReads other = givenX(handed(NothingBound.yet(), 2)).reading();
+
+        assertFalse(new Denotation(read(X), one).isReadAs(new Denotation(read(X), other)));
+        assertFalse(new Denotation(read(Y), one).isReadAs(new Denotation(read(Y), other)));
+        assertTrue(new Denotation(read(N), one).isReadAs(new Denotation(read(N), other)));
+        assertTrue(new Denotation(read(Y), one).isReadAs(new Denotation(read(Y),
+                givenX(handed(NothingBound.yet(), 1)).reading())));
+    }
+
+    /** And an element of a container is another where what the container reads was handed another,
+     *  whatever the name of the element is said to be beside that. */
+    @Test
+    void anElementIsReadAsAnotherWhereItsContainerIs() {
+        Core written = new Core.ListLit(List.of(read(X)), Type.list(Type.INT), POS);
+        BindingEnvironment held = NothingBound.yet().holdingAnElement(Y, new HeldIn(written,
+                HeldIn.Part.ELEMENT, HowAClosureIsApplied.TO_EVERY_ELEMENT, false));
+        Denotation one = new Denotation(read(Y), handed(held, 1).reading());
+
+        assertFalse(one.isReadAs(new Denotation(read(Y), handed(held, 2).reading())));
+        assertTrue(one.isReadAs(new Denotation(read(Y), handed(held, 1).reading())));
     }
 
     private static BindingEnvironment handed(BindingEnvironment names, long value) {

@@ -40,7 +40,8 @@ class AValueTakenOnTheWayStaysTakenInWhatItWasTakenAsTest {
         Core second = node(2);
         Denotation firstArm = new Denotation(node(10), top());
         Denotation secondArm = new Denotation(node(20), top());
-        InputReads reads = top().taking(first, firstArm, 2).taking(second, secondArm, 2);
+        InputReads reads = top().taking(new Denotation(first, top()), firstArm, 2)
+                .taking(new Denotation(second, top()), secondArm, 2);
 
         Denotation inTheSecond = reads.taken(second);
         assertNotNull(inTheSecond);
@@ -60,9 +61,10 @@ class AValueTakenOnTheWayStaysTakenInWhatItWasTakenAsTest {
     void whatIsCarriedTwiceIsTheSameReading() {
         Core first = node(1);
         Core second = node(2);
-        InputReads onTheFirst = top().taking(first, new Denotation(node(10), top()), 2);
+        InputReads onTheFirst = top().taking(new Denotation(first, top()),
+                new Denotation(node(10), top()), 2);
         Denotation secondArm = new Denotation(node(20), onTheFirst);
-        InputReads reads = onTheFirst.taking(second, secondArm, 2);
+        InputReads reads = onTheFirst.taking(new Denotation(second, onTheFirst), secondArm, 2);
 
         InputReads once = reads.taken(second).at();
         InputReads twice = once.taken(second).at();

@@ -70,7 +70,6 @@ import souther.compiler.inputs.CaseCompared;
 import souther.compiler.inputs.CasesLeft;
 import souther.compiler.inputs.ComparedNumber;
 import souther.compiler.inputs.Denotation;
-import souther.compiler.inputs.HandedAnswers;
 import souther.compiler.inputs.HeldIn;
 import souther.compiler.inputs.ElementComputation;
 import souther.compiler.inputs.ElementKey;
@@ -95,7 +94,6 @@ import souther.compiler.inputs.TermOrders;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.inputs.ValuesAt;
 import souther.compiler.inputs.ValuesHeld;
-import souther.compiler.inputs.Watched;
 import souther.compiler.inputs.WhatAConstructionAsks;
 import souther.compiler.inputs.WhatARelationLeavesUndivided;
 import souther.compiler.inputs.WrittenOutElements;
@@ -732,15 +730,11 @@ final class Pullback {
      */
     private final Scoped<Core> sideAsWritten = state.askedAfter(Compared.BY_IDENTITY);
     /**
-     * How many each answer an operation sized by cases holds, in the case of it the comparison
-     * being read is read in ({@link #inEachCaseOf}): a number of the input, where the arguments
-     * stand as that case says.
-     */
-    private final Bindings<Core, LinearForm<Quantity>> sizedInACase = state.bindings();
-    /**
      * What each total over a container the body wrote out adds up to, and each container it counts,
      * in the way of keeping the comparison being read is read in ({@link #keepingOf}): the sum of
-     * the elements that way keeps, and how many of them there are. Newest on top.
+     * the elements that way keeps, and how many of them there are. And how many each answer of an
+     * operation sized by cases holds, in the case of it being read ({@link #inEachCaseOf}): a number
+     * of the input, where the arguments stand as that case says. Newest on top.
      */
     private final Layers<AnAggregateInACase> aggregatesInACase = state.aggregates();
     /**
@@ -753,22 +747,20 @@ final class Pullback {
             state.writtenIntoAndAskedAfter();
 
     /**
-     * That {@code call}, standing in the names of {@code at}, is {@code form} in the way of
-     * keeping being read: the total call, which adds up to it, or the container, which holds that
-     * many.
+     * That {@code of} is {@code form} in the way of keeping, or the case, being read: the total
+     * call, which adds up to it, or the container, which holds that many.
      *
-     * <p>The call and the names it stands in, and not the call alone: a closure's body is one node
-     * however many elements it is applied to, and the total in it is a different total for each.
+     * <p>Of the value ({@link InputReads#isTheValue}), and not of the node: a closure's body is one
+     * node however many elements it is applied to, and what it holds is another number on each.
      */
-    private record AnAggregateInACase(Core call, InputReads at, LinearForm<Quantity> form) {}
+    private record AnAggregateInACase(Denotation of, LinearForm<Quantity> form) {}
 
     /** What the total {@code call}, or the container it is, standing at {@code at} comes to in the
      *  way of keeping being read, or null where no way is being read for it. */
     private LinearForm<Quantity> aggregateInACase(Core call, InputReads at) {
         aggregatesAsked++;
-        Core node = Core.withoutStanding(call);
         for (AnAggregateInACase each : aggregatesInACase.oldestFirst()) {
-            if (each.call() == node && each.at().standsInTheNamesOf(at)) {
+            if (at.isTheValue(call, each.of())) {
                 return each.form();
             }
         }
@@ -1072,16 +1064,14 @@ final class Pullback {
 
     /**
      * Whether {@code e} is read now as a reader made for it alone reads it, so that the reading
-     * made of it once is the one to take ({@link #handed}): nothing has been entered, no element
-     * met and nothing is watching what the reading asks of the names, and every name {@code e}
-     * reads an element through is one this reader was handed from outside, as it is for a reader
+     * made of it once is the one to take ({@link #handed}): nothing has been entered and no element
+     * met, and every name {@code e} reads an element through is one this reader was handed from outside, as it is for a reader
      * made for {@code e}. A name bound on the way down to {@code e} is no such one, and what is
      * read through it is not said to be ({@link #leaf}).
      */
     private boolean standsAlone(Core e, InputReads reads) {
         if (!state.standsAsMade() || elementsMet.get() != ElementsMet.NONE
-                || theRelationReadsItsOwnDivisions || !callsMakingWhatTheRelationReads.isEmpty()
-                || InputReads.watching()) {
+                || theRelationReadsItsOwnDivisions || !callsMakingWhatTheRelationReads.isEmpty()) {
             return false;
         }
         ElementsNamed names = namesIn(e, reads, read);
@@ -6212,7 +6202,8 @@ final class Pullback {
         if (written.isPresent()) {
             return new Sized.AsAForm(LinearForm.constant(ExactRatio.of(written.getAsLong())));
         }
-        // How many of the container are kept in the way of keeping being read.
+        // How many of the container are kept in the way of keeping being read, or it holds in the
+        // case of its size being read.
         LinearForm<Quantity> kept = aggregateInACase(Core.withoutStanding(made.value()),
                 made.at());
         if (kept != null) {
@@ -6238,11 +6229,6 @@ final class Pullback {
                     new WhyUnread.AtNoPosition(WhyUnread.AtNoPosition.Place.SUBJECT));
         }
         Core e = Core.withoutStanding(made.value());
-        // In the case of its size the comparison is being read in, the number that case says.
-        LinearForm<Quantity> inACase = sizedInACase.get(e);
-        if (inACase != null) {
-            return new Sized.AsAForm(inACase);
-        }
         // The pieces of a string parted at one code point: the operation has no number for how
         // many, and this call's separator gives one.
         ALawRead call = new ALawRead(applied, e, made.at());
@@ -6911,10 +6897,14 @@ final class Pullback {
                 && DefaultBoundOperationFacts.get().takenAs(measure)
                         instanceof TakenAs.HowManyItHolds
                 && measuring.args().size() == 1) {
-            SizedByCases sized = sizedByCases(measuring.args().getFirst(), stands.at());
-            return sized != null && !sizedInACase.containsKey(sized.e()) ? sized : null;
+            return notInACase(sizedByCases(measuring.args().getFirst(), stands.at()));
         }
         return null;
+    }
+
+    /** {@code sized}, or null where it is null or is being read in a case of its size already. */
+    private SizedByCases notInACase(SizedByCases sized) {
+        return (sized == null || aggregateInACase(sized.e(), sized.reads()) != null) ? null : sized;
     }
 
     /**
@@ -6931,7 +6921,8 @@ final class Pullback {
                 case Sized.NotSized(WhyUnread why) ->
                         partOf(at, new Derivation.Stopped(why, false));
                 case Sized.AsAForm(LinearForm<Quantity> form) -> {
-                    try (Restore _ = sizedInACase.binding(sized.e(), form)) {
+                    try (Restore _ = aggregatesInACase.pushing(new AnAggregateInACase(
+                            new Denotation(sized.e(), sized.reads()), form))) {
                         yield read.get();
                     }
                 }
@@ -7583,7 +7574,8 @@ final class Pullback {
             Core argument = applied.argument(some.container());
             // A node taken as itself is taken as nothing.
             ALawRead on = Core.withoutStanding(made.value()) == Core.withoutStanding(argument)
-                    ? this : new ALawRead(this, reads.taking(argument, made, 1));
+                    ? this : new ALawRead(this,
+                            reads.taking(new Denotation(argument, reads), made, 1));
             Denotation container = made.at().standing(made.value(), read.rules().symbols(),
                     read.rules().newtypes());
             return firstThatReadsIt(List.of(
@@ -7751,7 +7743,7 @@ final class Pullback {
             if (past != null) {
                 return unread(e, reads, past);
             }
-            Core inside = applied.argument(some.container());
+            Denotation inside = new Denotation(applied.argument(some.container()), reads);
             List<Derivation> ofEach = new ArrayList<>();
             for (ReadMeaning.Occurrence occurrence : occurrences) {
                 InputReads handing = closure.at().handing(assembled.element().binding(),
@@ -7759,7 +7751,7 @@ final class Pullback {
                 Denotation answered = handing.standing(assembled.step().body(),
                         read.rules().symbols(), read.rules().newtypes());
                 ALawRead onIt = new ALawRead(this, reads.taking(inside, answered, 1)
-                        .taking(container.value(), answered, 1));
+                        .taking(container, answered, 1));
                 ofEach.add(whereItIsKept(onIt.meeting(answered, answered, some),
                         occurrence.keptWhere()));
             }
@@ -8702,7 +8694,7 @@ final class Pullback {
          *
          * <p>What a law says of the applications is the same at every reading of the comparison
          * that differs only in what the applications on the way to it handed to names it does not
-         * ask after, as a sum is ({@link Pullback#sumOfWrittenOut}). Such a reading is taken again
+         * read, as a sum is ({@link Pullback#sumOfWrittenOut}). Such a reading is taken again
          * and costs no reading; the first one is charged for what it made.
          */
         private WrittenOutRead onEachApplication(List<InputReads.Applications.Made> applications,
@@ -8892,17 +8884,14 @@ final class Pullback {
                     case LawNumber.AnArgument<DeclaredArgument>(DeclaredArgument at) ->
                             measuredByCases(new Denotation(applied.argument(at), reads));
                     case LawNumber.SizeOf<DeclaredArgument>(
-                            LawSubject.Argument<DeclaredArgument>(DeclaredArgument at)) -> {
-                        SizedByCases made = sizedByCases(applied.argument(at), reads);
-                        yield made != null && !sizedInACase.containsKey(made.e()) ? made : null;
-                    }
+                            LawSubject.Argument<DeclaredArgument>(DeclaredArgument at)) ->
+                            notInACase(sizedByCases(applied.argument(at), reads));
                     // An element that is a value written out is that value, sized as it is.
                     case LawNumber.SizeOf<DeclaredArgument>(
-                            LawSubject.ElementOf<DeclaredArgument>(DeclaredArgument at)) -> {
-                        SizedByCases made = elements.get(at) instanceof ElementAt.AValue(
-                                Core value, InputReads in) ? sizedByCases(value, in) : null;
-                        yield made != null && !sizedInACase.containsKey(made.e()) ? made : null;
-                    }
+                            LawSubject.ElementOf<DeclaredArgument>(DeclaredArgument at)) ->
+                            elements.get(at) instanceof ElementAt.AValue(
+                                    Core value, InputReads in)
+                                    ? notInACase(sizedByCases(value, in)) : null;
                     case LawNumber.SizeOf<DeclaredArgument> _,
                          LawNumber.CodePointsOf<DeclaredArgument> _,
                          LawNumber.HowManyMeet<DeclaredArgument> _,
@@ -12259,8 +12248,8 @@ final class Pullback {
         }
         KeptReading reading = new KeptReading(++keptReadings);
         Quantity.TheKeptTotal sum = new Quantity.TheKeptTotal(reading.number, false);
-        AnAggregateInACase standing = new AnAggregateInACase(total.call(), total.at(),
-                LinearForm.atom(sum));
+        AnAggregateInACase standing = new AnAggregateInACase(
+                new Denotation(total.call(), total.at()), LinearForm.atom(sum));
         ElementsMet.Mark metBefore = elementsMet.get().mark();
         Derivation read;
         try (Restore _ = aggregatesInACase.pushing(standing);
@@ -12290,7 +12279,7 @@ final class Pullback {
         Derivation[] conditions = new Derivation[ways.truthCount()];
         TruthsKey truths = new TruthsKey(truthsOf(ways));
         SharedReads.Found<Left, Derivation[]> shared = ways.truthCount() == 0 ? null
-                : sharedConditions.find(total.call(), reads, truths);
+                : sharedConditions.find(total.call(), total.at(), truths);
         long made = shared != null ? 1L : 1L + ways.truthCount() + forms.size();
         WhyUnread past = shared != null
                 ? splitInto(reads, limit -> Math.min(limit, made), splitting)
@@ -12303,7 +12292,7 @@ final class Pullback {
         if (shared != null) {
             System.arraycopy(sharedConditions.take(shared), 0, conditions, 0, conditions.length);
         } else if (conditions.length > 0) {
-            sharedConditions.read(total.call(), reads, truths, () -> {
+            sharedConditions.read(total.call(), total.at(), truths, () -> {
                 conditionsOf(ways, decided, conditions);
                 return conditions.clone();
             }, this::readToTheEnd);
@@ -12393,8 +12382,8 @@ final class Pullback {
             reading.counted = total.occurrences();
             reading.count = new Quantity.TheKeptTotal(reading.number, true);
         }
-        AnAggregateInACase standing = new AnAggregateInACase(total.call(), total.at(),
-                LinearForm.atom(reading.count));
+        AnAggregateInACase standing = new AnAggregateInACase(
+                new Denotation(total.call(), total.at()), LinearForm.atom(reading.count));
         ElementsMet.Mark metBefore = elementsMet.get().mark();
         try (Restore _ = aggregatesInACase.pushing(standing)) {
             return again.apply(on -> on);
@@ -12510,10 +12499,7 @@ final class Pullback {
      * <p>An element with a choice in it is read once for each arm of the choice, each arm where a
      * run takes it, as a choice stood at anywhere else is ({@link #goingIn}). The arm is taken as
      * the choice and nothing wider, so what stands around the choice in the element is read as it
-     * is written, and it is taken in the reading of the application the element stands in
-     * ({@link InputReads#taking}): the closure that answers the element is one node however many
-     * elements it is applied to, and an arm taken on the reading of the whole comparison would be
-     * every application's.
+     * is written.
      */
     private Derivation sumOfKept(Inside.ATotalByKeeping total, WaysOfKeeping ways,
                                  Boolean[] decided, int from, Denotation replacing,
@@ -12533,7 +12519,7 @@ final class Pullback {
                         LinearForm<Quantity> form) -> sofar.add(form);
                 case AffineForms.Outcome.StoppedAt<Quantity, InputReads> stopped -> {
                     if (aWayInAt(stopped) instanceof Inside.AChoice choice) {
-                        Denotation chosen = choice.chosen();
+                        Denotation chosen = choice.value();
                         int arms = choice.node().choice().arms().size();
                         WhyUnread past = splitInto(element.at(), arms, chosen);
                         if (past != null) {
@@ -12549,7 +12535,7 @@ final class Pullback {
                             elementsMet.get().rewind(beforeTheElement);
                             return sumOfKept(total, ways, decided, next,
                                     new Denotation(element.value(),
-                                            application.taking(chosen.value(), arm, arms)),
+                                            application.taking(chosen, arm, arms)),
                                     before, metBefore, at, fixed, again);
                         });
                         if (byArm != null) {
@@ -12585,7 +12571,8 @@ final class Pullback {
     private Derivation readWithTheAggregate(Inside.ATotalByKeeping total,
                                             LinearForm<Quantity> form, ElementsMet.Mark metBefore,
                                             Function<UnaryOperator<InputReads>, Derivation> again) {
-        AnAggregateInACase inThisWay = new AnAggregateInACase(total.call(), total.at(), form);
+        AnAggregateInACase inThisWay = new AnAggregateInACase(
+                new Denotation(total.call(), total.at()), form);
         try (Restore _ = aggregatesInACase.pushing(inThisWay)) {
             Derivation read = again.apply(on -> on);
             if (!total.counted() && Core.withoutStanding(total.call()).type() == Type.INT) {
@@ -12678,22 +12665,9 @@ final class Pullback {
     /** The readings kept and taken against this reader's state. */
     private final class TheScene implements SharedReads.Scene<ReadingState.Inputs, Guards, Left> {
 
-        /** Whether a reading is shared inside another that is watching what is handed, as one
-         *  taken again tells that one what it asked ({@link InputReads#takingAgain}). */
-        private final boolean insideAWatch;
-
-        TheScene() {
-            this(false);
-        }
-
-        TheScene(boolean insideAWatch) {
-            this.insideAWatch = insideAWatch;
-        }
-
         @Override
         public boolean mayShare() {
-            return (insideAWatch || !InputReads.watching()) && !elementsMet.get().crowded()
-                    && state.holdsNothing();
+            return !elementsMet.get().crowded() && state.holdsNothing();
         }
 
         @Override
@@ -12772,12 +12746,12 @@ final class Pullback {
     /** The way into the value an arithmetic stopped at, kept ({@link #aWayInAt}). */
     @NoPartOfAReading(Why.MEMO)
     private final SharedReads<ReadingState.Inputs, Guards, Left, Spendless<Optional<Inside>>>
-            sharedWaysIn = new SharedReads<>(new TheScene(true));
+            sharedWaysIn = new SharedReads<>(new TheScene());
 
     /** What reading a factor of a product as a form comes to, kept ({@link #formOfAFactor}). */
     @NoPartOfAReading(Why.MEMO)
     private final SharedReads<ReadingState.Inputs, Guards, Left, Spendless<FormRead>>
-            sharedForms = new SharedReads<>(new TheScene(true));
+            sharedForms = new SharedReads<>(new TheScene());
 
 
     /**
@@ -12791,32 +12765,15 @@ final class Pullback {
      */
     private final class KeptNames implements AffineReading.NamesKept {
 
-        /** The question, and the environment as that object and not one like it: what a name
-         *  stands for in an environment the elements of a list written out alike in everything
-         *  but the element is the element's. */
-        private record OfAName(ValueStanding.NameQuestion question, Object at) {
-
-            @Override
-            public boolean equals(Object other) {
-                return other instanceof OfAName same && same.question == question
-                        && same.at == at;
-            }
-
-            @Override
-            public int hashCode() {
-                return 31 * question.hashCode() + System.identityHashCode(at);
-            }
-        }
-
         private final SharedReads<ReadingState.Inputs, Guards, Left, Spendless<Object>> shared =
-                new SharedReads<>(new TheScene(true));
+                new SharedReads<>(new TheScene());
 
         @Override
         public <T> T answerOf(ValueStanding.NameQuestion question, Core value, InputReads at,
                               ElementsMet elements, Supplier<T> fresh, IntSupplier figureAsked) {
             int askedBefore = figureAsked.getAsInt();
             @SuppressWarnings("unchecked")
-            T answer = (T) shared.shared(value, at, new OfAName(question, at), elements,
+            T answer = (T) shared.shared(value, at, question, elements,
                     () -> spendingNothing(fresh::get),
                     kept -> KeptAnswers.keepable(kept.spentNothing(), askedBefore,
                             figureAsked.getAsInt(), kept.value())).value();
@@ -12833,7 +12790,7 @@ final class Pullback {
     /** How the value a name stands for answered each side, kept ({@link #observe}), by the side. */
     @NoPartOfAReading(Why.MEMO)
     private final SharedReads<ReadingState.Inputs, Guards, Left, Derivation> sharedObservations =
-            new SharedReads<>(new TheScene(true));
+            new SharedReads<>(new TheScene());
 
     /** What a law says on each application of a closure, kept ({@link ALawRead#onEachApplication}). */
     @NoPartOfAReading(Why.MEMO)
@@ -12972,8 +12929,7 @@ final class Pullback {
         }
     }
 
-    /** The truths that keep the elements of an aggregate, each but for what was handed to the names
-     *  it is read in. */
+    /** The truths that keep the elements of an aggregate, each by what it is read to. */
     private static final class TruthsKey {
 
         private final List<Denotation> truths;
@@ -13002,16 +12958,14 @@ final class Pullback {
         return truths;
     }
 
-    /** Whether {@code now} are the truths {@code then} were, each but for what was handed to the
-     *  names it is read in. */
+    /** Whether {@code now} are the truths {@code then} were, each read to the same
+     *  ({@link Denotation#isReadAs}). */
     private static boolean sameTruths(List<Denotation> then, List<Denotation> now) {
         if (then.size() != now.size()) {
             return false;
         }
         for (int i = 0; i < then.size(); i++) {
-            if (!then.get(i).value().equals(now.get(i).value())
-                    || !then.get(i).at().butForWhatIsHanded()
-                            .equals(now.get(i).at().butForWhatIsHanded())) {
+            if (!then.get(i).isReadAs(now.get(i))) {
                 return false;
             }
         }
@@ -13069,10 +13023,10 @@ final class Pullback {
      * What {@code added}, a container the body wrote out, adds up to ({@link #totalOfWrittenOut}).
      *
      * <p>The sum of a node is read at many readings of one comparison, and they differ in what the
-     * applications on the way to them handed to names, which a node that is not read through those
-     * names does not ask after. A sum already read is taken again where the reading is the same but
-     * for what was handed, what this one asks of what was handed is what that one was answered, and
-     * the comparison stands as it did for the elements that one asked of. It costs no reading.
+     * applications on the way to them handed to names, which are no part of what a node that is not
+     * read through those names is. A sum already read is taken again where the container is read to
+     * the same ({@link Denotation#isReadAs}), and the comparison stands as it did for the elements
+     * that one asked of. It costs no reading.
      */
     private LinearForm<Quantity> sumOfWrittenOut(Core added, InputReads at) {
         return sharedSums.shared(added, at, null, () -> sumOfWrittenOutAfresh(added, at),
@@ -14423,7 +14377,7 @@ final class Pullback {
      */
     private InputReads takenAs(Denotation side, Denotation arm) {
         Inside.AChoice chosen = aChoiceAt(side);
-        return chosen == null ? null : side.at().taking(chosen.node().value(), arm,
+        return chosen == null ? null : side.at().taking(chosen.value(), arm,
                 chosen.node().choice().arms().size());
     }
 
@@ -14536,6 +14490,9 @@ final class Pullback {
     /** A value the arithmetic of a number stopped at, that a reading can go into. */
     private sealed interface Inside {
 
+        /** The value itself, where it was found: everything else of this is of it, read there. */
+        Denotation value();
+
         /**
          * A value chosen by cases: {@code node} is the choice itself, read {@code at}, and never a
          * name that stands for it, since only a value that is a choice makes one
@@ -14543,26 +14500,28 @@ final class Pullback {
          */
         record AChoice(Choice.Node node, InputReads at) implements Inside {
 
-            /** The choice, where it is read. */
-            Denotation chosen() {
+            @Override
+            public Denotation value() {
                 return new Denotation(node.value(), at);
             }
         }
 
         /**
-         * A walk from {@code seed} over elements written out whose step is {@code step}, an
-         * {@code if} that keeps what the walk carried on one side and answers a value of the
-         * element on the other. {@code carried} is the step's name for what was carried, and
-         * {@code applications} are the step's applications in the order the elements are written.
+         * {@code value}, a walk from {@code seed} over elements written out whose step is
+         * {@code step}, an {@code if} that keeps what the walk carried on one side and answers a
+         * value of the element on the other. {@code carried} is the step's name for what was
+         * carried, and {@code applications} are the step's applications in the order the elements
+         * are written.
          */
-        record AFiniteSelection(Core walk, Denotation seed, Core.If step, BindingId carried,
+        record AFiniteSelection(Denotation value, Denotation seed, Core.If step, BindingId carried,
                                 List<InputReads> applications) implements Inside {}
 
         /**
-         * A name standing for one of the values a container was written with, read where no
-         * application hands it one: {@code values} are what it can be handed.
+         * {@code value}, a name standing for one of the values a container was written with, where
+         * it was found to, which is where no application hands it one: {@code values} are what it
+         * can be handed.
          */
-        record OneOfTheValues(Core.Read name, List<Denotation> values) implements Inside {}
+        record OneOfTheValues(Denotation value, List<Denotation> values) implements Inside {}
 
         /**
          * A call of an operation the library defines in {@code cases} that are no choice between
@@ -14571,7 +14530,13 @@ final class Pullback {
          */
         record ACallDefinedByCases(Core call, ValueName.Stdlib operation,
                                    List<Choice.ADefinitionCase> cases, InputReads at)
-                implements Inside {}
+                implements Inside {
+
+            @Override
+            public Denotation value() {
+                return new Denotation(call, at);
+            }
+        }
 
         /**
          * A total, or a count, over a container the body wrote out, which is no one form of the
@@ -14581,7 +14546,13 @@ final class Pullback {
          */
         record ATotalByKeeping(Core call, InputReads at, List<ReadMeaning.Occurrence> occurrences,
                                boolean counted)
-                implements Inside {}
+                implements Inside {
+
+            @Override
+            public Denotation value() {
+                return new Denotation(call, at);
+            }
+        }
     }
 
     /**
@@ -14619,17 +14590,16 @@ final class Pullback {
                 }
                 // Taken as the if itself and not as whatever stood for it here: a name for the
                 // choice read again elsewhere on this reading is the same choice, taken.
-                Core choice = choiceAt.value();
                 yield new Derivation.AComparisonOfAChoice(madeBy(iff, armsOf(
                         Optional.of(AffineReading.workingOfWhatDecides(iff, choiceAt.at(), read,
                                 answersOf(trial(), read))),
                         iff, choiceAt.at(), condition, left,
-                        arm -> readOnAnArm(again.apply(on -> on.taking(choice, arm, 1)),
-                                reads.taking(choice, arm, 1), arm, choice, iff,
+                        arm -> readOnAnArm(again.apply(on -> on.taking(choiceAt, arm, 1)),
+                                reads.taking(choiceAt, arm, 1), arm, choiceAt.value(), iff,
                                 choiceAt.at()))));
             }
             case Inside.AChoice aChoice -> {
-                Denotation chosen = aChoice.chosen();
+                Denotation chosen = aChoice.value();
                 int arms = aChoice.node().choice().arms().size();
                 WhyUnread past = splitInto(reads, arms, chosen);
                 if (past != null) {
@@ -14640,8 +14610,8 @@ final class Pullback {
                         Optional.of(AffineReading.workingOfWhatDecides(
                                 Core.withoutStanding(chosen.value()), chosen.at(), read,
                                 answersOf(trial(), read))),
-                        arm -> readOnAnArm(again.apply(on -> on.taking(choice, arm, arms)),
-                                reads.taking(choice, arm, arms), arm, choice, choice,
+                        arm -> readOnAnArm(again.apply(on -> on.taking(chosen, arm, arms)),
+                                reads.taking(chosen, arm, arms), arm, choice, choice,
                                 chosen.at())));
             }
             // The walk ends with the value of the last application whose condition holds, or with
@@ -14649,17 +14619,17 @@ final class Pullback {
             // element is this step's answer for it where the condition selects it, and what it
             // ended with before the element where it does not, which is a reading made already.
             // Each candidate is the walk taken as one value, so no node stands for two of them.
-            case Inside.AFiniteSelection(Core walk, Denotation seed, Core.If step,
+            case Inside.AFiniteSelection(Denotation walk, Denotation seed, Core.If step,
                                          BindingId carried, List<InputReads> applications) -> {
                 int candidates = applications.size() + 1;
-                WhyUnread past = splitInto(reads, candidates, new Denotation(walk, reads), seed);
+                WhyUnread past = splitInto(reads, candidates, walk, seed);
                 if (past != null) {
                     yield partOf(at, new Derivation.Stopped(past, fixed));
                 }
                 Derivation ending = again.apply(on -> on.taking(walk, seed, candidates));
                 // Each application said to be the walk's, numbered as the elements are written:
                 // the step is one construct on every one of them.
-                ACallOfAnOperation applying = aCallMadeBy(walk);
+                ACallOfAnOperation applying = aCallMadeBy(walk.value());
                 if (applying != null) {
                     applying = ClosureApplications.asWritten(applying, read.rules().symbols());
                 }
@@ -14678,14 +14648,14 @@ final class Pullback {
                 }
                 yield applications.isEmpty() ? ending : new Derivation.AComparisonOfAChoice(ending);
             }
-            case Inside.OneOfTheValues(Core.Read name, List<Denotation> values) -> {
+            case Inside.OneOfTheValues(Denotation name, List<Denotation> values) -> {
                 WhyUnread past = splitInto(reads, values.size(), values.toArray(Denotation[]::new));
                 if (past != null) {
                     yield partOf(at, new Derivation.Stopped(past, fixed));
                 }
                 List<Derivation> each = new ArrayList<>();
                 for (Denotation value : values) {
-                    each.add(again.apply(on -> on.settling(name.binding(), value)));
+                    each.add(again.apply(on -> on.settling(name, value)));
                 }
                 yield new Derivation.OnEachValueWrittenOut(each);
             }
@@ -14694,14 +14664,15 @@ final class Pullback {
             // library proved its body answers ({@link Choice#casesOf}).
             case Inside.ACallDefinedByCases(Core call, ValueName.Stdlib operation,
                                             List<Choice.ADefinitionCase> cases, InputReads where) -> {
-                WhyUnread past = splitInto(reads, cases.size(), new Denotation(call, where));
+                Denotation called = new Denotation(call, where);
+                WhyUnread past = splitInto(reads, cases.size(), called);
                 if (past != null) {
                     yield partOf(at, new Derivation.Stopped(past, fixed));
                 }
                 List<Derivation.MatchArms.Arm> each = new ArrayList<>();
                 for (Choice.ADefinitionCase one : cases) {
                     each.add(new Derivation.MatchArms.Arm(reachedIn(one, where, at),
-                            again.apply(on -> on.takingAForm(call, one.answers(),
+                            again.apply(on -> on.takingAForm(called, one.answers(),
                                     cases.size()))));
                 }
                 yield madeBy(call, new Derivation.AnOperationsCases(operation, each));
@@ -14872,32 +14843,28 @@ final class Pullback {
                 Inside throughThePiece = soleQuantity(form) instanceof Quantity.OfABinding
                         ? aWayIntoTheStringOfAPiece(number) : null;
                 if (throughThePiece != null && !(throughThePiece instanceof Inside.OneOfTheValues(
-                        Core.Read name, var _) && number.at().hands(name.binding()))) {
+                        Denotation name, var _) && number.at().isOnOneOf(name))) {
                     return new NumbersRead(throughThePiece, composed, notLinear);
                 }
             }
             if (outcome instanceof AffineForms.Outcome.StoppedAt<Quantity, InputReads> stopped) {
-                if (whereItStopped(stopped).why() instanceof AffineForms.Halt.NotLinear<Quantity,
+                if (stopped.firstStop().why() instanceof AffineForms.Halt.NotLinear<Quantity,
                         InputReads>(var _, Set<Quantity> over)) {
                     notLinear.addAll(over);
                 }
                 Inside found = aWayInAt(stopped);
                 boolean goneInto = switch (found) {
                     case null -> true;
-                    case Inside.AChoice(Choice.Node chosen, var _) ->
-                            number.at().taken(chosen.value()) != null;
-                    case Inside.AFiniteSelection(Core walk, var _, var _, var _, var _) ->
-                            number.at().taken(walk) != null;
-                    case Inside.ACallDefinedByCases(Core call, var _, var _, var _) ->
-                            number.at().isTaken(call);
+                    case Inside.AChoice _, Inside.AFiniteSelection _,
+                         Inside.ACallDefinedByCases _ -> number.at().takes(found.value());
                     case Inside.ATotalByKeeping(Core call, InputReads where, var _, var _) ->
                             aggregateInACase(call, where) != null;
                     // A name an application handed a value is that one value, and stops nothing.
                     // Met again as several, it was reached through a value handed another name and
                     // read where that value was written, which no application handed it: handed
                     // here once more, it would be met there again without end.
-                    case Inside.OneOfTheValues(Core.Read name, var _) ->
-                            number.at().hands(name.binding());
+                    case Inside.OneOfTheValues(Denotation name, var _) ->
+                            number.at().isOnOneOf(name);
                 };
                 if (!goneInto) {
                     return new NumbersRead(found, composed, notLinear);
@@ -14923,14 +14890,6 @@ final class Pullback {
                 : aWayIntoAPart(new Denotation(string, piece.at()), new Gone());
     }
 
-    /** The innermost value the arithmetic of {@code stopped} stopped at, through the arguments of
-     *  the calls it read the form of. */
-    private static AffineForms.Outcome.StoppedAt<Quantity, InputReads> whereItStopped(
-            AffineForms.Outcome.StoppedAt<Quantity, InputReads> stopped) {
-        return stopped.why() instanceof AffineForms.Halt.AnArgumentStopped<Quantity, InputReads>(
-                var argument) ? whereItStopped(argument) : stopped;
-    }
-
     /**
      * The value the arithmetic stopped at, where a reading can go into it — through an argument of
      * a call it reads the form of, under the accesses taken off it, and as what an operation it has
@@ -14941,7 +14900,7 @@ final class Pullback {
         // asked, and what the answer is kept by, is that one: the node it stopped at and the
         // reading it stopped at. Only a stop for want of a rule, or for values that disagree, has
         // a way in, and nothing else of the stop says.
-        AffineForms.Outcome.StoppedAt<Quantity, InputReads> innermost = whereItStopped(stopped);
+        AffineForms.Outcome.StoppedAt<Quantity, InputReads> innermost = stopped.firstStop();
         if (!(innermost.why() instanceof AffineForms.Halt.NoRule<Quantity, InputReads>
                 || innermost.why() instanceof AffineForms.Halt.ValuesDisagree<Quantity,
                         InputReads>)) {
@@ -15014,11 +14973,12 @@ final class Pullback {
         // Every value it may be handed on some row: what is read on each is a statement of an
         // application it may be handed ({@link Proposition.OnAnApplication}), and one dropped on
         // every row is handed on none. Where none is left there is no value to go into.
-        if (e instanceof Core.Read name && gone.firstReadingThrough(name.binding())
+        if (e instanceof Core.Read name
                 && stands.at().meaningOf(name, read.rules().symbols(), read.rules().newtypes())
                         instanceof ReadMeaning.OneOf one) {
             List<Denotation> values = one.valuesWhere(KeptTruths.readIn(read));
-            return values.isEmpty() ? null : new Inside.OneOfTheValues(name, values);
+            return values.isEmpty() ? null
+                    : new Inside.OneOfTheValues(new Denotation(name, stands.at()), values);
         }
         // A closure's body is read where it is applied, and is no part of this value.
         if (e instanceof Core.Block) {
@@ -15084,8 +15044,9 @@ final class Pullback {
     }
 
     /**
-     * What a search for a way in has gone into: each value at the reading it stood at, and each
-     * binding it read through, numbered in the order they were met.
+     * What a search for a way in has gone into: each value at the reading it stood at, numbered in
+     * the order they were met. The reading by what it is, since one value come to along two ways is
+     * read in two made apart.
      *
      * <p>What it keeps a search from is going into what it has been in: a value reached by several
      * ways is gone into once and not once for each, and a search never comes back to what it is part
@@ -15095,43 +15056,22 @@ final class Pullback {
      */
     static final class Gone {
 
-        /** A value gone into, at the reading it stood at, and when. */
-        private record GoneAt(InputReads at, int number) {}
-
-        private final Map<Core, List<GoneAt>> values = new IdentityHashMap<>();
-        private final Map<BindingId, Integer> bindings = new HashMap<>();
-        /** How many values and bindings have been met, which is the number the next one gets. */
+        private final Map<Core, Map<InputReads, Integer>> values = new IdentityHashMap<>();
+        /** How many values have been met, which is the number the next one gets. */
         int met;
         /** The oldest of what the search has turned back at since this was last set. */
         int oldestTurnedBackAt = Integer.MAX_VALUE;
 
         /** Whether {@code node}, read at {@code at}, has not been gone into: it is marked as it is
-         *  asked, the readings told apart by what they are. */
+         *  asked. */
         boolean firstGoingInto(Core node, InputReads at) {
-            List<GoneAt> visits = values.computeIfAbsent(node, _ -> new ArrayList<>());
-            for (GoneAt each : visits) {
-                if (each.at() == at) {
-                    turnedBackAt(each.number());
-                    return false;
-                }
-            }
-            visits.add(new GoneAt(at, met++));
-            return true;
-        }
-
-        /** Whether {@code binding} has not been read through, marked as it is asked. */
-        boolean firstReadingThrough(BindingId binding) {
-            Integer before = bindings.putIfAbsent(binding, met);
+            Integer before = values.computeIfAbsent(node, _ -> new HashMap<>()).putIfAbsent(at, met);
             if (before != null) {
-                turnedBackAt(before);
+                oldestTurnedBackAt = Math.min(oldestTurnedBackAt, before);
                 return false;
             }
             met++;
             return true;
-        }
-
-        private void turnedBackAt(int number) {
-            oldestTurnedBackAt = Math.min(oldestTurnedBackAt, number);
         }
     }
 
@@ -15300,12 +15240,7 @@ final class Pullback {
                 read.rules().newtypes());
         Core a = Core.withoutStanding(first.value());
         Core b = Core.withoutStanding(second.value());
-        if (a == b && first.at().standsInTheNamesOf(second.at())) {
-            return true;
-        }
-        if (a instanceof Core.Read nameA && b instanceof Core.Read nameB
-                && nameA.binding().equals(nameB.binding())
-                && first.at().standsInTheNamesOf(second.at())) {
+        if (first.at().isTheValue(a, second)) {
             return true;
         }
         return first.at().pathOf(a, read.rules().newtypes())
@@ -15378,7 +15313,7 @@ final class Pullback {
             }
             applications.add(handing);
         }
-        return new Inside.AFiniteSelection(Core.withoutStanding(call.value()),
+        return new Inside.AFiniteSelection(call,
                 new Denotation(walk.seed(), call.at()), step, carried, applications);
     }
 
@@ -16336,13 +16271,6 @@ final class Pullback {
         if (elementsMet.get().crowded() || !state.holdsNothing()) {
             return fresh.get();
         }
-        // Inside a watch of what is handed, a reading kept is one that said what it asked of it,
-        // and taking it tells the watch that, as reading it again would have.
-        boolean watched = InputReads.watching();
-        // The operators told so far are no part of what a reading kept here comes to, and it is
-        // made without them: one that asked for them would stop, and not be taken by a reader
-        // whose operators were not the ones it was made with.
-        Supplier<R> reading = () -> operated.during(null, fresh);
         Trial told = underTrial.newest();
         Object said = told == null ? null : told.markBesidesTheRemainders();
         ReadingState.Inputs inputs = state.inputs();
@@ -16350,14 +16278,10 @@ final class Pullback {
         List<ReadingTaken<R>> before =
                 table.computeIfAbsent(node, _ -> new ArrayList<>());
         for (ReadingTaken<R> each : before) {
-            if (each.at() == at && (!watched || each.asked() != null)
-                    && each.setting().equals(setting)
+            if (each.at() == at && each.setting().equals(setting)
                     && state.sameAskedInputsBut(each.inputs(), inputs, each.consulted(), operated)
                     && elementsMet.get().agrees(each.footprint())
                     && Objects.equals(each.said(), said)) {
-                if (each.asked() != null) {
-                    at.takingAgain(each.asked());
-                }
                 elementsMet.get().takes(each.footprint());
                 state.consultAgain(each.consulted());
                 met.addAll(each.met());
@@ -16384,17 +16308,13 @@ final class Pullback {
         int consultedHere;
         R result;
         ElementsMet.Footprint footprint;
-        HandedAnswers handed = null;
         try (ElementsMet.Noting noting = elementsMet.get().noting()) {
             int consultedBefore = state.startConsulting();
             try (Restore _ = telling.set(mine)) {
-                if (watched) {
-                    Watched<R> read = at.watchingWhatIsHanded(reading);
-                    result = read.result();
-                    handed = read.asked();
-                } else {
-                    result = reading.get();
-                }
+                // The operators told so far are no part of what a reading kept here comes to, and
+                // it is made without them: one that asked for them would stop, and not be taken by
+                // a reader whose operators were not the ones it was made with.
+                result = operated.during(null, fresh);
             } finally {
                 consultedHere = state.endConsulting(consultedBefore);
             }
@@ -16411,7 +16331,7 @@ final class Pullback {
                         && told.remaindersRead().equals(withTold(remainders, mine))))) {
             before.add(new ReadingTaken<>(result, at, setting, List.copyOf(mine), footprint, inputs,
                     said, ReadingState.without(consultedHere, telling),
-                    EachOnce.of(met.subList(metFrom, met.size())), handed));
+                    EachOnce.of(met.subList(metFrom, met.size()))));
         }
         return result;
     }
@@ -16435,12 +16355,10 @@ final class Pullback {
         }
     }
 
-    /** A reading made, with what it told the candidate and left behind, and what it asked of the
-     *  values handed where it was made inside a watch of them — null where it was not. */
+    /** A reading made, with what it told the candidate and left behind. */
     private record ReadingTaken<R>(R result, InputReads at, Setting setting, List<Notice> told,
                                    ElementsMet.Footprint footprint, ReadingState.Inputs inputs,
-                                   Object said, int consulted, List<Left> met,
-                                   HandedAnswers asked) {}
+                                   Object said, int consulted, List<Left> met) {}
 
     /** What a reader is set up with and does not change, which a reading it makes is taken by
      *  another reader only where it is the same: the elements the names free in the expression

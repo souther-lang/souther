@@ -41,7 +41,6 @@ import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
 import java.util.function.Function;
-import java.util.function.Supplier;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -145,41 +144,9 @@ public final class InputReads {
     private Map<BindingId, ElementsNamed> namedThrough;
 
     /**
-     * What {@code reading} comes to, with what it asked of the values handed on the way here.
-     * Another reading that is this but for what was handed ({@link #butForWhatIsHanded}) and hands
-     * the same answers ({@link #handsAsAsked}) is read to the same.
-     */
-    public <T> Watched<T> watchingWhatIsHanded(Supplier<T> reading) {
-        return BindingEnvironment.Watch.over(names, reading);
-    }
-
-    /**
-     * A reading that asked {@code asked} of what was handed, taken again here instead of read:
-     * what it asked is asked of the reading being watched, if there is one, as reading it again
-     * would have.
-     *
-     * <p>Only where what was asked is handed here what it was handed to the reading
-     * ({@link #handsAsAsked}), or where the reading did not say what it asked: the names are
-     * asked as the values handed here, which is then what the reading was answered.
-     */
-    public void takingAgain(HandedAnswers asked) {
-        BindingEnvironment.Watch.replay(names, asked);
-    }
-
-    /** Whether a reading is being watched on this thread, which a reading that skips part of
-     *  itself would leave without what that part asked. */
-    public static boolean watching() {
-        return BindingEnvironment.Watch.running();
-    }
-
-    /** Whether the values handed on the way here are the ones {@code asked} was answered. */
-    public boolean handsAsAsked(HandedAnswers asked) {
-        return asked.holdsOf(names);
-    }
-
-    /**
      * What this reading is but for the values handed on the way to it: equal to another's where
-     * the two are the same reading but for those, and to nothing else.
+     * the two are the same reading but for those, and to nothing else. What a value comes to is the
+     * same in two readings that are, where it is one value in both ({@link Denotation#isReadAs}).
      */
     public ButForWhatIsHanded butForWhatIsHanded() {
         return new ButForWhatIsHanded(names.butForWhatIsHanded(), choices);
@@ -221,8 +188,8 @@ public final class InputReads {
         return names.butForWhatIsHanded().reading();
     }
 
-    /** The reading in {@code names} with {@code choices} taken. The one with none is the names'
-     *  own to hand out ({@link BindingEnvironment#reading}). */
+    /** The reading in {@code names} with {@code choices} taken, which is the names' own to make and
+     *  hand out ({@link BindingEnvironment#reading(ChoicesTaken)}). */
     InputReads(BindingEnvironment names, ChoicesTaken choices) {
         this.names = names;
         this.choices = choices;
@@ -230,10 +197,7 @@ public final class InputReads {
 
     /** This reading with {@code choices} taken in place of the ones here. */
     InputReads on(ChoicesTaken choices) {
-        if (choices.equals(this.choices)) {
-            return this;
-        }
-        return choices.equals(ChoicesTaken.NONE) ? names.reading() : new InputReads(names, choices);
+        return choices.equals(this.choices) ? this : names.reading(choices);
     }
 
     /** {@code held}, a value something here holds, read with the choices taken here. */
@@ -408,27 +372,27 @@ public final class InputReads {
     }
 
     /**
-     * The same, reading {@code binding} as {@code value}, one of the values the names here say it
-     * may hold ({@link ReadMeaning.OneOf}).
+     * The same, reading {@code name}, a name where it was found to be one of several values
+     * ({@link ReadMeaning.OneOf}), as {@code value}, one of those.
      *
      * <p>For a reader that reads on each of the values from wherever it stands, which may be after
-     * other names were given this one: they hold the same value it does. An application that hands
-     * the name its value is where the name is bound, and is entered by {@link #handing}.
+     * other names were given this one: they hold the same value it does. It is that name as it was
+     * bound there, and no other the same place binds. An application that hands the name its value is
+     * where the name is bound, and is entered by {@link #handing}.
      */
-    public InputReads settling(BindingId binding, Denotation value) {
-        return on(choices.settling(binding, value));
+    public InputReads settling(Denotation name, Denotation value) {
+        return on(choices.settling(chosenAt(name), value));
     }
 
-    /** What {@code binding} is read as here ({@link #settling}), where the names here leave open
-     *  which of several values it holds — or null where it is not said or they do not. */
+    /** What {@code binding} is read as here ({@link #settling}), or null where that is not said of
+     *  it. */
     private Denotation settledAs(BindingId binding) {
-        if (!choices.settlesAny()) {
-            return null;
-        }
-        WhatANameIs held = names.holdingOf(binding);
-        return (held.handedOver() == null && (held.oneOf().isPresent()
-                ||names.roleOf(binding) instanceof BindingRole.Element))
-                ? choices.settled(binding) : null;
+        return choices.settled(binding, names);
+    }
+
+    /** {@code value} as what a choice is of. */
+    private static WhatIsChosen chosenAt(Denotation value) {
+        return WhatIsChosen.of(value.value(), value.at().names);
     }
 
     /**
@@ -467,8 +431,27 @@ public final class InputReads {
 
     /** Whether an application this reading is on handed {@code binding} one of the values a
      *  container was written with ({@link #handing}, {@link #settling}). */
-    public boolean hands(BindingId binding) {
+    private boolean hands(BindingId binding) {
         return names.holdingOf(binding).onAnApplication() || settledAs(binding) != null;
+    }
+
+    /**
+     * Whether a reading on each value {@code name}, one of several where it was found, may be, has
+     * been entered: this reading is on an application that handed it one, or reads it as one
+     * ({@link #settling}).
+     *
+     * <p>The first by what the name is here and not where it was found: a value handed another name
+     * is read where it was written, which no application handed this one.
+     */
+    public boolean isOnOneOf(Denotation name) {
+        return Core.withoutStanding(name.value()) instanceof Core.Read read
+                && (names.holdingOf(read.binding()).onAnApplication()
+                        || choices.settled(read.binding(), name.at().names) != null);
+    }
+
+    /** The value {@code e} is, read here ({@link BindingEnvironment#valueOf}). */
+    ValueRead valueOf(Core e) {
+        return names.valueOf(e);
     }
 
     /** {@code binding} as a walk that follows names meets it here, to know it by where it comes
@@ -902,27 +885,30 @@ public final class InputReads {
     }
 
     /**
-     * The same, taking {@code node} as {@code as}, as one of {@code readings} readings for each this
-     * one is.
+     * The same, taking {@code value} as {@code as}, as one of {@code readings} readings for each
+     * this one is.
      *
      * <p>What is taken as another value is a choice whose arm a reading is on: where a value chosen
      * by cases stands inside what is being read, what is read is read once for each arm, with the
      * choice standing for what that arm answers, and the readings are as many as the arms. Which
      * arm a run takes is said beside each reading by whoever split it; what is here is only that on
-     * this reading the node is that value, wherever it is reached from — through a name, under an
+     * this reading the value is that one, wherever it is reached from — through a name, under an
      * access, as an argument.
+     *
+     * @param value the choice, read where it stands, which need not be here: written in a closure's
+     *              body it is another choice on each application ({@link WhatIsChosen})
      */
-    public InputReads taking(Core node, Denotation as, int readings) {
-        return on(choices.taking(node, new ChoicesTaken.TakenAs.AValue(as), readings));
+    public InputReads taking(Denotation value, Denotation as, int readings) {
+        return on(choices.taking(chosenAt(value), new ChoicesTaken.TakenAs.AValue(as), readings));
     }
 
     /**
-     * The same, taking the call {@code node} as {@code form} of the values it was given: a case of
+     * The same, taking the call {@code value} as {@code form} of the values it was given: a case of
      * the definition an operation is written in, answering arithmetic over them.
      */
-    public InputReads takingAForm(Core node, LinearForm<Core> form, int readings) {
-        return on(choices.taking(node, new ChoicesTaken.TakenAs.AFormOfItsArguments(form),
-                readings));
+    public InputReads takingAForm(Denotation value, LinearForm<Core> form, int readings) {
+        return on(choices.taking(chosenAt(value),
+                new ChoicesTaken.TakenAs.AFormOfItsArguments(form), readings));
     }
 
     /**
@@ -946,7 +932,8 @@ public final class InputReads {
         if (defined != null) {
             return defined;
         }
-        return choices.of(e) instanceof ChoicesTaken.TakenAs.AValue(var as) ? readHere(as) : null;
+        return choices.of(e, names) instanceof ChoicesTaken.TakenAs.AValue(var as) ? readHere(as)
+                : null;
     }
 
     /**
@@ -954,22 +941,23 @@ public final class InputReads {
      * ({@link #takingAForm}), or null where it is not taken as one.
      */
     public LinearForm<Core> takenAsAForm(Core e) {
-        return choices.of(e) instanceof ChoicesTaken.TakenAs.AFormOfItsArguments(var form)
+        return choices.of(e, names) instanceof ChoicesTaken.TakenAs.AFormOfItsArguments(var form)
                 ? form : null;
     }
 
     /**
-     * Whether a node stands for the same values here as it does in {@code other}: the names it
-     * reads are bound to the same things. Readings made from one by taking a choice's arm or a
-     * form stand in the same names; one an application or a call made stands in others.
+     * Whether {@code e}, read here, is the very value {@code other} is: one node, or a name for one
+     * binding, and every name read there the same. A closure's body is another value on each element
+     * it is applied to; what a value is taken as on the way is no part of which it is.
      */
-    public boolean standsInTheNamesOf(InputReads other) {
-        return names.equals(other.names);
+    public boolean isTheValue(Core e, Denotation other) {
+        return chosenAt(other).is(e, names);
     }
 
-    /** Whether {@code e} is taken as anything on the reading here, a value or a form. */
-    public boolean isTaken(Core e) {
-        return choices.of(e) != null;
+    /** Whether {@code value}, read where it stands, is taken as anything on the reading here,
+     *  another value or a form. */
+    public boolean takes(Denotation value) {
+        return choices.of(value.value(), value.at().names) != null;
     }
 
     /**

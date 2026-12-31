@@ -2,10 +2,9 @@ package souther.compiler.partition;
 
 import souther.compiler.collect.EachOnce;
 import souther.compiler.core.Core;
+import souther.compiler.inputs.Denotation;
 import souther.compiler.inputs.ElementsMet;
-import souther.compiler.inputs.HandedAnswers;
 import souther.compiler.inputs.InputReads;
-import souther.compiler.inputs.Watched;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -18,17 +17,18 @@ import java.util.function.Supplier;
 
 /**
  * Readings of a part kept to be taken again at another reading of the comparison that differs from
- * the first only in what the applications on the way to it handed to names the part does not ask
- * after.
+ * the first only in what the applications on the way to it handed to names the part is not read
+ * through.
  *
  * <p>What a reading comes to is kept only where taking it again would be the same reading:
  * <ul>
  * <li>it was read to the end, and nothing in what it came to stopped;
  * <li>it left alone everything that cannot be put back by taking it again, which is everything its
  *     scene calls a guard;
- * <li>it asked of the values handed to names, and of the elements, only what the one taking it
- *     again hands and finds the same ({@link InputReads#watchingWhatIsHanded},
- *     {@link ElementsMet.Footprint});
+ * <li>the part is one value in both, whatever was handed to the names it is read through being
+ *     among what it is ({@link Denotation#isReadAs});
+ * <li>it asked of the elements only what the one taking it again finds the same
+ *     ({@link ElementsMet.Footprint});
  * <li>everything it depends on that is not one of those stands the same (the scene's inputs).
  * </ul>
  * Taking it again meets the parts it met, at the end of what has been met. That is where whoever
@@ -108,15 +108,13 @@ final class SharedReads<C, E, M, R> {
         int aggregatesAsked();
     }
 
-    /** A reading kept to be taken again, with what it asked of the reading it was made in. */
-    private record Held<C, M, R>(InputReads at, HandedAnswers asked,
-                                 ElementsMet.Footprint footprint, C inputs,
+    /** A reading kept to be taken again: what was read, and what it came to and left. */
+    private record Held<C, M, R>(Denotation of, ElementsMet.Footprint footprint, C inputs,
                                  boolean askedAggregates, int consulted, Object key, List<M> met,
                                  R result) {}
 
     /** A reading found, to be taken with {@link #take}. */
-    record Found<M, R>(R result, ElementsMet.Footprint footprint, List<M> met,
-                       HandedAnswers asked, InputReads at, int consulted) {}
+    record Found<M, R>(R result, ElementsMet.Footprint footprint, List<M> met, int consulted) {}
 
     private final Scene<C, E, M> scene;
     /**
@@ -127,8 +125,8 @@ final class SharedReads<C, E, M, R> {
     private record Alike(int inputs, int key) {}
 
     /**
-     * The readings kept at a node, by the number of what the reading was made in but for what was
-     * handed ({@link InputReads#butForWhatIsHanded}) and then by {@link Alike}, each list in the order
+     * The readings kept at a node, by the number of what was read
+     * ({@link Denotation#readAsHash}) and then by {@link Alike}, each list in the order
      * the readings were kept. A reading is taken from the first in the list its numbers name that
      * the comparisons call the same, which is the first of all that they do: the others stand in
      * lists the comparisons would have turned away at their numbers.
@@ -178,13 +176,13 @@ final class SharedReads<C, E, M, R> {
         if (atNode == null) {
             return null;
         }
-        InputReads.ButForWhatIsHanded readIn = reads.butForWhatIsHanded();
-        Map<Alike, List<Held<C, M, R>>> handedAlike = atNode.get(readIn.hashCode());
-        if (handedAlike == null) {
+        Denotation of = new Denotation(node, reads);
+        Map<Alike, List<Held<C, M, R>>> readAlike = atNode.get(of.readAsHash());
+        if (readAlike == null) {
             return null;
         }
         C now = scene.inputs();
-        List<Held<C, M, R>> before = handedAlike.get(
+        List<Held<C, M, R>> before = readAlike.get(
                 new Alike(scene.requiredInputsHash(now), Objects.hashCode(key)));
         if (before == null) {
             return null;
@@ -193,11 +191,9 @@ final class SharedReads<C, E, M, R> {
             // The key last: it is the dear comparison, a structural one of the program's own
             // nodes, and what is left at its number is nearly always the one it is asked of.
             if (scene.sameInputs(one.inputs(), now, one.askedAggregates(), one.consulted())
-                    && elements.agrees(one.footprint()) && reads.handsAsAsked(one.asked())
-                    && readIn.equals(one.at().butForWhatIsHanded())
+                    && elements.agrees(one.footprint()) && of.isReadAs(one.of())
                     && Objects.equals(one.key(), key)) {
-                return new Found<>(one.result(), one.footprint(), one.met(), one.asked(), reads,
-                        one.consulted());
+                return new Found<>(one.result(), one.footprint(), one.met(), one.consulted());
             }
         }
         return null;
@@ -210,7 +206,6 @@ final class SharedReads<C, E, M, R> {
     }
 
     private R take(Found<M, R> found, ElementsMet elements) {
-        found.at().takingAgain(found.asked());
         elements.takes(found.footprint());
         scene.meetAgain(found.met());
         scene.consultAgain(found.consulted());
@@ -231,27 +226,27 @@ final class SharedReads<C, E, M, R> {
         E guards = scene.guards();
         int metFrom = scene.metCount();
         int askedBefore = scene.aggregatesAsked();
-        Watched<R> read;
+        R result;
         int consulted;
         ElementsMet.Footprint footprint;
         try (ElementsMet.Noting noting = elements.noting()) {
             int consultedBefore = scene.startConsulting();
             try {
-                read = reads.watchingWhatIsHanded(fresh);
+                result = fresh.get();
             } finally {
                 consulted = scene.endConsulting(consultedBefore);
             }
             footprint = noting.ended();
         }
-        R result = read.result();
-        if (result != null && read.asked().toldApart() && footprint != null
+        if (result != null && footprint != null
                 && scene.metCount() >= metFrom && scene.sameGuards(guards, scene.guards())
                 && complete.test(result)) {
+            Denotation of = new Denotation(node, reads);
             held.computeIfAbsent(node, _ -> new HashMap<>())
-                    .computeIfAbsent(reads.butForWhatIsHanded().hashCode(), _ -> new HashMap<>())
+                    .computeIfAbsent(of.readAsHash(), _ -> new HashMap<>())
                     .computeIfAbsent(new Alike(scene.requiredInputsHash(inputs),
                             Objects.hashCode(key)), _ -> new ArrayList<>())
-                    .add(new Held<>(reads, read.asked(), footprint, inputs,
+                    .add(new Held<>(of, footprint, inputs,
                             scene.aggregatesAsked() != askedBefore, consulted, key,
                             EachOnce.of(scene.metSince(metFrom)), result));
         }

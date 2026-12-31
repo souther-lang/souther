@@ -10,6 +10,7 @@ import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 
 import java.time.Duration;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -38,7 +39,7 @@ class TwoEqualChainsOfTakingsAreComparedInTheirLengthTest {
     private static InputReads afterTakings(InputReads from, Core node) {
         InputReads at = from;
         for (int i = 0; i < TAKINGS; i++) {
-            at = at.taking(node, new Denotation(node, at), 1);
+            at = at.taking(new Denotation(node, at), new Denotation(node, at), 1);
         }
         return at;
     }
@@ -50,14 +51,15 @@ class TwoEqualChainsOfTakingsAreComparedInTheirLengthTest {
         Bodies.Elaborated checked = compilation.db().ask(new Bodies.Checked("w1")).value();
         RuleReadingSource rules = RuleReadings.of(compilation, "w1");
         InputDomain inputs = compilation.db().ask(new Adequacy.Inputs("w1")).value().get("f");
-        InputReads reads = InputReads.ofParameters(inputs.parameterReads(),
+        // Begun anew for each chain: takings made alike of one reading are one reading.
+        Supplier<InputReads> begun = () -> InputReads.ofParameters(inputs.parameterReads(),
                 inputs.declared(rules), checked.elementBindings().get("f"),
                 ValueDefinitions.of(checked.analysisBodies().get("f"), rules.newtypes()),
                 inputs.dependencies());
         Core body = checked.behaviorBodies().get("f");
 
-        InputReads one = afterTakings(reads, body);
-        InputReads another = afterTakings(reads, body);
+        InputReads one = afterTakings(begun.get(), body);
+        InputReads another = afterTakings(begun.get(), body);
 
         assertNotSame(one, another);
         assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
@@ -65,7 +67,7 @@ class TwoEqualChainsOfTakingsAreComparedInTheirLengthTest {
             // The other way round, and against a third: what one comparison kept is of that pair
             // and that way, and the next costs its length again and no more.
             assertEquals(another, one);
-            InputReads third = afterTakings(reads, body);
+            InputReads third = afterTakings(begun.get(), body);
             assertEquals(third, one);
             assertEquals(one, third);
         });
