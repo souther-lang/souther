@@ -202,6 +202,14 @@ class WhatANameStoodForIsTheValueAPartIsAboutTest {
         assertSame(stated, ReadThroughNames.toldAgain(stated, named(copy, B)));
     }
 
+    /** A part that reads an element and does not say which is about any its statement names. */
+    @Test
+    void aPartThatDoesNotSayWhichElementIsOfThoseItsStatementNames() {
+        assertEquals(named(A), ReadThroughNames.namedIn(
+                below(N, ValueIdentity.AT_THE_POSITION), named(A)));
+        assertEquals(named(B), ReadThroughNames.namedIn(below(N, of(B)), named(A)));
+    }
+
     /** Said at positions alone, and read back for which elements it was told. */
     @Test
     void whatWasToldIsReadBackAndTakenOff() {

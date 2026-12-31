@@ -515,8 +515,7 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
         for (DemandReading.Stated each : DemandReading.stated(node, read, holding,
                 asked)) {
             entries.add(onTheWay(each.where().occurrence(), each.where().anchor(), each.read(),
-                    read, each.readOff(), by, Optional.empty(),
-                    NamedElements.of(each.where().occurrence(), each.named())));
+                    read, each.readOff(), by, Optional.empty()));
         }
         return Stating.filedWhenAsked(entries, by::said);
     }
@@ -727,9 +726,7 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
                                         InputReads reads, ConditionOccurrence met,
                                         ConditionReportAnchor at) {
         return armStated(Pullback.ofTheArm(match, part, reads, read), met, at, read,
-                copyOf(match.occurrence()), EnteredArm.of(match.cases().get(part)),
-                NamedElements.of(met, reads.elementsNamedIn(match.scrutinee(),
-                        read.rules().newtypes())));
+                copyOf(match.occurrence()), EnteredArm.of(match.cases().get(part)));
     }
 
     /**
@@ -860,8 +857,7 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
         ConditionOccurrence met = numbering.metEntering(attempt, part);
         return armStated(Pullback.ofTheArm(attempt, part, reads, read), met,
                 numbering.anchorOfArm(attempt.origin(), part, at, met), read,
-                copyOf(attempt.occurrence()), Optional.empty(),
-                NamedElements.of(met, reads.elementsNamedIn(attempt, read.rules().newtypes())));
+                copyOf(attempt.occurrence()), Optional.empty());
     }
 
     /**
@@ -885,13 +881,11 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
         }
         ConditionOccurrence met = numbering.metGettingPast(construction);
         ConditionReportAnchor at = numbering.anchorOf(null, construction.pos(), met);
-        NamedElements named = NamedElements.of(met, reads.elementsNamedIn(construction,
-                read.rules().newtypes()));
         List<PassedConstruction> out = new ArrayList<>();
         for (Pullback.OfAClause each : Pullback.ofAConstruction(construction,
                 reads, read)) {
             List<OnTheWay> states = armStated(each.stated(), met, at, read, ModelOccurrences.NONE,
-                    Optional.empty(), named).entries();
+                    Optional.empty()).entries();
             if (!states.isEmpty()) {
                 out.add(new PassedConstruction(states, construction.pos(), each.clause()));
             }
@@ -905,19 +899,16 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
      * fork itself states read off {@code fork}, the copy it stands in.
      *
      * @param entered the arm of the match that is entered, where it is one
-     * @param named   which elements the names the fork reads stood for
      */
     private static Stating armStated(Pullback.Pulled arm, ConditionOccurrence met,
                                      ConditionReportAnchor at, InputReading read,
-                                     ModelOccurrences fork, Optional<EnteredArm> entered,
-                                     NamedElements named) {
+                                     ModelOccurrences fork, Optional<EnteredArm> entered) {
         DemandReading.Projected made =
                 DemandReading.projectedOff(arm, arm.proposition(), read, fork);
         List<OnTheWay> entries = new ArrayList<>();
         SaidOnTheWay.Filing by = new SaidOnTheWay.Filing();
         for (DemandReading.Read each : made.reads()) {
-            entries.add(onTheWay(met, at, each, read, made.readOff(), by, entered,
-                    NamedElements.of(met, named.elements().and(made.namedOf(each)))));
+            entries.add(onTheWay(met, at, each, read, made.readOff(), by, entered));
         }
         return Stating.filedWhenAsked(entries, by::said);
     }
@@ -993,7 +984,7 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
         for (DemandReading.Stated each
                 : DemandReading.askedAt(at, decides, read)) {
             entries.add(onTheWay(at.occurrence(), at.anchor(), each.read(), read, each.readOff(),
-                    by, Optional.empty(), NamedElements.of(at.occurrence(), each.named())));
+                    by, Optional.empty()));
         }
         return Stating.filedWhenAsked(entries, by::said);
     }
@@ -1080,6 +1071,8 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
      *
      * <p>And which copies of the model's code it was read off, filed into {@code by} as it is
      * made: what {@code readOff} says of the read, and of each read inside an alternative of it.
+     * The elements it says a read is of stay on the entry made of that read
+     * ({@link NamedElements}).
      *
      * <p>A read held in several places inside {@code read} is put on the way once and that one is
      * what each place holds. Everything but the read is the same down the whole walk, and what a
@@ -1089,10 +1082,10 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
                                      DemandReading.Read read, InputReading input,
                                      DemandReading.ReadOff readOff,
                                      SaidOnTheWay.Filing by,
-                                     Optional<EnteredArm> entered, NamedElements named) {
+                                     Optional<EnteredArm> entered) {
         EachNodeOnce<DemandReading.Read, OnTheWay> once = new EachNodeOnce<>();
         return once.ofPartsFirst(read, DemandReading.Read::inside, node -> madeOnTheWay(condition,
-                at, node, input, readOff, by, entered, named, once));
+                at, node, input, readOff, by, entered, once));
     }
 
     /** {@code read} put on the way, every read inside it put there already ({@code inside}). */
@@ -1100,8 +1093,9 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
                                          DemandReading.Read read, InputReading input,
                                          DemandReading.ReadOff readOff,
                                          SaidOnTheWay.Filing by,
-                                         Optional<EnteredArm> entered, NamedElements named,
+                                         Optional<EnteredArm> entered,
                                          EachNodeOnce<DemandReading.Read, OnTheWay> inside) {
+        NamedElements named = NamedElements.of(condition, readOff.elementsOf(read));
         OnTheWay made = switch (read) {
             case DemandReading.Read.Demands(var demand) -> new OnTheWay.TakenIn(at, demand, named);
             case DemandReading.Read.Settled(var thisWay) ->

@@ -405,13 +405,23 @@ public final class ReadThroughNames {
      * positions keeps beside it, to tell two statements at one position apart.
      */
     public static ElementsNamed namedIn(Proposition stated) {
+        return namedIn(stated, ElementsNamed.NONE);
+    }
+
+    /**
+     * {@link #namedIn(Proposition)} of {@code part}, a part of a statement that names the elements
+     * {@code whole}. Where the part reads an element and does not say which, it is about any the
+     * whole names there: a number worked out of an element may have been told no name while the
+     * rest of the statement was, and left out it would be taken for no element's.
+     */
+    public static ElementsNamed namedIn(Proposition part, ElementsNamed whole) {
         List<ElementsNamed.Named> found = new ArrayList<>();
-        told(stated, (position, had) -> {
-            if (had instanceof ValueIdentity.OfAnElement(BindingId name)) {
-                ElementsNamed.Slot slot = ElementsNamed.Slot.innermostOf(position);
-                if (slot != null) {
-                    found.add(new ElementsNamed.Named(slot, name));
-                }
+        told(part, (position, had) -> {
+            ElementsNamed.Slot slot = ElementsNamed.Slot.innermostOf(position);
+            if (slot != null) {
+                Set<BindingId> names = had instanceof ValueIdentity.OfAnElement(BindingId name)
+                        ? Set.of(name) : whole.named().getOrDefault(slot, Set.of());
+                names.forEach(each -> found.add(new ElementsNamed.Named(slot, each)));
             }
             return had;
         }, ReadThroughNames::noPartIsToldAsTwo);

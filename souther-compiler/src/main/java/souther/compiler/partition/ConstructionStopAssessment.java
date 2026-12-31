@@ -218,7 +218,7 @@ final class ConstructionStopAssessment {
         }
         Predicate<Proposition> toIt = toTheComparison;
         if (both.size() > reach.toTheComparison().size()) {
-            Reachability taken = Reachability.of(new WayToTheBorder(both),
+            Reachability taken = Reachability.of(WayToTheBorder.forArrival(both),
                     read.quantities().region());
             if (!taken.leavesARow()) {
                 return new Judgement.Safe(one.made());

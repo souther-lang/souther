@@ -582,19 +582,20 @@ public sealed interface RealizationTarget {
         /**
          * What {@code several}, a condition of several ways, states as a statement the elements of
          * one container meet together — or empty where no one proposition states it, where a row
-         * cannot be asked it, or where it reads anything but the elements of one container a
-         * parameter is. A narrowing to several cases states which case one value is, which is
-         * none of these.
+         * cannot be asked it, where it reads one element through two names, or where it reads
+         * anything but the elements of one container a parameter is. A narrowing to several
+         * cases states which case one value is, which is none of these.
          *
          * @param behavior the behavior whose input the statement reads
          */
         public static Optional<ElementsMeetingTogether> of(String behavior, OnTheWay several) {
             Proposition stated = switch (several) {
                 case OnTheWay.OneOf oneOf -> oneOf.stated().orElse(null);
-                case OnTheWay.Counted counted -> counted.stated();
+                case OnTheWay.Counted counted -> counted.stated().orElse(null);
                 default -> null;
             };
-            if (stated == null || !AStatementAtARow.askable(stated)) {
+            if (stated == null || ElementsOnTheWay.namedIn(several).readsNoOneValue()
+                    || !AStatementAtARow.askable(stated)) {
                 return Optional.empty();
             }
             TermPath container = AStatementAtARow.containerItIsAbout(stated);

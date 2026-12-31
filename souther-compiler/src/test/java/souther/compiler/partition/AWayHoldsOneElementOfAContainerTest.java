@@ -6,6 +6,7 @@ import souther.compiler.inputs.ElementsNamed;
 import souther.compiler.inputs.HeldIn;
 import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.TermPath;
+import souther.compiler.meaning.CompoundSamples;
 import souther.compiler.meaning.WhyNotTaken;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
@@ -19,7 +20,9 @@ import souther.compiler.types.WrittenOwner;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -220,14 +223,67 @@ class AWayHoldsOneElementOfAContainerTest {
         assertEquals(List.of(kept.way().get(1)), List.copyOf(kept.said().entries().keySet()));
     }
 
-    /** A condition of several ways is declined whole where one of its ways reads another
-     *  element: what it states is one statement of all of them. */
+    /** A condition of several ways one of which is left with nothing taken in says nothing of a
+     *  row past it, and is declined whole. */
     @Test
-    void aConditionOfSeveralWaysIsDeclinedWhole() {
-        OnTheWay several = OnTheWay.OneOf.of(condition(1), anchor(1),
-                List.of(List.of(truth(1, PAID, B)), List.of(truth(1, OPEN))), Optional.empty());
+    void aConditionOneWayOfWhichIsLeftAskingNothingIsDeclinedWhole() {
+        OnTheWay several = eitherOf(1, List.of(truth(1, PAID, B)), List.of(truth(1, OPEN)));
         assertEquals(List.of(truth(0, PAID, A), declined(1)),
                 ElementsOnTheWay.keptToOneElementEach(List.of(truth(0, PAID, A), several),
                         ElementsNamed.NONE));
+    }
+
+    /** What is asked beside a statement of another element, inside one alternative or one side of a
+     *  statement counted, stays asked. */
+    @Test
+    void whatStandsBesideAStatementOfAnotherElementStaysAsked() {
+        List<OnTheWay> both = List.of(truth(1, OPEN), truth(1, PAID, B));
+        List<OnTheWay> left = List.of(truth(1, OPEN), declined(1));
+        List<OnTheWay> other = List.of(truth(1, OPEN));
+
+        assertEquals(List.of(left, other), ElementsOnTheWay.keptToOneElementEach(
+                List.of(eitherOf(1, both, other)), named(A)).getFirst().inside());
+        assertEquals(List.of(left, other), ElementsOnTheWay.keptToOneElementEach(
+                List.of(countOf(1, both, other)), named(A)).getFirst().inside());
+    }
+
+    /**
+     * Whichever alternatives are chosen, the way they make holds each element by one name, so that
+     * it can be made ({@link WayToTheBorder}); and each alternative of the condition met first
+     * holds the element by its own name, whatever the other holds it by.
+     */
+    @Test
+    void anyAlternativesChosenMakeAWayHoldingEachElementByOneName() {
+        List<List<OnTheWay>> parts = List.of(List.of(truth(1, PAID, A), truth(1, OPEN)),
+                List.of(truth(2, PAID, B), truth(2, OPEN)), List.of(truth(3, OPEN)));
+        for (List<OnTheWay> one : parts) {
+            for (List<OnTheWay> two : parts) {
+                for (List<OnTheWay> three : parts) {
+                    List<OnTheWay> kept = ElementsOnTheWay.keptToOneElementEach(List.of(
+                            eitherOf(4, one, two), eitherOf(5, two, three),
+                            countOf(6, three, one)), ElementsNamed.NONE);
+                    assertEquals(List.of(one, two), kept.getFirst().inside());
+                    for (List<OnTheWay> first : kept.get(0).inside()) {
+                        for (List<OnTheWay> second : kept.get(1).inside()) {
+                            for (List<OnTheWay> third : kept.get(2).inside()) {
+                                assertDoesNotThrow(() -> new WayToTheBorder(Stream.of(first,
+                                        second, third).flatMap(List::stream).toList()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static OnTheWay eitherOf(int ordinal, List<OnTheWay> one, List<OnTheWay> other) {
+        return OnTheWay.OneOf.of(condition(ordinal), anchor(ordinal), List.of(one, other),
+                Optional.empty());
+    }
+
+    private static OnTheWay countOf(int ordinal, List<OnTheWay> holding, List<OnTheWay> failing) {
+        return new OnTheWay.Counted(condition(ordinal), anchor(ordinal),
+                List.of(new OnTheWay.Counted.Statement(1, holding, failing)), List.of(1),
+                CompoundSamples.truth("counted"));
     }
 }

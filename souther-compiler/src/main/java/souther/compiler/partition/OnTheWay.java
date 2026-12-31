@@ -436,6 +436,12 @@ public sealed interface OnTheWay {
             this.elementsNamed = ElementsOnTheWay.namedInside(this);
         }
 
+        /** This condition, of which only {@code alternatives} is asked, one for each of these: no
+         *  statement read says that much and no more. */
+        OneOf asking(List<List<OnTheWay>> alternatives) {
+            return of(condition, anchor, alternatives, Optional.empty());
+        }
+
         /** The elements the names inside every alternative stood for
          *  ({@link ElementsOnTheWay#namedIn}). */
         ElementsNamed elementsNamed() {
@@ -526,7 +532,7 @@ public sealed interface OnTheWay {
         private final ConditionReportAnchor anchor;
         private final List<Statement> statements;
         private final List<Integer> admitted;
-        private final Proposition stated;
+        private final Optional<Proposition> stated;
         private final int hash;
         /** The elements the names inside every statement stood for, worked out once as those of
          *  {@link OneOf} are. */
@@ -541,7 +547,13 @@ public sealed interface OnTheWay {
          */
         public Counted(ConditionOccurrence condition, ConditionReportAnchor anchor,
                        List<Statement> statements, List<Integer> admitted, Proposition stated) {
-            if (condition == null || stated == null || statements.isEmpty()) {
+            this(condition, anchor, statements, admitted, Optional.of(stated));
+        }
+
+        private Counted(ConditionOccurrence condition, ConditionReportAnchor anchor,
+                        List<Statement> statements, List<Integer> admitted,
+                        Optional<Proposition> stated) {
+            if (condition == null || statements.isEmpty()) {
                 throw new IllegalArgumentException(
                         "a count is of some statements of some condition the reading met");
             }
@@ -581,7 +593,14 @@ public sealed interface OnTheWay {
             return admitted;
         }
 
-        public Proposition stated() {
+        /** This count, of whose statements only {@code statements} is asked, one for each of
+         *  these: no statement read says that much and no more. */
+        Counted asking(List<Statement> statements) {
+            return new Counted(condition, anchor, statements, admitted, Optional.empty());
+        }
+
+        /** The statement read, where what is asked is all it says. */
+        public Optional<Proposition> stated() {
             return stated;
         }
 

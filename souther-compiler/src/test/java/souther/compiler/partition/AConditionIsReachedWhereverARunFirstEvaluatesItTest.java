@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * What stands on the way to a condition is met by the inputs that evaluate it and by no other,
- * however many ways lead to it, and is told in proportion to the conditions and not to the ways.
+ * however many ways lead to it, and what is told does not grow with the ways.
  */
 class AConditionIsReachedWhereverARunFirstEvaluatesItTest {
 
@@ -37,7 +37,7 @@ class AConditionIsReachedWhereverARunFirstEvaluatesItTest {
     private static final List<String> TRUTHS = List.of("p", "q", "r");
 
     /** A name used on two ways that part, twice on one way, and on ways that part under ways that
-     *  part, under both connectives. */
+     *  part, under both connectives, for a truth and for a condition joined of several. */
     @Test
     void theInputsThatMeetTheWayAreTheOnesThatEvaluateTheCondition() {
         for (String written : List.of(
@@ -45,18 +45,20 @@ class AConditionIsReachedWhereverARunFirstEvaluatesItTest {
                 "(p || r) && (q || r)",
                 "(p && r) || (p && q)",
                 "r && r",
+                "{ let a = r == true\n (p && a) || (q && a) }",
+                "{ let a = r == true\n (p || a) && (q || a) }",
                 "{ let a = p && r\n (a || q) && (r || a) }",
                 "{ let a = (p && r) || (q && r)\n let b = (q || a) && (p || a)\n b || a }")) {
             Read read = read(written);
             for (int input = 0; input < 1 << TRUTHS.size(); input++) {
+                int at = input;
                 Set<Condition> evaluated = Collections.newSetFromMap(new IdentityHashMap<>());
-                holds(read.whole(), input, evaluated);
-                for (HowConditionsAreReached.Reached each : read.reached()) {
-                    int at = input;
-                    assertEquals(evaluated.contains(each.condition()),
-                            each.onTheWay().stream().allMatch(entry -> meets(entry, at)),
-                            () -> written + " at input " + at + ": " + each);
-                }
+                holds(read.whole(), at, evaluated);
+                Set<Condition> met = Collections.newSetFromMap(new IdentityHashMap<>());
+                read.reached().stream().filter(each -> each.onTheWay().stream()
+                        .allMatch(entry -> meets(entry, at))).forEach(each ->
+                                met.add(each.condition()));
+                assertEquals(evaluated, met, () -> written + " at input " + at);
             }
         }
     }
@@ -123,15 +125,15 @@ class AConditionIsReachedWhereverARunFirstEvaluatesItTest {
         return entries[0];
     }
 
-    /** Whether {@code condition} holds at {@code input}, with what a run evaluates in
+    /** Whether {@code condition} holds at {@code input}, with each truth a run evaluates in
      *  {@code evaluated}. */
     private static boolean holds(Condition condition, int input, Set<Condition> evaluated) {
-        evaluated.add(condition);
         if (condition instanceof Condition.Joined joined) {
             boolean left = holds(joined.left(), input, evaluated);
             return left == joined.rightRunsWhenLeftIs()
                     ? holds(joined.right(), input, evaluated) : left;
         }
+        evaluated.add(condition);
         return heldAt(nameOf(condition), input);
     }
 
@@ -149,11 +151,16 @@ class AConditionIsReachedWhereverARunFirstEvaluatesItTest {
         };
     }
 
-    /** The input {@code condition} asks the truth of, read under the names in force there. */
+    /** The input {@code condition} asks the truth of, by itself or against {@code true}, read
+     *  under the names in force there. */
     private static String nameOf(Condition condition) {
-        Condition.Truth truth = assertInstanceOf(Condition.Truth.class, condition);
-        return assertInstanceOf(ValuesAt.At.class,
-                truth.reads().pathOf(truth.value(), DeclarationNewtypes.NONE)).path().toString();
+        ValuesAt at = switch (assertInstanceOf(Condition.OfOneConstruct.class, condition)) {
+            case Condition.Truth truth ->
+                    truth.reads().pathOf(truth.value(), DeclarationNewtypes.NONE);
+            case Condition.Compares against ->
+                    against.reads().pathOf(against.comparison().left(), DeclarationNewtypes.NONE);
+        };
+        return assertInstanceOf(ValuesAt.At.class, at).path().toString();
     }
 
     private static boolean heldAt(String name, int input) {

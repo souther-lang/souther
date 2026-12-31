@@ -602,10 +602,12 @@ public record WayToTheBorder(List<OnTheWay> onTheWay) {
      * <p>Every alternative named, all at once. A row held to two alternatives of one condition is
      * held to both: some element of one container meeting a predicate and some element of another
      * meeting its own hold together, and whether two cases of one value do is what reading the way
-     * says ({@link Reachability#of}), as for any two conditions on it.
+     * says ({@link Reachability#of}), as for any two conditions on it. Where two alternatives read
+     * one element through two names, the name met first is kept: an element the border reads is
+     * read through its name in both.
      */
     public WayToTheBorder choosing(Map<OnTheWay, Set<Integer>> chosen) {
-        return chosen.isEmpty() ? this : new WayToTheBorder(choosing(onTheWay, chosen));
+        return chosen.isEmpty() ? this : forArrival(choosing(onTheWay, chosen));
     }
 
     private static List<OnTheWay> choosing(List<OnTheWay> entries,

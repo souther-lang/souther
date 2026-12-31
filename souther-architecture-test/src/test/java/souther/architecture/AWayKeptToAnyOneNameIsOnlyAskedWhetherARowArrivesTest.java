@@ -41,15 +41,20 @@ class AWayKeptToAnyOneNameIsOnlyAskedWhetherARowArrivesTest {
      * {@code Reachability#readAs} read ways out of the accounts of those;
      * {@code ComparisonReadings#mayEvaluate} and {@code WayThroughAClause#mayReachTheNext} ask
      * whether the next statement may be reached; {@code DecisionNaming#noInputTakes} asks whether
-     * any input takes a path; and {@code DecisionReading#states} and {@code #statesToACase} state
-     * the way a rule is reached on, which is read for whether a row arrives and as a region a row
-     * for a case is looked for in, wider than the rows that arrive and never narrower.
+     * any input takes a path; {@code ConstructionStopAssessment#judgedOn} asks whether a row
+     * arrives at a construction, and what every row that may arrive holds; {@code
+     * WayToTheBorder#choosing} takes alternatives of a way that is kept already, which name an
+     * element the border reads as the border does; and {@code DecisionReading#states} and {@code
+     * #statesToACase} state the way a rule is reached on, which is read for whether a row arrives
+     * and as a region a row for a case is looked for in, wider than the rows that arrive and never
+     * narrower.
      *
      * <p>{@code ReachingCuts#wayTo} and {@code #wayToTheComparison} are not here: what a point is
      * composed against is the way kept to the elements the line reads.
      */
     private static final List<String> MAKERS = List.of(
             "souther/compiler/partition/ComparisonReadings#mayEvaluate",
+            "souther/compiler/partition/ConstructionStopAssessment#judgedOn",
             "souther/compiler/partition/DecisionNaming#noInputTakes",
             "souther/compiler/partition/DecisionReading#states",
             "souther/compiler/partition/DecisionReading#statesToACase",
@@ -57,7 +62,8 @@ class AWayKeptToAnyOneNameIsOnlyAskedWhetherARowArrivesTest {
             "souther/compiler/partition/Reachability#readAs",
             "souther/compiler/partition/ReachingCuts#held",
             "souther/compiler/partition/ReachingCuts#neverTogether",
-            "souther/compiler/partition/WayThroughAClause#mayReachTheNext");
+            "souther/compiler/partition/WayThroughAClause#mayReachTheNext",
+            "souther/compiler/partition/WayToTheBorder#choosing");
 
     /** The method a call is written in, by its class and name: a lambda or a nested class is
      *  taken as the method it is written inside. */

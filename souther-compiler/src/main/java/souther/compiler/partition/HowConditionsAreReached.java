@@ -21,6 +21,11 @@ import java.util.Optional;
  * holder is reached by. Taking them one at a time is for whoever looks for a row
  * ({@link OneOfEach}).
  *
+ * <p>Working each out once is not one step for each. What has been evaluated is kept for each
+ * condition as a mark for every other, and a way to a condition may hold an entry for every
+ * condition around it, so what is done and what is held may grow as the square of the conditions.
+ * Neither follows how many ways there are.
+ *
  * <p>A way is one to a condition only where the condition has not been evaluated on it already. A
  * condition comes out one way however often it is asked, so evaluated again it says what it said:
  * the second {@code a} of {@code a && a} is no second way to {@code a}. Only a condition that has
