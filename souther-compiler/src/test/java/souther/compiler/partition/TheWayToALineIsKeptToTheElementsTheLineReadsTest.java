@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -88,8 +89,8 @@ class TheWayToALineIsKeptToTheElementsTheLineReadsTest {
      * reads {@code readsTheElements} and the case put {@code put} on the way.
      */
     private static List<OnTheWay> wayToTheLine(ElementsNamed readsTheElements, List<OnTheWay> put) {
-        return madeFor(readsTheElements, put).byLine().get(lineOfTheCase()).ofOneElementEach()
-                .entries();
+        return madeFor(readsTheElements, put).byLine().get(lineOfTheCase()).way()
+                .ofOneElementEach().entries();
     }
 
     private static ReachingCuts.ALine lineOfTheCase() {
@@ -110,7 +111,7 @@ class TheWayToALineIsKeptToTheElementsTheLineReadsTest {
     @Test
     void aDeclinedConditionIsToldWhatPutTheOneItWasMadeOf() {
         ReachingCuts made = madeFor(reads(B), List.of(truth(0, A), truth(1, B)));
-        assertEquals(ModelOccurrences.of(copy(1)), made.saidByLine().get(lineOfTheCase())
+        assertEquals(ModelOccurrences.of(copy(1)), made.byLine().get(lineOfTheCase()).said()
                 .of(new ConditionGap.OfTheInput(new ReachabilityGap.Unstated(
                         (OnTheWay.Declined) declined(0)))));
     }
@@ -130,5 +131,36 @@ class TheWayToALineIsKeptToTheElementsTheLineReadsTest {
     void aLineThatReadsNoElementKeepsTheFirstNameMet() {
         assertEquals(List.of(truth(0, A), declined(1)),
                 wayToTheLine(ElementsNamed.NONE, List.of(truth(0, A), truth(1, B))));
+    }
+
+    /** Another way to the line that no row takes changes nothing told of the way to it: not the
+     *  conditions, not the elements the line reads, not who put what there. */
+    @Test
+    void aWayNoRowTakesChangesNothingToldOfTheWayToALine() {
+        Consumer<ReachingCuts.Collected> taken = reaching(reads(A), copy(1), truth(0, A));
+        Consumer<ReachingCuts.Collected> never = reaching(reads(B), copy(2), truth(0, A),
+                flag(1, true), flag(2, false));
+        ReachingCuts.WayWalked alone = walkedBy(List.of(taken));
+        assertEquals(alone, walkedBy(List.of(taken, never)));
+        assertEquals(alone, walkedBy(List.of(never, taken)));
+    }
+
+    /** Whether {@code x.flag} is, which is a value of the row and of no element. */
+    private static OnTheWay flag(int ordinal, boolean held) {
+        return new OnTheWay.TakenIn(anchor(ordinal),
+                new RowDemand.ATruth(TermPath.of("x").then("flag"), held), NamedElements.NONE);
+    }
+
+    /** The comparison reached past {@code put}, which {@code by} put there. */
+    private static Consumer<ReachingCuts.Collected> reaching(ElementsNamed readsTheElements,
+                                                             ModelOccurrence by, OnTheWay... put) {
+        ReachingCuts.Stating way = ReachingCuts.Stating.of(List.of(put), ModelOccurrences.of(by));
+        return cuts -> cuts.reached(copy(0), way.entries(), readsTheElements, Map.of(), way.by());
+    }
+
+    private static ReachingCuts.WayWalked walkedBy(List<Consumer<ReachingCuts.Collected>> ways) {
+        ReachingCuts.Collected collected = new ReachingCuts.Collected();
+        ways.forEach(way -> way.accept(collected));
+        return collected.made().byLine().get(new ReachingCuts.ALine(copy(0), Optional.empty()));
     }
 }

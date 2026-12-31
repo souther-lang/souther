@@ -1,6 +1,8 @@
 package souther.compiler.partition;
 
+import souther.compiler.inputs.ElementsNamed;
 import souther.compiler.numeric.WholeNumberRuns;
+import souther.compiler.partition.ReachingCuts.WayWalked;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -22,14 +24,17 @@ import java.util.stream.Collectors;
  *
  * <p><b>A way no row takes says nothing of a row.</b> The others state together what they would
  * without it, whatever stands on it. Whether a way is one is the way's own to say, of every
- * condition on it ({@link WayToTheBorder#along}), and is asked before anything is put together.
- * Where every way is one, so are they together, and the first stands for them with what closes it.
+ * condition on it ({@link WayToTheBorder#along}), and is asked once, before anything is put
+ * together: everything told of a way — its conditions, the elements its border is read of, who put
+ * what on it — is then of the same ways. Of the others only what they declined is kept, and who put
+ * that there. Where no way is taken the first stands for them all, with what closes it.
  *
  * <p>A row takes one of the ways, so it is past what follows along that one. What follows is
  * therefore read along each way by itself, among the values of that way ({@link
  * RemaindersOfAnElement#along}), and of a remainder a statement leaves something of, a row leaves
  * what some way does. No value of one way is held to be a value of another, and all the ways are
- * asked together, so which comes first decides nothing but the order things are said in.
+ * asked together, so which comes first decides nothing but the order things are said in. It is
+ * worked out once for each statement, however many elements the ways make it of.
  *
  * <p>A statement every way makes, each of an element of its own, is kept of no one element: it is
  * still the run's to check, and what it leaves of the input stands beside it.
@@ -39,45 +44,63 @@ final class WhatEveryWayStates {
     private WhatEveryWayStates() {}
 
     /** What {@code ways}, one or more, share. */
-    static List<OnTheWay> of(List<List<OnTheWay>> ways) {
+    static WayWalked of(List<WayWalked> ways) {
         if (ways.size() == 1) {
             return ways.getFirst();
         }
-        List<List<OnTheWay>> taken = ways.stream().filter(way -> !takesNoRow(way)).toList();
-        Set<OnTheWay> out = new LinkedHashSet<>(
-                statedByAll(taken.isEmpty() ? List.of(ways.getFirst()) : taken));
-        for (List<OnTheWay> way : ways) {
-            way.stream().filter(OnTheWay.Declined.class::isInstance).forEach(out::add);
+        List<WayWalked> taken = ways.stream().filter(way -> !takesNoRow(way)).toList();
+        if (taken.isEmpty()) {
+            taken = List.of(ways.getFirst());
         }
-        List<OnTheWay> shared = List.copyOf(out);
+        List<List<OnTheWay>> stated = taken.stream().map(way -> way.way().onTheWay()).toList();
+        List<SaidOnTheWay> said = new ArrayList<>();
+        taken.forEach(way -> said.add(way.said()));
+        Set<OnTheWay> shared = new LinkedHashSet<>(statedByAll(stated));
+        for (WayWalked way : ways) {
+            List<OnTheWay> declined = way.way().onTheWay().stream()
+                    .filter(OnTheWay.Declined.class::isInstance).toList();
+            shared.addAll(declined);
+            said.add(way.said().keptTo(declined));
+        }
+        ElementsNamed border =
+                ElementsNamed.allOf(taken.stream().map(way -> way.way().border()).toList());
+        return new WayWalked(new WayToTheBorder(
+                withWhatSomeWayLeaves(List.copyOf(shared), stated), border),
+                SaidOnTheWay.allOf(said));
+    }
+
+    /** Whether {@code walked} is shown to be a way no row takes. */
+    private static boolean takesNoRow(WayWalked walked) {
+        return walked.way().along() instanceof OneOfEach.Walked.Closed<OnTheWay, Reachability>;
+    }
+
+    /** {@code shared}, what every one of {@code ways} states, with what a statement leaves of the
+     *  input along one or another of them beside the first of it. */
+    private static List<OnTheWay> withWhatSomeWayLeaves(List<OnTheWay> shared,
+                                                        List<List<OnTheWay>> ways) {
         // One way alone states what follows along it by its own statements.
-        if (taken.size() < 2) {
+        if (ways.size() < 2) {
             return shared;
         }
         List<Map<OnTheWay, RowDemand.OnARemainder>> each =
-                taken.stream().map(WhatEveryWayStates::leftAlong).toList();
+                ways.stream().map(WhatEveryWayStates::leftAlong).toList();
         if (each.stream().anyMatch(Map::isEmpty)) {
             return shared;
         }
+        Map<OnTheWay, OnTheWay> firstOf = new LinkedHashMap<>();
+        shared.forEach(one -> firstOf.putIfAbsent(ofNoOneElement(one), one));
         Map<OnTheWay, RowDemand.OnARemainder> already = leftAlong(shared);
         Map<OnTheWay, RowDemand.OnARemainder> beside = new HashMap<>();
-        for (OnTheWay one : shared) {
-            OnTheWay statement = ofNoOneElement(one);
+        firstOf.forEach((statement, first) -> {
             List<RowDemand.OnARemainder> left = each.stream()
                     .map(way -> way.get(statement)).filter(Objects::nonNull).toList();
             // A way that leaves whatever it is by this statement leaves the row so too.
             RowDemand.OnARemainder some = left.size() < each.size() ? null : leftBySomeOf(left);
             if (some != null && !isSaidBy(already.get(statement), some)) {
-                beside.put(one, some);
+                beside.put(first, some);
             }
-        }
+        });
         return RemaindersOfAnElement.beside(shared, beside);
-    }
-
-    /** Whether {@code way} is shown to be one no row takes. */
-    private static boolean takesNoRow(List<OnTheWay> way) {
-        return new WayToTheBorder(way).along()
-                instanceof OneOfEach.Walked.Closed<OnTheWay, Reachability>;
     }
 
     /** The conditions every one of {@code ways} states, in the order of the first. */
@@ -100,17 +123,18 @@ final class WhatEveryWayStates {
      *  remainders not read as one. */
     private static RowDemand.OnARemainder leftBySomeOf(List<RowDemand.OnARemainder> each) {
         RowDemand.OnARemainder first = each.getFirst();
-        WholeNumberRuns leaves = WholeNumberRuns.NONE;
+        List<WholeNumberRuns> leaves = new ArrayList<>();
         Set<OnTheWay.TakenIn> from = new LinkedHashSet<>();
         for (RowDemand.OnARemainder left : each) {
             WholeNumberRuns there = ARemainderMoved.leftOf(first, left).orElse(null);
             if (there == null) {
                 return null;
             }
-            leaves = leaves.or(there);
+            leaves.add(there);
             from.addAll(left.from());
         }
-        return new RowDemand.OnARemainder(first.remainder(), leaves, List.copyOf(from));
+        return new RowDemand.OnARemainder(first.remainder(), WholeNumberRuns.anyOf(leaves),
+                List.copyOf(from));
     }
 
     /** Whether {@code already} leaves nothing that {@code some} does not. */

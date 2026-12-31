@@ -200,6 +200,14 @@ public record SaidOnTheWay(Map<OnTheWay, ModelOccurrences> entries,
         return new SaidOnTheWay(gathered(entries), gathered(stated), gathered(unstated));
     }
 
+    /** What put {@code these} of the entries on the way, and nothing else of it. */
+    SaidOnTheWay keptTo(List<OnTheWay> these) {
+        Map<OnTheWay, ModelOccurrences> kept = new LinkedHashMap<>();
+        these.stream().filter(entries::containsKey)
+                .forEach(each -> kept.put(each, entries.get(each)));
+        return kept.isEmpty() ? NONE : new SaidOnTheWay(kept, Map.of(), Map.of());
+    }
+
     /**
      * What put the entries of a way on it, told as the way is made, and put together once it is.
      *

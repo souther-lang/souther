@@ -78,19 +78,16 @@ import java.util.function.Supplier;
  * the list is what lets a report say a condition is unaccounted for; it is not what the region is
  * built from.
  */
-public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
-                           Lookup<ALine, SaidOnTheWay> saidByLine,
+public record ReachingCuts(Lookup<ALine, WayWalked> byLine,
                            Lookup<ModelOccurrence, List<ConditionOnTheWay>> byOutcome,
                            Lookup<ModelOccurrence, List<ConditionOnTheWay>> byFork,
                            Lookup<AnAtomOfACase, WhatAnAtomSays> byAtom) {
 
     public static final ReachingCuts NONE = new ReachingCuts(Lookup.built(_ -> { }),
-            Lookup.built(_ -> { }), Lookup.built(_ -> { }), Lookup.built(_ -> { }),
-            Lookup.built(_ -> { }));
+            Lookup.built(_ -> { }), Lookup.built(_ -> { }), Lookup.built(_ -> { }));
 
     public ReachingCuts {
         Objects.requireNonNull(byLine, "what a walk collected, line by line");
-        Objects.requireNonNull(saidByLine, "who put what on each line's way");
         Objects.requireNonNull(byOutcome,
                 "what a walk collected, truth by truth and comparison by comparison");
         Objects.requireNonNull(byFork, "what a walk collected, fork by fork");
@@ -161,6 +158,23 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
         public ALine {
             Objects.requireNonNull(states, "a line is some comparison's");
             Objects.requireNonNull(part, "a line is the comparison's one, or one of several");
+        }
+    }
+
+    /**
+     * Everything told of one way: what a row on it is past and the elements its border is read of,
+     * and who put each entry there. One value, so that what several ways come to together is made
+     * of the same ways throughout ({@link WhatEveryWayStates}).
+     */
+    public record WayWalked(WayToTheBorder way, SaidOnTheWay said) {
+
+        /** A way nothing was put on. */
+        static final WayWalked UNTOUCHED =
+                new WayWalked(WayToTheBorder.UNTOUCHED, SaidOnTheWay.NONE);
+
+        public WayWalked {
+            Objects.requireNonNull(way, "a way walked is some way");
+            Objects.requireNonNull(said, "who put what on the way, or nobody");
         }
     }
 
@@ -389,12 +403,15 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
      * is nowhere for a row to have come from.
      */
     public WayToTheBorder wayTo(LineOrigin origin) {
-        if (!(origin instanceof LineOrigin.ComparisonOrigin comparison)) {
-            return WayToTheBorder.UNTOUCHED;
-        }
-        WayToTheBorder found =
-                byLine.get(new ALine(comparison.read().states(), comparison.part()));
-        return found == null ? WayToTheBorder.UNTOUCHED : found;
+        return walkedTo(origin, LineOrigin.ComparisonOrigin::part).way();
+    }
+
+    /** The way walked to the comparison that drew {@code origin}, and to {@code part} of it. */
+    private WayWalked walkedTo(LineOrigin origin,
+            Function<LineOrigin.ComparisonOrigin, Optional<WhereAPartDecides>> part) {
+        WayWalked found = origin instanceof LineOrigin.ComparisonOrigin comparison
+                ? byLine.get(new ALine(comparison.read().states(), part.apply(comparison))) : null;
+        return found == null ? WayWalked.UNTOUCHED : found;
     }
 
     /**
@@ -407,12 +424,7 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
      * is a row of the class is the run's to say, by the answer the comparison came out with.
      */
     public WayToTheBorder wayToTheComparison(LineOrigin origin) {
-        if (!(origin instanceof LineOrigin.ComparisonOrigin comparison)) {
-            return WayToTheBorder.UNTOUCHED;
-        }
-        WayToTheBorder found =
-                byLine.get(new ALine(comparison.read().states(), Optional.empty()));
-        return found == null ? WayToTheBorder.UNTOUCHED : found;
+        return walkedTo(origin, _ -> Optional.empty()).way();
     }
 
     /**
@@ -470,12 +482,7 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
      * ({@link #wayTo}), told when the ways to it were walked and of those ways alone.
      */
     public SaidOnTheWay saidOnTheWayTo(LineOrigin origin) {
-        if (!(origin instanceof LineOrigin.ComparisonOrigin comparison)) {
-            return SaidOnTheWay.NONE;
-        }
-        SaidOnTheWay said =
-                saidByLine.get(new ALine(comparison.read().states(), comparison.part()));
-        return said == null ? SaidOnTheWay.NONE : said;
+        return walkedTo(origin, LineOrigin.ComparisonOrigin::part).said();
     }
 
     /**
@@ -1073,8 +1080,7 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
 
         // Every way there is to a line, and every reading of a part: what they share is asked of
         // all of them at once, when no more come ({@link WhatEveryWayStates}).
-        private final Map<ALine, List<WayToTheBorder>> byLine = new LinkedHashMap<>();
-        private final Map<ALine, SaidOnTheWay> saidByLine = new LinkedHashMap<>();
+        private final Map<ALine, List<WayWalked>> byLine = new LinkedHashMap<>();
         private final Map<ModelOccurrence, List<ConditionOnTheWay>> byOutcome =
                 new LinkedHashMap<>();
         private final Map<ModelOccurrence, List<ConditionOnTheWay>> byFork =
@@ -1145,9 +1151,6 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
                      ElementsNamed readsTheElements,
                      Map<WhereAPartDecides, Stating> whereEachDecides,
                      SaidOnTheWay said) {
-            // And who put each entry there, beside the entries: every way that reaches the line
-            // is one a row may come by, so what each says put an entry on it is said of the line.
-            saidByLine.merge(new ALine(states, Optional.empty()), said, SaidOnTheWay::and);
             // A comparison inside a non-recursive helper is read once per call of it and each of
             // those calls is a construct of its own. A comparison inside a closure is the one the
             // author wrote, met through each copy an application of the closure makes. A run
@@ -1155,37 +1158,32 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
             // states — kept by neither alone, which would owe a row the conditions of a copy it
             // does not go through.
             byLine.computeIfAbsent(new ALine(states, Optional.empty()), _ -> new ArrayList<>())
-                    .add(new WayToTheBorder(assumed, readsTheElements));
+                    .add(new WayWalked(new WayToTheBorder(assumed, readsTheElements), said));
             whereEachDecides.forEach((part, decides) -> {
                 List<OnTheWay> way = new ArrayList<>(assumed);
                 way.addAll(decides.entries());
                 byLine.computeIfAbsent(new ALine(states, Optional.of(part)),
-                        _ -> new ArrayList<>()).add(new WayToTheBorder(way, readsTheElements));
-                saidByLine.merge(new ALine(states, Optional.of(part)), said.and(decides.by()),
-                        SaidOnTheWay::and);
+                        _ -> new ArrayList<>()).add(new WayWalked(
+                                new WayToTheBorder(way, readsTheElements), said.and(decides.by())));
             });
-        }
-
-        /** What a row owes whichever of {@code ways} it reaches one line by, held as a statement of
-         *  every element the line is read of by any. */
-        private static WayToTheBorder sharedBy(List<WayToTheBorder> ways) {
-            return ways.size() == 1 ? ways.getFirst() : new WayToTheBorder(
-                    WhatEveryWayStates.of(ways.stream().map(WayToTheBorder::onTheWay).toList()),
-                    ways.stream().map(WayToTheBorder::border).reduce(ElementsNamed::and)
-                            .orElseThrow());
         }
 
         /** What every copy of one part of a case asks, each way it comes out. */
         private static WhatAnAtomSays askedByAll(List<WhatAnAtomSays> copies) {
-            return copies.size() == 1 ? copies.getFirst() : new WhatAnAtomSays(
-                    WhatEveryWayStates.of(copies.stream().map(WhatAnAtomSays::holding).toList()),
-                    WhatEveryWayStates.of(copies.stream().map(WhatAnAtomSays::failing).toList()));
+            return new WhatAnAtomSays(askedByAll(copies, WhatAnAtomSays::holding),
+                    askedByAll(copies, WhatAnAtomSays::failing));
+        }
+
+        private static List<OnTheWay> askedByAll(List<WhatAnAtomSays> copies,
+                                                 Function<WhatAnAtomSays, List<OnTheWay>> asks) {
+            return WhatEveryWayStates.of(copies.stream().map(copy -> new WayWalked(
+                    new WayToTheBorder(asks.apply(copy)), SaidOnTheWay.NONE)).toList())
+                    .way().onTheWay();
         }
 
         ReachingCuts made() {
             return new ReachingCuts(Lookup.built(put -> byLine.forEach((line, ways) ->
-                            put.put(line, sharedBy(ways)))),
-                    Lookup.built(put -> saidByLine.forEach(put::put)),
+                            put.put(line, WhatEveryWayStates.of(ways)))),
                     Lookup.built(put -> byOutcome.forEach((at, copies) ->
                             put.put(at, List.copyOf(copies)))),
                     Lookup.built(put -> byFork.forEach((at, copies) ->

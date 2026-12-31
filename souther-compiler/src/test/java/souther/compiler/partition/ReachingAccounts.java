@@ -35,10 +35,10 @@ final class ReachingAccounts {
         List<List<OnTheWay>> ways = new ArrayList<>();
         for (ConstructOccurrence written : comparisonsIn(body)) {
             ModelOccurrence.statedAt(written).ifPresent(stated -> {
-                WayToTheBorder account = reaching.byLine()
+                ReachingCuts.WayWalked account = reaching.byLine()
                         .get(new ReachingCuts.ALine(stated, Optional.empty()));
-                if (account != null && !account.onTheWay().isEmpty()) {
-                    ways.add(account.ofOneElementEach().entries());
+                if (account != null && !account.way().onTheWay().isEmpty()) {
+                    ways.add(account.way().ofOneElementEach().entries());
                 }
             });
         }

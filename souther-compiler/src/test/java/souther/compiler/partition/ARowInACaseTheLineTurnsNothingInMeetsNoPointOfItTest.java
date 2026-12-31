@@ -128,7 +128,7 @@ class ARowInACaseTheLineTurnsNothingInMeetsNoPointOfItTest {
                 List<OnTheWay> toTheCase = guards.reaching().wayTo(origin).onTheWay();
                 List<OnTheWay> toTheComparison = guards.reaching().byLine()
                         .get(new ReachingCuts.ALine(origin.read().states(), Optional.empty()))
-                        .onTheWay();
+                        .way().onTheWay();
                 assertTrue(toTheCase.size() > toTheComparison.size()
                                 && toTheCase.containsAll(toTheComparison),
                         () -> "the way to " + origin.part().orElseThrow().part()

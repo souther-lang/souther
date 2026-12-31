@@ -173,6 +173,11 @@ public record WholeNumberRuns(List<Run> runs) {
         return joined(each);
     }
 
+    /** The numbers one or another of {@code these} holds, put in order at once. */
+    public static WholeNumberRuns anyOf(List<WholeNumberRuns> these) {
+        return joined(these.stream().flatMap(each -> each.runs.stream()).toList());
+    }
+
     /** The numbers this holds and {@code other} holds too. */
     public WholeNumberRuns and(WholeNumberRuns other) {
         // Both in order, so each run here is met only with the runs there it can reach.

@@ -88,6 +88,6 @@ class WhatPutThingsOnALinesWayIsToldOfThatWayAloneTest {
 
     private static List<ModelOccurrence> told(ReachingCuts made, ModelOccurrence states,
                                               Optional<WhereAPartDecides> part) {
-        return made.saidByLine().get(new ReachingCuts.ALine(states, part)).copies().inOrder();
+        return made.byLine().get(new ReachingCuts.ALine(states, part)).said().copies().inOrder();
     }
 }
