@@ -246,7 +246,7 @@ class AStatementHoldingAnElementToOneClassSaysWhatRemaindersARunLeavesTest {
     void theRemainderAWayLeavesAPointIsWhatFollowsFromTheCase() {
         Reachability.Reaching way = assertInstanceOf(Reachability.Reaching.class,
                 Reachability.of(new WayToTheBorder(List.of(turn(N, 5), sunday(N, 7))),
-                        region()));
+                        REGION));
         assertEquals(Optional.of(WholeNumberRuns.one(BigInteger.valueOf(6), BigInteger.valueOf(6))),
                 ofTheInput().leftAlong(way));
     }
@@ -267,21 +267,21 @@ class AStatementHoldingAnElementToOneClassSaysWhatRemaindersARunLeavesTest {
 
     private static Reachability.NumbersLeaveNone assertClosed(List<OnTheWay> onTheWay) {
         WayToTheBorder way = new WayToTheBorder(onTheWay);
-        Reachability read = Reachability.of(way, region());
+        Reachability read = Reachability.of(way, REGION);
         Reachability.NumbersLeaveNone numbers = assertInstanceOf(
                 Reachability.NumbersLeaveNone.class, read,
                 () -> "statements that leave no remainder in common are a way no row takes: "
                         + read);
         assertEquals(Optional.of(new NoInputTakesIt.TheConditionsClash(
                 new NoInputTakesIt.Clash.RemaindersLeaveNone(numbers))),
-                way.takenByNoInput(region(), () -> true));
+                way.takenByNoInput(REGION, () -> true));
         return numbers;
     }
 
     private static void assertOpen(List<OnTheWay> onTheWay) {
         WayToTheBorder way = new WayToTheBorder(onTheWay);
-        assertInstanceOf(Reachability.Reaching.class, Reachability.of(way, region()));
-        assertEquals(Optional.empty(), way.takenByNoInput(region(), () -> true));
+        assertInstanceOf(Reachability.Reaching.class, Reachability.of(way, REGION));
+        assertEquals(Optional.empty(), way.takenByNoInput(REGION, () -> true));
     }
 
     private static RowDemand demand(OnTheWay entry) {
@@ -369,8 +369,11 @@ class AStatementHoldingAnElementToOneClassSaysWhatRemaindersARunLeavesTest {
                         new LinearForm<>(ExactRatio.ZERO, Map.of(DAYS, ExactRatio.ONE)))));
     }
 
+    /** The input's region, which every way here is asked over. */
+    private static final SearchRegion REGION = region();
+
     private static SearchRegion region() {
-        Compilation compilation = ACompiledModel.answered("""
+        Compilation compilation = ACompiledModel.checks(Compilation.ofSource("""
                 module m
 
                 data R = { a: Int, d: Int, days: Int }
@@ -378,7 +381,7 @@ class AStatementHoldingAnElementToOneClassSaysWhatRemaindersARunLeavesTest {
 
                 behavior f : (r: R) -> Yes
                 let f (r) = Yes
-                """);
+                """, "Main"));
         var inputs = compilation.db().ask(new Adequacy.Inputs("m")).value().get("f");
         assertNotNull(inputs, "the model under test compiles");
         return inputs.reading(RuleReadings.of(compilation, "m")).quantities().region();

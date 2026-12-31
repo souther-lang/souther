@@ -51,23 +51,15 @@ class TheWaysAnElementMayMeetAStatementLeaveOutTheOnesNoElementMeetsTest {
             parts.add("(x <= " + each + " || x >= " + (100 + each) + ")");
         }
         String body = "List.any(x -> " + String.join(" && ", parts) + ", xs)";
-        for (DecisionReading.Ruled each
-                : DecisionReadings.of(THE_INPUT.replace("BODY", body), "f").found()) {
+        Compilation model = model(THE_INPUT.replace("BODY", body));
+        for (DecisionReading.Ruled each : rulesOf(model)) {
             assertTrue(each.states().ofOneElementEach().declined().stream()
                             .noneMatch(declined -> declined.whys()
                                     .contains(WhyNotTaken.pastTheWaysRead())),
                     () -> "the closed ways are left out, and the walk is not stopped: "
                             + each.states().ofOneElementEach().declined());
         }
-        Compilation compilation = compiled(body);
-        String module = compilation.modules().getFirst();
-
-        assertEquals(List.of(true, true), compilation.db()
-                        .ask(new Adequacy.DecisionSearch(module, "f")).value().values().stream()
-                        .map(each -> each.requirement()
-                                instanceof RuleRequirement.Required)
-                        .toList(),
-                "a row for each rule");
+        assertEquals(List.of(true, true), aRowForEachRule(model), "a row for each rule");
     }
 
     /**
@@ -77,22 +69,17 @@ class TheWaysAnElementMayMeetAStatementLeaveOutTheOnesNoElementMeetsTest {
      */
     @Test
     void choicesAnElementMeetsInEveryWayKeepWhatWasReadAndSayTheRestStopped() {
-        String source = PAIRS.replace("BODY", "List.any(x -> " + pastTheFigure() + ", xs)");
+        Compilation model =
+                model(PAIRS.replace("BODY", "List.any(x -> " + pastTheFigure() + ", xs)"));
 
         boolean said = false;
-        for (DecisionReading.Ruled each : DecisionReadings.of(source, "f").found()) {
+        for (DecisionReading.Ruled each : rulesOf(model)) {
             said |= each.states().ofOneElementEach().declined().stream()
                     .anyMatch(declined -> declined.whys().contains(WhyNotTaken.pastTheWaysRead()));
         }
         assertTrue(said, "the ways past the figure are said to be where this compiler stopped");
 
-        Compilation compilation = ACompiledModel.measured(source, Adequacy.Asked.fullReport());
-        String module = compilation.modules().getFirst();
-        assertEquals(List.of(true, true), compilation.db()
-                        .ask(new Adequacy.DecisionSearch(module, "f")).value().values().stream()
-                        .map(each -> each.requirement()
-                                instanceof RuleRequirement.Required)
-                        .toList(),
+        assertEquals(List.of(true, true), aRowForEachRule(model),
                 "and a row for each rule along the ways that were read");
     }
 
@@ -119,17 +106,9 @@ class TheWaysAnElementMayMeetAStatementLeaveOutTheOnesNoElementMeetsTest {
     void aChoiceOneSideOfWhichPassesTheFigureIsComposedAlongWhatWasRead() {
         String past = pastTheFigure();
         for (String body : List.of("x.a == 357 || " + past, past + " || x.a == 357")) {
-            Compilation compilation = ACompiledModel.measured(
-                    PAIRS.replace("BODY", "List.any(x -> " + body + ", xs)"),
-                    Adequacy.Asked.fullReport());
-            String module = compilation.modules().getFirst();
-
-            assertEquals(List.of(true, true), compilation.db()
-                            .ask(new Adequacy.DecisionSearch(module, "f")).value().values()
-                            .stream()
-                            .map(each -> each.requirement()
-                                    instanceof RuleRequirement.Required)
-                            .toList(),
+            assertEquals(List.of(true, true),
+                    aRowForEachRule(
+                            model(PAIRS.replace("BODY", "List.any(x -> " + body + ", xs)"))),
                     () -> "a row for each rule of " + body);
         }
     }
@@ -155,8 +134,22 @@ class TheWaysAnElementMayMeetAStatementLeaveOutTheOnesNoElementMeetsTest {
         return "(" + String.join(" && ", parts) + ")";
     }
 
-    private static Compilation compiled(String body) {
-        return ACompiledModel.measured(THE_INPUT.replace("BODY", body),
-                Adequacy.Asked.fullReport());
+    /** {@code source}, whose decision and rows are asked for and nothing else of it. */
+    private static Compilation model(String source) {
+        Compilation compilation = Compilation.ofSource(source, "Main");
+        compilation.measure(Adequacy.Asked.fullReport());
+        return ACompiledModel.checks(compilation);
+    }
+
+    /** The rules read of {@code f}, by the reading its rows are looked for along. */
+    private static List<DecisionReading.Ruled> rulesOf(Compilation model) {
+        return model.db().ask(new Adequacy.DecisionReadings("q")).value().get("f").found();
+    }
+
+    /** Whether each rule of {@code f} is one a row is required of. */
+    private static List<Boolean> aRowForEachRule(Compilation model) {
+        return model.db().ask(new Adequacy.DecisionSearch("q", "f")).value().values().stream()
+                .map(each -> each.requirement() instanceof RuleRequirement.Required)
+                .toList();
     }
 }

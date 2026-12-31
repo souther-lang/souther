@@ -197,7 +197,7 @@ class EveryLimitOfAReadersWordsLeavesSomeModelUnreadTest {
     }
 
     private static final Compilation COMPILATION =
-            ACompiledModel.measured(MODEL, Adequacy.Asked.fullReport());
+            ACompiledModel.checks(Compilation.ofSource(MODEL, "Main"));
 
     @Test
     void everyLimitHasAModel() {
