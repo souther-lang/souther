@@ -43,7 +43,7 @@ final class WhatAWayLeavesOfAValue {
 
     private final InputReading read;
     private final SearchRegion region;
-    private final List<OnTheWay> onTheWay;
+    private final List<OnTheWay.TakenIn> stated;
 
     /** What {@link #keepsWithinItsEnds} answered for each operation asked, which is a function of
      *  the way and of what the operation is as a number: one told at many places is one asked. */
@@ -51,14 +51,14 @@ final class WhatAWayLeavesOfAValue {
             new ConcurrentHashMap<>();
 
     private WhatAWayLeavesOfAValue(InputReading read, SearchRegion region,
-                                   List<OnTheWay> onTheWay) {
+                                   List<OnTheWay.TakenIn> stated) {
         this.read = read;
         this.region = region;
-        this.onTheWay = List.copyOf(onTheWay);
+        this.stated = stated;
     }
 
     /**
-     * What the way {@code onTheWay} leaves of the values a run works out on it, or null where no
+     * What {@code way} leaves of the values a run works out on it, or null where no
      * row takes it. The region it leaves the input's numbers and what every element of a
      * container is stated to meet are both read off the same conditions, so neither is of
      * another way than the other.
@@ -66,20 +66,21 @@ final class WhatAWayLeavesOfAValue {
      * <p>Read once for the input: it is a function of the way alone, and many comparisons, and
      * many places of one, stand on one way.
      */
-    static WhatAWayLeavesOfAValue along(InputReading read, List<OnTheWay> onTheWay) {
-        return read.settled(Along.ASKED, new Along(List.copyOf(onTheWay))).orElse(null);
+    static WhatAWayLeavesOfAValue along(InputReading read, WayToTheBorder way) {
+        return read.settled(Along.ASKED, new Along(way)).orElse(null);
     }
 
     /** What the way {@code way} leaves; nothing where no row takes it. */
-    private record Along(List<OnTheWay> way) {
+    private record Along(WayToTheBorder way) {
 
         static final ReadingQuestion<Along, Optional<WhatAWayLeavesOfAValue>> ASKED =
                 new ReadingQuestion<>(Along::workedOut);
 
         private Optional<WhatAWayLeavesOfAValue> workedOut(InputReading.Answering by) {
-            return Reachability.of(new WayToTheBorder(way), by.read().quantities().region())
+            return Reachability.of(way, by.read().quantities().region())
                     instanceof Reachability.Reaching reaching
-                    ? Optional.of(new WhatAWayLeavesOfAValue(by.read(), reaching.region(), way))
+                    ? Optional.of(new WhatAWayLeavesOfAValue(by.read(), reaching.region(),
+                            way.takenIn()))
                     : Optional.empty();
         }
     }
@@ -214,8 +215,8 @@ final class WhatAWayLeavesOfAValue {
         // Every element meets what the way states of each one, and the elements there are are
         // what a value read off one comes to.
         SearchRegion elements = region;
-        for (OnTheWay each : onTheWay) {
-            if (each instanceof OnTheWay.TakenIn(var _, RowDemand.ForAll every, var _, var _)
+        for (OnTheWay.TakenIn each : stated) {
+            if (each.demand() instanceof RowDemand.ForAll every
                     && holding.contains(every.container())) {
                 for (RowDemand.Relational relation : every.heldOfEveryElement()) {
                     elements = relation.constraint().narrowing(elements);

@@ -51,7 +51,7 @@ final class WayThroughAClause {
      * what the declarations leave.
      */
     boolean mayReachTheNext() {
-        return Reachability.of(WayToTheBorder.forArrival(way), states.read().quantities().region())
+        return Reachability.of(new WayToTheBorder(way), states.read().quantities().region())
                 .leavesARow();
     }
 

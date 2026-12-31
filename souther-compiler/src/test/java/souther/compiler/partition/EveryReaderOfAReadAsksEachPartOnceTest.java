@@ -3,7 +3,6 @@ package souther.compiler.partition;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ReadersOfAGraph;
-import souther.compiler.inputs.ElementsNamed;
 import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.SearchRegion;
@@ -18,6 +17,7 @@ import souther.compiler.types.ModelOccurrences;
 import souther.test.ClosedWorldContract;
 
 import java.time.Duration;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -43,13 +43,12 @@ class EveryReaderOfAReadAsksEachPartOnceTest {
 
     /** Readers that cannot be asked with a read alone. */
     private static final Map<String, String> NOT_ASKED = Map.of(
-            "DemandReading$OfEachRead.putTogether",
+            "DemandReading$ReadOff.putTogether",
             "it is handed a read whose parts were put together before it");
 
     /** Readers that answer on the chain of the kind named, so that finding none is not a pass. */
     private static final Set<String> MUST_ANSWER = Set.of(
             "DemandReading$ReadOff.of on counts",
-            "DemandReading$ReadOff.elementsOf on counts",
             "DemandReading$ReadOff.alike on counts" + ReadersOfAGraph.BESIDE_ONE_ALIKE,
             "DemandReading.waysOf(List, List, boolean, Some, InputReading) on choices of relations",
             "DemandReading.placesOfRelations on choices of relations",
@@ -95,10 +94,7 @@ class EveryReaderOfAReadAsksEachPartOnceTest {
                 (_, length) -> of.apply(length), Map.ofEntries(
                 Map.entry(DemandReading.Read.class, () -> new DemandReading.Read.Settled(true)),
                 Map.entry(DemandReading.ReadOff.class, () -> new DemandReading.ReadOff(
-                        DemandReading.OfEachRead.copies(Map.of(), ModelOccurrences.NONE),
-                        DemandReading.OfEachRead.elements(Map.of(), ElementsNamed.NONE))),
-                Map.entry(DemandReading.OfEachRead.class, () -> DemandReading.OfEachRead.copies(
-                        Map.of(), ModelOccurrences.NONE)),
+                        new IdentityHashMap<>(), ModelOccurrences.NONE)),
                 Map.entry(Proposition.Some.class, () -> CompoundSamples.holding(
                         Proposition.Some.class, CompoundSamples.truth("met"), null,
                         new DecisionSubject.AnInput(TermPath.of("c")))),
@@ -108,7 +104,8 @@ class EveryReaderOfAReadAsksEachPartOnceTest {
                 Map.entry(ConditionReportAnchor.class,
                         () -> new ConditionReportAnchor.WhereTheReadingMetIt("m", condition)),
                 Map.entry(SaidOnTheWay.Filing.class, SaidOnTheWay.Filing::new),
-                Map.entry(Optional.class, Optional::empty)));
+                Map.entry(Optional.class, Optional::empty),
+                Map.entry(NamedElements.class, () -> NamedElements.NONE)));
     }
 
     /** One statement read twice comes to two graphs that share no node and share each of their own

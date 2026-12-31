@@ -630,9 +630,8 @@ final class StopsOfABody {
                     && !(madeOnTheElementAs(reached.made()) instanceof List<?> relations
                             && relations.isEmpty());
             Supplier<Boolean> read = () -> reached.onTheWay() && wayRead(reached) && !madeUnsaid;
-            reaches.add(new AConstructionOnTheWay.Reach(0, reach.way(), reach.way(), before,
-                    read));
-            if (Reachability.of(new WayToTheBorder(reach.way()), this.read.quantities().region())
+            reaches.add(new AConstructionOnTheWay.Reach(0, reach.way(), before, read));
+            if (Reachability.of(reach.way(), this.read.quantities().region())
                     instanceof Reachability.Reaching reaching) {
                 regions.add(reaching.region());
             }
@@ -731,8 +730,8 @@ final class StopsOfABody {
         for (Reached each : ways.each()) {
             WhatAWayLeavesOfAValue left = WhatAWayLeavesOfAValue.along(read, each.reach().way());
             if (left == null
-                    || !(Reachability.of(new WayToTheBorder(each.reach().way()),
-                            read.quantities().region()) instanceof Reachability.Reaching reaching)) {
+                    || !(Reachability.of(each.reach().way(), read.quantities().region())
+                            instanceof Reachability.Reaching reaching)) {
                 continue;
             }
             List<StopAssessment.Site> sites = sitesOf(step, each);
@@ -1286,7 +1285,7 @@ final class StopsOfABody {
                         boolean holds, var _) && holds) ? element : conjunct;
                 for (DemandReading.Read each : DemandReading.asked(asked, read)) {
                     if (each instanceof DemandReading.Read.Demands(
-                            RowDemand.Relational(TakenConstraint.Affine affine))) {
+                            RowDemand.Relational(TakenConstraint.Affine affine), var _)) {
                         relations.add(affine);
                     }
                 }
@@ -1323,7 +1322,7 @@ final class StopsOfABody {
         List<TakenConstraint.Affine> out = new ArrayList<>();
         for (DemandReading.Read each : DemandReading.asked(stated, read)) {
             if (each instanceof DemandReading.Read.Demands(
-                    RowDemand.Relational(TakenConstraint.Affine affine))) {
+                    RowDemand.Relational(TakenConstraint.Affine affine), var _)) {
                 out.add(affine);
             } else if (each instanceof DemandReading.Read.Settled(boolean thisWay)) {
                 if (!thisWay) {
@@ -1459,7 +1458,7 @@ final class StopsOfABody {
         }
         boolean[] left = {false};
         List<List<TakenConstraint.Affine>> ways =
-                StopAssessment.asWaysOfRelations(met.get().way(), left);
+                StopAssessment.asWaysOfRelations(new WayToTheBorder(met.get().way()), left);
         return left[0] ? null : ways;
     }
 

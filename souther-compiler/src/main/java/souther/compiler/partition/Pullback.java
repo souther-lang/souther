@@ -543,8 +543,8 @@ final class Pullback {
     /** What this was left with so far, but for what {@code apart}, where it is not null, states
      *  itself. */
     private WhatWasLeft left(Denotation apart) {
-        return new WhatWasLeft(EachOnce.of(met),
-                Collections.unmodifiableMap(new LinkedHashMap<>(readOff)), apart, trying);
+        return new WhatWasLeft(EachOnce.of(met), readOff.isEmpty() ? Map.of()
+                : Collections.unmodifiableMap(new LinkedHashMap<>(readOff)), apart, trying);
     }
 
     /**
@@ -1046,7 +1046,7 @@ final class Pullback {
             how = reading.get();
         }
         return new AReading(how, left(null), itself, freeInTheRoot, triedAndConcluded.get(how),
-                said);
+                keptByTheInput.readToItsEnd(said));
     }
 
     /**
@@ -3711,6 +3711,11 @@ final class Pullback {
             return new SaidSoFar(this, said.count(), remaindersSaid.count());
         }
 
+        /** Whether the candidate has said nothing so far. */
+        private boolean saidNothing() {
+            return said.count() == 0 && remaindersSaid.count() == 0;
+        }
+
         /** What the rows of the comparison get past is {@code told}. */
         void says(UndividedByARelation.Working told) {
             working.set(told);
@@ -4181,7 +4186,7 @@ final class Pullback {
             }
             if (concluded != null) {
                 // One that several candidates conclude is the one kept by the first of them.
-                triedAndConcluded.putIfAbsent(concluded, trial);
+                triedAndConcluded.putIfAbsent(concluded, keptByTheInput.readToItsEnd(trial));
             }
             return concluded;
         };
@@ -12868,6 +12873,15 @@ final class Pullback {
          * taken from here ({@link Pullback#pulled}).
          */
         private final Conclusion trying = new Conclusion(Optional.empty());
+
+        /** What every candidate read to its end with nothing said is kept as: it says nothing
+         *  after, so there is one such account however many candidates there are. */
+        private final Trial nothingSaid = new Trial();
+
+        /** {@code candidate}, read to its end, as it is held for as long as a reading is. */
+        private Trial readToItsEnd(Trial candidate) {
+            return candidate.saidNothing() ? nothingSaid : candidate;
+        }
     }
 
     /** How many steps the readers of {@code read} concluded trying candidates. */

@@ -231,7 +231,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         boolean mayEvaluate(Core part, InputReading read) {
             List<List<OnTheWay>> reached = ways.to(part);
             for (List<OnTheWay> way : reached.isEmpty() ? List.of(assumed) : reached) {
-                if (Reachability.of(WayToTheBorder.forArrival(way), read.quantities().region())
+                if (Reachability.of(new WayToTheBorder(way), read.quantities().region())
                         .leavesARow()) {
                     return true;
                 }
@@ -420,22 +420,19 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
             return applying.elementsMetOn(by);
         }
 
-        /**
-         * What a row in a case has met by the time it is at the comparison: the way, and then
-         * {@code put}, what the case puts on the way ({@link #aCasePutOnTheWay}).
-         */
-        List<OnTheWay> wayToACase(ReachingCuts.Stating put) {
-            return wayToACase(put.entries());
+        /** The way to the comparison, holding the elements it reads. */
+        WayToTheBorder way() {
+            return wayToACase(List.of());
         }
 
         /**
-         * The way, and then {@code put}, entries some case puts on the way: as statements of the
-         * elements the comparison reads, as the way is ({@link ElementsOnTheWay}).
+         * What a row in a case has met by the time it is at the comparison: the way, and then
+         * {@code put}, the entries the case puts on the way ({@link #aCasePutOnTheWay}).
          */
-        List<OnTheWay> wayToACase(List<OnTheWay> put) {
+        WayToTheBorder wayToACase(List<OnTheWay> put) {
             List<OnTheWay> out = new ArrayList<>(assumed);
             out.addAll(put);
-            return ElementsOnTheWay.keptToOneElementEach(List.copyOf(out), readsTheElements);
+            return new WayToTheBorder(out, readsTheElements);
         }
 
         /**
@@ -1312,9 +1309,10 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                     !inner.once().once(applying) ? Optional.empty() : goingIn.get().flatMap(past ->
                             WhatARunWorksOutBeforeACount.workedOutBeforeASite(toTheSite)
                                     .map(past::then));
-            each.add(new WaysToASite.Reach(ElementsOnTheWay.keptToOneElementEach(
-                    way.toTheComparison(), readsTheElements), new Pullback.Once<>(before),
-                    goingIn, new Pullback.Once<>(read), () -> outside));
+            each.add(new WaysToASite.Reach(
+                    new WayToTheBorder(way.toTheComparison(), readsTheElements),
+                    new Pullback.Once<>(before), goingIn, new Pullback.Once<>(read),
+                    () -> outside));
         }
         return new WaysToASite(each, ways.every());
     }
@@ -1827,17 +1825,12 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                     ? Pullback.ofAComparisonOnTheInput(comparison, reads, in.read())
                             .onTheArms()
                     : List.of();
-            // What a line of it is looked for beside is the way as statements of the elements the
-            // comparison reads: a condition on the way read of another element of one of its
-            // containers is about a value the line is not.
-            ElementsOnTheWay.Kept besideIt = ElementsOnTheWay.keptToOneElementEach(assumed,
-                    readsTheElements, numbering.saidOnTheWay(List.of(assumed)));
             Past past = pastOf(standing, e, in, reads);
-            out.add(new Reading(stands, stated.statement(), where, reads, besideIt.way(), standing,
+            out.add(new Reading(stands, stated.statement(), where, reads, assumed, standing,
                     statedAsACondition(e, standing, stopsWhere, worksOutOnEach, reads, in,
                             numbering),
                     worksOutOnEach, stopsIn, onTheArms, applying, stated.written(), in.context(),
-                    besideIt.said(), witnesses,
+                    numbering.saidOnTheWay(List.of(assumed)), witnesses,
                     past.answered(), past.asks(), readsTheElements, readOn,
                     new Pullback.Once<>(() -> workedOutFirst(e, stated.statement(), in, reads)),
                     stated.statement() instanceof Stated.AComparison
@@ -2358,10 +2351,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         for (HowConditionsAreReached.Reached each : HowConditionsAreReached.inside(condition,
                 assumed, in.states(), numbering)) {
             Condition.OfOneConstruct one = each.condition();
-            // Beside the way as statements of the elements the condition reads, as a line is.
-            in.outcomes().add(new OutcomeMet(one,
-                    ElementsOnTheWay.keptToOneElementEach(each.onTheWay(),
-                            one.elementsNamed(in.newtypes())),
+            in.outcomes().add(new OutcomeMet(one, each.onTheWay(),
                     in.states().stating(one, true).entries(),
                     in.states().stating(one, false).entries(), in.context()));
         }

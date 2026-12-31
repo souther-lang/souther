@@ -8390,13 +8390,12 @@ public final class Generator {
         // taken first — and so composed for its counts, its elements meeting the statement each
         // their own way. Any other says so: along one of its ways the row would be composed
         // against more.
-        if (reaching.ways() instanceof Reachability.Ways.Whole(var unsplit, var figure, var _,
-                var _, var _)) {
-            for (OnTheWay each : unsplit) {
+        if (reaching.ways() instanceof Reachability.Ways.Whole past) {
+            for (OnTheWay each : past.unsplit()) {
                 Optional<RealizationTarget.ElementsMeetingTogether> stated =
-                        RealizationTarget.ElementsMeetingTogether.of(subject.behavior(), each);
+                        past.metTogether(subject.behavior(), each);
                 if (stated.isEmpty()) {
-                    gaps.add(new ReachabilityGap.LookedAlongWhole(each, figure));
+                    gaps.add(new ReachabilityGap.LookedAlongWhole(each, past.figure()));
                     continue;
                 }
                 RealizationTarget.ElementsMeetingTogether together = stated.get();

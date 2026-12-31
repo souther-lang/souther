@@ -1,6 +1,7 @@
 package souther.compiler.partition;
 
 import souther.compiler.coverage.ControlPlace;
+import souther.compiler.inputs.ElementsNamed;
 import souther.compiler.inputs.SearchRegion;
 
 import java.util.ArrayList;
@@ -93,7 +94,7 @@ public record HeldOutcome(List<RowDemand> demands, List<OnTheWay.Narrowed> cases
         for (Map.Entry<OnTheWay, Set<Integer>> each : chosen.entrySet()) {
             for (int alternative : each.getValue()) {
                 for (OnTheWay one : new WayToTheBorder(each.getKey().alternatives()
-                        .get(alternative)).choosing(chosen).onTheWay()) {
+                        .get(alternative), way.border()).choosing(chosen).ofOneElementEach()) {
                     if (one instanceof OnTheWay.TakenIn || one instanceof OnTheWay.Narrowed) {
                         out.add(one);
                     }
@@ -157,10 +158,16 @@ public record HeldOutcome(List<RowDemand> demands, List<OnTheWay.Narrowed> cases
                     .computeIfAbsent(condition, _ -> new TreeSet<>()).addAll(alternatives));
         }
         Set<OnTheWay> entries = new LinkedHashSet<>();
+        // Held of the elements each condition was held of, the first of them where two were held
+        // of an element of one container through two names.
+        ElementsNamed elements = ElementsNamed.NONE;
         for (HeldOutcome each : held) {
             entries.addAll(each.way().choosing(chosen).onTheWay());
+            if (each.way().border().ofOneValueEachBeside(elements)) {
+                elements = elements.and(each.way().border());
+            }
         }
-        return Reachability.of(WayToTheBorder.forArrival(List.copyOf(entries)), declarations);
+        return Reachability.of(new WayToTheBorder(List.copyOf(entries), elements), declarations);
     }
 
     /**

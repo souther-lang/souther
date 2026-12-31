@@ -82,7 +82,8 @@ final class RelationsAsked {
      */
     private static DemandReading.Read afresh(DemandReading.Read made) {
         return switch (made) {
-            case DemandReading.Read.Demands(var demand) -> new DemandReading.Read.Demands(demand);
+            case DemandReading.Read.Demands(var demand, var elements) ->
+                    new DemandReading.Read.Demands(demand, elements);
             case DemandReading.Read.Unread(var whys, var beside) ->
                     new DemandReading.Read.Unread(whys, beside);
             case DemandReading.Read.Settled(boolean thisWay) ->

@@ -121,7 +121,7 @@ public record DecisionReading(String behavior, List<Ruled> found, List<Excluded>
             List<OnTheWay> stated = new ArrayList<>();
             steps.forEach(each -> stated.addAll(each.states()));
             passed.forEach(each -> stated.addAll(each.states()));
-            return WayToTheBorder.forArrival(stated);
+            return new WayToTheBorder(stated);
         }
 
         /** What a row has to be, beside the way, for each case the statements on this path draw
@@ -135,7 +135,7 @@ public record DecisionReading(String behavior, List<Ruled> found, List<Excluded>
         public WayToTheBorder statesToACase(CaseWay toACase) {
             List<OnTheWay> entries = new ArrayList<>(states().onTheWay());
             entries.addAll(toACase.puts());
-            return WayToTheBorder.forArrival(entries);
+            return new WayToTheBorder(entries);
         }
 
         /**

@@ -139,8 +139,24 @@ final class DemandReading {
         /** What a condition asks of a row, said in a row's words. */
         sealed interface Taken extends Read {}
 
-        /** A demand a composer can build a row against. */
-        record Demands(RowDemand.OfACondition demand) implements Taken {}
+        /**
+         * A demand a composer can build a row against.
+         *
+         * @param elements the elements the names in what states it stood for. The demand is said at
+         *                 positions, and two asking alike of two elements of one container are two
+         *                 things asked: which of them holds of a row is which element it is of
+         */
+        record Demands(RowDemand.OfACondition demand, ElementsNamed elements) implements Taken {
+
+            /** One of the row, or of an element whoever made this has not said the name of. */
+            Demands(RowDemand.OfACondition demand) {
+                this(demand, ElementsNamed.NONE);
+            }
+
+            public Demands {
+                Objects.requireNonNull(elements, "the elements a demand is of, or none");
+            }
+        }
 
         /**
          * Nothing to build against, because the answer is the same for every row: it asks nothing
@@ -156,10 +172,19 @@ final class DemandReading {
         /**
          * The value at {@code at} being one of {@code cases}: a position read as some of its
          * cases, which a composer writes and the walk carries as a narrowing.
+         *
+         * @param elements the elements the names in what states it stood for, as those of
+         *                 {@link Demands} are
          */
-        record Narrows(TermPath at, CasesLeft cases) implements Taken {
+        record Narrows(TermPath at, CasesLeft cases, ElementsNamed elements) implements Taken {
+
+            /** One of the row, or of an element whoever made this has not said the name of. */
+            Narrows(TermPath at, CasesLeft cases) {
+                this(at, cases, ElementsNamed.NONE);
+            }
 
             public Narrows {
+                Objects.requireNonNull(elements, "the elements a narrowing is of, or none");
                 if (at == null || cases == null) {
                     throw new IllegalArgumentException("a position is read as some of its cases");
                 }
@@ -365,115 +390,60 @@ final class DemandReading {
     }
 
     /**
-     * One thing a condition asks, which condition of the shape asks it, and what each thing it asks
-     * was read off.
+     * One thing a condition asks, which condition of the shape asks it, and which copies of the
+     * model's code each thing it asks was read off.
      *
-     * @param readOff what {@code read}, and every read inside an alternative of it, was read off. A
-     *                comparison over a value another call of a helper worked out asks what that
-     *                call's fork decided beside what it compares, and the two parts are read off
-     *                two calls
+     * @param readOff which copies {@code read}, and every read inside an alternative of it, was
+     *                read off. A comparison over a value another call of a helper worked out asks
+     *                what that call's fork decided beside what it compares, and the two parts are
+     *                read off two calls
      */
     record Stated(Condition where, Read read, ReadOff readOff) {}
 
     /**
-     * What each thing a condition asks was read off, by the read itself: which copies of the
-     * model's code, and which elements the names in what was read stood for.
+     * Which copies of the model's code each thing a condition asks was read off, by the read
+     * itself.
      *
-     * <p>Told where a part of the statement was read and kept by the read made of it rather than by
-     * what the read says. Two parts asking one thing of a row are one thing to compose against, and
-     * they may be read off two calls ({@link Pullback.Leaf}) or through two names for two elements
-     * of one container ({@link NamedElements}). What is told of a read is its own and no other
-     * read's, however many the condition asks beside it.
-     *
-     * @param copies   the copies of the model's code. A read of a part nothing else was read off is
-     *                 what the condition itself states, in the copy it stands in
-     * @param elements the elements the names stood for
+     * <p>Told where a part of the statement was read off another construct ({@link Pullback.Leaf})
+     * — the fork a value the condition compares came out of, in the call that worked it out — and
+     * kept by the read made of it rather than by what the read says: two parts asking one thing
+     * of a row are one thing to compose against, and they may be read off two calls. A read of a
+     * part nothing else was read off is what the condition itself states, in the copy it stands
+     * in. And one of several things is read off what each of them was.
      */
-    record ReadOff(OfEachRead<ModelOccurrences> copies, OfEachRead<ElementsNamed> elements) {
+    static final class ReadOff {
 
-        /** The copies {@code read} was read off. */
-        ModelOccurrences of(Read read) {
-            return copies.of(read);
-        }
-
-        /** The elements the names in what {@code read} was read off stood for. */
-        ElementsNamed elementsOf(Read read) {
-            return elements.of(read);
-        }
-
-        /** What the halves of a joined condition were read off, and what the whole asks read off
-         *  the halves it is made of ({@link OfEachRead#joined}). */
-        static ReadOff joined(Read made, List<List<Stated>> parts) {
-            return new ReadOff(OfEachRead.joined(made, parts, ReadOff::copies,
-                    OfEachRead::copiesOfAll),
-                    OfEachRead.joined(made, parts, ReadOff::elements, ElementsNamed::allOf));
-        }
-
-        /** The same, with {@code kept}, which asks what {@code dropped} asks, told what both were
-         *  read off ({@link OfEachRead#alike}). */
-        ReadOff alike(Read kept, Read dropped, ReadOff its) {
-            return new ReadOff(copies.alike(kept, dropped, its.copies),
-                    elements.alike(kept, dropped, its.elements));
-        }
-    }
-
-    /**
-     * One kind of thing each read was read off, by the read: what was told of it, and of one of
-     * several things, what each of them was.
-     *
-     * @param <V> the kind of thing
-     */
-    static final class OfEachRead<V> {
-
-        private final Map<Read, V> each;
-        private final V own;
-        private final Function<List<V>, V> together;
+        private final Map<Read, ModelOccurrences> each;
+        private final ModelOccurrences own;
         /** What each read of several was read off, put together from what its parts were: the
          *  same each time it is asked, and asked of every read on the way to the parts, so a read
          *  inside many others would be put together again for each of them. */
-        private final EachNodeOnce<Read, V> gathered = new EachNodeOnce<>();
+        private final EachNodeOnce<Read, ModelOccurrences> gathered = new EachNodeOnce<>();
 
         /** What {@code each} tells of a read, and {@code own} of one it tells nothing of. Nothing
          *  more is told to {@code each} once this is asked anything, so that what was put together
          *  from it stays what it comes to. */
-        private OfEachRead(Map<Read, V> each, V own, Function<List<V>, V> together) {
+        ReadOff(Map<Read, ModelOccurrences> each, ModelOccurrences own) {
             this.each = each;
             this.own = own;
-            this.together = together;
         }
 
-        static OfEachRead<ModelOccurrences> copies(Map<Read, ModelOccurrences> each,
-                                                   ModelOccurrences own) {
-            return new OfEachRead<>(each, own, OfEachRead::copiesOfAll);
-        }
-
-        private static ModelOccurrences copiesOfAll(List<ModelOccurrences> these) {
-            ModelOccurrences.Gathering out = new ModelOccurrences.Gathering();
-            these.forEach(out::add);
-            return out.gathered();
-        }
-
-        static OfEachRead<ElementsNamed> elements(Map<Read, ElementsNamed> each,
-                                                  ElementsNamed own) {
-            return new OfEachRead<>(each, own, ElementsNamed::allOf);
-        }
-
-        /** What {@code read} was read off. */
-        V of(Read read) {
-            V told = each.get(read);
-            return told != null ? told : gathered.ofPartsFirst(read,
+        /** The copies {@code read} was read off. */
+        ModelOccurrences of(Read read) {
+            ModelOccurrences copies = each.get(read);
+            return copies != null ? copies : gathered.ofPartsFirst(read,
                     one -> each.containsKey(one) ? List.of() : one.inside(), this::putTogether);
         }
 
         /** What {@code read} was read off, every read inside one nothing is told of known. */
-        private V putTogether(Read read) {
-            V told = each.get(read);
-            if (told != null) {
-                return told;
+        private ModelOccurrences putTogether(Read read) {
+            ModelOccurrences copies = each.get(read);
+            if (copies != null) {
+                return copies;
             }
-            List<V> inside = read.inside().stream().flatMap(List::stream).map(gathered::known)
-                    .toList();
-            return inside.isEmpty() ? own : together.apply(inside);
+            ModelOccurrences.Gathering out = new ModelOccurrences.Gathering();
+            read.inside().forEach(held -> held.forEach(one -> out.add(gathered.known(one))));
+            return out.isEmpty() ? own : out.gathered();
         }
 
         /**
@@ -483,37 +453,35 @@ final class DemandReading {
          * <p>Two halves asking alike are one alternative of what the whole asks, and the one kept
          * stands for both: what the other was read off is told of it too.
          */
-        private static <V> OfEachRead<V> joined(Read made, List<List<Stated>> parts,
-                                                Function<ReadOff, OfEachRead<V>> kind,
-                                                Function<List<V>, V> together) {
-            Map<Read, V> each = new IdentityHashMap<>();
-            List<V> owned = new ArrayList<>();
+        static ReadOff joined(Read made, List<List<Stated>> parts) {
+            Map<Read, ModelOccurrences> each = new IdentityHashMap<>();
+            ModelOccurrences.Gathering gathering = new ModelOccurrences.Gathering();
             for (List<Stated> part : parts) {
                 for (Stated one : part) {
-                    OfEachRead<V> its = kind.apply(one.readOff());
                     Read.eachOnce(List.of(one.read()), inside -> each.merge(inside,
-                            its.of(inside), (had, more) -> together.apply(List.of(had, more))));
-                    owned.add(its.own);
+                            one.readOff().of(inside), ModelOccurrences::and));
+                    gathering.add(one.readOff().own);
                 }
             }
-            V own = together.apply(owned);
+            ModelOccurrences own = gathering.gathered();
             if (made instanceof Read.OneOf oneOf) {
                 for (List<Read> kept : oneOf.alternatives()) {
                     for (List<Stated> part : parts) {
                         List<Read> asked = part.stream().map(Stated::read).toList();
                         if (asked.equals(kept)) {
                             for (int at = 0; at < kept.size(); at++) {
-                                OfEachRead<V> told = new OfEachRead<>(each, own, together);
+                                ReadOff told = new ReadOff(each, own);
                                 each.putAll(told.ofBoth(kept.get(at), asked.get(at), told));
                             }
                         }
                     }
                 }
             } else {
-                each.put(made, together.apply(parts.stream().flatMap(List::stream)
-                        .map(one -> each.get(one.read())).toList()));
+                ModelOccurrences.Gathering settledBy = new ModelOccurrences.Gathering();
+                parts.forEach(part -> part.forEach(one -> settledBy.add(each.get(one.read()))));
+                each.put(made, settledBy.gathered());
             }
-            return new OfEachRead<>(each, own, together);
+            return new ReadOff(each, own);
         }
 
         /**
@@ -521,10 +489,10 @@ final class DemandReading {
          * were read off, {@code dropped} as {@code its} says, and each read inside an alternative
          * of it told so of the read at the same place in the other.
          */
-        OfEachRead<V> alike(Read kept, Read dropped, OfEachRead<V> its) {
-            Map<Read, V> both = new IdentityHashMap<>(each);
+        ReadOff alike(Read kept, Read dropped, ReadOff its) {
+            Map<Read, ModelOccurrences> both = new IdentityHashMap<>(each);
             both.putAll(ofBoth(kept, dropped, its));
-            return new OfEachRead<>(both, own, together);
+            return new ReadOff(both, own);
         }
 
         /**
@@ -535,11 +503,10 @@ final class DemandReading {
          * <p>Told to nobody here, so that what the two say is the same for every read asked of
          * them.
          */
-        private Map<Read, V> ofBoth(Read kept, Read dropped, OfEachRead<V> its) {
-            Map<Read, V> out = new IdentityHashMap<>();
+        private Map<Read, ModelOccurrences> ofBoth(Read kept, Read dropped, ReadOff its) {
+            Map<Read, ModelOccurrences> out = new IdentityHashMap<>();
             EachPairOnce.visit(kept, dropped, Read::inside, (one, other) -> out.merge(one,
-                    together.apply(List.of(of(one), its.of(other))),
-                    (had, more) -> together.apply(List.of(had, more))));
+                    of(one).and(its.of(other)), ModelOccurrences::and));
             return Collections.unmodifiableMap(out);
         }
     }
@@ -572,8 +539,9 @@ final class DemandReading {
          *  {@link #byPart}'s answer about the statement and the same each time it is read: a
          *  statement of several asks one part at as many places as it is written. */
         private final Map<Proposition, ModelOccurrences> partsReadOff = new HashMap<>();
-        /** Which elements the part each read was made of is about ({@link ValueIdentity}). */
-        private final Map<Read, ElementsNamed> namedIn = new IdentityHashMap<>();
+        /** The reads that say which elements they are of, the part each was made of having told it
+         *  ({@link #readThrough}). */
+        private final Set<Read> told = Collections.newSetFromMap(new IdentityHashMap<>());
         /** The elements the statement projected names. */
         private final ElementsNamed whole;
 
@@ -639,8 +607,7 @@ final class DemandReading {
         private void alike(Read kept, Read dropped) {
             if (kept != dropped) {
                 ReadOff told = told();
-                readIn.putAll(told.copies().ofBoth(kept, dropped, told.copies()));
-                namedIn.putAll(told.elements().ofBoth(kept, dropped, told.elements()));
+                readIn.putAll(told.ofBoth(kept, dropped, told));
             }
         }
 
@@ -653,21 +620,19 @@ final class DemandReading {
          * off where that part was, and a read of one part told every part's copies would send a
          * reader to calls the part never read.
          */
-        List<Read> readOff(List<Read> reads, Proposition from) {
+        List<Read> readOff(List<Read> asked, Proposition from) {
             if (from instanceof Proposition.All
                     || from instanceof Proposition.Any
                     || from instanceof Proposition.OnAnApplication
                     || from instanceof Proposition.SoManyHold
                     || from instanceof Proposition.SomeReachable
                     || from instanceof Proposition.WhereItAnswers) {
-                return reads;
+                return asked;
             }
             // Which elements the part is about, as its numbers and subjects say: what it asks is
             // said at positions past here. A read inside made of a part of its own was told then.
-            if (!namedIn.keySet().containsAll(reads)) {
-                ElementsNamed named = ReadThroughNames.namedIn(from, whole);
-                Read.eachOnce(reads, each -> namedIn.putIfAbsent(each, named));
-            }
+            List<Read> reads = told.containsAll(asked) ? asked
+                    : readThrough(asked, ReadThroughNames.namedIn(from, whole));
             if (byPart.isEmpty()) {
                 return reads;
             }
@@ -691,11 +656,54 @@ final class DemandReading {
             return copies.gathered();
         }
 
+        /**
+         * {@code reads} read of {@code elements}, but for each read a part of its own was told of:
+         * what a statement reads through a name is said at a position, and is of the element the
+         * name stood for.
+         *
+         * <p>Two alternatives that come to one once each says whose value it is of are one of
+         * several things no more.
+         */
+        private List<Read> readThrough(List<Read> reads, ElementsNamed elements) {
+            EachNodeOnce<Read, List<Read>> once = new EachNodeOnce<>();
+            Function<List<Read>, List<Read>> each = these -> these.stream()
+                    .flatMap(one -> once.known(one).stream()).toList();
+            for (Read read : reads) {
+                once.ofPartsFirst(read, one -> told.contains(one) ? List.of() : one.inside(),
+                        one -> {
+                            if (told.contains(one)) {
+                                return List.of(one);
+                            }
+                            List<Read> made = elements.isEmpty() ? List.of(one) : switch (one) {
+                                case Read.Demands(var demand, var _) ->
+                                        List.of(new Read.Demands(demand, elements));
+                                case Read.Narrows(TermPath at, CasesLeft cases, var _) ->
+                                        List.of(new Read.Narrows(at, cases, elements));
+                                case Read.OneOf several -> {
+                                    List<List<Read>> ways = several.alternatives().stream()
+                                            .map(each).distinct().toList();
+                                    yield ways.size() == 1 ? ways.getFirst()
+                                            : List.of(new Read.OneOf(ways, several.stated()));
+                                }
+                                case Read.Counted counted -> List.of(new Read.Counted(
+                                        counted.statements().stream().map(statement ->
+                                                new Read.Counted.Statement(statement.weight(),
+                                                        each.apply(statement.holding()),
+                                                        each.apply(statement.failing()))).toList(),
+                                        counted.admitted(), counted.stated()));
+                                case Read.Settled _, Read.Unread _ -> List.of(one);
+                            };
+                            told.addAll(made);
+                            return made;
+                        });
+            }
+            return each.apply(reads);
+        }
+
         /** What this projection told, with every read it told nothing of read off the copy the
-         *  code that states it stands in, and of every element the statement names. */
+         *  code that states it stands in. */
         ReadOff told() {
-            return new ReadOff(OfEachRead.copies(readIn, own),
-                    OfEachRead.elements(namedIn, whole));
+            return new ReadOff(readIn, own);
         }
     }
 
@@ -947,7 +955,7 @@ final class DemandReading {
                 continue;
             }
             if (!(each instanceof Read.Demands(RowDemand.Relational(
-                    TakenConstraint constraint)))) {
+                    TakenConstraint constraint), var _))) {
                 // A condition no region carries is a stop, tied by the places it names where it
                 // is made of relations and unsaid where it is not; it is never dropped.
                 Optional<Set<TermPath>> named = placesOfRelations(each);
@@ -981,7 +989,8 @@ final class DemandReading {
         Set<TermPath> places = new LinkedHashSet<>();
         AtomicBoolean everyPart = new AtomicBoolean(true);
         Read.eachOnce(List.of(each), part -> {
-            if (part instanceof Read.Demands(RowDemand.Relational(TakenConstraint constraint))) {
+            if (part instanceof Read.Demands(RowDemand.Relational(TakenConstraint constraint),
+                    var _)) {
                 places.addAll(RowDemand.placesReadOff(constraint.terms()));
             } else if (!(part instanceof Read.OneOf)) {
                 everyPart.set(false);
@@ -1032,7 +1041,7 @@ final class DemandReading {
         Boolean known = once.known(each);
         return known != null ? known : once.keep(each, switch (each) {
             case Read.Settled(boolean thisWay) -> thisWay;
-            case Read.Demands(RowDemand.Relational(TakenConstraint constraint)) ->
+            case Read.Demands(RowDemand.Relational(TakenConstraint constraint), var _) ->
                     heldOver(constraint, region);
             case Read.OneOf oneOf -> {
                 for (List<Read> alternative : oneOf.alternatives()) {
@@ -1645,7 +1654,7 @@ final class DemandReading {
     static AnElementMeeting anElementMeeting(Quantity.HowManyMeet count, InputReading read) {
         List<Read> reads = asked(count.someMeets(), read);
         if (reads.size() != 1
-                || !(reads.getFirst() instanceof Read.Demands(RowDemand.Exists exists))) {
+                || !(reads.getFirst() instanceof Read.Demands(RowDemand.Exists exists, var _))) {
             return AnElementMeeting.UNREAD;
         }
         List<RowDemand.OfAnElement> way = theWayAnElementMeets(exists.ofAnElement(), read);
@@ -2267,13 +2276,13 @@ final class DemandReading {
             // Met by every element whatever it is, which holds the element to nothing.
             case Read.Settled(boolean thisWay) ->
                     List.of(thisWay ? AnElementsWay.ASKING_NOTHING : AnElementsWay.NEVER);
-            case Read.Demands(RowDemand.Relational relation) ->
+            case Read.Demands(RowDemand.Relational relation, var _) ->
                     List.of(everyElement || aboutAny(relation, element)
                             ? AnElementsWay.asking(relation) : AnElementsWay.ofTheRow(each));
-            case Read.Demands(RowDemand.ATruth truth) ->
+            case Read.Demands(RowDemand.ATruth truth, var _) ->
                     List.of(everyElement || inside(truth.at(), element)
                             ? AnElementsWay.asking(truth) : AnElementsWay.ofTheRow(each));
-            case Read.Narrows(TermPath at, var cases) -> everyElement || inside(at, element)
+            case Read.Narrows(TermPath at, var cases, var _) -> everyElement || inside(at, element)
                     ? aCaseOfTheElement(at, cases, read)
                     : List.of(AnElementsWay.ofTheRow(each));
             // A quantifier over a container: what it asks of its own elements is asked of
@@ -2281,7 +2290,7 @@ final class DemandReading {
             // Some element of it meeting one of several things is a way of the outer element for
             // each of them, exactly — each asked of an element of that container of its own, which
             // another quantifier over it may find in another element.
-            case Read.Demands(RowDemand.Exists inner) -> {
+            case Read.Demands(RowDemand.Exists inner, var _) -> {
                 if (!everyElement && !anyInside(inner.positions(), element)) {
                     yield List.of(AnElementsWay.ofTheRow(each));
                 }
@@ -2298,7 +2307,7 @@ final class DemandReading {
             // the ways stay one demand: a way of the outer element per way would be every element
             // meeting the same one, and an inner container holding one of each kind is along
             // none of them.
-            case Read.Demands(RowDemand.ForAll inner) -> {
+            case Read.Demands(RowDemand.ForAll inner, var _) -> {
                 if (!everyElement && !anyInside(inner.positions(), element)) {
                     yield List.of(AnElementsWay.ofTheRow(each));
                 }
@@ -2311,14 +2320,14 @@ final class DemandReading {
                         AnElementsWay.asking(everyElementWithin(inner.container(), ways.getFirst())),
                         AnElementsWay.asking(inner.holdingNone()));
             }
-            case Read.Demands(RowDemand.SoMany count) ->
+            case Read.Demands(RowDemand.SoMany count, var _) ->
                     List.of(everyElement || anyInside(count.positions(), element)
                             ? AnElementsWay.ofTheRow(forTheRun(whole,
                                     RowDemand.NoComposer.A_COUNT_WITHIN_AN_ELEMENT))
                             : AnElementsWay.ofTheRow(each));
             // A remainder, asked of the row where its numbers are none of the element's. Of the
             // element's numbers it is no relation an element is written to meet here.
-            case Read.Demands(RowDemand.OnARemainder remainder) ->
+            case Read.Demands(RowDemand.OnARemainder remainder, var _) ->
                     List.of(everyElement || anyInside(remainder.positions(), element)
                             ? AnElementsWay.ofTheRow(forTheRun(whole,
                                     RowDemand.NoComposer.A_REMAINDER_OF_A_FORM))
@@ -2326,12 +2335,13 @@ final class DemandReading {
             // Two values being one, asked of the row where neither is inside the element. Inside
             // it, the element is written alike with every other and no value is written into it
             // from another position here.
-            case Read.Demands(RowDemand.OneValueAtBoth both) ->
+            case Read.Demands(RowDemand.OneValueAtBoth both, var _) ->
                     List.of(everyElement || anyInside(both.positions(), element)
                             ? AnElementsWay.ofTheRow(forTheRun(whole,
                                     RowDemand.NoComposer.TWO_SUBJECTS_ONE_VALUE))
                             : AnElementsWay.ofTheRow(each));
-            case Read.Demands(RowDemand.ForTheRun(var _, var why, var past, var parted, var _)) ->
+            case Read.Demands(RowDemand.ForTheRun(var _, var why, var past, var parted, var _),
+                              var _) ->
                     List.of(AnElementsWay.ofTheRow(forTheRun(whole, why, past, parted)));
             // Each way of each alternative: one alternative a figure stopped is said to be, and
             // the others are the ways they are.
@@ -2502,7 +2512,7 @@ final class DemandReading {
     private static boolean readsACountWithinTheElement(List<AnElementsWay> ways) {
         return ways.stream().anyMatch(way -> way.ofTheRow().stream().anyMatch(each ->
                 each instanceof Read.Demands(RowDemand.ForTheRun(var _, var why, var _, var _,
-                        var _)) && why == RowDemand.NoComposer.A_COUNT_WITHIN_AN_ELEMENT));
+                        var _), var _) && why == RowDemand.NoComposer.A_COUNT_WITHIN_AN_ELEMENT));
     }
 
     /** {@code counted} held against {@code level} as {@code met} says, as the whole demand. */

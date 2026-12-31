@@ -43,7 +43,6 @@ class EveryReaderOfAWayAsksEachConditionOnceTest {
             "SaidOnTheWay.retold on counts" + ReadersOfAGraph.BESIDE_ONE_ALIKE,
             "SaidOnTheWay$Filing.each on counts",
             "ElementsOnTheWay.namedIn on counts",
-            "ElementsOnTheWay.carried on counts" + ReadersOfAGraph.BESIDE_ONE_ALIKE,
             "WayToTheBorder.positionsOf on counts",
             "WayToTheBorder.turnsOn on choices of relations",
             "DecisionPath.takenIn on choices of relations");

@@ -10,7 +10,6 @@ import souther.compiler.check.RuleReadingContext;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.RuleReadings;
 import souther.compiler.check.TypeCardinality;
-import souther.compiler.inputs.ElementsNamed;
 import souther.compiler.inputs.InputDomain;
 import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.NumericTerm;
@@ -96,21 +95,15 @@ class TwoAsksOfOneComparisonAreEachHandedAReadOfItsOwnTest {
         DemandReading.Read left = new DemandReading.Read.Settled(true);
         DemandReading.Read right = new DemandReading.Read.Settled(true);
         DemandReading.ReadOff ofKept =
-                readOff(Map.of(), ModelOccurrences.of(copy(1)));
+                new DemandReading.ReadOff(Map.of(), ModelOccurrences.of(copy(1)));
         Map<DemandReading.Read, ModelOccurrences> apart = new IdentityHashMap<>();
         apart.put(left, ModelOccurrences.of(copy(2)));
         apart.put(right, ModelOccurrences.of(copy(3)));
 
         DemandReading.ReadOff told = ofKept.alike(eitherOf(shared, shared), eitherOf(left, right),
-                readOff(apart, ModelOccurrences.NONE));
+                new DemandReading.ReadOff(apart, ModelOccurrences.NONE));
 
         assertEquals(List.of(copy(1), copy(2), copy(3)), told.of(shared).stream().toList());
-    }
-
-    private static DemandReading.ReadOff readOff(Map<DemandReading.Read, ModelOccurrences> each,
-                                                 ModelOccurrences own) {
-        return new DemandReading.ReadOff(DemandReading.OfEachRead.copies(each, own),
-                DemandReading.OfEachRead.elements(Map.of(), ElementsNamed.NONE));
     }
 
     private static DemandReading.Read eitherOf(DemandReading.Read one, DemandReading.Read other) {

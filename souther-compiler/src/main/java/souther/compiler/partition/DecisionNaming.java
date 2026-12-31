@@ -220,7 +220,7 @@ final class DecisionNaming implements Naming<DecisionPath> {
     /** Whether no input brings out every condition {@code path} consulted as it did and gets past
      *  every construction it goes through: proved, not proved, or not known for the figure. */
     private WaysNoInputTakes.Asked noInputTakes(DecisionPath path) {
-        return proved.whyNoInputTakes(path.way(), () -> WayToTheBorder.forArrival(path.stated())
+        return proved.whyNoInputTakes(path.way(), () -> new WayToTheBorder(path.stated())
                 .takenByNoInput(meanings.states().read().quantities().region(),
                         proved::takesIn));
     }

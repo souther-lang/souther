@@ -227,23 +227,6 @@ public record ElementsNamed(Map<Slot, Set<BindingId>> named, Set<Slot> unnamed) 
         return true;
     }
 
-    /** These, of the elements {@code other} reads and no more. */
-    public ElementsNamed atTheSlotsOf(ElementsNamed other) {
-        Map<Slot, Set<BindingId>> out = new LinkedHashMap<>();
-        named.forEach((slot, names) -> {
-            if (other.reads(slot)) {
-                out.put(slot, names);
-            }
-        });
-        Set<Slot> notKnown = new LinkedHashSet<>(unnamed);
-        notKnown.removeIf(slot -> !other.reads(slot));
-        return new ElementsNamed(out, notKnown);
-    }
-
-    private boolean reads(Slot slot) {
-        return named.containsKey(slot) || unnamed.contains(slot);
-    }
-
     /** Whether what was read at some element is of no one value there ({@link #noOneValueAt}). */
     public boolean readsNoOneValue() {
         if (!unnamed.isEmpty()) {

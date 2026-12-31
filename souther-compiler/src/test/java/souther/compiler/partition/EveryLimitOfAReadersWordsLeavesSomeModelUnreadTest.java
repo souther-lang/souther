@@ -261,8 +261,8 @@ class EveryLimitOfAReadersWordsLeavesSomeModelUnreadTest {
                 Proposition decides = way ? stated.states() : stated.states().denied();
                 comparisons.stream()
                         .filter(each -> each.statedAsACondition().isPresent())
-                        .forEach(each -> new WayToTheBorder(each.wayToACase(
-                                each.aCasePutOnTheWay(decides, reading))).declined()
+                        .forEach(each -> each.wayToACase(
+                                each.aCasePutOnTheWay(decides, reading).entries()).declined()
                         .forEach(declined -> declined.whys().forEach(why -> limitOf(why, out))));
             }
         });

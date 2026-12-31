@@ -1,6 +1,7 @@
 package souther.compiler.partition;
 
 import souther.compiler.collect.SharingMap;
+import souther.compiler.inputs.CasesLeft;
 import souther.compiler.inputs.ElementsNamed;
 import souther.compiler.inputs.EmptyInput;
 import souther.compiler.inputs.NameReach;
@@ -11,6 +12,8 @@ import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.PositionsAStatementReads;
 import souther.compiler.meaning.PositionsAStatementReads.ReadSubject;
 import souther.compiler.meaning.Quantity;
+import souther.compiler.meaning.ReadThroughNames;
+import souther.compiler.meaning.ValueIdentity;
 import souther.compiler.numeric.ExactAnswer;
 import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.LinearForm;
@@ -22,13 +25,16 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 
 /**
@@ -62,47 +68,68 @@ import java.util.stream.IntStream;
  * declined does not make the region wider than the rows that reach the border: a condition the
  * arithmetic could not take in may have been implied by the ones it did, or may hold everywhere.
  * What is known is that not everything on the way is represented in it.
+ *
+ * <p><b>Two questions, and only one of them gives a condition up.</b> Whether a row takes the way
+ * is asked of every condition on it, each of the element it was read of ({@link #along}). What a
+ * composer is handed of it is said at positions, which have room for one element of a container
+ * each, so that is the way as the border holds its elements ({@link #ofOneElementEach}): what
+ * {@link #narrowing}, {@link #requirements}, {@link #truths} and {@link #takenIn} state, with the
+ * rest among the {@link #declined()}.
+ *
+ * @param onTheWay every condition on it, as the walk met it
+ * @param border   the elements the border is read of, by the names it is read through
  */
-public record WayToTheBorder(List<OnTheWay> onTheWay) {
+public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
 
     /** Nothing on the way to take in.
      *
      * <p>Which is a border of a rule that is about the values rather than about a place in a body:
      * an invariant holds wherever a value stands, so there is nowhere for a row to have come from.
      * Said by the empty account rather than by the absence of one. */
-    public static final WayToTheBorder UNTOUCHED = new WayToTheBorder(List.of());
+    public static final WayToTheBorder UNTOUCHED =
+            new WayToTheBorder(List.of(), ElementsNamed.NONE);
 
-    /**
-     * Every condition on it, as statements of one value each: a way holds an element of a container
-     * by one name ({@link ElementsOnTheWay}), because what it states is composed as statements of
-     * the values it names, whoever reads it.
-     *
-     * <p>Which name that is, is the border's to say, and a way is not made here by choosing one.
-     * Whoever has the border keeps the way to it ({@link ElementsOnTheWay#keptToOneElementEach})
-     * before making it; a way that is only asked whether a row arrives may keep any one name
-     * ({@link #forArrival}).
-     *
-     * @throws IllegalArgumentException where an element is held by more than one name
-     */
     public WayToTheBorder {
         onTheWay = List.copyOf(onTheWay);
-        if (ElementsOnTheWay.keptToOneElementEach(onTheWay, ElementsNamed.NONE) != onTheWay) {
-            throw new IllegalArgumentException("a way holds one name for each element, and the"
-                    + " border it is kept to is the one to choose it: " + onTheWay);
-        }
+        Objects.requireNonNull(border, "the elements the border is read of, or none");
     }
 
     /**
-     * {@code onTheWay} as a way that is only asked whether a row arrives, with the first name met
-     * for each element kept and what is read through another declined.
+     * {@code onTheWay} as a way that is only asked whether a row arrives: to no border, so the
+     * first name met for each element is the one its element is composed by.
      *
      * <p>What it leaves out only widens the region the way states, so every row that arrives is
      * still in it. It is no way to look for a value of an element in: a point at one element
      * composed with a region kept to another element's name is a point refuted for no reason.
      */
-    public static WayToTheBorder forArrival(List<OnTheWay> onTheWay) {
-        return new WayToTheBorder(ElementsOnTheWay.keptToOneElementEach(List.copyOf(onTheWay),
-                ElementsNamed.NONE));
+    public WayToTheBorder(List<OnTheWay> onTheWay) {
+        this(onTheWay, ElementsNamed.NONE);
+    }
+
+    /** The conditions on it as statements of one value at each position, which is what a composer
+     *  and a region are handed ({@link ElementsOnTheWay}): each as it stands, or declined where it
+     *  reads an element through another name than the way holds it by. */
+    public List<OnTheWay> ofOneElementEach() {
+        return ElementsOnTheWay.of(onTheWay, border).entries();
+    }
+
+    /** {@code entries}, which state what a row past this way is past as well or instead, holding
+     *  each element by the name this way holds it by. */
+    WayToTheBorder holdingItsElements(List<OnTheWay> entries) {
+        return new WayToTheBorder(entries, ElementsOnTheWay.of(onTheWay, border).held());
+    }
+
+    /** Whether {@code entry} and everything inside it reads each element through one name, and
+     *  through no other than this way holds it by. */
+    boolean holdsTheElementsOf(OnTheWay entry) {
+        return ElementsOnTheWay.namedIn(entry).ofOneValueEachBeside(
+                ElementsOnTheWay.of(onTheWay, border).held());
+    }
+
+    /** Whether each element anything on this way reads, inside a condition as much as beside one,
+     *  is read through one name: then a position stands for one value along the whole of it. */
+    boolean readsEachElementByOneName() {
+        return ElementsOnTheWay.namedInEach(onTheWay).ofOneValueEachBeside(border);
     }
 
     /**
@@ -142,7 +169,7 @@ public record WayToTheBorder(List<OnTheWay> onTheWay) {
      */
     public SearchRegion narrowing(SearchRegion base) {
         List<RowDemand.OnARemainder> remainders = new ArrayList<>();
-        for (OnTheWay each : onTheWay) {
+        for (OnTheWay each : ofOneElementEach()) {
             if (each instanceof OnTheWay.TakenIn(var _, RowDemand.OnARemainder remainder, var _,
                     var _)) {
                 remainders.add(remainder);
@@ -240,7 +267,7 @@ public record WayToTheBorder(List<OnTheWay> onTheWay) {
      */
     public List<TakenConstraint> takenIntoTheRegion() {
         List<TakenConstraint> out = new ArrayList<>();
-        for (OnTheWay each : onTheWay) {
+        for (OnTheWay each : ofOneElementEach()) {
             out.addAll(takenInBy(each));
         }
         return List.copyOf(out);
@@ -500,7 +527,7 @@ public record WayToTheBorder(List<OnTheWay> onTheWay) {
      */
     public Requirements.Merge requirements() {
         Requirements out = Requirements.NONE;
-        for (OnTheWay each : onTheWay) {
+        for (OnTheWay each : ofOneElementEach()) {
             if (each instanceof OnTheWay.Narrowed narrowed) {
                 Requirements.Merge both = out.merge(narrowed.requirements());
                 if (!(both instanceof Requirements.Merge.Merged merged)) {
@@ -521,7 +548,7 @@ public record WayToTheBorder(List<OnTheWay> onTheWay) {
      */
     public TruthsAsked.Merge truths() {
         List<RowDemand.ATruth> asked = new ArrayList<>();
-        for (OnTheWay each : onTheWay) {
+        for (OnTheWay each : ofOneElementEach()) {
             if (each instanceof OnTheWay.TakenIn(var _, RowDemand.ATruth truth, var _, var _)) {
                 asked.add(truth);
             }
@@ -536,7 +563,7 @@ public record WayToTheBorder(List<OnTheWay> onTheWay) {
      */
     public List<OnTheWay.TakenIn> takenIn() {
         List<OnTheWay.TakenIn> out = new ArrayList<>();
-        for (OnTheWay each : onTheWay) {
+        for (OnTheWay each : ofOneElementEach()) {
             if (each instanceof OnTheWay.TakenIn taken) {
                 out.add(taken);
             }
@@ -583,10 +610,15 @@ public record WayToTheBorder(List<OnTheWay> onTheWay) {
      * by the conditions on top alone, two conditions inside one alternative and inside another
      * would be at no place of the way, and what came of them in whatever order it was put
      * together in.
+     *
+     * <p>As a composer is handed them ({@link #ofOneElementEach}). One inside an alternative is
+     * held against the elements the way itself holds, whichever alternative is taken; what else
+     * is declined along the alternatives chosen together is said by the way they make.
      */
     public List<OnTheWay> stated() {
+        ElementsOnTheWay elements = ElementsOnTheWay.of(onTheWay, border);
         List<OnTheWay> out = new ArrayList<>();
-        OnTheWay.eachOnce(onTheWay, out::add);
+        OnTheWay.eachOnce(elements.entries(), each -> out.add(elements.asHeld(each)));
         return List.copyOf(out);
     }
 
@@ -602,12 +634,10 @@ public record WayToTheBorder(List<OnTheWay> onTheWay) {
      * <p>Every alternative named, all at once. A row held to two alternatives of one condition is
      * held to both: some element of one container meeting a predicate and some element of another
      * meeting its own hold together, and whether two cases of one value do is what reading the way
-     * says ({@link Reachability#of}), as for any two conditions on it. Where two alternatives read
-     * one element through two names, the name met first is kept: an element the border reads is
-     * read through its name in both.
+     * says ({@link Reachability#of}), as for any two conditions on it.
      */
     public WayToTheBorder choosing(Map<OnTheWay, Set<Integer>> chosen) {
-        return chosen.isEmpty() ? this : forArrival(choosing(onTheWay, chosen));
+        return chosen.isEmpty() ? this : new WayToTheBorder(choosing(onTheWay, chosen), border);
     }
 
     private static List<OnTheWay> choosing(List<OnTheWay> entries,
@@ -715,61 +745,145 @@ public record WayToTheBorder(List<OnTheWay> onTheWay) {
      * many elements meet each statement it counts, which two conditions asking for counts that
      * leave none in common contradict each other in as well.
      *
+     * <p><b>Each of the value it is stated of.</b> A position inside a container says an element
+     * and not which one, so what a condition states there is held against what others state of the
+     * element its names stand for, and never against what is stated through another name: some
+     * element may meet one and another the other ({@link HeldOfEachElement}). So no condition is
+     * given up for the names it was read through, and which conditions a way holds together turns
+     * on no order they are met in.
+     *
      * <p>A way's walk holds these for each alternative it takes, so each step makes another of
      * these and shares with the one it was made from what the step left alone.
      *
-     * @param truths the value each position is asked to hold
+     * @param values the cases and the truths asked
      * @param counts what is left of each count asked, by its spelling
      * @param numbers the relations of numbers it has taken in, which statements of one form
-     *                leave no point of the line in common
+     *                leave no point of the line in common: only of numbers inside no container
      * @param remainders the remainders it has taken in, which statements of one remainder leave
      *                   none of in common
      */
-    private record HeldTogether(Requirements requirements, SharingMap<TermPath, Boolean> truths,
-                                SharingMap<String, LevelRegion> counts, FormsHeld numbers,
-                                RemaindersHeld remainders) {
+    private record HeldTogether(HeldOfEachElement<ValueIdentity, Asked> values,
+                                HeldOfEachElement<ElementsNamed,
+                                        SharingMap<String, LevelRegion>> counts,
+                                FormsHeld numbers,
+                                HeldOfEachElement<ElementsNamed, RemaindersHeld> remainders) {
 
-        HeldTogether withRequirements(Requirements required) {
-            return new HeldTogether(required, truths, counts, numbers, remainders);
-        }
+        static final HeldTogether NOTHING = new HeldTogether(
+                HeldOfEachElement.nothing(ValueIdentity.AT_THE_POSITION,
+                        new Asked(Requirements.NONE, SharingMap.empty())),
+                HeldOfEachElement.nothing(ElementsNamed.NONE, SharingMap.empty()), FormsHeld.NONE,
+                HeldOfEachElement.nothing(ElementsNamed.NONE, RemaindersHeld.NONE));
 
-        /**
-         * These with {@code asked} held as well, or why no row is where it and a truth asked
-         * before ask two values of one position.
-         *
-         * <p>What was held before holds together, since the way was open, so the one position
-         * that can newly be asked both values is the one {@code asked} is of: the position
-         * {@link TruthsAsked#of} would say of all of them in the order they were asked.
-         */
-        Step<HeldTogether, Reachability> asking(RowDemand.ATruth asked) {
-            Boolean before = truths.get(asked.at());
-            if (before == null) {
-                return new Step.Held<>(new HeldTogether(requirements,
-                        truths.with(asked.at(), asked.held()), counts, numbers, remainders));
+        /** The cases and the truths one value and the row are asked. */
+        private record Asked(Requirements cases, SharingMap<TermPath, Boolean> truths) {
+
+            Step<Asked, Reachability> requiring(Requirements more) {
+                return switch (cases.merge(more)) {
+                    case Requirements.Merge.Merged(Requirements both) -> new Step.Held<>(
+                            both == cases ? this : new Asked(both, truths));
+                    case Requirements.Merge.Conflict conflict -> new Step.Closed<>(
+                            new Reachability.NothingReaches(
+                                    new Reachability.TwoAtOnce.Cases(conflict)));
+                };
             }
-            return before == asked.held() ? new Step.Held<>(this)
-                    : new Step.Closed<>(new Reachability.NothingReaches(
-                            new Reachability.TwoAtOnce.Truths(asked.at())));
+
+            Step<Asked, Reachability> asking(RowDemand.ATruth more) {
+                Boolean before = truths.get(more.at());
+                if (before == null) {
+                    return new Step.Held<>(new Asked(cases, truths.with(more.at(), more.held())));
+                }
+                return before == more.held() ? new Step.Held<>(this)
+                        : new Step.Closed<>(new Reachability.NothingReaches(
+                                new Reachability.TwoAtOnce.Truths(more.at())));
+            }
+        }
+
+        /** What a step made of one of these, put among the rest by {@code together}. */
+        private static <H> Step<HeldTogether, Reachability> with(
+                Step<H, Reachability> taken, Function<H, HeldTogether> together) {
+            return switch (taken) {
+                case Step.Held<H, Reachability>(H held) ->
+                        new Step.Held<>(together.apply(held));
+                case Step.Closed<H, Reachability> closed -> Step.Closed.workedOut(closed::why);
+            };
+        }
+
+        private Step<HeldTogether, Reachability> asked(
+                ValueIdentity of, Function<Asked, Step<Asked, Reachability>> more) {
+            return with(values.taking(of, more), held -> held == values ? this
+                    : new HeldTogether(held, counts, numbers, remainders));
+        }
+
+        /** These with the truth {@code more}, read through {@code names}, asked as well. */
+        Step<HeldTogether, Reachability> asking(RowDemand.ATruth more, ElementsNamed names) {
+            return asked(ReadThroughNames.identityAt(more.at(), names), held -> held.asking(more));
         }
 
         /**
-         * These with what {@code added} leaves of its remainder held against what the others
-         * did, or why no row is where that leaves it none.
+         * These with {@code more}, read through {@code names}, required as well.
+         *
+         * <p>Each position it requires something at is of the value the names say there: what is
+         * required of an element's own case and of a value inside another container the element
+         * holds are requirements of two values, however they were stated together. And a case of
+         * the row's own decides where a name the cases share stands, for what is asked of an
+         * element as much as for what is asked beside it, so where two names meet goes with each.
+         */
+        Step<HeldTogether, Reachability> requiring(Requirements more, ElementsNamed names) {
+            if (names.isEmpty()) {
+                return asked(ValueIdentity.AT_THE_POSITION, held -> held.requiring(more));
+            }
+            Map<ValueIdentity, Map<TermPath, CasesLeft>> ofEach = new LinkedHashMap<>();
+            more.refinements().forEach((at, cases) -> ofEach
+                    .computeIfAbsent(ReadThroughNames.identityAt(at, names),
+                            _ -> new LinkedHashMap<>())
+                    .put(at, cases));
+            HeldTogether so = this;
+            for (Map.Entry<ValueIdentity, Map<TermPath, CasesLeft>> each : ofEach.entrySet()) {
+                Requirements ofIt = new Requirements(each.getValue(), more.crossings());
+                switch (so.asked(each.getKey(), held -> held.requiring(ofIt))) {
+                    case Step.Held<HeldTogether, Reachability>(HeldTogether held) -> so = held;
+                    case Step.Closed<HeldTogether, Reachability> closed -> {
+                        return closed;
+                    }
+                }
+            }
+            return new Step.Held<>(so);
+        }
+
+        /** These with the cases each number of {@code relation}, read through {@code names}, is
+         *  written under required as well. */
+        Step<HeldTogether, Reachability> standing(RowDemand.Relational relation,
+                                                  ElementsNamed names) {
+            HeldTogether so = this;
+            for (NumericTerm term : relation.terms()) {
+                switch (so.requiring(term.subjectPath().requirements(), names)) {
+                    case Step.Held<HeldTogether, Reachability>(HeldTogether held) -> so = held;
+                    case Step.Closed<HeldTogether, Reachability> closed -> {
+                        return closed;
+                    }
+                }
+            }
+            return new Step.Held<>(so);
+        }
+
+        /**
+         * These with what {@code added}, read of {@code elements}, leaves of its remainder held
+         * against what the others did, or why no row is where that leaves it none.
          *
          * <p>Asked where cases and truths are, by the way's own reading and by the search for
          * what no input takes alike: a region holds no class a remainder leaves, so the
          * declarations' region says nothing of these, and this is the one place that does.
          */
-        Step<HeldTogether, Reachability> leaving(RowDemand.OnARemainder added) {
-            return switch (remainders.taking(added)) {
+        Step<HeldTogether, Reachability> leaving(RowDemand.OnARemainder added,
+                                                 ElementsNamed elements) {
+            return with(remainders.taking(elements, before -> switch (before.taking(added)) {
                 // Said in the statements that prove it: one that follows from statements only a
                 // run checks is said as those.
                 case RemaindersHeld.Taken.NoneLeft(var ofIt) -> Step.Closed.workedOut(
                         () -> new Reachability.NumbersLeaveNone(ofIt.stream()
                                 .flatMap(each -> each.provedBy().stream()).distinct().toList()));
-                case RemaindersHeld.Taken.Held(var held) -> new Step.Held<>(
-                        new HeldTogether(requirements, truths, counts, numbers, held));
-            };
+                case RemaindersHeld.Taken.Held(var held) -> new Step.Held<>(held);
+            }), held -> new HeldTogether(values, counts, numbers, held));
         }
 
         /**
@@ -795,23 +909,25 @@ public record WayToTheBorder(List<OnTheWay> onTheWay) {
                                 .<RowDemand.OfACondition>map(RowDemand.Relational::new)
                                 .toList()));
                 case FormsHeld.Taken.Held(var forms) -> new Step.Held<>(
-                        new HeldTogether(requirements, truths, counts, forms, remainders));
+                        new HeldTogether(values, counts, forms, remainders));
             };
         }
 
         /** These with the count {@code counted}, one {@link AStatementAtARow#countIn} answers,
-         *  asked to be in {@code region}, or why no row is where that leaves it none. */
-        Step<HeldTogether, Reachability> counting(Quantity counted, LevelRegion region) {
+         *  read of {@code elements} and asked to be in {@code region}, or why no row is where
+         *  that leaves it none. */
+        Step<HeldTogether, Reachability> counting(Quantity counted, ElementsNamed elements,
+                                                  LevelRegion region) {
             String spelled = counted.spelled();
-            LevelRegion before = counts.get(spelled);
-            LevelRegion left = before == null ? region : before.meet(region);
-            if (left.parts().isEmpty()) {
-                return new Step.Closed<>(new Reachability.NothingReaches(
-                        new Reachability.TwoAtOnce.Counts(AStatementAtARow.elementsOf(counted)
-                                .container().inputPosition())));
-            }
-            return new Step.Held<>(new HeldTogether(requirements, truths,
-                    counts.with(spelled, left), numbers, remainders));
+            return with(counts.taking(elements, asked -> {
+                LevelRegion before = asked.get(spelled);
+                LevelRegion left = before == null ? region : before.meet(region);
+                return left.parts().isEmpty()
+                        ? new Step.Closed<>(new Reachability.NothingReaches(
+                                new Reachability.TwoAtOnce.Counts(AStatementAtARow
+                                        .elementsOf(counted).container().inputPosition())))
+                        : new Step.Held<>(asked.with(spelled, left));
+            }), held -> new HeldTogether(values, held, numbers, remainders));
         }
     }
 
@@ -862,8 +978,7 @@ public record WayToTheBorder(List<OnTheWay> onTheWay) {
 
                 @Override
                 public HeldTogether nothing() {
-                    return new HeldTogether(Requirements.NONE, SharingMap.empty(),
-                            SharingMap.empty(), FormsHeld.NONE, RemaindersHeld.NONE);
+                    return HeldTogether.NOTHING;
                 }
 
                 /** {@code so} with {@code entry} taken in, or why no row takes them together. */
@@ -955,43 +1070,32 @@ public record WayToTheBorder(List<OnTheWay> onTheWay) {
     /** {@code so} with {@code entry} taken in as far as the cases, truths and counts it asks go;
      *  what its numbers say beside the others is {@link HeldTogether#relating}. */
     private static Step<HeldTogether, Reachability> takenIn(HeldTogether so, OnTheWay entry) {
+        ElementsNamed elements = ElementsOnTheWay.namedByItself(entry);
+        // Read of no one value, it is no statement of a value another could contradict.
+        if (elements.readsNoOneValue()) {
+            return new Step.Held<>(so);
+        }
         return switch (entry) {
             case OnTheWay.Settled settled -> settled.thisWay() ? new Step.Held<>(so)
                     : new Step.Closed<>(new Reachability.NothingComesOutThatWay(settled));
-            case OnTheWay.Narrowed narrowed -> switch (so.requirements()
-                    .merge(narrowed.requirements())) {
-                case Requirements.Merge.Merged(Requirements both) ->
-                        new Step.Held<>(so.withRequirements(both));
-                case Requirements.Merge.Conflict conflict -> new Step.Closed<>(
-                        new Reachability.NothingReaches(new Reachability.TwoAtOnce.Cases(conflict)));
-            };
-            case OnTheWay.TakenIn(var _, RowDemand.ATruth truth, var _, var _) -> so.asking(truth);
+            case OnTheWay.Narrowed narrowed -> so.requiring(narrowed.requirements(), elements);
+            case OnTheWay.TakenIn(var _, RowDemand.ATruth truth, var _, var _) ->
+                    so.asking(truth, elements);
             case OnTheWay.TakenIn(var _, RowDemand.Exists exists, var _, var _)
                     when exists.counted().isPresent() ->
-                    so.counting(exists.counted().get(), ONE_OR_MORE);
+                    so.counting(exists.counted().get(), elements, ONE_OR_MORE);
             case OnTheWay.TakenIn(var _, RowDemand.ForAll every, var _, var _)
                     when every.counted().isPresent() ->
-                    so.counting(every.counted().get(), NONE);
+                    so.counting(every.counted().get(), elements, NONE);
             case OnTheWay.TakenIn(var _, RowDemand.SoMany many, var _, var _)
                     when !many.againstNumbers() ->
-                    so.counting(many.count(), many.counts().values());
+                    so.counting(many.count(), elements, many.counts().values());
             case OnTheWay.TakenIn(var _, RowDemand.OnARemainder remainder, var _, var _) ->
-                    so.leaving(remainder);
+                    so.leaving(remainder, elements);
             // A relation over a number written under a case is a relation of a value that is
             // that case: the number is nowhere else.
-            case OnTheWay.TakenIn(var _, RowDemand.Relational relation, var _, var _) -> {
-                Requirements required = so.requirements();
-                for (NumericTerm term : relation.terms()) {
-                    switch (required.merge(term.subjectPath().requirements())) {
-                        case Requirements.Merge.Merged(Requirements both) -> required = both;
-                        case Requirements.Merge.Conflict conflict -> {
-                            yield new Step.Closed<>(new Reachability.NothingReaches(
-                                    new Reachability.TwoAtOnce.Cases(conflict)));
-                        }
-                    }
-                }
-                yield new Step.Held<>(so.withRequirements(required));
-            }
+            case OnTheWay.TakenIn(var _, RowDemand.Relational relation, var _, var _) ->
+                    so.standing(relation, elements);
             // A count is judged where its statements are taken in, beside the rest of the way
             // ({@link CountedWays}), and asks nothing of cases or truths on its own.
             case OnTheWay.TakenIn _, OnTheWay.Declined _, OnTheWay.OneOf _,

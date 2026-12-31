@@ -211,7 +211,7 @@ public final class InputNumbersAnAnswerTurnsOn {
             }
             for (DemandReading.Read read : reads) {
                 switch (read) {
-                    case DemandReading.Read.Demands(var demand) ->
+                    case DemandReading.Read.Demands(var demand, var _) ->
                             held.add(new OnTheWay.TakenIn(statement.anchor(), demand,
                                     NamedElements.NONE));
                     case DemandReading.Read.Settled(var thisWay) -> {
