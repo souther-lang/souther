@@ -10,6 +10,7 @@ import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -116,7 +117,7 @@ class AWayHoldsOneElementOfAContainerTest {
                 orders.add(order);
             }
         }
-        return orders;
+        return Collections.unmodifiableList(orders);
     }
 
     /** A way no name stood for an element on is handed on as it is. */
