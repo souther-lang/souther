@@ -111,9 +111,4 @@ class AStepThatStoppedForAnythingBesidesItsSizeIsToldSoWhateverItCameToTest {
         trying.of(clearAbove);
         assertFalse(trying.stoppedBesidesItsSize(clearAbove));
     }
-
-    @Test
-    void aStepNeverConcludedHereIsToldAsHavingStopped() {
-        assertTrue(new Conclusion(Optional.empty()).stoppedBesidesItsSize(leaf("a")));
-    }
 }

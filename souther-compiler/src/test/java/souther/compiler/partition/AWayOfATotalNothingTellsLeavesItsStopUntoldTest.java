@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.core.Core;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.inputs.WhatARelationLeavesUndivided;
+import souther.compiler.meaning.Conclusion;
 import souther.compiler.meaning.Derivation;
 import souther.compiler.meaning.KeptWays;
 import souther.compiler.meaning.Proposition;
@@ -55,7 +56,7 @@ class AWayOfATotalNothingTellsLeavesItsStopUntoldTest {
             Function<LinearForm<Quantity>, UndividedByARelation.Working> totalOfAWay) {
         Pullback.Trial trial = new Pullback.Trial();
         trial.readOnTheWays(ways, TOTAL, totalOfAWay);
-        return trial.onTheWays(ways, ANYWHERE);
+        return trial.onTheWays(ways, ANYWHERE, new Conclusion(Optional.empty()));
     }
 
     @Test
@@ -109,7 +110,7 @@ class AWayOfATotalNothingTellsLeavesItsStopUntoldTest {
         Derivation.WaysWrittenWhenAsked ways = waysOf(1);
         read.readOnTheWays(ways, TOTAL, _ -> null);
         assertTrue(read.saidOnItsWays(TOTAL));
-        assertTrue(read.onTheWays(ways, ANYWHERE).stream()
+        assertTrue(read.onTheWays(ways, ANYWHERE, new Conclusion(Optional.empty())).stream()
                         .allMatch(each -> each.stops().operations().aStopUntold()),
                 "said on its ways, as untold on each");
         Pullback.Trial keeping = new Pullback.Trial();

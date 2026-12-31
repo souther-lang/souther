@@ -9,7 +9,7 @@ package souther.compiler.meaning;
  * and whatever else was supposed; and everything a conclusion turns on beside the step is one of
  * these, since what is not asked as one is told apart by nothing.
  */
-public sealed interface Supposition permits ACarriedValue, Supposition.LinesAreDrawn {
+sealed interface Supposition permits ACarriedValue, Supposition.LinesAreDrawn {
 
     /**
      * That what is concluded is read for the lines it draws and not for the rows it asks, which a

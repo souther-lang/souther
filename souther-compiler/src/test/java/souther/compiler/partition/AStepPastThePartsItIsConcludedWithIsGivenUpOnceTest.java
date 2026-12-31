@@ -129,7 +129,6 @@ class AStepPastThePartsItIsConcludedWithIsGivenUpOnceTest {
 
         assertInstanceOf(Proposition.Unread.class, first);
         assertSame(first, again);
-        assertSame(first, trying.concludedAt(step));
     }
 
     /** A rule whose statement was given up for its size reads less of the expression than one

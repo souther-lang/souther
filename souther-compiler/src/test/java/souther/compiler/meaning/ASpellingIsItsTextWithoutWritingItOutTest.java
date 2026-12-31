@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -105,6 +106,7 @@ class ASpellingIsItsTextWithoutWritingItOutTest {
             Spelling other = cut(text, random);
             assertEquals(one, other, text);
             assertEquals(0, one.compareTo(other), text);
+            assertEquals(Spelling.of(text).hashedAgain(), one.hashedAgain(), text);
             Spelling longer = Spelling.of(one, "a");
             assertEquals(text.compareTo(text + "a"), one.compareTo(longer), text);
             assertEquals((text + "a").compareTo(text), longer.compareTo(one), text);
@@ -152,6 +154,16 @@ class ASpellingIsItsTextWithoutWritingItOutTest {
         assertThrows(IllegalArgumentException.class, () -> Spelling.of(atTheEdge, atTheEdge));
         assertThrows(IllegalArgumentException.class,
                 () -> Spelling.of(atTheEdge, atTheEdge.denied(), Spelling.of("x")));
+    }
+
+    /** Texts of one hash are told apart by another, put together from the pieces as the first is:
+     *  written out, each of these is a gigabyte. */
+    @Test
+    void textsOfOneHashAreHashedAnotherWayWithoutWritingThemOut() {
+        Spelling one = writtenTwice("A", "a", 29);
+        Spelling other = writtenTwice("B", "B", 29);
+        assertEquals(one.hashCode(), other.hashCode());
+        assertNotEquals(one.hashedAgain(), other.hashedAgain());
     }
 
     /** Turning a statement over and back writes nothing: the spelling of it holding is the one

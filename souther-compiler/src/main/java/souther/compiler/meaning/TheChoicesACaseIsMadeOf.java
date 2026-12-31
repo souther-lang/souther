@@ -231,7 +231,7 @@ public final class TheChoicesACaseIsMadeOf {
         private final List<Set<ModelOccurrence>> madeAt = new ArrayList<>();
         /** The readings that made each part, as they are asked for. */
         private final Map<Spelling, BitSet> readingsOf = new HashMap<>();
-        private Conclusion concluding;
+        private Map<Derivation, Proposition> concluding;
         private TheWholeNumbersAListStartsWith.Plan plan;
         /** What each conclusion of the derivation being walked comes to put on the elements, by
          *  the conclusion itself: a conclusion a step shares is put once. */
@@ -257,8 +257,8 @@ public final class TheChoicesACaseIsMadeOf {
 
         /** Whether {@code root} was walked within the steps. */
         boolean from(Derivation root) {
-            concluding = new Conclusion(Optional.empty());
-            plan = TheWholeNumbersAListStartsWith.planFor(concluding.of(root));
+            concluding = new Conclusion(Optional.empty()).everyStepOf(root);
+            plan = TheWholeNumbersAListStartsWith.planFor(concluding.get(root));
             putOn = new IdentityHashMap<>();
             ofTheElements = new HashMap<>();
             held = new IdentityHashMap<>();
@@ -277,7 +277,7 @@ public final class TheChoicesACaseIsMadeOf {
             if (known != null) {
                 return known;
             }
-            Proposition concluded = concluding.concludedAt(step);
+            Proposition concluded = concluding.get(step);
             Set<Spelling> out = new HashSet<>();
             if (concluded == null) {
                 WrittenLines.premisesOf(step).forEach(each -> out.addAll(partsUnder(each)));
@@ -329,7 +329,7 @@ public final class TheChoicesACaseIsMadeOf {
          * {@link #saidOfTheQuantifiers}, which tells what the cases made of them.
          */
         private void whereTheElementsStatementIsMade(Derivation step, Context at) {
-            Proposition concluded = concluding.concludedAt(step);
+            Proposition concluded = concluding.get(step);
             if (concluded == null) {
                 return;
             }
@@ -362,7 +362,7 @@ public final class TheChoicesACaseIsMadeOf {
          */
         private void saidOfTheQuantifiers() {
             for (Derivation step : inThisRoot) {
-                Proposition concluded = concluding.concludedAt(step);
+                Proposition concluded = concluding.get(step);
                 if (concluded == null) {
                     continue;
                 }
@@ -427,7 +427,7 @@ public final class TheChoicesACaseIsMadeOf {
             if (known != null) {
                 return known;
             }
-            Proposition concluded = concluding.concludedAt(step);
+            Proposition concluded = concluding.get(step);
             Set<Spelling> out = new HashSet<>();
             if (concluded == null) {
                 WrittenLines.premisesOf(step).forEach(each -> out.addAll(heldUnder(each)));

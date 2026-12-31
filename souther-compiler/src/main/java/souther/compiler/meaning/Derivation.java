@@ -80,7 +80,8 @@ public sealed interface Derivation {
     Proposition conclusion(Conclusion numbering);
 
     /** What this concludes, read at {@code where}, as it is handed to a reader of positions
-     *  ({@link Conclusion#atOneValueEach}). */
+     *  ({@link Conclusion#atOneValueEach}), for one that puts it together with nothing: its parts
+     *  nothing read are numbered apart from those of whatever else is concluded. */
     default Proposition concludes(Optional<ModelOccurrence> where) {
         Conclusion numbering = new Conclusion(where);
         return numbering.atOneValueEach(numbering.of(this));
@@ -715,9 +716,7 @@ public sealed interface Derivation {
 
         @Override
         public Proposition conclusion(Conclusion numbering) {
-            Proposition concluded = numbering.concludedAt(reading);
-            return stated(numbering, concluded != null ? concluded : numbering.of(reading), sum,
-                    there, count, kept, fixed);
+            return stated(numbering, numbering.of(reading), sum, there, count, kept, fixed);
         }
 
         /**
@@ -816,11 +815,11 @@ public sealed interface Derivation {
          *
          * <p>A run taking a way works out that way's total and no other's, so what is said of a
          * way is said where it is taken. Where it is taken is worked out when {@code at} asks for
-         * it, and what each truth states is concluded once for every way it decides.
+         * it, by {@code concluding}, which concluded {@code reached} as well: the two are put
+         * together, and a number of a part nothing read is of one part in both.
          */
-        public void forEachWay(Supplier<Proposition> reached,
+        public void forEachWay(Conclusion concluding, Proposition reached,
                                BiConsumer<Supplier<Proposition>, List<LinearForm<Quantity>>> at) {
-            Map<Integer, Proposition> stated = new HashMap<>();
             kept.made(new KeptWays.Making<Void>() {
                 @Override
                 public Void split(int truth, Void where, Void otherwise) {
@@ -830,7 +829,7 @@ public sealed interface Derivation {
                 @Override
                 public Void leaf(Boolean[] decided) {
                     Boolean[] way = decided.clone();
-                    at.accept(() -> takenWhere(reached.get(), way, stated),
+                    at.accept(() -> takenWhere(concluding, reached, way),
                             kept.thereOf(forms, decided));
                     return null;
                 }
@@ -838,9 +837,9 @@ public sealed interface Derivation {
         }
 
         /** Where the way {@code decided} is taken: {@code reached}, and what decides each truth
-         *  it is split on holding or not as it has it, each concluded once into {@code stated}. */
-        private Proposition takenWhere(Proposition reached, Boolean[] decided,
-                                       Map<Integer, Proposition> stated) {
+         *  it is split on holding or not as it has it. */
+        private Proposition takenWhere(Conclusion concluding, Proposition reached,
+                                       Boolean[] decided) {
             List<Proposition> taken = new ArrayList<>();
             taken.add(reached);
             for (int truth = 0; truth < decided.length; truth++) {
@@ -848,8 +847,7 @@ public sealed interface Derivation {
                 if (decided[truth] == null || condition == null) {
                     continue;
                 }
-                Proposition holds = stated.computeIfAbsent(truth,
-                        _ -> condition.concludes(Optional.empty()));
+                Proposition holds = concluding.meaningOf(condition).states();
                 taken.add(decided[truth] ? holds : holds.denied());
             }
             return Proposition.all(taken);

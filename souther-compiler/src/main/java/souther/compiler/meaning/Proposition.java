@@ -1832,9 +1832,10 @@ public sealed interface Proposition {
      *                side the way comes out
      * @param spelling    spelled when it is made, whatever is handed in, from where and which it is
      *                    and what it could be. Why it was not read and whether it is fixed are said
-     *                    of which it is, since one concluding numbers the parts of a condition and
-     *                    gives a number to one stop ({@link Conclusion}); what it could be is told
-     *                    the names it is read through, and through others is of another value
+     *                    of which it is, since a number is of one stop in the concluding that gave
+     *                    it ({@link Conclusion}), and statements put together are of one; what
+     *                    it could be is told the names it is read through, and through others is
+     *                    of another value
      */
     record Unread(Optional<ModelOccurrence> where, int ordinal, WhyUnread why, boolean fixed,
                   boolean holds, Optional<CouldBe> couldBe, Spelling spelling)

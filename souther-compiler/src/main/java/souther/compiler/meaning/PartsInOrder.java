@@ -171,13 +171,9 @@ public final class PartsInOrder extends AbstractList<Proposition> {
             // Texts of one hash are easily written, and put above one another in their order they
             // would be a list. Hashed another way they fall as any others do.
             int inOrder = mine.compareTo(theirs);
-            int apart = inOrder == 0 ? 0 : Integer.compare(hashedAgain(theirs), hashedAgain(mine));
+            int apart = inOrder == 0 ? 0 : Integer.compare(
+                    scattered(theirs.hashedAgain()), scattered(mine.hashedAgain()));
             return apart != 0 ? apart < 0 : inOrder < 0;
-        }
-
-        private static int hashedAgain(Spelling text) {
-            return scattered(text.toString().chars().reduce(0, (hash, each) ->
-                    hash * 1_000_003 + each));
         }
 
         /** {@code hash} with every bit of it turned on by every other, so that spellings that

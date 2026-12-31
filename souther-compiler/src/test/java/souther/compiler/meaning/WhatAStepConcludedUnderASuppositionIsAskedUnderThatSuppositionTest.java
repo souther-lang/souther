@@ -6,7 +6,6 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 /**
@@ -31,8 +30,7 @@ class WhatAStepConcludedUnderASuppositionIsAskedUnderThatSuppositionTest {
         Proposition other = noHere.of(STEP);
         assertNotEquals(expected, other, "the two suppositions say different things");
         assertSame(expected, yesHere.of(STEP));
-        assertSame(expected, yesHere.concludedAt(STEP));
-        assertEquals(yes.of(STEP), yesHere.concludedAt(STEP));
+        assertEquals(yes.of(STEP), expected);
     }
 
     @Test
@@ -44,27 +42,8 @@ class WhatAStepConcludedUnderASuppositionIsAskedUnderThatSuppositionTest {
         Proposition ofYes = yes.of(STEP);
         Proposition ofNo = no.of(STEP);
         assertNotEquals(ofYes, ofNo);
-        assertSame(ofNo, no.concludedAt(STEP));
-        assertSame(ofYes, yes.concludedAt(STEP),
+        assertSame(ofNo, no.of(STEP));
+        assertSame(ofYes, yes.of(STEP),
                 "no concluded the step last, and yes is not told what no concluded");
-    }
-
-    @Test
-    void aStepNoConcludingUnderThisSuppositionConcludedIsNoneYet() {
-        Conclusion conclusion = new Conclusion(Optional.empty());
-        conclusion.supposing(CARRIED, false).of(STEP);
-        assertNull(conclusion.supposing(CARRIED, true).concludedAt(STEP));
-    }
-
-    @Test
-    void aReusingConcludingTellsEachSuppositionItsOwn() {
-        Conclusion reusing = new Conclusion(Optional.empty());
-        Conclusion yes = reusing.supposing(CARRIED, true);
-        Conclusion no = reusing.supposing(CARRIED, false);
-
-        Proposition ofYes = yes.of(STEP);
-        Proposition ofNo = no.of(STEP);
-        assertSame(ofYes, yes.concludedAt(STEP));
-        assertSame(ofNo, no.concludedAt(STEP));
     }
 }

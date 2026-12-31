@@ -39,7 +39,6 @@ class AStepIsConcludedOnceWhileItsCandidatesAreTriedTest {
         trying.of(WHOLE);
         assertSame(part, trying.of(PART),
                 "the part, concluded when it was chosen, is what the whole was concluded over");
-        assertSame(part, trying.concludedAt(PART));
     }
 
     /** And it states what a fresh concluding states. */

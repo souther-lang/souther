@@ -1,0 +1,108 @@
+package souther.compiler.meaning;
+
+import org.junit.jupiter.api.Test;
+
+import souther.compiler.inputs.NumericTerm;
+import souther.compiler.inputs.TermPath;
+import souther.compiler.numeric.ExactRatio;
+import souther.compiler.numeric.LinearForm;
+import souther.compiler.numeric.Rel;
+import souther.compiler.semantics.ConditionJoin;
+import souther.compiler.types.BindingId;
+import souther.compiler.types.BindingOwner;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Within one concluding a part nothing read is what stopped it: one stop is one part however often
+ * it is concluded, and two stops are two parts however alike they are ({@link Conclusion}). And
+ * whatever a step took of another, what that turned on is what it turns on.
+ */
+class APartNothingReadIsTheStopItWasMadeAtTest {
+
+    private static final Derivation LINES_HOLD_AND_ROWS_DO_NOT = new Derivation.LinesWithoutRows(
+            new Derivation.WrittenOut(true), new Derivation.WrittenOut(false));
+
+    /** Two stops for one reason, of two conditions. */
+    private static final Derivation ONE = stopped();
+    private static final Derivation OTHER = stopped();
+
+    private static final Derivation LINES_HOLD_AND_NOTHING_READ_THE_ROWS =
+            new Derivation.LinesWithoutRows(new Derivation.WrittenOut(true), ONE);
+
+    private static Derivation stopped() {
+        return new Derivation.Stopped(new WhyUnread.NoMeasureOfItsSize(), false);
+    }
+
+    private static Derivation valueOf(int name) {
+        return new Derivation.ATruthOfASubject(new DecisionSubject.AnInput(
+                TermPath.of("items").element(), new ValueIdentity.OfAnElement(
+                        new BindingId(new BindingOwner.OfValue("probe", "f"), name))), true);
+    }
+
+    /** Two ways given their totals in one reading turn on what the reading turns on, both. */
+    @Test
+    void whatTwoWaysTakeOfOneReadingTellsItsLinesFromItsRowsInBoth() {
+        Derivation ways = new Derivation.Joined(ConditionJoin.BOTH, aWay(1), aWay(2));
+        Conclusion rows = new Conclusion(Optional.empty());
+        assertEquals(new Proposition.Always(false), rows.of(ways));
+        assertEquals(new Proposition.Always(true), rows.drawingLines(ways).of(ways));
+    }
+
+    private static Derivation aWay(long kept) {
+        return new Derivation.WithTheTotalsOfAWay(LINES_HOLD_AND_ROWS_DO_NOT,
+                new Quantity.TheKeptTotal(1, false), List.of(),
+                Optional.of(new Quantity.TheKeptTotal(2, true)), kept, false);
+    }
+
+    /** An arm of an arm is taken where two conditions hold, each of which nothing read. */
+    @Test
+    void theConditionsOfAnArmOfAnArmAreTwoWhereNothingReadEither() {
+        Derivation read = new Derivation.AComparisonRead(Derivation.ComparisonReading.BY_A_LAW,
+                new Relation.Affine(LinearForm.atom(new DecisionAtom.OfTheInput(
+                        new NumericTerm.ValueOf(TermPath.of("x")))), Rel.GT), true,
+                Derivation.AComparisonRead.Facing.NOTHING_WRITTEN);
+        Derivation nothing = new Derivation.WrittenOut(true);
+        Derivation choice = new Derivation.IfThenElse(ONE,
+                new Derivation.IfThenElse(OTHER, read, nothing), nothing);
+        Proposition reached = MeaningsOfABody.Meaning.relationsDownTheArmsOf(choice,
+                new Conclusion(Optional.empty())).getFirst().reached();
+        assertEquals(2, reached.partsHeld().size(), reached::spelledOut);
+    }
+
+    /** And so are the condition of an arm and what decides the way of a total read on it. */
+    @Test
+    void whereAWayIsTakenHoldsWhatDecidesItBesideWhereItIsRead() {
+        Conclusion at = new Conclusion(Optional.empty());
+        Derivation.WaysWrittenWhenAsked ways = new Derivation.WaysWrittenWhenAsked(
+                new KeptWays(List.of(List.of(new KeptWays.Keep(0, true))), 1), Map.of(0, OTHER),
+                new Derivation.WrittenOut(true), List.of(LinearForm.constant(ExactRatio.ONE)),
+                new Quantity.TheKeptTotal(1, false), Optional.empty(), 0, Map.of(), false);
+        ways.forEachWay(at, at.of(ONE), (taken, _) ->
+                assertEquals(2, taken.get().partsHeld().size(), taken.get()::spelledOut));
+    }
+
+    /** Two values at one element's position are one stop, for the rows, for the lines and however
+     *  often the meaning is asked for; and two statements of another value are two. */
+    @Test
+    void aStatementOfAnotherValueAtAPositionIsTheOnePartHoweverOftenItIsAsked() {
+        Derivation how = new Derivation.Joined(ConditionJoin.BOTH, LINES_HOLD_AND_NOTHING_READ_THE_ROWS,
+                new Derivation.Joined(ConditionJoin.BOTH, valueOf(1),
+                        new Derivation.Joined(ConditionJoin.BOTH, valueOf(2), valueOf(3))));
+        Conclusion at = new Conclusion(Optional.empty());
+        Proposition rows = at.meaningOf(how).states();
+        Proposition lines = at.drawingLines(how).meaningOf(how).states();
+        assertEquals(rows, at.meaningOf(how).states());
+        assertNotEquals(rows, lines);
+        assertEquals(3, lines.partsHeld().size(), lines::spelledOut);
+        assertTrue(Set.copyOf(rows.partsHeld()).containsAll(lines.partsHeld()),
+                () -> lines.spelledOut() + " of " + rows.spelledOut());
+    }
+}

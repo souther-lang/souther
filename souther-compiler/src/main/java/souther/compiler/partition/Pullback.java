@@ -1558,13 +1558,17 @@ final class Pullback {
         if (theRule == null) {
             return List.of();
         }
+        // Where a way of a total is taken is put together with where its arm is, so one concluding
+        // answers for every condition here.
+        Conclusion at = stated.concluding(Optional.empty());
         List<StopEvidence.OnAnArm> out = new ArrayList<>();
-        for (Meaning.ReadOnAnArm each : stated.meaning().relationsDownTheArms()) {
+        for (Meaning.ReadOnAnArm each : stated.meaning().relationsDownTheArms(at)) {
             for (OnThisArm arm : theRule.onTheArms(new ArmRead.OfARelation(each.relation()))) {
                 out.add(new StopEvidence.OnAnArm(each.reached(), arm.stops()));
             }
         }
-        for (Meaning.StepOnAnArm each : stated.meaning().stepsDownTheArms(ArmRead::drawsNoLine)) {
+        for (Meaning.StepOnAnArm each : stated.meaning().stepsDownTheArms(
+                ArmRead::drawsNoLine, at)) {
             for (OnThisArm arm : theRule.onTheArms(new ArmRead.OfAComparisonThatDrawsNoLine(
                     each.step()))) {
                 out.add(new StopEvidence.OnAnArm(each.reached(), arm.stops()));
@@ -1573,7 +1577,7 @@ final class Pullback {
         // What a run works out evaluating the answer of an arm is the arm's own, and is asked
         // where the arm is taken: the comparison made of the answer is read where it stands.
         for (Meaning.StepOnAnArm each : stated.meaning().stepsDownTheArms(
-                theRule::isTheAnswerOfAnArm)) {
+                theRule::isTheAnswerOfAnArm, at)) {
             for (OnThisArm arm : theRule.onTheArms(new ArmRead.OfTheAnswerOfAnArm(each.step()))) {
                 out.add(new StopEvidence.OnAnArm(each.reached(), arm.evaluatedStops()));
             }
@@ -1581,16 +1585,16 @@ final class Pullback {
         // A total is worked out way by way, each way's where a run takes it, whatever the
         // comparison over it comes to there: read on each way, where the way's reading stands,
         for (Meaning.StepOnAnArm each : stated.meaning().stepsDownTheArms(
-                theRule::isAWayOfATotal)) {
+                theRule::isAWayOfATotal, at)) {
             for (OnThisArm arm : theRule.onTheArms(new ArmRead.OfAWayOfATotal(each.step()))) {
                 out.add(new StopEvidence.OnAnArm(each.reached(), arm.stops()));
             }
         }
         // and read once for every way, where the ways are written out from.
         for (Meaning.StepOnAnArm each : stated.meaning().stepsDownTheArms(
-                theRule::tellsOnTheWays)) {
+                theRule::tellsOnTheWays, at)) {
             out.addAll(theRule.onTheWays((Derivation.WaysWrittenWhenAsked) each.step(),
-                    each.reached()));
+                    each.reached(), at));
         }
         return List.copyOf(out);
     }
@@ -3926,21 +3930,22 @@ final class Pullback {
 
         /**
          * What a run taking each way of {@code ways}, read where {@code reached} holds, works out
-         * making the total the way comes to, at where the way is taken. A way that tells no
+         * making the total the way comes to, at where the way is taken, concluded by
+         * {@code concluding} as {@code reached} was. A way that tells no
          * operation ({@link StopEvidence#tellsNoOperation}) is not said; one whose total is no form of
          * the input's numbers, or whose sum cannot be held, leaves its stop untold. Ways too many
          * to write out are not taken one by one: what a run reaching them works out is left untold
          * where they are read.
          */
         List<StopEvidence.OnAnArm> onTheWays(Derivation.WaysWrittenWhenAsked ways,
-                                             Proposition reached) {
+                                             Proposition reached, Conclusion concluding) {
             TotalOnItsWays read = everySaying.get().onTheWays.get(ways);
             if (!Conclusion.everyWayIsWrittenOut(ways.kept())) {
                 return List.of(new StopEvidence.OnAnArm(reached,
                         StopEvidence.ofWhatIsToldOf(read.untold())));
             }
             List<StopEvidence.OnAnArm> out = new ArrayList<>();
-            ways.forEachWay(() -> reached, (taken, there) -> {
+            ways.forEachWay(concluding, reached, (taken, there) -> {
                 UndividedByARelation.Working worked = switch (LinearForm.sum(there)) {
                     case ExactAnswer.Held<LinearForm<Quantity>>(var total) ->
                             read.ofAWay().apply(total);

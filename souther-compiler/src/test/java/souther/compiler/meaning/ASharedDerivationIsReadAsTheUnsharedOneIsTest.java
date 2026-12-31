@@ -78,10 +78,12 @@ class ASharedDerivationIsReadAsTheUnsharedOneIsTest {
         Derivation unshared = chain(5, false, bottom, level -> readOf(relation("level" + level)));
 
         List<MeaningsOfABody.Meaning.ReadOnAnArm> said =
-                MeaningsOfABody.Meaning.relationsDownTheArmsOf(shared);
+                MeaningsOfABody.Meaning.relationsDownTheArmsOf(shared,
+                        new Conclusion(Optional.empty()));
 
         assertFalse(said.isEmpty());
-        assertEquals(onceForEach(MeaningsOfABody.Meaning.relationsDownTheArmsOf(unshared)),
+        assertEquals(onceForEach(MeaningsOfABody.Meaning.relationsDownTheArmsOf(unshared,
+                        new Conclusion(Optional.empty()))),
                 onceForEach(said));
         assertEquals(onceForEach(MeaningsOfABody.Meaning.relationsReadIn(unshared)),
                 onceForEach(MeaningsOfABody.Meaning.relationsReadIn(shared)));
@@ -95,7 +97,8 @@ class ASharedDerivationIsReadAsTheUnsharedOneIsTest {
 
         // One step, held by both arms of a choice: read on the arm taken and on the other.
         List<MeaningsOfABody.Meaning.ReadOnAnArm> said = MeaningsOfABody.Meaning
-                .relationsDownTheArmsOf(new Derivation.IfThenElse(condition, read, read));
+                .relationsDownTheArmsOf(new Derivation.IfThenElse(condition, read, read),
+                        new Conclusion(Optional.empty()));
 
         Proposition taken = condition.concludes(Optional.empty());
         assertEquals(List.of(
@@ -140,7 +143,8 @@ class ASharedDerivationIsReadAsTheUnsharedOneIsTest {
         Derivation stopChain = heldStop;
 
         List<MeaningsOfABody.Meaning.ReadOnAnArm> said =
-                MeaningsOfABody.Meaning.relationsDownTheArmsOf(chain);
+                MeaningsOfABody.Meaning.relationsDownTheArmsOf(chain,
+                        new Conclusion(Optional.empty()));
         List<Relation> relations = MeaningsOfABody.Meaning.relationsReadIn(chain);
         Proposition stopped = new MeaningsOfABody.Meaning(Proposition.all(List.of()), stopChain)
                 .whereARunStops();

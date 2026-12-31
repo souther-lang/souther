@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * One concluding of a derivation: what each of its steps comes to, with the parts nothing read
@@ -26,6 +27,11 @@ import java.util.Set;
  * <p>The numbers are given here and not where the reading stopped. A reading may try more than one
  * rule at a place and keep one, and a part a rule it did not keep stopped at was never part of what
  * is stated — numbered as it was met, it would move the number of every part after it.
+ *
+ * <p><b>A part nothing read is the stop it was made at.</b> One stop is one number however often
+ * and for whomever what stopped there is concluded, and two stops are two numbers however alike
+ * they are. The numbers are of one concluding: statements put together with one another are
+ * concluded by one, since a number of another is another part.
  *
  * <p>Kept by step, by identity, because a step and its conclusion are what a reader of where each
  * part was read off asks about: two steps alike in every component are still two places in the
@@ -73,7 +79,6 @@ public final class Conclusion {
     private static final class Shared {
         private final Optional<ModelOccurrence> where;
         private final Map<Derivation, List<Kept>> kept = new IdentityHashMap<>();
-        private final Map<Derivation, Kept> last = new IdentityHashMap<>();
         /** What each step being concluded has met so far, innermost last. */
         private final Deque<Met> concluding = new ArrayDeque<>();
         /** The concluding steps are taken from where what they come to is the same wherever they
@@ -92,6 +97,13 @@ public final class Conclusion {
         private final Map<Spelling, Long> reserved = new HashMap<>();
         /** The figure parts are counted up to, and held at one past. */
         private final long mostParts;
+        /** Each statement handed on to a reader of positions, as it is handed on
+         *  ({@link Conclusion#atOneValueEach}). By identity, as what is kept of a step is handed
+         *  on again. */
+        private final Map<Proposition, Proposition> handedOn = new IdentityHashMap<>();
+        /** The number of each part nothing read, by the stop it is the part of ({@link AtAStep},
+         *  {@link OfTwoElements}). */
+        private final Map<Object, Integer> numbers = new HashMap<>();
         private int unread;
 
         private Shared(Optional<ModelOccurrence> where, CompositionBudget countedTo,
@@ -104,6 +116,8 @@ public final class Conclusion {
 
     /** What a step being concluded has met, at it or under it. */
     private static final class Met {
+        /** The step being concluded. */
+        private final Derivation step;
         /** What was asked of what is supposed. */
         private final Set<Supposition> asked = new HashSet<>();
         /** The steps this one asked for, as each was concluded. */
@@ -113,6 +127,51 @@ public final class Conclusion {
         /** Whether a part nothing read was numbered, which is a number of the condition being
          *  concluded and of no other. */
         private boolean numbered;
+
+        private Met(Derivation step) {
+            this.step = step;
+        }
+    }
+
+    /**
+     * A stop at a step: the truth of that step, which nothing read for the reason {@code stopped}
+     * has. The same whether the lines drawn or the rows asked are concluded, and another one for
+     * each way of the carried values the step turns on.
+     */
+    private record AtAStep(Derivation step, Map<Supposition, Optional<Boolean>> carried,
+                           Derivation.Stopped stopped) {
+
+        /** Two steps alike in every component are still two places in the condition. */
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof AtAStep that && step == that.step
+                    && carried.equals(that.carried) && stopped.equals(that.stopped);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(System.identityHashCode(step), carried, stopped);
+        }
+    }
+
+    /**
+     * A stop at a statement of two elements of one container: the truth of {@code statement}, met
+     * by {@code met} at {@code of}.
+     */
+    private record OfTwoElements(Meeting met, Object of, Proposition statement) {}
+
+    /** What met a statement of two elements of one container. */
+    private enum Meeting {
+        /** A reader of positions, holding one value at each. */
+        AT_ONE_POSITION,
+        /** The names a statement is read through, more than one of them standing for a value. */
+        THROUGH_NAMES,
+        /** The element a shape goes over, the statement holding another. */
+        OF_ITS_OWN_ELEMENT,
+        /** Some element of a container the statement quantifies already. */
+        OF_SOME_ELEMENT,
+        /** The element of a container picked out, the statement quantifying the container. */
+        OF_ONE_ELEMENT
     }
 
     /**
@@ -167,13 +226,12 @@ public final class Conclusion {
      * derivation says what a row is asked and what a line is drawn on apart
      * ({@link Derivation.LinesWithoutRows}), and there it concludes the second.
      *
-     * <p>What {@code how} asks of rows is concluded first, so that a part nothing read is of one
-     * number for both and a number is of one part: what a row is asked and where the lines stand
-     * are put together, and there two numbers would be two conditions.
+     * <p>What {@code how} asks of rows is concluded first, so that whoever concludes the lines
+     * numbers the parts nothing read in the one order, which is the order the rows meet them in.
      */
     public Conclusion drawingLines(Derivation how) {
         meaningOf(how);
-        return supposing(LinesAreDrawn.LINES_ARE_DRAWN, true);
+        return with(LinesAreDrawn.LINES_ARE_DRAWN, true);
     }
 
     /**
@@ -226,14 +284,15 @@ public final class Conclusion {
      * ({@link ReadThroughNames#ownedBy}).
      */
     Proposition ownedBy(DecisionSubject container, Proposition element) {
-        return ReadThroughNames.ownedBy(container, _ -> true, element, this::twoElementsAsOne);
+        return ReadThroughNames.ownedBy(container, _ -> true, element,
+                twoElementsAsOne(Meeting.OF_ITS_OWN_ELEMENT, container));
     }
 
     /** What {@code step} concludes of the element of {@code container}, held to being the
      *  element of a call handed {@code given} ({@link Derivation.OfItsOwnElement}). */
     Proposition ofItsOwnElement(DecisionSubject container, ElementsNamed given, Derivation step) {
         return ReadThroughNames.ownedBy(container, given::stoodFor, of(step),
-                this::twoElementsAsOne);
+                twoElementsAsOne(Meeting.OF_ITS_OWN_ELEMENT, container));
     }
 
     /**
@@ -242,11 +301,16 @@ public final class Conclusion {
      * for it, and a part at one more than one name stood for a part nothing read.
      */
     Proposition readThrough(Derivation step, ElementsNamed names) {
-        return ReadThroughNames.readThrough(of(step), names, this::twoElementsAsOne);
+        return ReadThroughNames.readThrough(of(step), names,
+                twoElementsAsOne(Meeting.THROUGH_NAMES, names));
     }
 
     /** This concluding, with {@code what} supposed to come out as {@code holds}. */
-    public Conclusion supposing(Supposition what, boolean holds) {
+    public Conclusion supposing(ACarriedValue what, boolean holds) {
+        return with(what, holds);
+    }
+
+    private Conclusion with(Supposition what, boolean holds) {
         Map<Supposition, Boolean> more = new HashMap<>(supposed);
         more.put(Objects.requireNonNull(what, "a supposition is of something"), holds);
         return new Conclusion(shared, Map.copyOf(more));
@@ -263,7 +327,6 @@ public final class Conclusion {
             concluded = concludedAfresh(step);
             shared.kept.computeIfAbsent(step, _ -> new ArrayList<>()).add(concluded);
         }
-        shared.last.put(step, concluded);
         Met into = shared.concluding.peek();
         if (into != null) {
             into.asked.addAll(concluded.asked().keySet());
@@ -293,7 +356,7 @@ public final class Conclusion {
     }
 
     private Kept concludedAfresh(Derivation step) {
-        Met met = new Met();
+        Met met = new Met(step);
         shared.concluding.push(met);
         Proposition out;
         try {
@@ -305,10 +368,15 @@ public final class Conclusion {
         } finally {
             shared.concluding.pop();
         }
-        Map<Supposition, Optional<Boolean>> how = new HashMap<>();
-        met.asked.forEach(each -> how.put(each, Optional.ofNullable(supposed.get(each))));
-        return new Kept(step, Map.copyOf(how), out, met.stopped, met.numbered,
+        return new Kept(step, supposedOf(met.asked), out, met.stopped, met.numbered,
                 List.copyOf(met.under));
+    }
+
+    /** How each of {@code asked} is supposed here, absent where nothing supposes it. */
+    private Map<Supposition, Optional<Boolean>> supposedOf(Set<Supposition> asked) {
+        Map<Supposition, Optional<Boolean>> how = new HashMap<>();
+        asked.forEach(each -> how.put(each, Optional.ofNullable(supposed.get(each))));
+        return Map.copyOf(how);
     }
 
     /**
@@ -337,17 +405,15 @@ public final class Conclusion {
     }
 
     /**
-     * Whether {@code step}, as it was last concluded here, or a step under it, stopped for
-     * something besides coming to too many parts.
+     * Whether {@code step}, or a step under it, stopped for something besides coming to too many
+     * parts.
      *
      * <p>A step that comes to too many parts is given up as one part nothing read, and what stopped
      * inside it is not in what it is given up as. So this is asked of the steps and not of what
-     * they came to. Where a step was never concluded here it is told as having stopped, since
-     * nothing says it did not.
+     * they came to.
      */
     public boolean stoppedBesidesItsSize(Derivation step) {
-        Kept last = shared.last.get(step);
-        return last == null || last.stoppedBesidesItsSize();
+        return concluded(step).stoppedBesidesItsSize();
     }
 
     /** That a part nothing read is numbered in the step being concluded. */
@@ -620,26 +686,13 @@ public final class Conclusion {
      * ({@link ReadThroughNames#oneValueAtEachElement}).
      */
     public Proposition atOneValueEach(Proposition stated) {
-        return ReadThroughNames.oneValueAtEachElement(stated, this::twoElementsAsOne);
-    }
-
-    /**
-     * What {@code step} concluded the last time it was concluded here under what this supposes of
-     * the values it read, or null where it was not: what another supposition concluded for it is
-     * another conclusion, and is not told.
-     */
-    public Proposition concludedAt(Derivation step) {
-        Kept last = shared.last.get(step);
-        if (last != null && agrees(last.asked())) {
-            return last.concluded();
+        Proposition known = shared.handedOn.get(stated);
+        if (known == null) {
+            known = ReadThroughNames.oneValueAtEachElement(stated,
+                    twoElementsAsOne(Meeting.AT_ONE_POSITION, Meeting.AT_ONE_POSITION));
+            shared.handedOn.put(stated, known);
         }
-        List<Kept> kept = shared.kept.getOrDefault(step, List.of());
-        for (int at = kept.size() - 1; at >= 0; at--) {
-            if (agrees(kept.get(at).asked())) {
-                return kept.get(at).concluded();
-            }
-        }
-        return null;
+        return known;
     }
 
     /**
@@ -651,7 +704,7 @@ public final class Conclusion {
     Proposition someElement(DecisionSubject container, Proposition element) {
         Proposition owned = ownedBy(container, element);
         return Proposition.Some.quantifiesOver(container, owned)
-                ? twoElementsAsOne()
+                ? twoElementsAsOne(Meeting.OF_SOME_ELEMENT, container).apply(owned)
                 : new Proposition.Some(container, owned, true);
     }
 
@@ -677,11 +730,15 @@ public final class Conclusion {
      * subject just as two quantifiers would make them.
      */
     Proposition ofOneElement(DecisionSubject container, Proposition element) {
-        return Proposition.Some.quantifiesOver(container, element) ? twoElementsAsOne() : element;
+        return Proposition.Some.quantifiesOver(container, element)
+                ? twoElementsAsOne(Meeting.OF_ONE_ELEMENT, container).apply(element) : element;
     }
 
-    private Proposition.Unread twoElementsAsOne() {
-        return unread(new Derivation.Stopped(new WhyUnread.TwoElementsOfOneContainer(), false));
+    /** What a statement of two elements of one container is, where {@code met} at {@code of}: a
+     *  part nothing read, the same one for the same statement. */
+    private Function<Proposition, Proposition.Unread> twoElementsAsOne(Meeting met, Object of) {
+        return statement -> unread(new OfTwoElements(met, of, statement),
+                new Derivation.Stopped(new WhyUnread.TwoElementsOfOneContainer(), false));
     }
 
     /**
@@ -694,10 +751,27 @@ public final class Conclusion {
         return unread(new Derivation.Stopped(new WhyUnread.WhichElementARunStopsAt(), false));
     }
 
+    /** The step being concluded, as a part nothing read for the reason {@code stopped} has — or,
+     *  where the cases of ways are written out and no step is, a part of its own. */
     Proposition.Unread unread(Derivation.Stopped stopped) {
+        Met at = shared.concluding.peek();
+        if (at == null) {
+            return unread(new Object(), stopped);
+        }
+        Map<Supposition, Optional<Boolean>> carried = new HashMap<>(supposedOf(at.asked));
+        carried.remove(LinesAreDrawn.LINES_ARE_DRAWN);
+        return unread(new AtAStep(at.step, carried, stopped), stopped);
+    }
+
+    /**
+     * The part nothing read that {@code stop} is, which is of one number however often and in
+     * whatever order what stopped there is concluded: numbered where it is first met.
+     */
+    private Proposition.Unread unread(Object stop, Derivation.Stopped stopped) {
         numbered();
-        return new Proposition.Unread(shared.where, shared.unread++, stopped.why(),
-                stopped.fixed(), true, stopped.couldBe());
+        int number = shared.numbers.computeIfAbsent(stop, _ -> shared.unread++);
+        return new Proposition.Unread(shared.where, number, stopped.why(), stopped.fixed(), true,
+                stopped.couldBe());
     }
 
     /** What {@code carried} is supposed to have come out as, or itself where nothing supposes it. */

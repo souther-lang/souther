@@ -59,6 +59,10 @@ public final class Spelling implements Comparable<Spelling> {
     /** What a spelling of a statement failing begins with, before the spelling of it holding. */
     private static final Spelling NOT = of("!");
 
+    /** What {@link String#hashCode} multiplies by, and what {@link #hashedAgain} does. */
+    private static final int THIRTY_ONE = 31;
+    private static final int ANOTHER = 1_000_003;
+
     /** The text, where this is one piece; null where it is put together. */
     private final String text;
     /** What it is put together from, in order; empty where it is one piece. */
@@ -67,16 +71,17 @@ public final class Spelling implements Comparable<Spelling> {
     private final int length;
     /** {@link String#hashCode} of the text. */
     private final int hash;
-    /** Thirty-one to the power of the length, as an {@code int} multiplies: what the hash of a
-     *  text this one is followed by is multiplied by to put the two together. */
-    private final int power;
+    /** The text hashed as {@link String#hashCode} does with {@link #ANOTHER} in the place of
+     *  thirty-one, which tells apart texts that hash alike. */
+    private final int hashedAgain;
 
-    private Spelling(String text, List<Spelling> pieces, int length, int hash, int power) {
+    private Spelling(String text, List<Spelling> pieces, int length, int hash,
+                     int hashedAgain) {
         this.text = text;
         this.pieces = pieces;
         this.length = length;
         this.hash = hash;
-        this.power = power;
+        this.hashedAgain = hashedAgain;
     }
 
     /** The spelling that is {@code text} — found by the text, so that an ask that finds it makes
@@ -86,7 +91,11 @@ public final class Spelling implements Comparable<Spelling> {
     }
 
     private static Spelling ofOnePiece(String text) {
-        return new Spelling(text, List.of(), text.length(), text.hashCode(), powerOf(text.length()));
+        int hashedAgain = 0;
+        for (int at = 0; at < text.length(); at++) {
+            hashedAgain = hashedAgain * ANOTHER + text.charAt(at);
+        }
+        return new Spelling(text, List.of(), text.length(), text.hashCode(), hashedAgain);
     }
 
     /**
@@ -115,17 +124,18 @@ public final class Spelling implements Comparable<Spelling> {
         // sum is held by a long whatever they are.
         long length = 0;
         int hash = 0;
-        int power = 1;
+        int hashedAgain = 0;
         for (Spelling each : pieces) {
             length += each.length;
-            hash = hash * each.power + each.hash;
-            power *= each.power;
+            hash = hash * power(THIRTY_ONE, each.length) + each.hash;
+            hashedAgain = hashedAgain * power(ANOTHER, each.length) + each.hashedAgain;
         }
         if (length > Integer.MAX_VALUE) {
             throw new IllegalArgumentException("a spelling of " + length + " chars is longer than a"
                     + " String holds; what put it together was held to no budget");
         }
-        return new Spelling(null, List.copyOf(pieces), (int) length, hash, power);
+        return new Spelling(null, List.copyOf(pieces), (int) length, hash,
+                hashedAgain);
     }
 
     /**
@@ -142,10 +152,11 @@ public final class Spelling implements Comparable<Spelling> {
         return pieces.size() == 2 && pieces.getFirst() == NOT ? pieces.get(1) : denying(false, this);
     }
 
-    /** Thirty-one to {@code exponent}, wrapping as an {@code int} multiplication wraps. */
-    private static int powerOf(int exponent) {
+    /** {@code of} to {@code exponent}, wrapping as an {@code int} multiplication wraps: what the
+     *  hash of a text is multiplied by where one of {@code exponent} {@code char}s follows it. */
+    private static int power(int of, int exponent) {
         int result = 1;
-        int base = 31;
+        int base = of;
         for (int left = exponent; left > 0; left >>= 1) {
             if ((left & 1) != 0) {
                 result *= base;
@@ -180,6 +191,11 @@ public final class Spelling implements Comparable<Spelling> {
     @Override
     public int hashCode() {
         return hash;
+    }
+
+    /** Another hash of the text, for a reader that has met two of one {@link #hashCode}. */
+    int hashedAgain() {
+        return hashedAgain;
     }
 
     @Override

@@ -78,7 +78,7 @@ class WhatANameStoodForIsTheValueAPartIsAboutTest {
     }
 
     private static Proposition readThrough(Proposition stated, ElementsNamed names) {
-        return ReadThroughNames.readThrough(stated, names, () -> TWO_AS_ONE);
+        return ReadThroughNames.readThrough(stated, names, _ -> TWO_AS_ONE);
     }
 
     private static Proposition unreadSaying(TermPath at, ValueIdentity identity) {
@@ -184,7 +184,7 @@ class WhatANameStoodForIsTheValueAPartIsAboutTest {
                         truth(PAID, ValueIdentity.AT_THE_POSITION), TWO_AS_ONE,
                         below(other, of(B)))),
                 ReadThroughNames.ownedBy(new DecisionSubject.AnInput(ITEMS), A::equals, element,
-                        () -> TWO_AS_ONE));
+                        _ -> TWO_AS_ONE));
     }
 
     /**
@@ -335,7 +335,7 @@ class WhatANameStoodForIsTheValueAPartIsAboutTest {
     void aStatementHandedOnHoldsOneValueAtEachElement() {
         Proposition stated = Proposition.all(List.of(truth(PAID, of(A)), truth(PAID, of(B)),
                 below(GATE, ValueIdentity.AT_THE_POSITION)));
-        Proposition kept = ReadThroughNames.oneValueAtEachElement(stated, () -> TWO_AS_ONE);
+        Proposition kept = ReadThroughNames.oneValueAtEachElement(stated, _ -> TWO_AS_ONE);
         assertEquals(Proposition.all(List.of(truth(PAID, of(A)), TWO_AS_ONE,
                 below(GATE, ValueIdentity.AT_THE_POSITION))), kept);
         assertTrue(ReadThroughNames.holdsOneValueAtEachElement(kept));
