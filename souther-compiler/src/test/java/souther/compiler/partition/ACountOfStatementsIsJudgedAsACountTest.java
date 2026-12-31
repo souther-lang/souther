@@ -9,6 +9,7 @@ import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.SearchRegion;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.DecisionSubject;
+import souther.compiler.meaning.PositionsAStatementReads.ReadSubject;
 import souther.compiler.meaning.Proposition;
 import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.LinearForm;
@@ -240,7 +241,7 @@ class ACountOfStatementsIsJudgedAsACountTest {
         }
 
         @Override
-        public Set<TermPath> positions(OnTheWay entry) {
+        public Set<ReadSubject> turningOn(OnTheWay entry) {
             return Set.of();
         }
 

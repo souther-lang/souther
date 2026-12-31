@@ -231,6 +231,18 @@ public record CompositionAccount(List<ReachabilityGap> onTheWay,
         };
     }
 
+    /** Where {@code about} is stated, which for one that follows from statements along an
+     *  alternative is where the last of them is. */
+    private static int placeIn(List<OnTheWay> conditions, OnTheWay about) {
+        int last = conditions.size() - 1;
+        while (last >= 0 && !(conditions.get(last) instanceof OnTheWay.TakenIn stated
+                && stated.isStatedFor(about))) {
+            last--;
+        }
+        return (last < 0 || conditions.contains(about))
+                ? placeIn(conditions, (Object) about) : last;
+    }
+
     private static int placeIn(List<?> stated, Object what) {
         int at = stated.indexOf(what);
         return at < 0 ? stated.size() : at;

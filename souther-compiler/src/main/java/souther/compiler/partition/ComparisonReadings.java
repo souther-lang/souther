@@ -453,21 +453,12 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
 
         /**
          * {@link #aCasePutOnTheWay(Proposition, InputReading)}, with what each part of a case
-         * chosen part by part asks taken from {@code eachPart} ({@link #aPartAsked}), and what
-         * follows from a statement at the members of a class from {@code followed} where a case
-         * read it before.
+         * chosen part by part asks taken from {@code eachPart}.
          */
-        ReachingCuts.Stating aCasePutOnTheWay(Proposition decides, InputReading read,
-                                              Function<Proposition, ReachingCuts.Stating> eachPart,
-                                              RemaindersOfAnElement.Kept followed) {
-            return ReachingCuts.whereItDecides(statedAt(), decides, read, eachPart,
-                    followed);
-        }
-
-        /** What {@code part}, a part of a case, asks of a row put on the way at this comparison,
-         *  and nothing of what follows from it. */
-        ReachingCuts.Stating aPartAsked(Proposition part, InputReading read) {
-            return ReachingCuts.asked(statedAt(), part, read);
+        ReachingCuts.Stating aCasePutOnTheWay(
+                Proposition decides, InputReading read,
+                Function<Proposition, ReachingCuts.Stating> eachPart) {
+            return ReachingCuts.whereItDecides(statedAt(), decides, read, eachPart);
         }
 
         /**

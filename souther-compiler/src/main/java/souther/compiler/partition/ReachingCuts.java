@@ -5,7 +5,6 @@ import souther.compiler.check.Carrier;
 import souther.compiler.check.ClausesInOrder;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.collect.EachNodeOnce;
-import souther.compiler.collect.EachPairOnce;
 import souther.compiler.core.Core;
 import souther.compiler.core.EnteredArm;
 import souther.compiler.diag.SourcePos;
@@ -31,7 +30,6 @@ import souther.compiler.types.TypeSymbol;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -936,50 +934,6 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
      * reaches for it.
      */
     static Stating whereItDecides(Condition at, Proposition decides, InputReading read) {
-        return withWhatFollows(decides, asked(at, decides, read), new RemaindersOfAnElement.Kept());
-    }
-
-    /**
-     * {@link #whereItDecides(Condition, Proposition, InputReading)}, with what each part of a
-     * conjunction asks taken from {@code eachPart} ({@link #asked}), and what follows from a
-     * statement at the members of a class from {@code followed} where a case read it before.
-     *
-     * <p>The same entries, where the conjunction is asked part by part as
-     * {@link DemandReading#askedPartByPart} says: each part is read off what that part turns on,
-     * and filed by whoever put it. So a case chosen a part further asks what the case before it
-     * asked and what the part asks, and the parts asked before are not read again. Otherwise it is
-     * read whole. What follows from its statements is read of the whole either way, since it is
-     * read off statements put beside each other.
-     */
-    static Stating whereItDecides(Condition at, Proposition decides, InputReading read,
-                                  Function<Proposition, Stating> eachPart,
-                                  RemaindersOfAnElement.Kept followed) {
-        Optional<List<Proposition>> parts = DemandReading.askedPartByPart(decides);
-        if (parts.isEmpty()) {
-            return withWhatFollows(decides, asked(at, decides, read), followed);
-        }
-        List<OnTheWay> entries = new ArrayList<>();
-        List<Stating> asked = new ArrayList<>(parts.get().size());
-        for (Proposition part : parts.get()) {
-            Stating one = eachPart.apply(part);
-            asked.add(one);
-            entries.addAll(one.entries());
-        }
-        List<OnTheWay> joined = List.copyOf(entries);
-        List<OnTheWay> made = RemaindersOfAnElement.withWhatFollows(decides, joined, followed);
-        return Stating.filedWhenAsked(made, () -> {
-            SaidOnTheWay.Filing by = new SaidOnTheWay.Filing();
-            asked.forEach(one -> by.all(one.by()));
-            SaidOnTheWay said = by.said();
-            return made == joined ? said : filedWithWhatFollows(made, joined, said);
-        });
-    }
-
-    /**
-     * What {@code decides} asks of a row put on the way at the comparison {@code at}, and nothing
-     * of what follows from it.
-     */
-    static Stating asked(Condition at, Proposition decides, InputReading read) {
         // Read off the parts of the comparison's own statement: where a line decides is a fact of
         // the comparison, over the values it reads.
         List<OnTheWay> entries = new ArrayList<>();
@@ -992,80 +946,29 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
         return Stating.filedWhenAsked(entries, by::said);
     }
 
-    /** {@code stated}, with what follows from its statements only a run checks, put by whoever
-     *  put those. */
-    private static Stating withWhatFollows(Proposition decides, Stating stated,
-                                           RemaindersOfAnElement.Kept followed) {
-        List<OnTheWay> entries = stated.entries();
-        List<OnTheWay> withWhatFollows =
-                RemaindersOfAnElement.withWhatFollows(decides, entries, followed);
-        if (withWhatFollows == entries) {
-            return stated;
-        }
-        return new Stating(withWhatFollows, filedWithWhatFollows(withWhatFollows, entries,
-                stated.by()));
-    }
-
-    /** Who put each of {@code withWhatFollows}, {@code entries} with what follows from them,
-     *  where {@code said} says who put {@code entries}. */
-    private static SaidOnTheWay filedWithWhatFollows(List<OnTheWay> withWhatFollows,
-                                                     List<OnTheWay> entries, SaidOnTheWay said) {
-        SaidOnTheWay.Filing following = new SaidOnTheWay.Filing();
-        following.all(said);
-        List<PutBy> runs = new ArrayList<>();
-        said.entries().forEach((entry, by) -> {
-            if (entry instanceof OnTheWay.TakenIn(var _, RowDemand.ForTheRun run, var _, var _)) {
-                runs.add(new PutBy(run, by));
-            }
-        });
-        fileWhatFollows(withWhatFollows, entries, said, runs, following, new EachPairOnce<>());
-        return following.said();
-    }
-
-    /** A statement only a run checks, and who put it on the way. */
-    private record PutBy(RowDemand.ForTheRun run, ModelOccurrences by) {}
-
     /**
-     * Who put each entry of {@code made} on the way that {@code stated} does not have, filed into
-     * {@code into}: an alternative's statement made again with what follows from it beside it is
-     * put by whoever put the one it was made from, and what follows by whoever put the statements
-     * it follows from ({@link RowDemand.OnARemainder#from}), each of {@code runs} in the order
-     * {@code said} has them.
+     * {@link #whereItDecides(Condition, Proposition, InputReading)}, with what each part of a
+     * conjunction asks taken from {@code eachPart}.
+     *
+     * <p>The same entries, where the conjunction is asked part by part as
+     * {@link DemandReading#askedPartByPart} says: each part is read off what that part turns on,
+     * and filed by whoever put it. So a case chosen a part further asks what the case before it
+     * asked and what the part asks, and the parts asked before are not read again. Otherwise it is
+     * read whole.
      */
-    private static void fileWhatFollows(List<OnTheWay> made, List<OnTheWay> stated,
-                                        SaidOnTheWay said, List<PutBy> runs,
-                                        SaidOnTheWay.Filing into, EachPairOnce<OnTheWay> filed) {
-        int at = 0;
-        for (OnTheWay each : made) {
-            OnTheWay was = at < stated.size() ? stated.get(at) : null;
-            if (each.equals(was)) {
-                at++;
-                continue;
-            }
-            if (each instanceof OnTheWay.OneOf && was instanceof OnTheWay.OneOf
-                    && !filed.first(each, was)) {
-                at++;
-                continue;
-            }
-            if (each instanceof OnTheWay.OneOf several && was instanceof OnTheWay.OneOf before) {
-                into.alone(several, said.entries().getOrDefault(before, ModelOccurrences.NONE));
-                for (int way = 0; way < several.alternatives().size(); way++) {
-                    fileWhatFollows(several.alternatives().get(way),
-                            before.alternatives().get(way), said, runs, into, filed);
-                }
-                at++;
-                continue;
-            }
-            if (each instanceof OnTheWay.TakenIn(var _, RowDemand.OnARemainder follows, var _,
-                    var _)) {
-                Set<RowDemand.ForTheRun> from = new HashSet<>(follows.from());
-                for (PutBy put : runs) {
-                    if (from.contains(put.run())) {
-                        into.alone(each, put.by());
-                    }
-                }
-            }
+    static Stating whereItDecides(Condition at, Proposition decides, InputReading read,
+                                  Function<Proposition, Stating> eachPart) {
+        Optional<List<Proposition>> parts = DemandReading.askedPartByPart(decides);
+        if (parts.isEmpty()) {
+            return whereItDecides(at, decides, read);
         }
+        List<Stating> asked = parts.get().stream().map(eachPart).toList();
+        return Stating.filedWhenAsked(
+                asked.stream().flatMap(one -> one.entries().stream()).toList(), () -> {
+                    SaidOnTheWay.Filing by = new SaidOnTheWay.Filing();
+                    asked.forEach(one -> by.all(one.by()));
+                    return by.said();
+                });
     }
 
     /**
@@ -1099,7 +1002,10 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
                                          EachNodeOnce<DemandReading.Read, OnTheWay> inside) {
         OnTheWay made = switch (read) {
             case DemandReading.Read.Demands(var demand, var elements) ->
-                    new OnTheWay.TakenIn(at, demand, NamedElements.of(condition, elements));
+                    new OnTheWay.TakenIn(at, demand,
+                            RemaindersOfAnElement.readsOf(demand).isPresent()
+                                    ? new NamedElements(condition, elements)
+                                    : NamedElements.of(condition, elements));
             case DemandReading.Read.Settled(var thisWay) ->
                     new OnTheWay.Settled(condition, at, thisWay);
             case DemandReading.Read.Narrows(TermPath position, CasesLeft cases, var elements) ->
@@ -1275,7 +1181,8 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
          */
         private static List<OnTheWay> commonTo(List<OnTheWay> one, List<OnTheWay> other) {
             List<OnTheWay> common = new ArrayList<>(one);
-            common.retainAll(other);
+            common.removeIf(each -> !other.contains(each) && !(each instanceof OnTheWay.TakenIn
+                    stated && other.stream().anyMatch(stated::statesAs)));
             for (OnTheWay each : List.of(one, other).stream().flatMap(List::stream).toList()) {
                 if (each instanceof OnTheWay.Declined && !common.contains(each)) {
                     common.add(each);

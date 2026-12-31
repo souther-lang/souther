@@ -1,6 +1,6 @@
 package souther.compiler.partition;
 
-import souther.compiler.inputs.TermPath;
+import souther.compiler.meaning.PositionsAStatementReads.ReadSubject;
 import souther.compiler.partition.OneOfEach.Step;
 import souther.compiler.partition.OneOfEach.Vocabulary;
 import souther.compiler.partition.OneOfEach.Walked;
@@ -204,8 +204,8 @@ final class CountedWays {
         }
 
         @Override
-        public Set<TermPath> positions(OnTheWay entry) {
-            return asked.positions(entry);
+        public Set<ReadSubject> turningOn(OnTheWay entry) {
+            return asked.turningOn(entry);
         }
 
         @Override

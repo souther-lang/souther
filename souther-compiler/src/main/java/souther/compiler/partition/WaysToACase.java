@@ -155,19 +155,16 @@ final class WaysToACase {
     }
 
     /**
-     * {@code entries} less each statement only a run checks. It narrows no region, asks no truth
-     * or case of a position, and closes no way ({@link WayToTheBorder}), so whether a region or a
-     * way leaves a row is asked without it, and cases that differ in nothing else are one
-     * question. What a row is composed to meet is still all of them.
+     * {@code entries} less each statement only a run checks, but those a remainder of the input's
+     * numbers may follow from beside others ({@link RemaindersOfAnElement}). One left out narrows
+     * no region, asks no truth or case of a position, and closes no way ({@link WayToTheBorder}),
+     * so whether a region or a way leaves a row is asked without it, and cases that differ in
+     * nothing else are one question. What a row is composed to meet is still all of them.
      */
     private static List<OnTheWay> withoutWhatOnlyARunChecks(List<OnTheWay> entries) {
-        List<OnTheWay> out = new ArrayList<>(entries.size());
-        for (OnTheWay each : entries) {
-            if (!(each instanceof OnTheWay.TakenIn(var _, RowDemand.ForTheRun _, var _, var _))) {
-                out.add(each);
-            }
-        }
-        return out.size() == entries.size() ? entries : List.copyOf(out);
+        return entries.stream().filter(each ->
+                !(each instanceof OnTheWay.TakenIn(var _, RowDemand.ForTheRun _, var _, var _))
+                        || RemaindersOfAnElement.statedOfAnElement(each).isPresent()).toList();
     }
 
     /**

@@ -755,8 +755,9 @@ public sealed interface Reachability {
 
     /**
      * The statements of numbers on the way leave no value in common, so no row takes it: relations
-     * that weigh one form of terms alike and leave no point of the line, or remainders of one form
-     * moved by numbers that leave no remainder of the form.
+     * that weigh one form of terms alike and leave no point of the line, remainders of one form
+     * moved by numbers that leave no remainder of the form, or remainders of one element that no
+     * element leaves.
      *
      * <p>A fact about the model like {@link NothingReaches}, and not that: no position is asked
      * twice. The terms may be read from several positions, and it is the relation between them

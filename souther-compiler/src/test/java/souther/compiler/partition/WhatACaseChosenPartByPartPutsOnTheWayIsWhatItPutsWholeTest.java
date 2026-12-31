@@ -47,16 +47,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * What a case chosen part by part puts on the way at a comparison, joined from what each of its
- * parts asks ({@link ReachingCuts#whereItDecides(Condition, Proposition, InputReading,
- * Function, RemaindersOfAnElement.Kept)}), is what reading the case whole puts there: the same
- * entries in the same order, each put by the same copies of the model's code, and declined where
- * the whole is.
+ * parts asks ({@link ReachingCuts#whereItDecides(Condition, Proposition, InputReading, Function)}),
+ * is what reading the case whole puts there: the same entries in the same order, each put by the
+ * same copies of the model's code, and declined where the whole is.
  *
- * <p>Asked as a comparison asks them, one case after another through the same parts kept and the
- * same remainders kept, so that a part met in one case is taken as it was read there in the
- * next. Over the shapes that make joining differ from reading whole if it were wrong: a statement
- * following from two parts put between the parts, a part chosen again as what the others leave of
- * it, a part met at another place, a choice and a count among the parts, a part with no words,
+ * <p>Asked as a comparison asks them, one case after another through the same parts kept, so that
+ * a part met in one case is taken as it was read there in the next. Over the shapes that make
+ * joining differ from reading whole if it were wrong: a part chosen again as what the others leave
+ * of it, a part met at another place, a choice and a count among the parts, a part with no words,
  * and a conjunction that writing out its counts changes.
  */
 class WhatACaseChosenPartByPartPutsOnTheWayIsWhatItPutsWholeTest {
@@ -75,9 +73,8 @@ class WhatACaseChosenPartByPartPutsOnTheWayIsWhatItPutsWholeTest {
     private record Asked(List<ReachingCuts.Stating> each, int partsRead) {}
 
     /**
-     * Each of {@code cases} put on the way joined from its parts, through one keeping of the parts
-     * and one of what follows, as the cases of a comparison are — each held to what reading it
-     * whole puts there.
+     * Each of {@code cases} put on the way joined from its parts, through one keeping of the parts,
+     * as the cases of a comparison are — each held to what reading it whole puts there.
      */
     private static Asked assertPutAsWhole(Proposition... cases) {
         Map<Proposition, ReachingCuts.Stating> parts = new HashMap<>();
@@ -85,15 +82,14 @@ class WhatACaseChosenPartByPartPutsOnTheWayIsWhatItPutsWholeTest {
         Function<Proposition, ReachingCuts.Stating> eachPart = part ->
                 parts.computeIfAbsent(part, asked -> {
                     read[0]++;
-                    return READ.comparison().aPartAsked(asked, READ.reading());
+                    return READ.comparison().aCasePutOnTheWay(asked, READ.reading());
                 });
-        RemaindersOfAnElement.Kept followed = new RemaindersOfAnElement.Kept();
         List<ReachingCuts.Stating> out = new ArrayList<>();
         for (Proposition decides : cases) {
             ReachingCuts.Stating whole = READ.comparison().aCasePutOnTheWay(decides,
                     READ.reading());
             ReachingCuts.Stating joined = READ.comparison().aCasePutOnTheWay(decides,
-                    READ.reading(), eachPart, followed);
+                    READ.reading(), eachPart);
             assertEquals(whole.entries(), joined.entries(), decides::toString);
             assertEquals(List.copyOf(whole.by().entries().entrySet()),
                     List.copyOf(joined.by().entries().entrySet()),
@@ -103,36 +99,8 @@ class WhatACaseChosenPartByPartPutsOnTheWayIsWhatItPutsWholeTest {
         return new Asked(out, read[0]);
     }
 
-    /**
-     * Where the element is held to a class beside a statement weighing it in its remainders, what
-     * follows is put just past that statement, ahead of the parts chosen after it, and is put by
-     * whoever put the statements it follows from. The same statement beside another class leaves
-     * another remainder.
-     */
-    @Test
-    void whatFollowsFromTwoPartsIsPutBetweenThePartsAsWhole() {
-        Proposition weighing = remainderOf(1, READ.a(), 0, 7, 0);
-        Proposition other = atLeast(READ.a(), 2);
-        Proposition turn = remainderOf(1, null, 3, 7, 0);
-        Asked asked = assertPutAsWhole(Proposition.all(List.of(weighing, other)),
-                Proposition.all(List.of(weighing, other, remainderOf(1, null, 5, 7, 0))),
-                Proposition.all(List.of(weighing, other, turn)));
-        List<OnTheWay> put = asked.each().getLast().entries();
-        int follows = -1;
-        for (int at = 0; at < put.size(); at++) {
-            if (put.get(at) instanceof OnTheWay.TakenIn(var _, RowDemand.OnARemainder _, var _,
-                    var _)) {
-                follows = at;
-            }
-        }
-        assertTrue(follows >= 0 && follows < put.size() - 1,
-                () -> "what follows is put between the parts: " + put);
-    }
-
-    /**
-     * What follows from two statements put by two copies of the model's code is put by both, in
-     * the order the statements were put, and each statement by its own copy alone.
-     */
+    /** What follows from two statements put by two copies of the model's code is put by both, in
+     *  the order the statements were put. */
     @Test
     void whatFollowsIsPutByEveryCopyThatPutAStatementItFollowsFrom() {
         Proposition weighing = remainderOf(1, READ.a(), 0, 7, 0);
@@ -141,24 +109,30 @@ class WhatACaseChosenPartByPartPutsOnTheWayIsWhatItPutsWholeTest {
         ReachingCuts.Stating put = READ.comparison().aCasePutOnTheWay(
                 Proposition.all(List.of(weighing, turn)), READ.reading(),
                 part -> ReachingCuts.Stating.of(
-                        READ.comparison().aPartAsked(part, READ.reading()).entries(),
-                        ModelOccurrences.of(copies.get(part))),
-                new RemaindersOfAnElement.Kept());
-        List<ModelOccurrence> follows = null;
-        for (OnTheWay entry : put.entries()) {
-            List<ModelOccurrence> by = put.by().entries().get(entry).inOrder();
-            switch (entry) {
-                case OnTheWay.TakenIn(var _, RowDemand.OnARemainder _, var _, var _) ->
-                        follows = by;
-                case OnTheWay.TakenIn(var _,
-                        RowDemand.ForTheRun(var stated, var _, var _, var _, var _), var _,
-                        var _)
-                        when copies.containsKey(stated) ->
-                        assertEquals(List.of(copies.get(stated)), by, stated::toString);
-                default -> { }
-            }
-        }
-        assertEquals(List.of(copy(1), copy(2)), follows, put::toString);
+                        READ.comparison().aCasePutOnTheWay(part, READ.reading()).entries(),
+                        ModelOccurrences.of(copies.get(part))));
+        OnTheWay follows = new WayToTheBorder(put.entries()).ofOneElementEach().entries().stream()
+                .filter(each -> !put.entries().contains(each)).findFirst().orElseThrow();
+        assertEquals(List.of(copy(1), copy(2)), put.by().of(new ConditionGap.OfTheInput(
+                new ReachabilityGap.ProvedImpossible((OnTheWay.TakenIn) follows))).inOrder());
+    }
+
+    /** Two copies of one comparison are two conditions of the reading, and a statement of an
+     *  element both of them make is one a row owes whichever it comes through. */
+    @Test
+    void aStatementOfAnElementEveryCopyMakesIsWhatEveryCopyAsks() {
+        Proposition turn = remainderOf(1, null, 3, 7, 0);
+        OnTheWay.TakenIn one = (OnTheWay.TakenIn) READ.comparison()
+                .aCasePutOnTheWay(turn, READ.reading()).entries().getFirst();
+        ConditionOccurrence met = one.named().condition();
+        OnTheWay.TakenIn other = new OnTheWay.TakenIn(one.anchor(), one.demand(),
+                new NamedElements(new ConditionOccurrence(met.behavior(), met.reading(),
+                        met.ordinal() + 1), one.named().elements()));
+        ReachingCuts.Collected cuts = new ReachingCuts.Collected();
+        cuts.asks(copy(1), turn, new ReachingCuts.WhatAnAtomSays(List.of(one), List.of()));
+        cuts.asks(copy(1), turn, new ReachingCuts.WhatAnAtomSays(List.of(other), List.of()));
+        assertEquals(List.of(one), cuts.made().byAtom()
+                .get(new ReachingCuts.AnAtomOfACase(copy(1), turn)).holding());
     }
 
     /** A copy of the model's code, told from another by {@code at}. */

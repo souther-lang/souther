@@ -1,6 +1,7 @@
 package souther.compiler.partition;
 
 import souther.compiler.inputs.TermPath;
+import souther.compiler.meaning.PositionsAStatementReads.ReadSubject;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -22,10 +23,11 @@ import java.util.function.Supplier;
  * one alternative of each taken in its place, and the ways along which nothing holds together left
  * out.
  *
- * <p><b>Choices that turn on no position in common are chosen apart.</b> Whether an alternative of
- * one holds together with what is asked beside it turns on the positions it asks about, so two
- * choices asking about none in common never close each other, and what closes one closes it beside
- * any alternative of the other. The choices are parted into such groups first, and each group is
+ * <p><b>Choices that turn on nothing in common are chosen apart.</b> Whether an alternative of
+ * one holds together with what is asked beside it turns on what it asks about, so of two choices
+ * asking about nothing in common, what closes one closes it beside any alternative of the other.
+ * Two that close each other only through what is asked beside both are not found to: such a way is
+ * handed on as open, and nothing is proved of it. The choices are parted into such groups first, and each group is
  * walked on its own: the looking is the groups' ways added up, and not every way of taking them
  * together.
  *
@@ -79,8 +81,9 @@ final class OneOfEach {
          *  no choice. */
         List<List<E>> alternatives(E entry);
 
-        /** The positions whether {@code entry} holds beside others turns on. */
-        Set<TermPath> positions(E entry);
+        /** What whether {@code entry}, no choice, holds beside others turns on: the positions, and
+         *  the values a binding holds that no position does. */
+        Set<ReadSubject> turningOn(E entry);
 
         /** Nothing taken in. */
         S nothing();
@@ -605,18 +608,17 @@ final class OneOfEach {
     }
 
     /**
-     * {@code choices} parted into groups no two of which turn on a position in common, each in the
-     * order the choices came — a position counting as in common with any it bears on
-     * ({@link TermPath#bearsOn}): what is asked of a value is asked of what is inside it, and of
-     * the value narrowed to a case.
+     * {@code choices} parted into groups no two of which turn on anything in common
+     * ({@link #haveInCommon}), each in the order the choices came.
      */
     private static <E, S, R> List<List<Place<E>>> groups(List<Place<E>> choices,
                                                          Vocabulary<E, S, R> vocabulary) {
-        List<Set<TermPath>> turnsOn = new ArrayList<>();
+        List<Set<ReadSubject>> turnsOn = new ArrayList<>();
         for (Place<E> each : choices) {
-            Set<TermPath> positions = new LinkedHashSet<>();
-            allPositions(each.entry, vocabulary, positions);
-            turnsOn.add(positions);
+            Set<ReadSubject> on = new LinkedHashSet<>();
+            whatItTurnsOn(each.entry, vocabulary, on,
+                    Collections.newSetFromMap(new IdentityHashMap<>()));
+            turnsOn.add(on);
         }
         int[] groupOf = new int[choices.size()];
         for (int each = 0; each < choices.size(); each++) {
@@ -624,7 +626,7 @@ final class OneOfEach {
         }
         for (int one = 0; one < choices.size(); one++) {
             for (int other = one + 1; other < choices.size(); other++) {
-                if (sharesAPosition(turnsOn.get(one), turnsOn.get(other))) {
+                if (haveInCommon(turnsOn.get(one), turnsOn.get(other))) {
                     int from = root(groupOf, other);
                     int to = root(groupOf, one);
                     if (from != to) {
@@ -649,34 +651,33 @@ final class OneOfEach {
         return here;
     }
 
-    /** Every position {@code entry} turns on, inside its alternatives as well. */
-    private static <E, S, R> void allPositions(E entry, Vocabulary<E, S, R> vocabulary,
-                                               Set<TermPath> into) {
-        allPositions(entry, vocabulary, into, Collections.newSetFromMap(new IdentityHashMap<>()));
-    }
-
-    /** Each entry once however many alternatives hold it: what it turns on is added to a set. */
-    private static <E, S, R> void allPositions(E entry, Vocabulary<E, S, R> vocabulary,
-                                               Set<TermPath> into, Set<E> visited) {
+    /** What {@code entry} turns on, inside its alternatives as well: each entry once however many
+     *  alternatives hold it, since what it turns on is added to a set. */
+    private static <E, S, R> void whatItTurnsOn(E entry, Vocabulary<E, S, R> vocabulary,
+                                                Set<ReadSubject> into, Set<E> visited) {
         if (!visited.add(entry)) {
             return;
         }
         List<List<E>> alternatives = vocabulary.alternatives(entry);
         if (alternatives == null) {
-            into.addAll(vocabulary.positions(entry));
+            into.addAll(vocabulary.turningOn(entry));
             return;
         }
         for (List<E> alternative : alternatives) {
             for (E each : alternative) {
-                allPositions(each, vocabulary, into, visited);
+                whatItTurnsOn(each, vocabulary, into, visited);
             }
         }
     }
 
-    private static boolean sharesAPosition(Set<TermPath> one, Set<TermPath> other) {
-        for (TermPath a : one) {
-            for (TermPath b : other) {
-                if (a.bearsOn(b)) {
+    /** Whether one value a binding holds is in both, or a position of one bears on a position of
+     *  the other ({@link TermPath#bearsOn}): what is asked of a value is asked of what is inside
+     *  it, and of the value narrowed to a case. */
+    private static boolean haveInCommon(Set<ReadSubject> one, Set<ReadSubject> other) {
+        for (ReadSubject a : one) {
+            for (ReadSubject b : other) {
+                if (a.equals(b) || (a instanceof ReadSubject.At(TermPath at)
+                        && b instanceof ReadSubject.At(TermPath to) && at.bearsOn(to))) {
                     return true;
                 }
             }
@@ -711,8 +712,8 @@ final class OneOfEach {
         }
 
         @Override
-        public Set<TermPath> positions(E entry) {
-            return asked.positions(entry);
+        public Set<ReadSubject> turningOn(E entry) {
+            return asked.turningOn(entry);
         }
 
         @Override

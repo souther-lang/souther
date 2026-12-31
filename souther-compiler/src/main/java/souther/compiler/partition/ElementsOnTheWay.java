@@ -48,14 +48,16 @@ public record ElementsOnTheWay(List<OnTheWay> entries, ElementsNamed held) {
             WhyNotTaken.DomainLimit.ANOTHER_ELEMENT_THAN_THE_WAY_HOLDS));
 
     /**
-     * {@code way} beside {@code border}, the elements the border is read of.
+     * {@code stated}, and what follows from the statements among them of one element
+     * ({@link RemaindersOfAnElement}), beside {@code border}, the elements the border is read of.
      *
      * <p>What the row is asked is taken in first, whatever its place: a case of the row's decides
      * where a name the cases of a sum share stands, and by it two elements of two containers may
      * come to one position. The second of them is then another element as well, though no name says
      * so, and is told by what it requires holding beside the row and not beside the first.
      */
-    static ElementsOnTheWay of(List<OnTheWay> way, ElementsNamed border) {
+    static ElementsOnTheWay of(List<OnTheWay> stated, ElementsNamed border) {
+        List<OnTheWay> way = RemaindersOfAnElement.withWhatFollows(stated);
         if (way.stream().allMatch(each -> namedByItself(each).isEmpty())) {
             return new ElementsOnTheWay(way, border);
         }
@@ -84,8 +86,6 @@ public record ElementsOnTheWay(List<OnTheWay> entries, ElementsNamed held) {
         return new ElementsOnTheWay(Collections.unmodifiableList(entries), held);
     }
 
-    /** {@code inside}, a condition the way holds inside another, as it is kept where that states
-     *  it: declined where it reads an element through another name than the way holds it by. */
     /** {@code entries}, which state what a row past the way is past as well or instead, holding
      *  each element by the name the way holds it by. */
     WayToTheBorder heldBy(List<OnTheWay> entries) {
@@ -98,13 +98,13 @@ public record ElementsOnTheWay(List<OnTheWay> entries, ElementsNamed held) {
         return namedIn(entry).ofOneValueEachBeside(held);
     }
 
+    /** {@code inside}, a condition the way holds inside another, as it is kept where that states
+     *  it: declined where it reads an element through another name than the way holds it by. */
     OnTheWay asHeld(OnTheWay inside) {
         ElementsNamed named = namedByItself(inside);
         return (named.isEmpty() || named.ofOneValueEachBeside(held)) ? inside : declined(inside);
     }
 
-    /** The elements the names in what {@code entry} states of its own stood for: none for a
-     *  condition of several ways or a count, which states what is inside it along some way. */
     /**
      * {@code base} narrowed by what of the {@link OnTheWay.TakenIn} entries a region can say, in
      * the order they are written.
@@ -224,6 +224,8 @@ public record ElementsOnTheWay(List<OnTheWay> entries, ElementsNamed held) {
         return List.copyOf(out);
     }
 
+    /** The elements the names in what {@code entry} states of its own stood for: none for a
+     *  condition of several ways or a count, which states what is inside it along some way. */
     static ElementsNamed namedByItself(OnTheWay entry) {
         return switch (entry) {
             case OnTheWay.TakenIn taken -> taken.named().elements();

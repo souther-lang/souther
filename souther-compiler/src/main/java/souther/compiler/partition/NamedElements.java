@@ -16,6 +16,10 @@ import java.util.Objects;
  * <p>The condition goes with them, because an entry its names keep apart from the rest of the way
  * is declined there, and a decline says which condition it is.
  *
+ * <p>And with them where the entry is a statement of a value of the run that no position holds:
+ * a binding holds one value at one application, and a condition is met at one, so two statements
+ * of one binding are of one value where one condition made both ({@link RemaindersOfAnElement}).
+ *
  * @param condition which condition of the reading the entry was read off; null only where
  *                  {@code elements} is empty, since nothing is ever declined for those
  * @param elements  the elements its names stood for

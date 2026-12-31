@@ -3,6 +3,7 @@ package souther.compiler.partition;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.inputs.TermPath;
+import souther.compiler.meaning.PositionsAStatementReads.ReadSubject;
 import souther.compiler.partition.OneOfEach.Step;
 import souther.compiler.partition.OneOfEach.Walked;
 
@@ -67,8 +68,9 @@ class TheWaysOfConditionsOfSeveralWaysAreTheirGroupsAddedUpTest {
                 }
 
                 @Override
-                public Set<TermPath> positions(Entry entry) {
-                    return entry instanceof Ask ask ? Set.of(ask.at()) : Set.of();
+                public Set<ReadSubject> turningOn(Entry entry) {
+                    return entry instanceof Ask ask ? Set.of(new ReadSubject.At(ask.at()))
+                            : Set.of();
                 }
 
                 @Override
@@ -212,8 +214,8 @@ class TheWaysOfConditionsOfSeveralWaysAreTheirGroupsAddedUpTest {
             }
 
             @Override
-            public Set<TermPath> positions(Entry entry) {
-                return VALUES.positions(entry);
+            public Set<ReadSubject> turningOn(Entry entry) {
+                return VALUES.turningOn(entry);
             }
 
             @Override
@@ -323,8 +325,8 @@ class TheWaysOfConditionsOfSeveralWaysAreTheirGroupsAddedUpTest {
             }
 
             @Override
-            public Set<TermPath> positions(Entry entry) {
-                return VALUES.positions(entry);
+            public Set<ReadSubject> turningOn(Entry entry) {
+                return VALUES.turningOn(entry);
             }
 
             @Override
@@ -630,8 +632,8 @@ class TheWaysOfConditionsOfSeveralWaysAreTheirGroupsAddedUpTest {
                 }
 
                 @Override
-                public Set<TermPath> positions(Entry entry) {
-                    return VALUES.positions(entry);
+                public Set<ReadSubject> turningOn(Entry entry) {
+                    return VALUES.turningOn(entry);
                 }
 
                 @Override

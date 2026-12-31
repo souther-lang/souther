@@ -23,6 +23,7 @@ import souther.compiler.semantics.TakenAs;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -33,6 +34,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.stream.IntStream;
@@ -250,8 +252,8 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
             }
 
             @Override
-            public Set<TermPath> positions(OnTheWay entry) {
-                return ASKED_OF_A_ROW.positions(entry);
+            public Set<ReadSubject> turningOn(OnTheWay entry) {
+                return ASKED_OF_A_ROW.turningOn(entry);
             }
 
             @Override
@@ -400,7 +402,7 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
     /** Whether every position {@code entry} asks about is one value of a run's own, outside every
      *  container. */
     static boolean ofOnePosition(OnTheWay entry) {
-        return ASKED_OF_A_ROW.positions(entry).stream().noneMatch(TermPath::insideAContainer);
+        return positionsOf(entry).stream().noneMatch(TermPath::insideAContainer);
     }
 
     /** {@code region} with what the one entry {@code each} says of a row taken in
@@ -515,7 +517,34 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
      * Whether an entry is shown to have nothing to do with something is {@link #turnsOn}'s.
      */
     static Set<TermPath> positionsOf(OnTheWay entry) {
-        return ASKED_OF_A_ROW.positions(entry);
+        return switch (entry) {
+            case OnTheWay.TakenIn taken -> taken.demand().positions();
+            case OnTheWay.Narrowed narrowed -> {
+                Requirements required = narrowed.requirements();
+                Set<TermPath> out = new LinkedHashSet<>(required.refinements().keySet());
+                for (NameReach.Crossing each : required.crossings()) {
+                    out.add(each.at());
+                    out.add(each.to());
+                }
+                yield out;
+            }
+            case OnTheWay.Counted _ -> {
+                Set<TermPath> out = new LinkedHashSet<>();
+                eachCounted(entry).forEach(one -> out.addAll(positionsOf(one)));
+                yield out;
+            }
+            case OnTheWay.Settled _, OnTheWay.Declined _, OnTheWay.OneOf _ -> Set.of();
+        };
+    }
+
+    /** Each condition {@code entry} counts, none inside a choice, or {@code entry} where it is no
+     *  count. */
+    private static List<OnTheWay> eachCounted(OnTheWay entry) {
+        List<OnTheWay> out = new ArrayList<>();
+        OnTheWay.eachOnce(List.of(entry), Collections.newSetFromMap(new IdentityHashMap<>()),
+                out::add, OnTheWay.Counted.class::isInstance);
+        out.removeIf(OnTheWay.Counted.class::isInstance);
+        return Collections.unmodifiableList(out);
     }
 
     /**
@@ -611,18 +640,22 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
      *                leave no point of the line in common: only of numbers inside no container
      * @param remainders the remainders it has taken in, which statements of one remainder leave
      *                   none of in common
+     * @param ofAnElement what the statements only a run checks say of an element, from which a
+     *                    remainder of the input's numbers may follow
      */
     private record HeldTogether(HeldOfEachElement<ValueIdentity, Asked> values,
                                 HeldOfEachElement<ElementsNamed,
                                         SharingMap<String, LevelRegion>> counts,
                                 FormsHeld numbers,
-                                HeldOfEachElement<ElementsNamed, RemaindersHeld> remainders) {
+                                HeldOfEachElement<ElementsNamed, RemaindersHeld> remainders,
+                                RemaindersOfAnElement ofAnElement) {
 
         static final HeldTogether NOTHING = new HeldTogether(
                 HeldOfEachElement.nothing(ValueIdentity.AT_THE_POSITION,
                         new Asked(Requirements.NONE, SharingMap.empty())),
                 HeldOfEachElement.nothing(ElementsNamed.NONE, SharingMap.empty()), FormsHeld.NONE,
-                HeldOfEachElement.nothing(ElementsNamed.NONE, RemaindersHeld.NONE));
+                HeldOfEachElement.nothing(ElementsNamed.NONE, RemaindersHeld.NONE),
+                RemaindersOfAnElement.NONE);
 
         /** The cases and the truths one value and the row are asked. */
         private record Asked(Requirements cases, SharingMap<TermPath, Boolean> truths) {
@@ -661,7 +694,7 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
         private Step<HeldTogether, Reachability> asked(
                 ValueIdentity of, Function<Asked, Step<Asked, Reachability>> more) {
             return with(values.taking(of, more), held -> held == values ? this
-                    : new HeldTogether(held, counts, numbers, remainders));
+                    : new HeldTogether(held, counts, numbers, remainders, ofAnElement));
         }
 
         /** These with the truth {@code more}, read through {@code names}, asked as well. */
@@ -687,33 +720,30 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
                     .computeIfAbsent(ReadThroughNames.identityAt(at, names),
                             _ -> new LinkedHashMap<>())
                     .put(at, cases));
-            HeldTogether so = this;
-            for (Map.Entry<ValueIdentity, Map<TermPath, CasesLeft>> each : ofEach.entrySet()) {
-                Requirements ofIt = new Requirements(each.getValue(), more.crossings());
-                switch (so.asked(each.getKey(), held -> held.requiring(ofIt))) {
-                    case Step.Held<HeldTogether, Reachability>(HeldTogether held) -> so = held;
-                    case Step.Closed<HeldTogether, Reachability> closed -> {
-                        return closed;
-                    }
+            return inTurn(ofEach.entrySet(), (so, each) -> so.asked(each.getKey(), held ->
+                    held.requiring(new Requirements(each.getValue(), more.crossings()))));
+        }
+
+        /** These with each of {@code all} taken in by {@code step} in turn, as far as the first
+         *  that closes. */
+        private <T> Step<HeldTogether, Reachability> inTurn(Collection<T> all,
+                BiFunction<HeldTogether, T, Step<HeldTogether, Reachability>> step) {
+            Step<HeldTogether, Reachability> so = new Step.Held<>(this);
+            for (T each : all) {
+                if (!(so instanceof Step.Held<HeldTogether, Reachability>(var held))) {
+                    return so;
                 }
+                so = step.apply(held, each);
             }
-            return new Step.Held<>(so);
+            return so;
         }
 
         /** These with the cases each number of {@code relation}, read through {@code names}, is
          *  written under required as well. */
         Step<HeldTogether, Reachability> standing(RowDemand.Relational relation,
                                                   ElementsNamed names) {
-            HeldTogether so = this;
-            for (NumericTerm term : relation.terms()) {
-                switch (so.requiring(term.subjectPath().requirements(), names)) {
-                    case Step.Held<HeldTogether, Reachability>(HeldTogether held) -> so = held;
-                    case Step.Closed<HeldTogether, Reachability> closed -> {
-                        return closed;
-                    }
-                }
-            }
-            return new Step.Held<>(so);
+            return inTurn(relation.terms(), (so, term) ->
+                    so.requiring(term.subjectPath().requirements(), names));
         }
 
         /**
@@ -733,7 +763,21 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
                         () -> new Reachability.NumbersLeaveNone(ofIt.stream()
                                 .flatMap(each -> each.provedBy().stream()).distinct().toList()));
                 case RemaindersHeld.Taken.Held(var held) -> new Step.Held<>(held);
-            }), held -> new HeldTogether(values, counts, numbers, held));
+            }), held -> new HeldTogether(values, counts, numbers, held, ofAnElement));
+        }
+
+        /** These with {@code entry}, a statement only a run checks, read of {@code elements}, and
+         *  every remainder of the input's numbers that follows from it and the ones before
+         *  ({@link RemaindersOfAnElement}). */
+        Step<HeldTogether, Reachability> leftToTheRun(OnTheWay entry, ElementsNamed elements) {
+            return switch (ofAnElement.taking(entry)) {
+                case RemaindersOfAnElement.Taken.NoElementLeft(var statements) ->
+                        new Step.Closed<>(new Reachability.NumbersLeaveNone(
+                                List.copyOf(statements)));
+                case RemaindersOfAnElement.Taken.Held(var with, var follows) ->
+                        new HeldTogether(values, counts, numbers, remainders, with)
+                                .inTurn(follows, (so, each) -> so.leaving(each, elements));
+            };
         }
 
         /**
@@ -759,7 +803,7 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
                                 .<RowDemand.OfACondition>map(RowDemand.Relational::new)
                                 .toList()));
                 case FormsHeld.Taken.Held(var forms) -> new Step.Held<>(
-                        new HeldTogether(values, counts, forms, remainders));
+                        new HeldTogether(values, counts, forms, remainders, ofAnElement));
             };
         }
 
@@ -777,7 +821,7 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
                                 new Reachability.TwoAtOnce.Counts(AStatementAtARow
                                         .elementsOf(counted).container().inputPosition())))
                         : new Step.Held<>(asked.with(spelled, left));
-            }), held -> new HeldTogether(values, held, numbers, remainders));
+            }), held -> new HeldTogether(values, held, numbers, remainders, ofAnElement));
         }
     }
 
@@ -798,32 +842,17 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
                 }
 
                 @Override
-                public Set<TermPath> positions(OnTheWay entry) {
-                    return switch (entry) {
-                        case OnTheWay.TakenIn taken -> taken.demand().positions();
-                        case OnTheWay.Narrowed narrowed -> {
-                            Requirements required = narrowed.requirements();
-                            Set<TermPath> out = new LinkedHashSet<>(
-                                    required.refinements().keySet());
-                            for (NameReach.Crossing each : required.crossings()) {
-                                out.add(each.at());
-                                out.add(each.to());
-                            }
-                            yield out;
-                        }
-                        case OnTheWay.Counted counted -> {
-                            Set<TermPath> out = new LinkedHashSet<>();
-                            OnTheWay.eachOnce(List.of(counted),
-                                    Collections.newSetFromMap(new IdentityHashMap<>()), one -> {
-                                        if (!(one instanceof OnTheWay.Counted)) {
-                                            out.addAll(positions(one));
-                                        }
-                                    }, OnTheWay.Counted.class::isInstance);
-                            yield out;
-                        }
-                        case OnTheWay.Settled _, OnTheWay.Declined _, OnTheWay.OneOf _ ->
-                                Set.of();
-                    };
+                public Set<ReadSubject> turningOn(OnTheWay entry) {
+                    Set<ReadSubject> out = new LinkedHashSet<>();
+                    for (OnTheWay one : eachCounted(entry)) {
+                        out.addAll(ReadSubject.places(positionsOf(one)));
+                        // What follows from a statement of an element turns on the element, and
+                        // is of the numbers weighed beside it.
+                        RemaindersOfAnElement.statedOfAnElement(one).flatMap(
+                                PositionsAStatementReads::everyPlaceAndValueOf)
+                                .ifPresent(out::addAll);
+                    }
+                    return out;
                 }
 
                 @Override
@@ -909,11 +938,11 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
             into.addAll(read.get());
             return true;
         }
-        Set<TermPath> at = ASKED_OF_A_ROW.positions(entry);
+        Set<TermPath> at = positionsOf(entry);
         if (at.isEmpty()) {
             return false;
         }
-        at.forEach(path -> into.add(new ReadSubject.At(path)));
+        into.addAll(ReadSubject.places(at));
         return true;
     }
 
@@ -942,6 +971,8 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
                     so.counting(many.count(), elements, many.counts().values());
             case OnTheWay.TakenIn(var _, RowDemand.OnARemainder remainder, var _, var _) ->
                     so.leaving(remainder, elements);
+            case OnTheWay.TakenIn(var _, RowDemand.ForTheRun _, var _, var _) ->
+                    so.leftToTheRun(entry, elements);
             // A relation over a number written under a case is a relation of a value that is
             // that case: the number is nowhere else.
             case OnTheWay.TakenIn(var _, RowDemand.Relational relation, var _, var _) ->
