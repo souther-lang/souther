@@ -208,6 +208,26 @@ public sealed interface OnTheWay {
             return "TakenIn[anchor=" + anchor + ", demand=" + demand + ", named=" + named + "]";
         }
 
+        /** Whether {@code other} states this where it is written, through whichever copy of the
+         *  code either was read: equal, but for which element of a run each is of. */
+        boolean statesAs(OnTheWay other) {
+            return other instanceof TakenIn that && anchor.equals(that.anchor)
+                    && demand.equals(that.demand)
+                    && named.of(null).equals(that.named.of(null));
+        }
+
+        /** What this states, whichever element of a run it is of. */
+        TakenIn ofNoOneElement() {
+            return named.ofARun() == null ? this : new TakenIn(anchor, demand, named.of(null));
+        }
+
+        /** Whether {@code follows} is a remainder that follows from this, of the element this is
+         *  of ({@link RowDemand.OnARemainder#from}). */
+        boolean isStatedFor(OnTheWay follows) {
+            return follows instanceof TakenIn(var _, RowDemand.OnARemainder remainder, var _,
+                    var _) && remainder.from().contains(this);
+        }
+
         /**
          * What a composer is asked of a row for this: each count it writes a row toward where the
          * demand has some beside the run's ({@link RowDemand.ForTheRun#composedAs}), and this as it

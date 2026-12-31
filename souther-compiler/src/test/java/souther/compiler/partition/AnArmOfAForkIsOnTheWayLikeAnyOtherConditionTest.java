@@ -134,7 +134,8 @@ class AnArmOfAForkIsOnTheWayLikeAnyOtherConditionTest {
     @Test
     void whatAComposerReadsOffItIsARequirementOnThePosition() {
         for (List<OnTheWay> assumed : ways("onAField")) {
-            Requirements.Merge read = new WayToTheBorder(assumed).requirements();
+            Requirements.Merge read =
+                    new WayToTheBorder(assumed).ofOneElementEach().requirements();
             Requirements required = assertInstanceOf(Requirements.Merge.Merged.class, read,
                     "one arm's narrowing holds by itself").requirements();
             assertEquals(1, required.refinements().size(),

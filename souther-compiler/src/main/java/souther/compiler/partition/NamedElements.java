@@ -19,11 +19,14 @@ import java.util.Objects;
  * @param condition which condition of the reading the entry was read off; null only where
  *                  {@code elements} is empty, since nothing is ever declined for those
  * @param elements  the elements its names stood for
+ * @param ofARun    the element no position holds that the entry is a statement of, or null where
+ *                  it is of none, or where which one is not known
  */
-public record NamedElements(ConditionOccurrence condition, ElementsNamed elements) {
+public record NamedElements(ConditionOccurrence condition, ElementsNamed elements,
+                            OneValue.OfARun ofARun) {
 
     /** Read through no name for an element. */
-    public static final NamedElements NONE = new NamedElements(null, ElementsNamed.NONE);
+    public static final NamedElements NONE = new NamedElements(null, ElementsNamed.NONE, null);
 
     public NamedElements {
         Objects.requireNonNull(elements, "the elements a condition was read of, or none");
@@ -35,6 +38,21 @@ public record NamedElements(ConditionOccurrence condition, ElementsNamed element
 
     /** {@code elements}, named by {@code condition}: {@link #NONE} where nothing was. */
     public static NamedElements of(ConditionOccurrence condition, ElementsNamed elements) {
-        return elements.isEmpty() ? NONE : new NamedElements(condition, elements);
+        return elements.isEmpty() ? NONE : new NamedElements(condition, elements, null);
+    }
+
+    /** The same, of an entry that asks {@code demand}. */
+    static NamedElements of(ConditionOccurrence condition, ElementsNamed elements,
+                            RowDemand demand) {
+        return of(condition, elements).of(RemaindersOfAnElement.readsOf(demand)
+                .map(element -> new OneValue.OfARun(condition, element))
+                .orElse(null));
+    }
+
+    /** These, of an entry that is a statement of {@code element}, or where that is null of none
+     *  known to be the one another is of. */
+    NamedElements of(OneValue.OfARun element) {
+        return element == null ? of(condition, elements)
+                : new NamedElements(condition, elements, element);
     }
 }

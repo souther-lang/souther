@@ -410,11 +410,9 @@ public final class GuardThresholds {
                     LatelyAsked<Proposition, ReachingCuts.Stating> partsAsked =
                             new LatelyAsked<>(WaysToACase.CASES_KEPT);
                     Function<Proposition, ReachingCuts.Stating> aPart = part -> partsAsked
-                            .answer(part, asked -> each.aPartAsked(asked, read));
-                    RemaindersOfAnElement.Kept followed = new RemaindersOfAnElement.Kept();
+                            .answer(part, asked -> each.aCasePutOnTheWay(asked, read));
                     Function<Proposition, ReachingCuts.Stating> aCase = decides -> putOnTheWay
-                            .answer(decides, asked -> each.aCasePutOnTheWay(asked, read, aPart,
-                                    followed));
+                            .answer(decides, asked -> each.aCasePutOnTheWay(asked, read, aPart));
                     switch (each.standing()) {
                         case BoundaryPolicy.Standing.Admitted admitted -> {
                             // The same reading on the narrower region a row at the line is in:

@@ -47,16 +47,29 @@ public record SaidOnTheWay(Map<OnTheWay, ModelOccurrences> entries,
                     entries.containsKey(declined) ? entries.get(declined)
                             : ofTheConditionsOfThePlaceOf(declined);
             case ConditionGap.OfTheInput(ReachabilityGap.Uncomposed(var taken, var _)) ->
-                    entries.get(taken);
+                    putBy(taken);
             case ConditionGap.OfTheInput(ReachabilityGap.LookedAlongWhole(var oneOf, var _)) ->
                     entries.get(oneOf);
             case ConditionGap.OfTheInput(ReachabilityGap.ProvedImpossible(var taken)) ->
-                    entries.get(taken);
+                    putBy(taken);
             case ConditionGap.OfADemand(DemandGap.Unstated unread) -> unstated.get(unread);
             case ConditionGap.OfADemand(DemandGap.Uncomposed(var demand, var _)) ->
                     stated.get(demand);
         };
         return by == null ? ModelOccurrences.NONE : by;
+    }
+
+    /** What put {@code entry} on the way: where it follows from statements on it, what put
+     *  those. */
+    private ModelOccurrences putBy(OnTheWay.TakenIn entry) {
+        ModelOccurrences.Gathering out = new ModelOccurrences.Gathering();
+        entries.forEach((each, by) -> {
+            if (each instanceof OnTheWay.TakenIn stated
+                    && (stated.statesAs(entry) || stated.isStatedFor(entry))) {
+                out.add(by);
+            }
+        });
+        return out.gathered();
     }
 
     /**
@@ -185,6 +198,14 @@ public record SaidOnTheWay(Map<OnTheWay, ModelOccurrences> entries,
             into(unstated, way.unstated);
         }
         return new SaidOnTheWay(gathered(entries), gathered(stated), gathered(unstated));
+    }
+
+    /** What put {@code these} of the entries on the way, and nothing else of it. */
+    SaidOnTheWay keptTo(List<OnTheWay> these) {
+        Map<OnTheWay, ModelOccurrences> kept = new LinkedHashMap<>();
+        these.stream().filter(entries::containsKey)
+                .forEach(each -> kept.put(each, entries.get(each)));
+        return kept.isEmpty() ? NONE : new SaidOnTheWay(kept, Map.of(), Map.of());
     }
 
     /**

@@ -104,7 +104,7 @@ class ARowIsNotOfferedForAPointItIsNotSeenToStandAtTest {
             ItemAssessment.Attempt.Searched no = assertInstanceOf(
                     ItemAssessment.Attempt.Searched.class,
                     ((ItemAssessment.Owed) item).searches().only());
-            assertTrue(no.way().takenIn().stream().allMatch(each ->
+            assertTrue(no.way().ofOneElementEach().takenIn().stream().allMatch(each ->
                             each.demand() instanceof RowDemand.ForTheRun(var _, var why, var _, var _,
                                     var _)
                                     && why == RowDemand.NoComposer.A_PRODUCT_OF_TWO_NUMBERS),

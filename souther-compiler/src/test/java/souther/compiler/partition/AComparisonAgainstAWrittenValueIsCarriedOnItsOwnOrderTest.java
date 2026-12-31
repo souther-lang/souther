@@ -126,7 +126,7 @@ class AComparisonAgainstAWrittenValueIsCarriedOnItsOwnOrderTest {
         TakenConstraint.AwayFrom away = assertInstanceOf(TakenConstraint.AwayFrom.class,
                 taken("textApartFromAWrittenValue", true));
         SearchRegion narrowed = new WayToTheBorder(stating("textApartFromAWrittenValue", true))
-                .narrowing(regionOf("textApartFromAWrittenValue"));
+                .ofOneElementEach().narrowing(regionOf("textApartFromAWrittenValue"));
 
         assertInstanceOf(EmptyInput.WhereARuleHoldsThePositionApart.class,
                 narrowed.given(away.term(), away.at()).emptiness().orElse(null),
@@ -211,7 +211,8 @@ class AComparisonAgainstAWrittenValueIsCarriedOnItsOwnOrderTest {
 
     /** The region of {@code behavior}'s input narrowed by what its condition holding takes in. */
     private static SearchRegion narrowedBy(String behavior) {
-        return new WayToTheBorder(stating(behavior, true)).narrowing(regionOf(behavior));
+        return new WayToTheBorder(stating(behavior, true)).ofOneElementEach()
+                .narrowing(regionOf(behavior));
     }
 
     /** The term of the form {@code behavior}'s condition takes in that is read at {@code path}. */
@@ -281,8 +282,7 @@ class AComparisonAgainstAWrittenValueIsCarriedOnItsOwnOrderTest {
     private static String runsAt(String behavior) {
         TakenConstraint.Ordered bound = assertInstanceOf(TakenConstraint.Ordered.class,
                 taken(behavior, true), behavior + " is a bound on an order");
-        SearchRegion narrowed = new WayToTheBorder(stating(behavior, true))
-                .narrowing(regionOf(behavior));
+        SearchRegion narrowed = narrowedBy(behavior);
         NumericDomain.Bounds runs =
                 narrowed.projectionOf(bound.term()) instanceof NumericDomain.FormProjection.Within(
                         NumericDomain.Bounds held) ? held : null;

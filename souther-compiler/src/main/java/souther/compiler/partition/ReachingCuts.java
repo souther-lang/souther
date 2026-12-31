@@ -5,7 +5,6 @@ import souther.compiler.check.Carrier;
 import souther.compiler.check.ClausesInOrder;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.collect.EachNodeOnce;
-import souther.compiler.collect.EachPairOnce;
 import souther.compiler.core.Core;
 import souther.compiler.core.EnteredArm;
 import souther.compiler.diag.SourcePos;
@@ -31,7 +30,6 @@ import souther.compiler.types.TypeSymbol;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -80,19 +78,16 @@ import java.util.function.Supplier;
  * the list is what lets a report say a condition is unaccounted for; it is not what the region is
  * built from.
  */
-public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
-                           Lookup<ALine, SaidOnTheWay> saidByLine,
+public record ReachingCuts(Lookup<ALine, WayWalked> byLine,
                            Lookup<ModelOccurrence, List<ConditionOnTheWay>> byOutcome,
                            Lookup<ModelOccurrence, List<ConditionOnTheWay>> byFork,
                            Lookup<AnAtomOfACase, WhatAnAtomSays> byAtom) {
 
     public static final ReachingCuts NONE = new ReachingCuts(Lookup.built(_ -> { }),
-            Lookup.built(_ -> { }), Lookup.built(_ -> { }), Lookup.built(_ -> { }),
-            Lookup.built(_ -> { }));
+            Lookup.built(_ -> { }), Lookup.built(_ -> { }), Lookup.built(_ -> { }));
 
     public ReachingCuts {
         Objects.requireNonNull(byLine, "what a walk collected, line by line");
-        Objects.requireNonNull(saidByLine, "who put what on each line's way");
         Objects.requireNonNull(byOutcome,
                 "what a walk collected, truth by truth and comparison by comparison");
         Objects.requireNonNull(byFork, "what a walk collected, fork by fork");
@@ -163,6 +158,23 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
         public ALine {
             Objects.requireNonNull(states, "a line is some comparison's");
             Objects.requireNonNull(part, "a line is the comparison's one, or one of several");
+        }
+    }
+
+    /**
+     * Everything told of one way: what a row on it is past and the elements its border is read of,
+     * and who put each entry there. One value, so that what several ways come to together is made
+     * of the same ways throughout ({@link WhatEveryWayStates}).
+     */
+    public record WayWalked(WayToTheBorder way, SaidOnTheWay said) {
+
+        /** A way nothing was put on. */
+        static final WayWalked UNTOUCHED =
+                new WayWalked(WayToTheBorder.UNTOUCHED, SaidOnTheWay.NONE);
+
+        public WayWalked {
+            Objects.requireNonNull(way, "a way walked is some way");
+            Objects.requireNonNull(said, "who put what on the way, or nobody");
         }
     }
 
@@ -391,12 +403,15 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
      * is nowhere for a row to have come from.
      */
     public WayToTheBorder wayTo(LineOrigin origin) {
-        if (!(origin instanceof LineOrigin.ComparisonOrigin comparison)) {
-            return WayToTheBorder.UNTOUCHED;
-        }
-        WayToTheBorder found =
-                byLine.get(new ALine(comparison.read().states(), comparison.part()));
-        return found == null ? WayToTheBorder.UNTOUCHED : found;
+        return walkedTo(origin, LineOrigin.ComparisonOrigin::part).way();
+    }
+
+    /** The way walked to the comparison that drew {@code origin}, and to {@code part} of it. */
+    private WayWalked walkedTo(LineOrigin origin,
+            Function<LineOrigin.ComparisonOrigin, Optional<WhereAPartDecides>> part) {
+        WayWalked found = origin instanceof LineOrigin.ComparisonOrigin comparison
+                ? byLine.get(new ALine(comparison.read().states(), part.apply(comparison))) : null;
+        return found == null ? WayWalked.UNTOUCHED : found;
     }
 
     /**
@@ -409,12 +424,7 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
      * is a row of the class is the run's to say, by the answer the comparison came out with.
      */
     public WayToTheBorder wayToTheComparison(LineOrigin origin) {
-        if (!(origin instanceof LineOrigin.ComparisonOrigin comparison)) {
-            return WayToTheBorder.UNTOUCHED;
-        }
-        WayToTheBorder found =
-                byLine.get(new ALine(comparison.read().states(), Optional.empty()));
-        return found == null ? WayToTheBorder.UNTOUCHED : found;
+        return walkedTo(origin, _ -> Optional.empty()).way();
     }
 
     /**
@@ -443,7 +453,7 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
         }
         List<OnTheWay> joined = new ArrayList<>(first.onTheWay());
         joined.addAll(second.onTheWay());
-        WayToTheBorder both = new WayToTheBorder(joined);
+        ElementsOnTheWay both = new WayToTheBorder(joined).ofOneElementEach();
         TermPath twice = switch (both.requirements()) {
             case Requirements.Merge.Conflict conflict -> conflict.at();
             case Requirements.Merge.Merged _ ->
@@ -472,12 +482,7 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
      * ({@link #wayTo}), told when the ways to it were walked and of those ways alone.
      */
     public SaidOnTheWay saidOnTheWayTo(LineOrigin origin) {
-        if (!(origin instanceof LineOrigin.ComparisonOrigin comparison)) {
-            return SaidOnTheWay.NONE;
-        }
-        SaidOnTheWay said =
-                saidByLine.get(new ALine(comparison.read().states(), comparison.part()));
-        return said == null ? SaidOnTheWay.NONE : said;
+        return walkedTo(origin, LineOrigin.ComparisonOrigin::part).said();
     }
 
     /**
@@ -936,50 +941,6 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
      * reaches for it.
      */
     static Stating whereItDecides(Condition at, Proposition decides, InputReading read) {
-        return withWhatFollows(decides, asked(at, decides, read), new RemaindersOfAnElement.Kept());
-    }
-
-    /**
-     * {@link #whereItDecides(Condition, Proposition, InputReading)}, with what each part of a
-     * conjunction asks taken from {@code eachPart} ({@link #asked}), and what follows from a
-     * statement at the members of a class from {@code followed} where a case read it before.
-     *
-     * <p>The same entries, where the conjunction is asked part by part as
-     * {@link DemandReading#askedPartByPart} says: each part is read off what that part turns on,
-     * and filed by whoever put it. So a case chosen a part further asks what the case before it
-     * asked and what the part asks, and the parts asked before are not read again. Otherwise it is
-     * read whole. What follows from its statements is read of the whole either way, since it is
-     * read off statements put beside each other.
-     */
-    static Stating whereItDecides(Condition at, Proposition decides, InputReading read,
-                                  Function<Proposition, Stating> eachPart,
-                                  RemaindersOfAnElement.Kept followed) {
-        Optional<List<Proposition>> parts = DemandReading.askedPartByPart(decides);
-        if (parts.isEmpty()) {
-            return withWhatFollows(decides, asked(at, decides, read), followed);
-        }
-        List<OnTheWay> entries = new ArrayList<>();
-        List<Stating> asked = new ArrayList<>(parts.get().size());
-        for (Proposition part : parts.get()) {
-            Stating one = eachPart.apply(part);
-            asked.add(one);
-            entries.addAll(one.entries());
-        }
-        List<OnTheWay> joined = List.copyOf(entries);
-        List<OnTheWay> made = RemaindersOfAnElement.withWhatFollows(decides, joined, followed);
-        return Stating.filedWhenAsked(made, () -> {
-            SaidOnTheWay.Filing by = new SaidOnTheWay.Filing();
-            asked.forEach(one -> by.all(one.by()));
-            SaidOnTheWay said = by.said();
-            return made == joined ? said : filedWithWhatFollows(made, joined, said);
-        });
-    }
-
-    /**
-     * What {@code decides} asks of a row put on the way at the comparison {@code at}, and nothing
-     * of what follows from it.
-     */
-    static Stating asked(Condition at, Proposition decides, InputReading read) {
         // Read off the parts of the comparison's own statement: where a line decides is a fact of
         // the comparison, over the values it reads.
         List<OnTheWay> entries = new ArrayList<>();
@@ -992,80 +953,29 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
         return Stating.filedWhenAsked(entries, by::said);
     }
 
-    /** {@code stated}, with what follows from its statements only a run checks, put by whoever
-     *  put those. */
-    private static Stating withWhatFollows(Proposition decides, Stating stated,
-                                           RemaindersOfAnElement.Kept followed) {
-        List<OnTheWay> entries = stated.entries();
-        List<OnTheWay> withWhatFollows =
-                RemaindersOfAnElement.withWhatFollows(decides, entries, followed);
-        if (withWhatFollows == entries) {
-            return stated;
-        }
-        return new Stating(withWhatFollows, filedWithWhatFollows(withWhatFollows, entries,
-                stated.by()));
-    }
-
-    /** Who put each of {@code withWhatFollows}, {@code entries} with what follows from them,
-     *  where {@code said} says who put {@code entries}. */
-    private static SaidOnTheWay filedWithWhatFollows(List<OnTheWay> withWhatFollows,
-                                                     List<OnTheWay> entries, SaidOnTheWay said) {
-        SaidOnTheWay.Filing following = new SaidOnTheWay.Filing();
-        following.all(said);
-        List<PutBy> runs = new ArrayList<>();
-        said.entries().forEach((entry, by) -> {
-            if (entry instanceof OnTheWay.TakenIn(var _, RowDemand.ForTheRun run, var _, var _)) {
-                runs.add(new PutBy(run, by));
-            }
-        });
-        fileWhatFollows(withWhatFollows, entries, said, runs, following, new EachPairOnce<>());
-        return following.said();
-    }
-
-    /** A statement only a run checks, and who put it on the way. */
-    private record PutBy(RowDemand.ForTheRun run, ModelOccurrences by) {}
-
     /**
-     * Who put each entry of {@code made} on the way that {@code stated} does not have, filed into
-     * {@code into}: an alternative's statement made again with what follows from it beside it is
-     * put by whoever put the one it was made from, and what follows by whoever put the statements
-     * it follows from ({@link RowDemand.OnARemainder#from}), each of {@code runs} in the order
-     * {@code said} has them.
+     * {@link #whereItDecides(Condition, Proposition, InputReading)}, with what each part of a
+     * conjunction asks taken from {@code eachPart}.
+     *
+     * <p>The same entries, where the conjunction is asked part by part as
+     * {@link DemandReading#askedPartByPart} says: each part is read off what that part turns on,
+     * and filed by whoever put it. So a case chosen a part further asks what the case before it
+     * asked and what the part asks, and the parts asked before are not read again. Otherwise it is
+     * read whole.
      */
-    private static void fileWhatFollows(List<OnTheWay> made, List<OnTheWay> stated,
-                                        SaidOnTheWay said, List<PutBy> runs,
-                                        SaidOnTheWay.Filing into, EachPairOnce<OnTheWay> filed) {
-        int at = 0;
-        for (OnTheWay each : made) {
-            OnTheWay was = at < stated.size() ? stated.get(at) : null;
-            if (each.equals(was)) {
-                at++;
-                continue;
-            }
-            if (each instanceof OnTheWay.OneOf && was instanceof OnTheWay.OneOf
-                    && !filed.first(each, was)) {
-                at++;
-                continue;
-            }
-            if (each instanceof OnTheWay.OneOf several && was instanceof OnTheWay.OneOf before) {
-                into.alone(several, said.entries().getOrDefault(before, ModelOccurrences.NONE));
-                for (int way = 0; way < several.alternatives().size(); way++) {
-                    fileWhatFollows(several.alternatives().get(way),
-                            before.alternatives().get(way), said, runs, into, filed);
-                }
-                at++;
-                continue;
-            }
-            if (each instanceof OnTheWay.TakenIn(var _, RowDemand.OnARemainder follows, var _,
-                    var _)) {
-                Set<RowDemand.ForTheRun> from = new HashSet<>(follows.from());
-                for (PutBy put : runs) {
-                    if (from.contains(put.run())) {
-                        into.alone(each, put.by());
-                    }
-                }
-            }
+    static Stating whereItDecides(Condition at, Proposition decides, InputReading read,
+                                  Function<Proposition, Stating> eachPart) {
+        Optional<List<Proposition>> parts = DemandReading.askedPartByPart(decides);
+        if (parts.isEmpty()) {
+            return whereItDecides(at, decides, read);
         }
+        List<Stating> asked = parts.get().stream().map(eachPart).toList();
+        return Stating.filedWhenAsked(
+                asked.stream().flatMap(one -> one.entries().stream()).toList(), () -> {
+                    SaidOnTheWay.Filing by = new SaidOnTheWay.Filing();
+                    asked.forEach(one -> by.all(one.by()));
+                    return by.said();
+                });
     }
 
     /**
@@ -1099,7 +1009,8 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
                                          EachNodeOnce<DemandReading.Read, OnTheWay> inside) {
         OnTheWay made = switch (read) {
             case DemandReading.Read.Demands(var demand, var elements) ->
-                    new OnTheWay.TakenIn(at, demand, NamedElements.of(condition, elements));
+                    new OnTheWay.TakenIn(at, demand,
+                            NamedElements.of(condition, elements, demand));
             case DemandReading.Read.Settled(var thisWay) ->
                     new OnTheWay.Settled(condition, at, thisWay);
             case DemandReading.Read.Narrows(TermPath position, CasesLeft cases, var elements) ->
@@ -1167,13 +1078,14 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
     /** These conditions, with the rule stated at {@code states} reached under {@code assumed}. */
     static final class Collected {
 
-        private final Map<ALine, WayToTheBorder> byLine = new LinkedHashMap<>();
-        private final Map<ALine, SaidOnTheWay> saidByLine = new LinkedHashMap<>();
+        // Every way there is to a line, and every reading of a part: what they share is asked of
+        // all of them at once, when no more come ({@link WhatEveryWayStates}).
+        private final Map<ALine, List<WayWalked>> byLine = new LinkedHashMap<>();
         private final Map<ModelOccurrence, List<ConditionOnTheWay>> byOutcome =
                 new LinkedHashMap<>();
         private final Map<ModelOccurrence, List<ConditionOnTheWay>> byFork =
                 new LinkedHashMap<>();
-        private final Map<AnAtomOfACase, WhatAnAtomSays> byAtom = new LinkedHashMap<>();
+        private final Map<AnAtomOfACase, List<WhatAnAtomSays>> byAtom = new LinkedHashMap<>();
 
         /**
          * What {@code atom}, a part of where a line of the comparison stated at {@code states}
@@ -1181,12 +1093,11 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
          *
          * <p>What every copy asks, where several read it: a row at the line comes through one of
          * them, so what the part asks of it is what all of them ask, kept as the way to a line is
-         * ({@link #commonTo}).
+         * ({@link WhatEveryWayStates}).
          */
         void asks(ModelOccurrence states, Proposition atom, WhatAnAtomSays says) {
-            byAtom.merge(new AnAtomOfACase(states, atom), says, (one, other) ->
-                    new WhatAnAtomSays(commonTo(one.holding(), other.holding()),
-                            commonTo(one.failing(), other.failing())));
+            byAtom.computeIfAbsent(new AnAtomOfACase(states, atom), _ -> new ArrayList<>())
+                    .add(says);
         }
 
         /**
@@ -1240,58 +1151,45 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
                      ElementsNamed readsTheElements,
                      Map<WhereAPartDecides, Stating> whereEachDecides,
                      SaidOnTheWay said) {
-            // And who put each entry there, beside the entries: every way that reaches the line
-            // is one a row may come by, so what each says put an entry on it is said of the line.
-            saidByLine.merge(new ALine(states, Optional.empty()), said, SaidOnTheWay::and);
             // A comparison inside a non-recursive helper is read once per call of it and each of
             // those calls is a construct of its own. A comparison inside a closure is the one the
             // author wrote, met through each copy an application of the closure makes. A run
             // reaches the rule through any of them, so what a row owes is what every way here
             // states — kept by neither alone, which would owe a row the conditions of a copy it
             // does not go through.
-            byLine.merge(new ALine(states, Optional.empty()),
-                    new WayToTheBorder(assumed, readsTheElements), Collected::commonTo);
+            byLine.computeIfAbsent(new ALine(states, Optional.empty()), _ -> new ArrayList<>())
+                    .add(new WayWalked(new WayToTheBorder(assumed, readsTheElements), said));
             whereEachDecides.forEach((part, decides) -> {
                 List<OnTheWay> way = new ArrayList<>(assumed);
                 way.addAll(decides.entries());
-                byLine.merge(new ALine(states, Optional.of(part)),
-                        new WayToTheBorder(way, readsTheElements), Collected::commonTo);
-                saidByLine.merge(new ALine(states, Optional.of(part)), said.and(decides.by()),
-                        SaidOnTheWay::and);
+                byLine.computeIfAbsent(new ALine(states, Optional.of(part)),
+                        _ -> new ArrayList<>()).add(new WayWalked(
+                                new WayToTheBorder(way, readsTheElements), said.and(decides.by())));
             });
         }
 
-        /** What a row owes whichever of two ways it reaches one line by, held as a statement of
-         *  every element the line is read of by either. */
-        private static WayToTheBorder commonTo(WayToTheBorder one, WayToTheBorder other) {
-            return new WayToTheBorder(commonTo(one.onTheWay(), other.onTheWay()),
-                    one.border().and(other.border()));
+        /** What every copy of one part of a case asks, each way it comes out. */
+        private static WhatAnAtomSays askedByAll(List<WhatAnAtomSays> copies) {
+            return new WhatAnAtomSays(askedByAll(copies, WhatAnAtomSays::holding),
+                    askedByAll(copies, WhatAnAtomSays::failing));
         }
 
-        /**
-         * What a row owes whichever of two ways it reaches one rule by: what both state, and a
-         * decline from either — a condition one way could not take in is one the account cannot say
-         * it took in, so it stays.
-         */
-        private static List<OnTheWay> commonTo(List<OnTheWay> one, List<OnTheWay> other) {
-            List<OnTheWay> common = new ArrayList<>(one);
-            common.retainAll(other);
-            for (OnTheWay each : List.of(one, other).stream().flatMap(List::stream).toList()) {
-                if (each instanceof OnTheWay.Declined && !common.contains(each)) {
-                    common.add(each);
-                }
-            }
-            return List.copyOf(common);
+        private static List<OnTheWay> askedByAll(List<WhatAnAtomSays> copies,
+                                                 Function<WhatAnAtomSays, List<OnTheWay>> asks) {
+            return WhatEveryWayStates.of(copies.stream().map(copy -> new WayWalked(
+                    new WayToTheBorder(asks.apply(copy)), SaidOnTheWay.NONE)).toList())
+                    .way().onTheWay();
         }
 
         ReachingCuts made() {
-            return new ReachingCuts(Lookup.built(put -> byLine.forEach(put::put)),
-                    Lookup.built(put -> saidByLine.forEach(put::put)),
+            return new ReachingCuts(Lookup.built(put -> byLine.forEach((line, ways) ->
+                            put.put(line, WhatEveryWayStates.of(ways)))),
                     Lookup.built(put -> byOutcome.forEach((at, copies) ->
                             put.put(at, List.copyOf(copies)))),
                     Lookup.built(put -> byFork.forEach((at, copies) ->
                             put.put(at, List.copyOf(copies)))),
-                    Lookup.built(put -> byAtom.forEach(put::put)));
+                    Lookup.built(put -> byAtom.forEach((atom, copies) ->
+                            put.put(atom, askedByAll(copies)))));
         }
     }
 }

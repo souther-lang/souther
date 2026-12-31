@@ -74,6 +74,13 @@ public final class PositionsAStatementReads {
          *  closure the statement is about. */
         record Bound(Quantity.OfABinding value) implements ReadSubject {}
 
+        /** Each of {@code paths} as a place read. */
+        static Set<ReadSubject> places(Set<TermPath> paths) {
+            Set<ReadSubject> out = new LinkedHashSet<>();
+            paths.forEach(path -> out.add(new At(path)));
+            return Collections.unmodifiableSet(out);
+        }
+
         /**
          * Whether something asked of what {@code one} reads can say something of what
          * {@code other} reads — the one answer to whether two of them are apart.
@@ -113,13 +120,13 @@ public final class PositionsAStatementReads {
      */
     public static Optional<Set<ReadSubject>> everyPlaceAndValueOf(Proposition stated) {
         PositionsAStatementReads reading = new PositionsAStatementReads(false, true, true);
-        if (!reading.reads(stated)) {
-            return Optional.empty();
-        }
-        Set<ReadSubject> out = new LinkedHashSet<>();
-        reading.out.forEach(path -> out.add(new ReadSubject.At(path)));
-        reading.bound.forEach(value -> out.add(new ReadSubject.Bound(value)));
-        return Optional.of(Collections.unmodifiableSet(out));
+        return reading.reads(stated) ? Optional.of(reading.placesAndValues()) : Optional.empty();
+    }
+
+    private Set<ReadSubject> placesAndValues() {
+        Set<ReadSubject> all = new LinkedHashSet<>(ReadSubject.places(out));
+        bound.forEach(value -> all.add(new ReadSubject.Bound(value)));
+        return Collections.unmodifiableSet(all);
     }
 
     /**
@@ -130,13 +137,7 @@ public final class PositionsAStatementReads {
      */
     public static Optional<Set<ReadSubject>> ofANumber(Quantity quantity) {
         PositionsAStatementReads reading = new PositionsAStatementReads(false, true, true);
-        if (!reading.reads(quantity)) {
-            return Optional.empty();
-        }
-        Set<ReadSubject> out = new LinkedHashSet<>();
-        reading.out.forEach(path -> out.add(new ReadSubject.At(path)));
-        reading.bound.forEach(value -> out.add(new ReadSubject.Bound(value)));
-        return Optional.of(Collections.unmodifiableSet(out));
+        return reading.reads(quantity) ? Optional.of(reading.placesAndValues()) : Optional.empty();
     }
 
     /** The positions {@code stated} reads, in the order it names them, or empty where it reads

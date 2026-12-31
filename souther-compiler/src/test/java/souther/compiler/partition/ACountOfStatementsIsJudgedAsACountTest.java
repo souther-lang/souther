@@ -240,7 +240,7 @@ class ACountOfStatementsIsJudgedAsACountTest {
         }
 
         @Override
-        public Set<TermPath> positions(OnTheWay entry) {
+        public Set<OneValue> turningOn(OnTheWay entry) {
             return Set.of();
         }
 

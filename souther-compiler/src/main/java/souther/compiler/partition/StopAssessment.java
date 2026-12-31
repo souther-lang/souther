@@ -289,8 +289,8 @@ final class StopAssessment {
     static List<List<TakenConstraint.Affine>> asWaysOfRelations(WayToTheBorder way,
                                                                 boolean[] left) {
         List<List<TakenConstraint.Affine>> out = new ArrayList<>();
-        return waysOfRelations(way, way.onTheWay(), new ArrayList<>(), out, left, false)
-                ? out : null;
+        return waysOfRelations(way.ofOneElementEach(), way.onTheWay(), new ArrayList<>(), out,
+                left, false) ? out : null;
     }
 
     /**
@@ -301,13 +301,13 @@ final class StopAssessment {
     static List<List<TakenConstraint.Affine>> asWaysOfRelationsAtLeast(WayToTheBorder way,
                                                                        boolean[] left) {
         List<List<TakenConstraint.Affine>> out = new ArrayList<>();
-        waysOfRelations(way, way.onTheWay(), new ArrayList<>(), out, left, true);
+        waysOfRelations(way.ofOneElementEach(), way.onTheWay(), new ArrayList<>(), out, left, true);
         return out;
     }
 
-    /** Each way {@code rest} may be gone along past {@code chosen}, both of {@code way}, put into
-     *  {@code out} as the relations of the elements it holds. */
-    private static boolean waysOfRelations(WayToTheBorder way, List<OnTheWay> rest,
+    /** Each way {@code rest} may be gone along past {@code chosen}, both of the way {@code way} is
+     *  of, put into {@code out} as the relations of the elements it holds. */
+    private static boolean waysOfRelations(ElementsOnTheWay way, List<OnTheWay> rest,
                                            List<OnTheWay> chosen,
                                            List<List<TakenConstraint.Affine>> out,
                                            boolean[] left, boolean leavingOutWhatIsNotRead) {
@@ -333,7 +333,7 @@ final class StopAssessment {
                 return true;
             }
             List<TakenConstraint.Affine> relations = new ArrayList<>();
-            for (OnTheWay each : way.holdingItsElements(chosen).ofOneElementEach()) {
+            for (OnTheWay each : way.heldBy(chosen).ofOneElementEach().entries()) {
                 List<TakenConstraint.Affine> one = asRelations(List.of(each));
                 if (one != null) {
                     relations.addAll(one);

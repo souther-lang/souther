@@ -1162,11 +1162,12 @@ public sealed interface RowDemand {
      *                  of the input's numbers alone, since a row is asked to put its numbers at it
      * @param leaves    the remainders a row passing the condition may leave, none below nought and
      *                  none as large as the divisor
-     * @param from      the statements this follows from, which are what proves it; none where a
-     *                  condition states it
+     * @param from      the statements this follows from, which are what proves it, each with the
+     *                  element it is of: another call may state the same of an element of its own,
+     *                  and proves nothing here; none where a condition states it
      */
     record OnARemainder(Quantity.RemainderOfADividend remainder, WholeNumberRuns leaves,
-                        List<ForTheRun> from) implements OfACondition {
+                        List<OnTheWay.TakenIn> from) implements OfACondition {
 
         /** Stated by a condition. */
         public OnARemainder(Quantity.RemainderOfADividend remainder, WholeNumberRuns leaves) {
@@ -1221,7 +1222,8 @@ public sealed interface RowDemand {
         /** What proves this: the statements it follows from, or itself where a condition states
          *  it. */
         List<OfACondition> provedBy() {
-            return from.isEmpty() ? List.of(this) : List.copyOf(from);
+            return from.isEmpty() ? List.of(this)
+                    : from.stream().map(OnTheWay.TakenIn::demand).toList();
         }
 
         /** The numbers of the form. */

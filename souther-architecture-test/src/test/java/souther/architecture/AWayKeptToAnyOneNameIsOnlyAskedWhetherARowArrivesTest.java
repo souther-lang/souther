@@ -44,10 +44,11 @@ class AWayKeptToAnyOneNameIsOnlyAskedWhetherARowArrivesTest {
      * the next statement may be reached; {@code DecisionNaming#noInputTakes} asks whether any input
      * takes a path; {@code StopsOfABody#wayToAStepMetOnce} is asked which ways to a step a row may
      * take; {@code AnAnswerComposed#composedAlong} narrows a region by one condition at a time, beside which
-     * there is no other element to tell it from; and {@code DecisionReading#states} and {@code
-     * #statesToACase} state the way a rule is reached on, which is read for whether a row arrives
-     * and as a region a row for a case is looked for in, wider than the rows that arrive and never
-     * narrower.
+     * there is no other element to tell it from; {@code ReachingCuts#askedByAll} asks what every
+     * copy of a part asks, which is read for whether a way beside it takes a row; and
+     * {@code DecisionReading#states} and {@code #statesToACase} state the way a rule is reached
+     * on, which is read for whether a row arrives and as a region a row for a case is looked for
+     * in, wider than the rows that arrive and never narrower.
      */
     private static final List<String> MAKERS = List.of(
             "souther/compiler/partition/AnAnswerComposed#composedAlong",
@@ -55,6 +56,7 @@ class AWayKeptToAnyOneNameIsOnlyAskedWhetherARowArrivesTest {
             "souther/compiler/partition/DecisionNaming#noInputTakes",
             "souther/compiler/partition/DecisionReading#states",
             "souther/compiler/partition/DecisionReading#statesToACase",
+            "souther/compiler/partition/ReachingCuts#askedByAll",
             "souther/compiler/partition/ReachingCuts#held",
             "souther/compiler/partition/ReachingCuts#neverTogether",
             "souther/compiler/partition/StopsOfABody#wayToAStepMetOnce",

@@ -66,7 +66,8 @@ public sealed interface Reachability {
      * @param declarations what the declarations leave, which the way narrows
      */
     static Reachability of(WayToTheBorder way, SearchRegion declarations) {
-        Reachability taken = taking(way, declarations, Ways.ONE);
+        ElementsOnTheWay handed = way.ofOneElementEach();
+        Reachability taken = taking(way, handed, declarations);
         if (!(taken instanceof Reaching whole)) {
             return taken;
         }
@@ -88,16 +89,16 @@ public sealed interface Reachability {
                 for (OneOfEach.Way<OnTheWay> one : ways) {
                     switch (one) {
                         case OneOfEach.Way.Chosen<OnTheWay>(var entries, var _) -> {
-                            along.add(reaching(way.holdingItsElements(entries), declarations));
+                            along.add(reaching(handed.heldBy(entries), declarations));
                             chosenAs.add(Optional.of(entries));
                         }
                         // A condition the walk left as it stands is one this way was not split
                         // at past the figure, and is said as one, so that a row composed along
                         // it is not taken to have met it.
                         case OneOfEach.Way.LeftUnchosen<OnTheWay>(var chosen, var unchosen) -> {
-                            along.add(reaching(way.holdingItsElements(chosen), declarations)
+                            along.add(reaching(handed.heldBy(chosen), declarations)
                                     .splitAs(new Ways.Whole(unchosen, stoppedBy, List.of(),
-                                            List.of(), new ReadFrom(way.holdingItsElements(
+                                            List.of(), new ReadFrom(handed.heldBy(
                                                     Stream.concat(chosen.stream(),
                                                             unchosen.stream()).toList()),
                                                     declarations))));
@@ -126,30 +127,31 @@ public sealed interface Reachability {
 
     /** {@code way}, one the walk found holds together, as a composer reads it. */
     private static Reaching reaching(WayToTheBorder way, SearchRegion declarations) {
-        if (taking(way, declarations, Ways.ONE) instanceof Reaching open) {
+        if (taking(way, way.ofOneElementEach(), declarations) instanceof Reaching open) {
             return open;
         }
         throw new IllegalStateException("a way the walk found open asks nothing twice, since the"
                 + " walk asks of it all that is asked here");
     }
 
-    /** {@code way} read in its own vocabularies, split as {@code ways} says. */
-    private static Reachability taking(WayToTheBorder way, SearchRegion declarations, Ways ways) {
+    /** {@code way}, {@code handed} as a composer is, read in its own vocabularies and not split. */
+    private static Reachability taking(WayToTheBorder way, ElementsOnTheWay handed,
+                                       SearchRegion declarations) {
         Optional<OnTheWay.Settled> never = way.neverComesOut();
         if (never.isPresent()) {
             return new NothingComesOutThatWay(never.get());
         }
         Requirements required;
-        switch (way.requirements()) {
+        switch (handed.requirements()) {
             case Requirements.Merge.Merged(var both) -> required = both;
             case Requirements.Merge.Conflict conflict -> {
                 return new NothingReaches(new TwoAtOnce.Cases(conflict));
             }
         }
-        return switch (way.truths()) {
+        return switch (handed.truths()) {
             case TruthsAsked.Merge.Merged(var truths) -> new Reaching(
-                    way.narrowing(declarations), required, truths, way.takenIn(), ways,
-                    way.declined(), Optional.of(way.takenIntoTheRegion()));
+                    handed.narrowing(declarations), required, truths, handed.takenIn(), Ways.ONE,
+                    handed.declined(), Optional.of(handed.takenIntoTheRegion()));
             case TruthsAsked.Merge.Conflict(var at) -> new NothingReaches(new TwoAtOnce.Truths(at));
         };
     }
@@ -278,7 +280,7 @@ public sealed interface Reachability {
              *  element through another name than the way holds it by. */
             Optional<RealizationTarget.ElementsMeetingTogether> metTogether(String behavior,
                                                                             OnTheWay each) {
-                return from.way().holdsTheElementsOf(each)
+                return from.way().ofOneElementEach().holdsThoseOf(each)
                         ? RealizationTarget.ElementsMeetingTogether.of(behavior, each)
                         : Optional.empty();
             }
@@ -327,7 +329,8 @@ public sealed interface Reachability {
         /** {@code onTheWay}, conditions some of which are this way's, read over the same
          *  declarations and past what this way got past, holding the elements this way holds. */
         public Reachability readAs(List<OnTheWay> onTheWay) {
-            Reachability read = Reachability.of(way.holdingItsElements(onTheWay), declarations);
+            Reachability read = Reachability.of(way.ofOneElementEach().heldBy(onTheWay),
+                    declarations);
             if (!(read instanceof Reaching reaching)) {
                 return read;
             }
@@ -357,8 +360,8 @@ public sealed interface Reachability {
      *                        held to more than {@code region} says, and where the values of two
      *                        positions lie against one another is not all it says
      * @param narrowedBy      what the declarations were narrowed by to make {@code region}, in
-     *                        order ({@link WayToTheBorder#takenIntoTheRegion}) — or empty where the
-     *                        region was made some other way. Two ways of one reading narrowed by
+     *                        order ({@link ElementsOnTheWay#takenIntoTheRegion}) — or empty where
+     *                        the region was made some other way. Two ways of one reading narrowed by
      *                        the same are over one region, which the region's own value does not
      *                        say
      * @param gotPast         what the run to the border got past working out narrowed the region
@@ -752,8 +755,9 @@ public sealed interface Reachability {
 
     /**
      * The statements of numbers on the way leave no value in common, so no row takes it: relations
-     * that weigh one form of terms alike and leave no point of the line, or remainders of one form
-     * moved by numbers that leave no remainder of the form.
+     * that weigh one form of terms alike and leave no point of the line, remainders of one form
+     * moved by numbers that leave no remainder of the form, or remainders of one element that no
+     * element leaves.
      *
      * <p>A fact about the model like {@link NothingReaches}, and not that: no position is asked
      * twice. The terms may be read from several positions, and it is the relation between them

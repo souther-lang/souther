@@ -106,6 +106,14 @@ record ARemainderMoved(Unmoved of, BigInteger by) {
                         of.divisor()));
     }
 
+    /** What {@code other} leaves of the remainder {@code one} states, or empty where it states
+     *  another. */
+    static Optional<WholeNumberRuns> leftOf(RowDemand.OnARemainder one,
+                                            RowDemand.OnARemainder other) {
+        return one.remainder().equals(other.remainder()) ? Optional.of(other.leaves())
+                : of(one).flatMap(own -> own.leftBy(other));
+    }
+
     /** What the statements of {@code way} leave of this remainder, or empty where none states
      *  it. */
     Optional<WholeNumberRuns> leftAlong(Reachability.Reaching way) {

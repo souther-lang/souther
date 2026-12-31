@@ -107,7 +107,7 @@ class AConditionOnAContainersElementsIsComposedAsWhatItSaysTest {
         NumericTerm.FromOnePosition size = every.holdingNone().terms().iterator().next()
                 .atOnePosition();
         List<OnTheWay.TakenIn> way = List.of(atLeastOne, everyElement);
-        SearchRegion region = new WayToTheBorder(List.copyOf(way))
+        SearchRegion region = new WayToTheBorder(List.copyOf(way)).ofOneElementEach()
                 .narrowing(domain("decide").quantities(rules()).region());
         Carrier on = domain("decide").quantities(rules()).ordersOf(size).answered();
 
@@ -159,7 +159,7 @@ class AConditionOnAContainersElementsIsComposedAsWhatItSaysTest {
         }
         // The region a way leaves, as the way to a border is read into one: what it takes in
         // narrows it and what an element meets does not.
-        SearchRegion region = new WayToTheBorder(List.copyOf(way))
+        SearchRegion region = new WayToTheBorder(List.copyOf(way)).ofOneElementEach()
                 .narrowing(domain("decide").quantities(rules()).region());
         if (!inTheRegion) {
             RowDemand.Exists walked = assertInstanceOf(RowDemand.Exists.class,

@@ -146,8 +146,8 @@ final class ElementsWrittenAlike {
         }
 
         @Override
-        public Set<TermPath> positions(OnTheWay.TakenIn entry) {
-            return entry.demand().positions();
+        public Set<OneValue> turningOn(OnTheWay.TakenIn entry) {
+            return OneValue.at(entry.demand().positions());
         }
 
         @Override

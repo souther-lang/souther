@@ -20,8 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 /**
  * What a test hands a reading of one body's decision.
  *
- * <p>Read the way whoever asks the account reads it, and held to the model having compiled first: a
- * module the compile stopped in answers every question with nothing, so a measurement taken off one
+ * <p>Read the way whoever asks the account reads it, and held to the model having checked first: a
+ * module the checks stopped in answers every question with nothing, so a measurement taken off one
  * comes back saying the body decides nothing and reads the same as a body that does.
  */
 final class DecisionReadings {
@@ -37,7 +37,7 @@ final class DecisionReadings {
         Map<String, InputDomain> inputs =
                 compilation.db().ask(new Adequacy.Inputs(module)).value();
         assertNotNull(checked, "the module's bodies were checked");
-        ACompiledModel.compiles(compilation);
+        ACompiledModel.checks(compilation);
         return new Compiled(checked, rules, inputs);
     }
 

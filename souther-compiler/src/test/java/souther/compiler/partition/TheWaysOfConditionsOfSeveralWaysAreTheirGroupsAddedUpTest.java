@@ -67,8 +67,9 @@ class TheWaysOfConditionsOfSeveralWaysAreTheirGroupsAddedUpTest {
                 }
 
                 @Override
-                public Set<TermPath> positions(Entry entry) {
-                    return entry instanceof Ask ask ? Set.of(ask.at()) : Set.of();
+                public Set<OneValue> turningOn(Entry entry) {
+                    return entry instanceof Ask ask ? Set.of(new OneValue.At(ask.at()))
+                            : Set.of();
                 }
 
                 @Override
@@ -212,8 +213,8 @@ class TheWaysOfConditionsOfSeveralWaysAreTheirGroupsAddedUpTest {
             }
 
             @Override
-            public Set<TermPath> positions(Entry entry) {
-                return VALUES.positions(entry);
+            public Set<OneValue> turningOn(Entry entry) {
+                return VALUES.turningOn(entry);
             }
 
             @Override
@@ -323,8 +324,8 @@ class TheWaysOfConditionsOfSeveralWaysAreTheirGroupsAddedUpTest {
             }
 
             @Override
-            public Set<TermPath> positions(Entry entry) {
-                return VALUES.positions(entry);
+            public Set<OneValue> turningOn(Entry entry) {
+                return VALUES.turningOn(entry);
             }
 
             @Override
@@ -630,8 +631,8 @@ class TheWaysOfConditionsOfSeveralWaysAreTheirGroupsAddedUpTest {
                 }
 
                 @Override
-                public Set<TermPath> positions(Entry entry) {
-                    return VALUES.positions(entry);
+                public Set<OneValue> turningOn(Entry entry) {
+                    return VALUES.turningOn(entry);
                 }
 
                 @Override

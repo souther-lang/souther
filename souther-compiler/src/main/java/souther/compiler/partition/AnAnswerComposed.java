@@ -309,9 +309,9 @@ public final class AnAnswerComposed {
         }
 
         @Override
-        public Set<TermPath> positions(Asked entry) {
+        public Set<OneValue> turningOn(Asked entry) {
             return entry.read() instanceof DemandReading.Read.Demands(var demand, var _)
-                    ? demand.positions() : Set.of();
+                    ? OneValue.at(demand.positions()) : Set.of();
         }
 
         @Override
@@ -555,7 +555,8 @@ public final class AnAnswerComposed {
         SearchRegion region = subject.quantities().region();
         List<Taken> cuts = new ArrayList<>();
         for (Taken each : ofStatements) {
-            region = new WayToTheBorder(List.of(each.cut())).narrowing(region);
+            region = new WayToTheBorder(List.of(each.cut())).ofOneElementEach()
+                    .narrowing(region);
             cuts.add(each);
         }
         for (AnswerDemand each : demands) {

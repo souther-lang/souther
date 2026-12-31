@@ -146,7 +146,7 @@ class AMembershipIsComposedIntoTheRowTest {
                 ((OnTheWay.TakenIn) stated("direct", true).getFirst()).demand());
         NumericTerm size = some.holdingOne().terms().iterator().next();
         List<OnTheWay.TakenIn> way = List.of((OnTheWay.TakenIn) stated("direct", true).getFirst());
-        SearchRegion region = new WayToTheBorder(List.copyOf(way))
+        SearchRegion region = new WayToTheBorder(List.copyOf(way)).ofOneElementEach()
                 .narrowing(domain("direct").quantities(rules()).region());
         Carrier on = domain("direct").quantities(rules()).ordersOf(size.atOnePosition())
                 .answered();
@@ -422,7 +422,7 @@ class AMembershipIsComposedIntoTheRowTest {
                                                           Optional<Generator.RowJudge> judge) {
         List<OnTheWay.TakenIn> way = stated(behavior, holding).stream()
                 .map(each -> assertInstanceOf(OnTheWay.TakenIn.class, each)).toList();
-        SearchRegion region = new WayToTheBorder(List.copyOf(way))
+        SearchRegion region = new WayToTheBorder(List.copyOf(way)).ofOneElementEach()
                 .narrowing(domain(behavior).quantities(rules()).region());
         return Generator.probeFixing(subject(behavior), "past " + behavior, Map.of(),
                 NumbersAskedFor.ANYTHING,

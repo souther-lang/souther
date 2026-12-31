@@ -47,7 +47,7 @@ class ConditionsHeldInSeveralPlacesOnAWayAreGoneDownOnceTest {
     void aWayStatesEachConditionOfAChainOnceHoweverManyWaysLeadToIt() {
         WayToTheBorder way = new WayToTheBorder(List.of(chainOf(LENGTH)));
 
-        List<OnTheWay> stated = way.stated();
+        List<OnTheWay> stated = way.ofOneElementEach().stated();
 
         // The chain's conditions, and the one each adds beside the one before it, and the first.
         assertEquals(2 * LENGTH + 1, stated.size());

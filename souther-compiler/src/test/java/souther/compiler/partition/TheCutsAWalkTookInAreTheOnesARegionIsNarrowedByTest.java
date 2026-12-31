@@ -126,7 +126,7 @@ class TheCutsAWalkTookInAreTheOnesARegionIsNarrowedByTest {
                         NamedElements.NONE),
                 new OnTheWay.TakenIn(somewhere(2), new RowDemand.Relational(second),
                         NamedElements.NONE)))
-                .narrowing(region);
+                .ofOneElementEach().narrowing(region);
 
         assertEquals(List.of(first, second), region.told,
                 "the region is narrowed by the cuts the account says it was narrowed by");
@@ -153,10 +153,10 @@ class TheCutsAWalkTookInAreTheOnesARegionIsNarrowedByTest {
                 new OnTheWay.Declined(met(3), somewhere(3),
                         new WhyNotTaken.OutsideDomain(
                                 WhyNotTaken.DomainLimit.AN_ANSWER_A_ROW_STANDS_IN))));
-        way.narrowing(region);
+        way.ofOneElementEach().narrowing(region);
 
         assertEquals(List.of(only), region.told, "a decline is a record and not a cut");
-        assertEquals(2, way.declined().size(), "and it is still on the account");
+        assertEquals(2, way.ofOneElementEach().declined().size(), "and it is still on the account");
         assertEquals(3, way.onTheWay().size(),
                 "which holds every condition on the way, in the order the walk met them");
     }
@@ -179,7 +179,7 @@ class TheCutsAWalkTookInAreTheOnesARegionIsNarrowedByTest {
                         NamedElements.NONE),
                 new OnTheWay.TakenIn(somewhere(2), new RowDemand.Relational(ordered),
                         NamedElements.NONE)))
-                .narrowing(region);
+                .ofOneElementEach().narrowing(region);
 
         assertEquals(List.of(arithmetic, ordered), region.told,
                 "a condition in either vocabulary narrows the region it landed in");
@@ -190,7 +190,7 @@ class TheCutsAWalkTookInAreTheOnesARegionIsNarrowedByTest {
     void aRegionWithNothingOnTheWayIsToldNothing() {
         Recording region = new Recording();
 
-        SearchRegion untouched = WayToTheBorder.UNTOUCHED.narrowing(region);
+        SearchRegion untouched = WayToTheBorder.UNTOUCHED.ofOneElementEach().narrowing(region);
 
         assertEquals(List.of(), region.told, "nothing stood on the way, so nothing was taken in");
         assertEquals(List.of(), WayToTheBorder.UNTOUCHED.onTheWay(),
@@ -209,7 +209,7 @@ class TheCutsAWalkTookInAreTheOnesARegionIsNarrowedByTest {
         new WayToTheBorder(List.of(
                 new OnTheWay.TakenIn(somewhere(1), new RowDemand.Relational(shifted),
                         NamedElements.NONE)))
-                .narrowing(region);
+                .ofOneElementEach().narrowing(region);
 
         assertEquals(List.of(shifted), region.told);
     }

@@ -6,6 +6,7 @@ import souther.compiler.publish.CanonicalSelection;
 import souther.compiler.publish.PublicationOrders;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -124,7 +125,7 @@ public record CompositionAccount(List<ReachabilityGap> onTheWay,
      * walk and nothing a reader can find in the source.
      *
      * <p>By what each gap is about, in the order the reading states it: the conditions on the way,
-     * those inside an alternative among them ({@link WayToTheBorder#stated()}), then what the way
+     * those inside an alternative among them ({@link ElementsOnTheWay#stated()}), then what the way
      * asks of an answer, then what it could not state of one. By what it is about
      * and not by where a report sends a reader for it, which is one place for every call of a
      * helper and would leave the gaps of two calls in the order they were put together in.
@@ -141,10 +142,10 @@ public record CompositionAccount(List<ReachabilityGap> onTheWay,
      * @param demands what the way asks of the answers, and what it could not state of them
      */
     public CompositionAccount inTheOrderOf(WayToTheBorder way, AnswersDemanded demands) {
-        List<OnTheWay> conditions = way.stated();
+        List<OnTheWay> conditions = way.ofOneElementEach().stated();
         List<ReachabilityGap> input = new ArrayList<>(onTheWay);
-        input.sort(Comparator.comparingInt((ReachabilityGap gap) ->
-                        placeIn(conditions, aboutOf(gap)))
+        input.sort(Comparator.comparing((ReachabilityGap gap) ->
+                        placesIn(conditions, aboutOf(gap)), LEXICALLY)
                 .thenComparing(CompositionAccount::rankOf, LEXICALLY)
                 .thenComparing(CompositionAccount::figuresOf,
                         published(PublicationOrders.COMPOSITION_BUDGETS))
@@ -229,6 +230,21 @@ public record CompositionAccount(List<ReachabilityGap> onTheWay,
                     ended.figures().written();
             case DemandGap.Uncomposed _, DemandGap.Unstated _ -> List.of();
         };
+    }
+
+    /** Where {@code about} is stated, which for one that follows from statements is where each of
+     *  them is, the last first: it stands where the last of them does, and two that follow from a
+     *  last one in common are told apart by the ones before it. */
+    private static List<Integer> placesIn(List<OnTheWay> conditions, OnTheWay about) {
+        List<Integer> of = new ArrayList<>();
+        for (int at = conditions.size() - 1; at >= 0; at--) {
+            if (conditions.get(at) instanceof OnTheWay.TakenIn stated
+                    && stated.isStatedFor(about)) {
+                of.add(at);
+            }
+        }
+        return of.isEmpty() ? List.of(placeIn(conditions, about))
+                : Collections.unmodifiableList(of);
     }
 
     private static int placeIn(List<?> stated, Object what) {
@@ -344,7 +360,7 @@ public record CompositionAccount(List<ReachabilityGap> onTheWay,
      */
     public List<ConditionGap> reconciledWith(WayToTheBorder way) {
         List<ConditionGap> out = new ArrayList<>();
-        for (OnTheWay.Declined each : way.declined()) {
+        for (OnTheWay.Declined each : way.ofOneElementEach().declined()) {
             if (!takenUpByAnAnswer.contains(each.condition())) {
                 out.add(new ConditionGap.OfTheInput(new ReachabilityGap.Unstated(each)));
             }

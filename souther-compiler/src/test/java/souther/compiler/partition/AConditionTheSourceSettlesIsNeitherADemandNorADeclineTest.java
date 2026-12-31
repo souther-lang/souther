@@ -160,9 +160,11 @@ class AConditionTheSourceSettlesIsNeitherADemandNorADeclineTest {
     @Test
     void theWayPastSomeElementMeetingWhatAlwaysHoldsFailingIsTheEmptyContainer() {
         WayToTheBorder way = wayToTheGate("decideEmpty");
-        assertEquals(List.of(), way.declined(), () -> "nothing on the way is declined: " + way);
+        assertEquals(List.of(), way.ofOneElementEach().declined(),
+                () -> "nothing on the way is declined: " + way);
         RowDemand holdingNone = demandOf("holdsNone", true);
-        assertTrue(way.takenIn().stream().anyMatch(each -> each.demand().equals(holdingNone)),
+        assertTrue(way.ofOneElementEach().takenIn().stream()
+                        .anyMatch(each -> each.demand().equals(holdingNone)),
                 () -> "the list holding none is what the composer is handed: " + way);
         Generator.BoundaryAttempt.Built built = assertInstanceOf(
                 Generator.BoundaryAttempt.Built.class, composedFor(way));
@@ -176,7 +178,8 @@ class AConditionTheSourceSettlesIsNeitherADemandNorADeclineTest {
     @Test
     void theWayPastSomethingThatNeverComesOutThatWayIsOneNoRowTakes() {
         WayToTheBorder way = wayToTheGate("decideNever");
-        assertEquals(List.of(), way.declined(), () -> "nothing on the way is declined: " + way);
+        assertEquals(List.of(), way.ofOneElementEach().declined(),
+                () -> "nothing on the way is declined: " + way);
         assertInstanceOf(Reachability.NothingComesOutThatWay.class,
                 Reachability.of(way, domain("decideNever").quantities(rules()).region()),
                 () -> "a way no row takes: " + way);
