@@ -298,26 +298,25 @@ class ASearchOverWhatAFilterKeptIsReadAsTheSearchOfEveryCandidateTest {
 
     /**
      * A rule on what was found leaves every position the same lines and words, and, the helper
-     * drawing the same lines either way, its obligations are read alike: of the two rules that
-     * were left without lines, one on a remainder of what was found and one on itself.
+     * drawing the same lines either way, its obligations are read alike. What a report says of a
+     * rule follows from the statement the rule is read as, which is the same whichever rule it is
+     * ({@link #theTwoSearchesStateOneStatementTakenApartIntoTheSameCases}), so one is asked.
      */
     @Test
     void aRuleOnWhatWasFoundLeavesEveryPositionWhatItLeftSearchingEveryCandidate() {
-        for (String rule : List.of(ITS_WEEKDAY, WHAT_WAS_FOUND)) {
-            JsonNode everyCandidate = partition(OF_TWO.everyCandidate(), rule);
-            JsonNode whatAFilterKept = partition(OF_TWO.whatAFilterKept(), rule);
-            Map<String, Map<String, Set<String>>> left = leftAtEachPosition(whatAFilterKept);
-            assertTrue(left.values().stream().flatMap(each -> each.values().stream())
-                    .flatMap(Set::stream).anyMatch(each -> each.startsWith("draws ")),
-                    "the rule draws lines: " + left);
-            assertEquals(leftAtEachPosition(everyCandidate), left, rule);
+        JsonNode everyCandidate = partition(OF_TWO.everyCandidate(), WHAT_WAS_FOUND);
+        JsonNode whatAFilterKept = partition(OF_TWO.whatAFilterKept(), WHAT_WAS_FOUND);
+        Map<String, Map<String, Set<String>>> left = leftAtEachPosition(whatAFilterKept);
+        assertTrue(left.values().stream().flatMap(each -> each.values().stream())
+                .flatMap(Set::stream).anyMatch(each -> each.startsWith("draws ")),
+                "the rule draws lines: " + left);
+        assertEquals(leftAtEachPosition(everyCandidate), left);
 
-            assertEquals(drawnByTheHelper(everyCandidate), drawnByTheHelper(whatAFilterKept),
-                    "over two candidates the search reaches the second: " + rule);
-            Map<String, List<String>> readings = readingsOfEachObligation(whatAFilterKept);
-            assertFalse(readings.isEmpty(), "the behavior's obligations are read: " + rule);
-            assertEquals(readingsOfEachObligation(everyCandidate), readings, rule);
-        }
+        assertEquals(drawnByTheHelper(everyCandidate), drawnByTheHelper(whatAFilterKept),
+                "over two candidates the search reaches the second");
+        Map<String, List<String>> readings = readingsOfEachObligation(whatAFilterKept);
+        assertFalse(readings.isEmpty(), "the behavior's obligations are read");
+        assertEquals(readingsOfEachObligation(everyCandidate), readings);
     }
 
     /**

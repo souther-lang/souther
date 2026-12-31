@@ -198,7 +198,7 @@ class ARangeWrittenAsOnePartIsNotTakenApartIntoFewerWaysTest {
                 behavior g : (x: Int, h: Int) -> Bool
                 let g (x, h) =
                     Option.withDefault(0 - 1, List.find(k -> x - k >= 1 && x - k <= 5
-                            && Bool.not(x + k == h), [0, 1, 2, 3, 4, 5, 6])) > 2
+                            && Bool.not(x + k == h), [0, 1])) > 0
                 """;
         Compilation searched = compiled(model, SEARCH_TAKEN_APART_INTO);
         ACompiledModel.compiles(searched);

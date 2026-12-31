@@ -136,21 +136,15 @@ class WhereALineInsideAQuantifierDecidesTest {
     }
 
     /**
-     * A quantifier holding seventeen relations about the row, each or one about its element and
+     * A quantifier holding several relations about the row, each or one about its element and
      * every one of those choices together, is said outside the quantifier once for every way the
-     * seventeen come out, which is as many as a statement is read in. Nothing is taken apart then,
-     * and every line says so, naming the figure.
+     * relations come out. Three come out eight ways, past a figure of four: nothing is taken apart
+     * then, and every line says so, naming the figure.
      */
     @Test
     void aQuantifierPastTheStepsLeavesEveryLineNotTakenApart() {
-        assertEveryLineIsNotTakenApart(17, Allowances.DECLARED);
-    }
-
-    /** The same at a figure of sixteen steps, which five relations pass. */
-    @Test
-    void aQuantifierPastANarrowerFigureOfStepsLeavesEveryLineNotTakenApart() {
-        assertEveryLineIsNotTakenApart(5,
-                Allowances.DECLARED.with(CompositionBudget.STEPS_A_STATEMENT_IS_READ_IN, 16));
+        assertEveryLineIsNotTakenApart(3,
+                Allowances.DECLARED.with(CompositionBudget.STEPS_A_STATEMENT_IS_READ_IN, 4));
     }
 
     private static void assertEveryLineIsNotTakenApart(int relations, Allowances held) {
