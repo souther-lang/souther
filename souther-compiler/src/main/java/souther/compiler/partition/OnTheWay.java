@@ -209,12 +209,21 @@ public sealed interface OnTheWay {
         }
 
         /** Whether {@code other} states this where it is written, through whichever copy of the
-         *  code either was read: equal, but for the condition of the reading that made each where
-         *  neither names an element of the input. */
+         *  code either was read: equal, but for which element of a run each is of. */
         boolean statesAs(OnTheWay other) {
-            return equals(other) || (other instanceof TakenIn that && anchor.equals(that.anchor)
-                    && demand.equals(that.demand) && named.elements().isEmpty()
-                    && that.named.elements().isEmpty());
+            return other instanceof TakenIn that && anchor.equals(that.anchor)
+                    && demand.equals(that.demand)
+                    && named.ofNoOneElement().equals(that.named.ofNoOneElement());
+        }
+
+        /** This, which {@code same} states on another way: of its element where {@code inTheOther}
+         *  has that stand for the element {@code same} is of, or for none yet, and otherwise of
+         *  none. */
+        TakenIn asOneWith(TakenIn same, Map<OneValue, OneValue> inTheOther) {
+            OneValue there = same.named.ofARun();
+            return named.ofARun() != null && there != null && there.equals(
+                    inTheOther.computeIfAbsent(named.ofARun(), _ -> there))
+                    ? this : new TakenIn(anchor, demand, named.ofNoOneElement());
         }
 
         /** Whether {@code follows} is a remainder that follows from this, among others the same

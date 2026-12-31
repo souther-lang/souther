@@ -2,7 +2,6 @@ package souther.compiler.partition;
 
 import souther.compiler.inputs.Requirements;
 import souther.compiler.inputs.TermPath;
-import souther.compiler.meaning.PositionsAStatementReads.ReadSubject;
 import souther.compiler.partition.OneOfEach.Step;
 
 import java.util.ArrayList;
@@ -147,8 +146,8 @@ final class ElementsWrittenAlike {
         }
 
         @Override
-        public Set<ReadSubject> turningOn(OnTheWay.TakenIn entry) {
-            return ReadSubject.places(entry.demand().positions());
+        public Set<OneValue> turningOn(OnTheWay.TakenIn entry) {
+            return OneValue.at(entry.demand().positions());
         }
 
         @Override

@@ -20,8 +20,13 @@ import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
+import souther.compiler.types.ExpansionLineage;
+import souther.compiler.types.ModelOccurrence;
+import souther.compiler.types.SourceConstruct;
+import souther.compiler.types.SourceConstructOrigin;
 import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
+import souther.compiler.types.WrittenOwner;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -52,8 +57,6 @@ class AStatementHoldingAnElementToOneClassSaysWhatRemaindersARunLeavesTest {
     private static final ConditionReportAnchor WHERE =
             new ConditionReportAnchor.WhereTheReadingMetIt("m",
                     new ConditionOccurrence("f", ConditionOccurrence.Reading.DIVIDING, 0));
-    private static final NamedElements STATED = new NamedElements(new ConditionOccurrence("f",
-            ConditionOccurrence.Reading.DIVIDING, 0), ElementsNamed.NONE);
     private static final NumericTerm A = new NumericTerm.ValueOf(TermPath.of("r").then("a"));
     private static final NumericTerm D = new NumericTerm.ValueOf(TermPath.of("r").then("d"));
     private static final NumericTerm DAYS = new NumericTerm.ValueOf(TermPath.of("r").then("days"));
@@ -97,10 +100,52 @@ class AStatementHoldingAnElementToOneClassSaysWhatRemaindersARunLeavesTest {
     void aClassAnotherConditionStatesIsNotReadBesideThisOne() {
         List<OnTheWay> onTheWay = new ArrayList<>();
         onTheWay.add(turn(N, 5));
-        onTheWay.add(at(new ConditionOccurrence("f", ConditionOccurrence.Reading.DIVIDING, 1),
-                sunday(N, 7)));
+        onTheWay.add(at(condition(1), sunday(N, 7)));
         onTheWay.add(inputLeaves(7, 1));
         assertOpen(onTheWay);
+    }
+
+    /** Two ways share what both state of one element and never more: a way stating the two
+     *  statements of two elements takes rows that no statement of one element leaves. */
+    @Test
+    void whatTwoWaysShareIsReadTogetherOnlyWhereEachReadsItSo() {
+        List<OnTheWay> ofOne = List.of(turn(N, 5), sunday(N, 7));
+        List<OnTheWay> ofOneAgain =
+                List.of(at(condition(1), turn(N, 5)), at(condition(1), sunday(N, 7)));
+        List<OnTheWay> ofTwo =
+                List.of(at(condition(1), turn(N, 5)), at(condition(2), sunday(N, 7)));
+        assertClosed(way(eitherWay(ofOne, ofOneAgain), inputLeaves(7, 1)));
+        assertOpen(way(eitherWay(ofOne, ofTwo), inputLeaves(7, 1)));
+        assertOpen(way(eitherWay(ofTwo, ofOne), inputLeaves(7, 1)));
+    }
+
+    /** Choices of one binding at applications of their own bear on nothing of each other, so the
+     *  one no row passes is found without a combination of the others. */
+    @Test
+    void choicesOfElementsOfTheirOwnAreChosenApart() {
+        List<OnTheWay> choices = new ArrayList<>();
+        for (int each = 1; each <= 12; each++) {
+            choices.add(either(each, List.of(at(condition(each), turn(N, 5))),
+                    List.of(at(condition(each), turn(N, 4)))));
+        }
+        choices.add(either(13, List.of(turn(N, 5), turn(N, 4)), List.of(turn(N, 3), turn(N, 2))));
+        assertInstanceOf(OneOfEach.Walked.Closed.class, new WayToTheBorder(choices).along());
+    }
+
+    /** Fewer elements leave what the class of them left, so a statement is put at a class until
+     *  it says something of the input and never after. */
+    @Test
+    void aStatementThatSaidWhatItLeavesIsNotAskedAgainOfFewerElements() {
+        OnTheWay fewer = forTheRun(remainder(Map.of(N, ExactRatio.ONE), 5, 14), Rel.EQ, 0, true);
+        RemaindersOfAnElement so = RemaindersOfAnElement.NONE;
+        List<Boolean> says = new ArrayList<>();
+        for (OnTheWay each : List.of(sunday(N, 7), turn(N, 5), fewer)) {
+            RemaindersOfAnElement.Taken.Held held = assertInstanceOf(
+                    RemaindersOfAnElement.Taken.Held.class, so.taking(each));
+            so = held.remainders();
+            says.add(!held.follows().isEmpty());
+        }
+        assertEquals(List.of(false, true, false), says);
     }
 
     /** What is said of one element says nothing of another, and takes nothing from it. */
@@ -147,9 +192,8 @@ class AStatementHoldingAnElementToOneClassSaysWhatRemaindersARunLeavesTest {
         coefs.put(N, ExactRatio.ONE);
         Proposition stated = new Proposition.Compared(new Relation.Affine(
                 new LinearForm<>(ExactRatio.of(-2), coefs), Rel.EQ), true);
-        OnTheWay weighed = new OnTheWay.TakenIn(WHERE, new RowDemand.ForTheRun(stated,
-                RowDemand.NoComposer.A_REMAINDER_OF_A_FORM, List.of(), Optional.empty()),
-                STATED);
+        OnTheWay weighed = stating(condition(0), new RowDemand.ForTheRun(stated,
+                RowDemand.NoComposer.A_REMAINDER_OF_A_FORM, List.of(), Optional.empty()));
         assertOpen(way(List.of(turn(N, 5), weighed), inputLeaves(7, 1)));
     }
 
@@ -274,16 +318,36 @@ class AStatementHoldingAnElementToOneClassSaysWhatRemaindersARunLeavesTest {
         Proposition stated = new Proposition.Compared(new Relation.Affine(
                 new LinearForm<>(ExactRatio.of(-against), Map.of(remainder, ExactRatio.ONE)), rel),
                 holds);
-        return new OnTheWay.TakenIn(WHERE, new RowDemand.ForTheRun(stated,
-                RowDemand.NoComposer.A_REMAINDER_OF_A_FORM, List.of(), Optional.empty()),
-                STATED);
+        return stating(condition(0), new RowDemand.ForTheRun(stated,
+                RowDemand.NoComposer.A_REMAINDER_OF_A_FORM, List.of(), Optional.empty()));
     }
 
     /** {@code statement} as {@code condition} states it. */
     private static OnTheWay at(ConditionOccurrence condition, OnTheWay statement) {
-        return new OnTheWay.TakenIn(statement.anchor(),
-                ((OnTheWay.TakenIn) statement).demand(),
-                new NamedElements(condition, ElementsNamed.NONE));
+        return stating(condition, ((OnTheWay.TakenIn) statement).demand());
+    }
+
+    private static OnTheWay stating(ConditionOccurrence condition,
+                                    RowDemand.OfACondition demand) {
+        return new OnTheWay.TakenIn(WHERE, demand,
+                NamedElements.of(condition, ElementsNamed.NONE, demand));
+    }
+
+    /** The condition met {@code ordinal}th, at an application of its own. */
+    private static ConditionOccurrence condition(int ordinal) {
+        return new ConditionOccurrence("f", ConditionOccurrence.Reading.DIVIDING, ordinal);
+    }
+
+    /** What a row owes whichever of the two it comes by. */
+    private static List<OnTheWay> eitherWay(List<OnTheWay> one, List<OnTheWay> other) {
+        ReachingCuts.Collected cuts = new ReachingCuts.Collected();
+        ModelOccurrence at = new ModelOccurrence(new SourceConstructOrigin(
+                new WrittenOwner.Body("w", "m"), 0, 0, SourceConstruct.IF),
+                ExpansionLineage.ORIGINAL);
+        Proposition atom = ((RowDemand.ForTheRun) demand(one.getFirst())).statement();
+        cuts.asks(at, atom, new ReachingCuts.WhatAnAtomSays(one, List.of()));
+        cuts.asks(at, atom, new ReachingCuts.WhatAnAtomSays(other, List.of()));
+        return cuts.made().byAtom().get(new ReachingCuts.AnAtomOfACase(at, atom)).holding();
     }
 
     /** {@code floorMod(d - a, divisor) = remainder}, as the input is held at a line's point. */

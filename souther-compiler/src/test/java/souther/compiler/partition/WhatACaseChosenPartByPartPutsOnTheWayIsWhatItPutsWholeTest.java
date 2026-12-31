@@ -124,10 +124,10 @@ class WhatACaseChosenPartByPartPutsOnTheWayIsWhatItPutsWholeTest {
         Proposition turn = remainderOf(1, null, 3, 7, 0);
         OnTheWay.TakenIn one = (OnTheWay.TakenIn) READ.comparison()
                 .aCasePutOnTheWay(turn, READ.reading()).entries().getFirst();
-        ConditionOccurrence met = one.named().condition();
+        ConditionOccurrence met = one.named().ofARun().condition();
         OnTheWay.TakenIn other = new OnTheWay.TakenIn(one.anchor(), one.demand(),
-                new NamedElements(new ConditionOccurrence(met.behavior(), met.reading(),
-                        met.ordinal() + 1), one.named().elements()));
+                NamedElements.of(new ConditionOccurrence(met.behavior(), met.reading(),
+                        met.ordinal() + 1), one.named().elements(), one.demand()));
         ReachingCuts.Collected cuts = new ReachingCuts.Collected();
         cuts.asks(copy(1), turn, new ReachingCuts.WhatAnAtomSays(List.of(one), List.of()));
         cuts.asks(copy(1), turn, new ReachingCuts.WhatAnAtomSays(List.of(other), List.of()));

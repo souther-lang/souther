@@ -1,8 +1,5 @@
 package souther.compiler.partition;
 
-import souther.compiler.inputs.TermPath;
-import souther.compiler.meaning.PositionsAStatementReads.ReadSubject;
-
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -81,9 +78,8 @@ final class OneOfEach {
          *  no choice. */
         List<List<E>> alternatives(E entry);
 
-        /** What whether {@code entry}, no choice, holds beside others turns on: the positions, and
-         *  the values a binding holds that no position does. */
-        Set<ReadSubject> turningOn(E entry);
+        /** The values whether {@code entry}, no choice, holds beside others turns on. */
+        Set<OneValue> turningOn(E entry);
 
         /** Nothing taken in. */
         S nothing();
@@ -608,14 +604,14 @@ final class OneOfEach {
     }
 
     /**
-     * {@code choices} parted into groups no two of which turn on anything in common
-     * ({@link #haveInCommon}), each in the order the choices came.
+     * {@code choices} parted into groups no two of which turn on values that bear on each other
+     * ({@link OneValue#bearsOn}), each in the order the choices came.
      */
     private static <E, S, R> List<List<Place<E>>> groups(List<Place<E>> choices,
                                                          Vocabulary<E, S, R> vocabulary) {
-        List<Set<ReadSubject>> turnsOn = new ArrayList<>();
+        List<Set<OneValue>> turnsOn = new ArrayList<>();
         for (Place<E> each : choices) {
-            Set<ReadSubject> on = new LinkedHashSet<>();
+            Set<OneValue> on = new LinkedHashSet<>();
             whatItTurnsOn(each.entry, vocabulary, on,
                     Collections.newSetFromMap(new IdentityHashMap<>()));
             turnsOn.add(on);
@@ -626,7 +622,9 @@ final class OneOfEach {
         }
         for (int one = 0; one < choices.size(); one++) {
             for (int other = one + 1; other < choices.size(); other++) {
-                if (haveInCommon(turnsOn.get(one), turnsOn.get(other))) {
+                Set<OneValue> those = turnsOn.get(other);
+                if (turnsOn.get(one).stream().anyMatch(each ->
+                        those.stream().anyMatch(each::bearsOn))) {
                     int from = root(groupOf, other);
                     int to = root(groupOf, one);
                     if (from != to) {
@@ -654,7 +652,7 @@ final class OneOfEach {
     /** What {@code entry} turns on, inside its alternatives as well: each entry once however many
      *  alternatives hold it, since what it turns on is added to a set. */
     private static <E, S, R> void whatItTurnsOn(E entry, Vocabulary<E, S, R> vocabulary,
-                                                Set<ReadSubject> into, Set<E> visited) {
+                                                Set<OneValue> into, Set<E> visited) {
         if (!visited.add(entry)) {
             return;
         }
@@ -668,21 +666,6 @@ final class OneOfEach {
                 whatItTurnsOn(each, vocabulary, into, visited);
             }
         }
-    }
-
-    /** Whether one value a binding holds is in both, or a position of one bears on a position of
-     *  the other ({@link TermPath#bearsOn}): what is asked of a value is asked of what is inside
-     *  it, and of the value narrowed to a case. */
-    private static boolean haveInCommon(Set<ReadSubject> one, Set<ReadSubject> other) {
-        for (ReadSubject a : one) {
-            for (ReadSubject b : other) {
-                if (a.equals(b) || (a instanceof ReadSubject.At(TermPath at)
-                        && b instanceof ReadSubject.At(TermPath to) && at.bearsOn(to))) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     /**
@@ -712,7 +695,7 @@ final class OneOfEach {
         }
 
         @Override
-        public Set<ReadSubject> turningOn(E entry) {
+        public Set<OneValue> turningOn(E entry) {
             return asked.turningOn(entry);
         }
 

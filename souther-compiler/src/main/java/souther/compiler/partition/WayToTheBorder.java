@@ -252,7 +252,7 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
             }
 
             @Override
-            public Set<ReadSubject> turningOn(OnTheWay entry) {
+            public Set<OneValue> turningOn(OnTheWay entry) {
                 return ASKED_OF_A_ROW.turningOn(entry);
             }
 
@@ -601,9 +601,10 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
 
     /** {@link #along}, walked. */
     private OneOfEach.Walked<OnTheWay, Reachability> walkedAlong() {
+        List<OnTheWay> stated = new ArrayList<>();
+        OnTheWay.eachOnce(onTheWay, stated::add);
         // A way with no count on it is walked as it always was, with the walk's own figures.
-        if (ofOneElementEach().stated().stream()
-                .noneMatch(OnTheWay.Counted.class::isInstance)) {
+        if (stated.stream().noneMatch(OnTheWay.Counted.class::isInstance)) {
             return walked(onTheWay, ASKED_OF_A_ROW);
         }
         return CountedWays.walkedWithCounts(onTheWay, ASKED_OF_A_ROW, WayToTheBorder::walked);
@@ -776,7 +777,7 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
                                 List.copyOf(statements)));
                 case RemaindersOfAnElement.Taken.Held(var with, var follows) ->
                         new HeldTogether(values, counts, numbers, remainders, with)
-                                .inTurn(follows, (so, each) -> so.leaving(each, elements));
+                                .inTurn(follows.values(), (so, each) -> so.leaving(each, elements));
             };
         }
 
@@ -842,15 +843,21 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
                 }
 
                 @Override
-                public Set<ReadSubject> turningOn(OnTheWay entry) {
-                    Set<ReadSubject> out = new LinkedHashSet<>();
+                public Set<OneValue> turningOn(OnTheWay entry) {
+                    Set<OneValue> out = new LinkedHashSet<>();
                     for (OnTheWay one : eachCounted(entry)) {
-                        out.addAll(ReadSubject.places(positionsOf(one)));
-                        // What follows from a statement of an element turns on the element, and
-                        // is of the numbers weighed beside it.
-                        RemaindersOfAnElement.statedOfAnElement(one).flatMap(
-                                PositionsAStatementReads::everyPlaceAndValueOf)
-                                .ifPresent(out::addAll);
+                        out.addAll(OneValue.at(positionsOf(one)));
+                        // What follows from a statement of an element is of the numbers weighed
+                        // beside it.
+                        if (RemaindersOfAnElement.elementOf(one) instanceof OneValue.OfARun of) {
+                            out.add(of);
+                            Objects.requireNonNullElse(turnsOn(one), Set.<ReadSubject>of())
+                                    .forEach(read -> {
+                                        if (read instanceof ReadSubject.At(TermPath at)) {
+                                            out.add(new OneValue.At(at));
+                                        }
+                                    });
+                        }
                     }
                     return out;
                 }

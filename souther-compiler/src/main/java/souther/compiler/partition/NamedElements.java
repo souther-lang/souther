@@ -16,18 +16,17 @@ import java.util.Objects;
  * <p>The condition goes with them, because an entry its names keep apart from the rest of the way
  * is declined there, and a decline says which condition it is.
  *
- * <p>And with them where the entry is a statement of a value of the run that no position holds:
- * a binding holds one value at one application, and a condition is met at one, so two statements
- * of one binding are of one value where one condition made both ({@link RemaindersOfAnElement}).
- *
  * @param condition which condition of the reading the entry was read off; null only where
  *                  {@code elements} is empty, since nothing is ever declined for those
  * @param elements  the elements its names stood for
+ * @param ofARun    the element no position holds that the entry is a statement of, or null where
+ *                  it is of none, or where which one is not known
  */
-public record NamedElements(ConditionOccurrence condition, ElementsNamed elements) {
+public record NamedElements(ConditionOccurrence condition, ElementsNamed elements,
+                            OneValue.OfARun ofARun) {
 
     /** Read through no name for an element. */
-    public static final NamedElements NONE = new NamedElements(null, ElementsNamed.NONE);
+    public static final NamedElements NONE = new NamedElements(null, ElementsNamed.NONE, null);
 
     public NamedElements {
         Objects.requireNonNull(elements, "the elements a condition was read of, or none");
@@ -39,6 +38,20 @@ public record NamedElements(ConditionOccurrence condition, ElementsNamed element
 
     /** {@code elements}, named by {@code condition}: {@link #NONE} where nothing was. */
     public static NamedElements of(ConditionOccurrence condition, ElementsNamed elements) {
-        return elements.isEmpty() ? NONE : new NamedElements(condition, elements);
+        return elements.isEmpty() ? NONE : new NamedElements(condition, elements, null);
+    }
+
+    /** The same, of an entry that asks {@code demand}. */
+    static NamedElements of(ConditionOccurrence condition, ElementsNamed elements,
+                            RowDemand demand) {
+        NamedElements named = of(condition, elements);
+        return RemaindersOfAnElement.readsOf(demand).map(element -> new NamedElements(
+                named.condition(), elements, new OneValue.OfARun(condition, element)))
+                .orElse(named);
+    }
+
+    /** These, of an entry not known to be of the same element as another. */
+    NamedElements ofNoOneElement() {
+        return of(condition, elements);
     }
 }

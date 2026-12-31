@@ -16,9 +16,14 @@ import souther.compiler.types.Type;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * What the statements only a run checks, taken in along one way, say of the input's numbers where
@@ -40,9 +45,10 @@ import java.util.Optional;
  * choices takes the statements in as it comes to them ({@link #taking}), and a way chosen is
  * handed to a composer with what follows beside the statements ({@link #withWhatFollows}).
  *
- * <p>Only among the statements of one condition, which read one binding at one application
- * ({@link NamedElements}): another condition may weigh the same binding at another application, so
- * nothing here reads the two beside each other.
+ * <p>Only among statements of one value ({@link OneValue}), and each statement put at a class
+ * once: a class held to fewer elements leaves what it left, so a statement that said something of
+ * the input is not asked again as the class narrows, and what it said names the statements that
+ * held the element when it did.
  *
  * <p>Only what follows, and never in place of the statements: each is still the run's to check.
  * A class that is the element's beside the input's numbers, an element of something other than
@@ -57,47 +63,37 @@ final class RemaindersOfAnElement {
     /** Nothing taken in. */
     static final RemaindersOfAnElement NONE = new RemaindersOfAnElement(SharingMap.empty());
 
-    private final SharingMap<Element, Said> said;
+    private final SharingMap<OneValue.OfARun, Said> said;
 
-    private RemaindersOfAnElement(SharingMap<Element, Said> said) {
+    private RemaindersOfAnElement(SharingMap<OneValue.OfARun, Said> said) {
         this.said = said;
     }
-
-    /** The element {@code value} is where {@code condition} reads it. */
-    private record Element(ConditionOccurrence condition, Quantity.OfABinding value) {}
 
     /**
      * What has been said of one element.
      *
-     * @param members  the class it is held to, null where none holds it
-     * @param holding  the statements holding it there
-     * @param weighing the statements that may leave a remainder of the input's numbers at a class
+     * @param members the class it is held to, null where none holds it
+     * @param holding the statements holding it there, each of which left it fewer elements
+     * @param waiting the statements weighing it that leave no remainder of the input's numbers at
+     *                the class, and may at one of fewer elements
      */
     private record Said(Congruences members, List<RowDemand.ForTheRun> holding,
-                        List<OnTheWay.TakenIn> weighing) {
+                        List<OnTheWay.TakenIn> waiting) {
 
         static final Said NOTHING = new Said(null, List.of(), List.of());
-
-        /** What follows from {@code weighed} and the statements holding the element, or null. */
-        private RowDemand.OnARemainder beside(OnTheWay.TakenIn weighed, Element element) {
-            RowDemand.ForTheRun run = (RowDemand.ForTheRun) weighed.demand();
-            return members == null ? null : OneReading.followsFrom(
-                    new AtTheMembers(run, element.value(), members, holding),
-                    () -> Optional.ofNullable(leftAt((Proposition.Compared) run.statement(),
-                            element.value(), members, and(holding, run))));
-        }
     }
 
-    /** A statement put at the members of a class of an element, held there by {@code holding}. */
+    /** A statement put at the members of a class of an element. */
     record AtTheMembers(RowDemand.ForTheRun weighed, Quantity.OfABinding element,
-                        Congruences members, List<RowDemand.ForTheRun> holding) {}
+                        Congruences members) {}
 
     /** What taking one more statement in came to. */
     sealed interface Taken {
 
-        /** The statements with it, and what follows from it and the ones before. */
-        record Held(RemaindersOfAnElement remainders, List<RowDemand.OnARemainder> follows)
-                implements Taken {}
+        /** The statements with it, and what now follows from each of those weighing the element,
+         *  which followed from none before. */
+        record Held(RemaindersOfAnElement remainders,
+                    Map<OnTheWay.TakenIn, RowDemand.OnARemainder> follows) implements Taken {}
 
         /** {@code statements} hold an element to classes with no element in common. */
         record NoElementLeft(List<RowDemand.ForTheRun> statements) implements Taken {}
@@ -116,56 +112,52 @@ final class RemaindersOfAnElement {
     }
 
     /** The element {@code entry} is a statement of, or null where it is none this reads. */
-    private static Element elementOf(OnTheWay entry) {
-        return entry instanceof OnTheWay.TakenIn taken && taken.named().condition() != null
-                ? readsOf(taken.demand()).map(value ->
-                        new Element(taken.named().condition(), value)).orElse(null)
-                : null;
-    }
-
-    /** What {@code entry} states, where it is a statement of an element this reads. */
-    static Optional<Proposition> statedOfAnElement(OnTheWay entry) {
-        return elementOf(entry) == null ? Optional.empty() : Optional.of(
-                ((RowDemand.ForTheRun) ((OnTheWay.TakenIn) entry).demand()).statement());
+    static OneValue.OfARun elementOf(OnTheWay entry) {
+        return entry instanceof OnTheWay.TakenIn(var _, RowDemand.ForTheRun _, var named, var _)
+                ? named.ofARun() : null;
     }
 
     /** These with {@code entry} taken in. */
     Taken taking(OnTheWay entry) {
-        Element element = elementOf(entry);
+        OneValue.OfARun element = elementOf(entry);
         if (element == null) {
-            return new Taken.Held(this, List.of());
+            return new Taken.Held(this, Map.of());
         }
         OnTheWay.TakenIn stated = (OnTheWay.TakenIn) entry;
         RowDemand.ForTheRun run = (RowDemand.ForTheRun) stated.demand();
         Said before = Objects.requireNonNullElse(said.get(element), Said.NOTHING);
-        if (before.holding().contains(run)) {
-            return new Taken.Held(this, List.of());
-        }
-        // A statement weighing the element says something at the class it is held to by now, and
-        // a class says something of every statement before it.
-        Said now;
-        List<OnTheWay.TakenIn> newly;
-        if (classOf((Proposition.Compared) run.statement(), element.value())
+        Congruences members = before.members();
+        List<RowDemand.ForTheRun> holding = before.holding();
+        List<OnTheWay.TakenIn> asked = List.of(stated);
+        List<OnTheWay.TakenIn> waiting = new ArrayList<>(before.waiting());
+        if (classOf((Proposition.Compared) run.statement(), element.binding())
                 instanceof Congruences one) {
-            Congruences both = before.members() == null ? one : before.members().meet(one);
-            if (both == null) {
-                return new Taken.NoElementLeft(and(before.holding(), run));
+            holding = and(holding, run);
+            members = members == null ? one : members.meet(one);
+            if (members == null) {
+                return new Taken.NoElementLeft(holding);
             }
-            now = new Said(both, and(before.holding(), run), before.weighing());
-            newly = now.weighing();
-        } else {
-            now = new Said(before.members(), before.holding(), and(before.weighing(), stated));
-            newly = List.of(stated);
+            if (members.equals(before.members())) {
+                return new Taken.Held(this, Map.of());
+            }
+            asked = before.waiting();
+            waiting.clear();
         }
-        List<RowDemand.OnARemainder> follows = new ArrayList<>();
-        for (OnTheWay.TakenIn each : newly) {
-            RowDemand.OnARemainder one = now.beside(each, element);
-            if (one != null) {
-                follows.add(one);
+        Map<OnTheWay.TakenIn, RowDemand.OnARemainder> follows = new LinkedHashMap<>();
+        for (OnTheWay.TakenIn each : asked) {
+            RowDemand.ForTheRun weighed = (RowDemand.ForTheRun) each.demand();
+            Optional<RowDemand.OnARemainder> left = members == null ? Optional.empty()
+                    : leftAt(new AtTheMembers(weighed, element.binding(), members));
+            if (left.isPresent()) {
+                follows.put(each, new RowDemand.OnARemainder(left.get().remainder(),
+                        left.get().leaves(), and(holding, weighed)));
+            } else {
+                waiting.add(each);
             }
         }
-        return new Taken.Held(new RemaindersOfAnElement(said.with(element, now)),
-                Collections.unmodifiableList(follows));
+        return new Taken.Held(new RemaindersOfAnElement(said.with(element,
+                new Said(members, holding, Collections.unmodifiableList(waiting)))),
+                Collections.unmodifiableMap(follows));
     }
 
     private static <T> List<T> and(List<T> these, T one) {
@@ -181,27 +173,27 @@ final class RemaindersOfAnElement {
      */
     static List<OnTheWay> withWhatFollows(List<OnTheWay> entries) {
         RemaindersOfAnElement all = NONE;
+        Map<OnTheWay, RowDemand.OnARemainder> follows = new HashMap<>();
         for (OnTheWay each : entries) {
-            if (!(all.taking(each) instanceof Taken.Held(var with, var _))) {
+            if (!(all.taking(each) instanceof Taken.Held(var with, var now))) {
                 return entries;
             }
             all = with;
+            follows.putAll(now);
         }
-        List<OnTheWay> out = new ArrayList<>(entries.size());
+        if (follows.isEmpty()) {
+            return entries;
+        }
+        // Where a statement stands twice, what follows from it is put beside the first.
+        Set<OnTheWay> out = new LinkedHashSet<>();
         for (OnTheWay each : entries) {
             out.add(each);
-            Element element = elementOf(each);
-            if (element != null && each instanceof OnTheWay.TakenIn stated
-                    && all.said.get(element).beside(stated, element)
-                            instanceof RowDemand.OnARemainder follows) {
-                OnTheWay.TakenIn put =
-                        new OnTheWay.TakenIn(stated.anchor(), follows, stated.named());
-                if (!entries.contains(put)) {
-                    out.add(put);
-                }
+            if (each instanceof OnTheWay.TakenIn stated && follows.containsKey(each)) {
+                out.add(new OnTheWay.TakenIn(stated.anchor(), follows.get(each),
+                        stated.named().ofNoOneElement()));
             }
         }
-        return out.size() == entries.size() ? entries : Collections.unmodifiableList(out);
+        return List.copyOf(out);
     }
 
     /**
@@ -231,15 +223,17 @@ final class RemaindersOfAnElement {
                 remainder.divisor());
     }
 
-    /**
-     * What {@code stated} leaves of a remainder of the input's numbers alone with
-     * {@code element} at the members of {@code members}, following from {@code from} — or null
-     * where it is no such statement there, or leaves none.
-     */
+    /** What a statement leaves of a remainder of the input's numbers alone at the members of a
+     *  class, or empty where it is no such statement there, or leaves none. */
+    private static Optional<RowDemand.OnARemainder> leftAt(AtTheMembers at) {
+        return OneReading.leftAt(at, () -> Optional.ofNullable(leftAt(
+                (Proposition.Compared) at.weighed().statement(), at.element(), at.members())));
+    }
+
+    /** {@link #leftAt(AtTheMembers)}, worked out, or null. */
     private static RowDemand.OnARemainder leftAt(Proposition.Compared stated,
                                                  Quantity.OfABinding element,
-                                                 Congruences members,
-                                                 List<RowDemand.ForTheRun> from) {
+                                                 Congruences members) {
         if (!(TheElementComesRound.inItsRemainders(stated).orElse(null)
                         instanceof TheElementComesRound round)
                 || !round.element().equals(element)
@@ -259,6 +253,6 @@ final class RemaindersOfAnElement {
         if (leaves == null || leaves.isNone()) {
             return null;
         }
-        return new RowDemand.OnARemainder(remainder, leaves, from);
+        return new RowDemand.OnARemainder(remainder, leaves);
     }
 }

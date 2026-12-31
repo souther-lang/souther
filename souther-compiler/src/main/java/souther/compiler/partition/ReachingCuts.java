@@ -30,6 +30,7 @@ import souther.compiler.types.TypeSymbol;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -1003,9 +1004,7 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
         OnTheWay made = switch (read) {
             case DemandReading.Read.Demands(var demand, var elements) ->
                     new OnTheWay.TakenIn(at, demand,
-                            RemaindersOfAnElement.readsOf(demand).isPresent()
-                                    ? new NamedElements(condition, elements)
-                                    : NamedElements.of(condition, elements));
+                            NamedElements.of(condition, elements, demand));
             case DemandReading.Read.Settled(var thisWay) ->
                     new OnTheWay.Settled(condition, at, thisWay);
             case DemandReading.Read.Narrows(TermPath position, CasesLeft cases, var elements) ->
@@ -1178,11 +1177,29 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
          * What a row owes whichever of two ways it reaches one rule by: what both state, and a
          * decline from either — a condition one way could not take in is one the account cannot say
          * it took in, so it stays.
+         *
+         * <p>Both stating one thing is not both stating it of one value. Two statements kept are
+         * of one element only where each way states the two of one ({@link OneValue}): an element
+         * of {@code one} goes on standing for the first element {@code other} states the same of,
+         * and a statement {@code other} makes of any other is kept as of none.
          */
         private static List<OnTheWay> commonTo(List<OnTheWay> one, List<OnTheWay> other) {
-            List<OnTheWay> common = new ArrayList<>(one);
-            common.removeIf(each -> !other.contains(each) && !(each instanceof OnTheWay.TakenIn
-                    stated && other.stream().anyMatch(stated::statesAs)));
+            Map<OneValue, OneValue> inTheOther = new HashMap<>();
+            // Inside a choice both hold, an element is itself.
+            OnTheWay.eachOnce(one.stream().filter(other::contains).toList(), each -> {
+                if (each instanceof OnTheWay.TakenIn taken && taken.named().ofARun() != null) {
+                    inTheOther.put(taken.named().ofARun(), taken.named().ofARun());
+                }
+            });
+            List<OnTheWay> common = new ArrayList<>();
+            for (OnTheWay each : one) {
+                if (other.contains(each)) {
+                    common.add(each);
+                } else if (each instanceof OnTheWay.TakenIn stated) {
+                    other.stream().filter(stated::statesAs).findFirst().ifPresent(same ->
+                            common.add(stated.asOneWith((OnTheWay.TakenIn) same, inTheOther)));
+                }
+            }
             for (OnTheWay each : List.of(one, other).stream().flatMap(List::stream).toList()) {
                 if (each instanceof OnTheWay.Declined && !common.contains(each)) {
                     common.add(each);

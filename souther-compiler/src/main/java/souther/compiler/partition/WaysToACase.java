@@ -164,7 +164,7 @@ final class WaysToACase {
     private static List<OnTheWay> withoutWhatOnlyARunChecks(List<OnTheWay> entries) {
         return entries.stream().filter(each ->
                 !(each instanceof OnTheWay.TakenIn(var _, RowDemand.ForTheRun _, var _, var _))
-                        || RemaindersOfAnElement.statedOfAnElement(each).isPresent()).toList();
+                        || RemaindersOfAnElement.elementOf(each) != null).toList();
     }
 
     /**

@@ -61,7 +61,7 @@ final class OneReading {
             new IdentityHashMap<>();
     /** By value: a statement and the class it is put at. */
     private final Map<RemaindersOfAnElement.AtTheMembers, Optional<RowDemand.OnARemainder>>
-            following = new HashMap<>();
+            leftAtAClass = new HashMap<>();
     /** By value: a conversion is a value, and a language is its strings, hashed off the table it
      *  was made into when it was made. */
     private final Map<ConvertedOver, List<String>> notExact = new HashMap<>();
@@ -113,12 +113,12 @@ final class OneReading {
                 : reading.get();
     }
 
-    /** What follows from a statement at the members of a class, or null where nothing does: as
-     *  this reading worked it out already, or {@code working}'s, now. */
-    static RowDemand.OnARemainder followsFrom(RemaindersOfAnElement.AtTheMembers at,
-                                              Supplier<Optional<RowDemand.OnARemainder>> working) {
-        return (READING.isBound() ? kept(READING.get().following, at, working) : working.get())
-                .orElse(null);
+    /** What a statement leaves of the input at the members of a class, whatever holds the element
+     *  there: as this reading worked it out already, or {@code working}'s, now. */
+    static Optional<RowDemand.OnARemainder> leftAt(
+            RemaindersOfAnElement.AtTheMembers at,
+            Supplier<Optional<RowDemand.OnARemainder>> working) {
+        return READING.isBound() ? kept(READING.get().leftAtAClass, at, working) : working.get();
     }
 
     /** {@code choice} parted for a relation reading {@code bearing}, over what {@code declarations}

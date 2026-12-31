@@ -8,7 +8,6 @@ import souther.compiler.inputs.SearchRegion;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.AnswerAsAnInput;
 import souther.compiler.meaning.DecisionAtom;
-import souther.compiler.meaning.PositionsAStatementReads.ReadSubject;
 import souther.compiler.meaning.Proposition;
 import souther.compiler.meaning.WhyNotTaken;
 import souther.compiler.observe.Figure;
@@ -310,9 +309,9 @@ public final class AnAnswerComposed {
         }
 
         @Override
-        public Set<ReadSubject> turningOn(Asked entry) {
+        public Set<OneValue> turningOn(Asked entry) {
             return entry.read() instanceof DemandReading.Read.Demands(var demand, var _)
-                    ? ReadSubject.places(demand.positions()) : Set.of();
+                    ? OneValue.at(demand.positions()) : Set.of();
         }
 
         @Override
