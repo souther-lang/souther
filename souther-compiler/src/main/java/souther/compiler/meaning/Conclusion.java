@@ -35,7 +35,8 @@ import java.util.function.Function;
  *
  * <p>Kept by step, by identity, because a step and its conclusion are what a reader of where each
  * part was read off asks about: two steps alike in every component are still two places in the
- * condition.
+ * condition. So a step made out of another is held by the one it is made out of, and is not made
+ * again where it is asked for.
  *
  * <p><b>And under what it supposes ({@link Supposition}).</b> A walk's step is read once, with what
  * the walk carried into it standing as itself, and concluded once for each way that value is
@@ -459,8 +460,8 @@ public final class Conclusion {
             return unread(new Derivation.Stopped(new WhyUnread.MoreWaysThanAreWrittenOut(),
                     ways.fixed()));
         }
-        if (writtenAtOnce(kept)) {
-            return of(ways.ways());
+        if (ways.written().isPresent()) {
+            return of(ways.written().get());
         }
         Map<Integer, Proposition> conditions = new HashMap<>();
         ways.conditions().forEach((truth, condition) -> conditions.put(truth, of(condition)));

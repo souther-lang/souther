@@ -3,6 +3,7 @@ package souther.compiler.meaning;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.inputs.NumericTerm;
+import souther.compiler.inputs.RunSource;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.LinearForm;
@@ -11,6 +12,8 @@ import souther.compiler.semantics.ConditionJoin;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -104,5 +107,49 @@ class APartNothingReadIsTheStopItWasMadeAtTest {
         assertEquals(3, lines.partsHeld().size(), lines::spelledOut);
         assertTrue(Set.copyOf(rows.partsHeld()).containsAll(lines.partsHeld()),
                 () -> lines.spelledOut() + " of " + rows.spelledOut());
+    }
+
+    /** A total no number holds is one stop, though what decides the way it is of is told apart for
+     *  the rows and for the lines, so that the ways are concluded for each. */
+    @Test
+    void aTotalNoNumberHoldsIsTheOnePartForTheRowsAndForTheLines() {
+        Derivation ways = new Derivation.WaysWrittenWhenAsked(
+                new KeptWays(List.of(List.of(new KeptWays.Keep(0, true)),
+                        List.of(new KeptWays.Keep(0, true))), 1),
+                Map.of(0, LINES_HOLD_AND_NOTHING_READ_THE_ROWS), new Derivation.WrittenOut(true),
+                List.of(LinearForm.constant(ExactRatio.tenTo(1_000_000_000L)),
+                        LinearForm.constant(ExactRatio.ONE)),
+                new Quantity.TheKeptTotal(1, false), Optional.empty(), 0, Map.of(), false);
+        Conclusion at = new Conclusion(Optional.empty());
+        List<Integer> asked = numbersNotHeld(at.of(ways));
+        assertEquals(1, asked.size());
+        assertEquals(asked, numbersNotHeld(at.drawingLines(ways).of(ways)));
+    }
+
+    /** Which parts of {@code stated} nothing read because a number is not held. */
+    private static List<Integer> numbersNotHeld(Proposition stated) {
+        return stated instanceof Proposition.Unread unread
+                ? unread.why() instanceof WhyUnread.ANumberNotHeld ? List.of(unread.ordinal())
+                        : List.of()
+                : stated.partsHeld().stream().flatMap(each -> numbersNotHeld(each).stream())
+                        .distinct().toList();
+    }
+
+    /** A step made out of another is the one step to whoever goes into that one, so what it was
+     *  concluded as is found by a reader that walks the derivation. */
+    @Test
+    void whoeverGoesIntoAStepGoesIntoTheStepsItWasConcludedFrom() {
+        Derivation ways = new Derivation.WaysWrittenWhenAsked(
+                new KeptWays(List.of(List.of(new KeptWays.Keep(0, true))), 1), Map.of(0, ONE),
+                new Derivation.WrittenOut(true), List.of(LinearForm.constant(ExactRatio.ONE)),
+                new Quantity.TheKeptTotal(1, false), Optional.empty(), 0, Map.of(), false);
+        Derivation equal = new Derivation.SomeElementEqualToAKey(
+                NumericTerm.OccurrencesOfAKey.of(new RunSource.FlattenedOccurrences(
+                        TermPath.of("items").element().element()), TermPath.of("key")));
+        for (Derivation each : List.of(ways, equal)) {
+            Set<Derivation> concluded = Collections.newSetFromMap(new IdentityHashMap<>());
+            concluded.addAll(new Conclusion(Optional.empty()).everyStepOf(each).keySet());
+            assertTrue(concluded.containsAll(WrittenLines.premisesOf(each)), each::toString);
+        }
     }
 }

@@ -15,6 +15,7 @@ import souther.compiler.numeric.LinearForm;
 import souther.compiler.types.Type;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -42,11 +43,13 @@ class AWayOfATotalNothingTellsLeavesItsStopUntoldTest {
     private static Derivation.WaysWrittenWhenAsked waysOf(int elements) {
         List<List<KeptWays.Keep>> keptBy = new ArrayList<>();
         List<LinearForm<Quantity>> forms = new ArrayList<>();
+        Map<Integer, Derivation> conditions = new HashMap<>();
         for (int i = 0; i < elements; i++) {
             keptBy.add(List.of(new KeptWays.Keep(i, true)));
             forms.add(LinearForm.constant(ExactRatio.of(1L)));
+            conditions.put(i, new Derivation.TheRunStopsHere());
         }
-        return new Derivation.WaysWrittenWhenAsked(new KeptWays(keptBy, elements), Map.of(),
+        return new Derivation.WaysWrittenWhenAsked(new KeptWays(keptBy, elements), conditions,
                 new Derivation.TheRunStopsHere(), forms, new Quantity.TheKeptTotal(1, false),
                 Optional.empty(), 0, Map.of(), false);
     }
