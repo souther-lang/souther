@@ -199,8 +199,8 @@ class AnArmARunEntersStatesWhatChoosesItTest {
         Model model = model("", null, "if %s then 1 else 0".formatted(condition));
         Core.If fork = assertInstanceOf(Core.If.class, Core.withoutStanding(model.analysis.core()),
                 "the body is the fork");
-        return Pullback.ofATruth(fork.cond(), model.reads, model.inputs.reading(model.rules),
-                Optional.empty()).proposition();
+        return Pullback.ofATruth(fork.cond(), model.reads, model.inputs.reading(model.rules))
+                .proposition();
     }
 
     /** What a run entering each arm of {@code f}'s fork states, as the body's meanings file it. */

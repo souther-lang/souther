@@ -101,9 +101,10 @@ public final class WrittenLines {
     /** The relations made anywhere else. */
     private final Set<Spelling> madeElsewhere = new HashSet<>();
 
-    private WrittenLines(ExpansionLineage comparison, Optional<ModelOccurrence> where) {
+    private WrittenLines(Derivation how, ExpansionLineage comparison,
+                         Optional<ModelOccurrence> where) {
         this.comparison = comparison;
-        this.concluded = Conclusion.drawingLines(where);
+        this.concluded = new Conclusion(where).drawingLines(how);
     }
 
     /**
@@ -122,7 +123,7 @@ public final class WrittenLines {
     public static AuthorsLines of(
             Derivation how, ExpansionLineage comparison, Optional<ModelOccurrence> where,
             Optional<ComparisonClaim> written) {
-        WrittenLines lines = new WrittenLines(comparison, where);
+        WrittenLines lines = new WrittenLines(how, comparison, where);
         lines.walk(how, new Under(WrittenLine.THE_COMPARISON, new Proposition.Always(true), false,
                 false, false));
         Map<Spelling, Map<WrittenLine, AuthoredPointMapping>> out = new LinkedHashMap<>();
@@ -456,7 +457,7 @@ public final class WrittenLines {
             case Derivation.SomeElementMeeting(var _, var element, var _, var holds, var _) ->
                     holds.map(something -> List.of(element, something))
                             .orElseGet(() -> List.of(element));
-            case Derivation.SomeElementEqualToAKey some -> List.of(some.atLeastOne());
+            case Derivation.SomeElementEqualToAKey some -> List.of(some.atLeastOne().step());
             case Derivation.AcrossAWalk(var seed, var walked, var keeps, var _) ->
                     List.of(seed, walked, keeps);
             case Derivation.ATreeSearched(var _, var _, var atANode, var below, var once,

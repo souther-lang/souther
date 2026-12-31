@@ -172,7 +172,7 @@ public final class MeaningsOfABodyReading {
         }
         filed.met(new MeaningsOfABody.Site(construct.get(), part), pastTheFigure != null
                 ? declined(construct)
-                : Pullback.ofATruth(truth, reads, read(), construct).meaning());
+                : Pullback.ofATruth(truth, reads, read()).meaningAt(construct));
     }
 
     /**
@@ -187,8 +187,8 @@ public final class MeaningsOfABodyReading {
         // Every arm read off one reading of the fork, since what one states is the whole fork's.
         List<MeaningsOfABody.Meaning> entered = pastTheFigure != null
                 ? Collections.nCopies(arms, declined(construct))
-                : Pullback.ofTheArms(fork, reads, read(), construct).stream()
-                        .map(Pullback.Pulled::meaning).toList();
+                : Pullback.ofTheArms(fork, reads, read()).stream()
+                        .map(each -> each.meaningAt(construct)).toList();
         for (int part = 0; part < arms; part++) {
             filed.met(new MeaningsOfABody.Site(construct.get(), armOf(fork, part)),
                     entered.get(part));
@@ -211,7 +211,7 @@ public final class MeaningsOfABodyReading {
      * application of the closure it stands in, where its site says what it states on any of them.
      */
     public static Proposition whereItStands(Core condition, InputReads reads, InputReading read) {
-        return WhatConditionsState.of(read).truth(condition, reads, read).proposition();
+        return Pullback.ofATruth(condition, reads, read).proposition();
     }
 
     /**

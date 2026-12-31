@@ -9,6 +9,7 @@ import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.Position;
 import souther.compiler.inputs.Quantities;
+import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.inputs.TermOrders;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.numeric.Count;
@@ -27,7 +28,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The most elements of a container a count of them meeting a statement comes to, where something
@@ -105,19 +105,28 @@ final class HowManyCanMeet {
      * which would otherwise list the element's values and read each of them again.
      */
     static Optional<Count> of(CountedElements counted, InputReading read) {
-        Known known = read.derived(Known.class, _ -> new Known());
-        Optional<Count> kept = known.ends.get(counted.identity());
-        if (kept == null) {
-            kept = workedOut(counted, read);
-            known.ends.put(counted.identity(), kept);
-        }
-        return kept;
+        return read.settled(TheMost.ASKED, new TheMost(counted));
     }
 
-    /** The ends worked out for the counts one reading reads, by which count each is. */
-    private static final class Known {
-        private final Map<CountedElements.Identity, Optional<Count>> ends =
-                new ConcurrentHashMap<>();
+    /** The most {@code of} comes to, by which count it is. */
+    private record TheMost(CountedElements of) {
+
+        static final ReadingQuestion<TheMost, Optional<Count>> ASKED =
+                new ReadingQuestion<>(TheMost::workedOut);
+
+        private Optional<Count> workedOut(InputReading.Answering by) {
+            return HowManyCanMeet.workedOut(of, by.read());
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof TheMost that && of.identity().equals(that.of.identity());
+        }
+
+        @Override
+        public int hashCode() {
+            return of.identity().hashCode();
+        }
     }
 
     private static Optional<Count> workedOut(CountedElements counted, InputReading read) {

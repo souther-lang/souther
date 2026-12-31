@@ -19,7 +19,6 @@ import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 
 import java.util.List;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -255,8 +254,8 @@ class AQuantifierOverWhatAnOperationBuiltIsOverWhatItWasBuiltFromTest {
         Model model = model(condition);
         Core.If fork = assertInstanceOf(Core.If.class, Core.withoutStanding(model.analysis.core()),
                 "the body is the fork");
-        return Pullback.ofATruth(fork.cond(), model.reads, model.inputs.reading(model.rules),
-                Optional.empty()).proposition();
+        return Pullback.ofATruth(fork.cond(), model.reads, model.inputs.reading(model.rules))
+                .proposition();
     }
 
     private record Model(AnalysisBody analysis, InputDomain inputs, RuleReadingSource rules,

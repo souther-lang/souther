@@ -1,5 +1,6 @@
 package souther.compiler.partition;
 
+import souther.compiler.collect.EachOnce;
 import souther.compiler.core.Core;
 import souther.compiler.inputs.ElementsMet;
 import souther.compiler.inputs.HandedAnswers;
@@ -7,13 +8,11 @@ import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.Watched;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -217,25 +216,6 @@ final class SharedReads<C, E, M, R> {
         return found.result();
     }
 
-    /**
-     * {@code parts} with each part once, by what object it is, in the order they were met.
-     *
-     * <p>A reading that takes another again meets the parts of that one again, so a part met by a
-     * reading held twice stands in the list as often as the reading is taken; each part of the
-     * readings kept inside one another would stand in the outer list as many times as there are
-     * ways down to it. It is one part to whoever reads them, and is held once.
-     */
-    private List<M> eachOnce(List<M> parts) {
-        Set<M> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        List<M> out = new ArrayList<>(parts.size());
-        for (M each : parts) {
-            if (seen.add(each)) {
-                out.add(each);
-            }
-        }
-        return List.copyOf(out);
-    }
-
     /** What {@code fresh} comes to, kept where taking it again would be the same reading. */
     R read(Core node, InputReads reads, Object key, Supplier<R> fresh, Predicate<R> complete) {
         return read(node, reads, key, scene.elementsMet(), fresh, complete);
@@ -272,7 +252,7 @@ final class SharedReads<C, E, M, R> {
                             Objects.hashCode(key)), _ -> new ArrayList<>())
                     .add(new Held<>(reads, read.asked(), footprint, inputs,
                             scene.aggregatesAsked() != askedBefore, consulted, key,
-                            eachOnce(scene.metSince(metFrom)), result));
+                            EachOnce.of(scene.metSince(metFrom)), result));
         }
         return result;
     }

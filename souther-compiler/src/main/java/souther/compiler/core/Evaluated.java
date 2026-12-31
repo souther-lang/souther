@@ -7,7 +7,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Predicate;
 
 /**
  * What an expression evaluates, in the order it evaluates them.
@@ -136,51 +135,37 @@ public final class Evaluated {
     }
 
     /**
-     * Whether {@code part}, a node of {@code root}'s tree, runs on every evaluation of
-     * {@code root}: it is reached from {@code root} through steps that always run, or through the
-     * body of a {@code let}, which runs once its value has whatever the value is.
+     * Every node of {@code root}'s tree that runs on every evaluation of {@code root}, as it stands
+     * bare: reached from {@code root} through steps that always run, or through the body of a
+     * {@code let}, which runs once its value has whatever the value is.
      *
      * <p>Not through a branch, an arm, a right operand that runs only where the left comes out one
      * way, or the body of a function value: each of them is entered on some evaluations and not on
-     * others. Asked by identity, so one node written twice is asked about where it stands.
+     * others. Told apart by identity, so one node written twice is asked about where it stands.
+     *
+     * <p>All of them at once, and not whether one of them does: asked part by part, the tree would
+     * be gone down once for every part.
      */
-    public static boolean runsWhenever(Core root, Core part) {
-        Core sought = Core.withoutStanding(part);
-        return eachRunningWhenever(root, node -> node == sought);
+    public static Set<Core> runningWhenever(Core root) {
+        Set<Core> out = Collections.newSetFromMap(new IdentityHashMap<>());
+        runningWhenever(root, out);
+        return Collections.unmodifiableSet(out);
     }
 
-    /**
-     * Every node of {@code root}'s tree that runs on every evaluation of it
-     * ({@link #runsWhenever}), as it stands bare, into {@code into}: for a reader asking the same
-     * of many parts, which a walk for each would go down the tree as many times.
-     */
-    public static void runningWhenever(Core root, Set<Core> into) {
-        eachRunningWhenever(root, node -> {
-            into.add(node);
-            return false;
-        });
-    }
-
-    /**
-     * Hands {@code visit} each node of {@code root}'s tree that runs whenever {@code root} does,
-     * bare, until it answers true, and says whether it did: the one account of which parts those
-     * are, for both questions above.
-     */
-    private static boolean eachRunningWhenever(Core root, Predicate<Core> visit) {
+    private static void runningWhenever(Core root, Set<Core> into) {
         Core bare = Core.withoutStanding(root);
-        if (visit.test(bare)) {
-            return true;
+        // A node held in many places runs the same nodes at each, so it is gone down once.
+        if (!into.add(bare)) {
+            return;
         }
-        if (bare instanceof Core.LetIn let && eachRunningWhenever(let.body(), visit)) {
-            return true;
+        if (bare instanceof Core.LetIn let) {
+            runningWhenever(let.body(), into);
         }
-        for (Step each : inOrder(root)) {
-            if (each instanceof Step.Always(Core expression)
-                    && eachRunningWhenever(expression, visit)) {
-                return true;
+        for (Step each : inOrder(bare)) {
+            if (each instanceof Step.Always(Core expression)) {
+                runningWhenever(expression, into);
             }
         }
-        return false;
     }
 
     /**

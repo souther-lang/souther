@@ -917,7 +917,7 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + " computed. The figure it was is the answer, and the stop of the"
                             + " call names it"),
             Map.entry("souther.compiler.partition.Pullback#<init>("
-                            + "Lsouther/compiler/inputs/InputReading;Ljava/util/Optional;"
+                            + "Lsouther/compiler/inputs/InputReading$Answering;"
                             + "Lsouther/compiler/inputs/ElementsNamed;ZLjava/util/Set;)V",
                     "how many readings one reading of a condition makes in all, which every split"
                             + " takes its readings from and past which it says which figure"),
@@ -1077,7 +1077,8 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                     "omits no work a reader is owed: past either figure the count is held whole,"
                             + " every choice still what it states"),
             Map.entry("souther.compiler.meaning.Conclusion$Shared#<init>("
-                            + "Ljava/util/Optional;ZLsouther/compiler/partition/CompositionBudget;Z)V",
+                            + "Ljava/util/Optional;Lsouther/compiler/partition/CompositionBudget;"
+                            + "Lsouther/compiler/meaning/Conclusion$Shared;)V",
                     "how many parts a concluding counts a statement to and no further than one"
                             + " past, handed in by whoever asks"),
             Map.entry("souther.compiler.meaning.Proposition$SoManyHold#writtenOutForAReader()"

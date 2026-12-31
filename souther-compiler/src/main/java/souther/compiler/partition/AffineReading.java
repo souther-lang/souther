@@ -29,6 +29,7 @@ import souther.compiler.core.Evaluated;
 import souther.compiler.inputs.Denotation;
 import souther.compiler.inputs.ElementProjection;
 import souther.compiler.inputs.ElementsMet;
+import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.inputs.WhatARelationLeavesUndivided;
 import souther.compiler.inputs.InputDomain;
 import souther.compiler.inputs.InputNumber;
@@ -427,8 +428,8 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
     /**
      * The line {@code form stated 0} draws, where {@code form} is over the input's numbers alone.
      *
-     * <p>What a comparison states is read once ({@link Pullback#ofAComparison}), and this is that
-     * statement put on the input space: the constant moved to the threshold, and the form faced the
+     * <p>What a comparison states is read once ({@link Pullback#ofAComparisonOnTheInput}), and this
+     * is that statement put on the input space: the constant moved to the threshold, and the form faced the
      * way the comparison's left side names ({@link #facesTheOtherWay}). The facing is how the line is
      * named in a report and not what it is: the two ways are one statement.
      *
@@ -599,7 +600,7 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
      * aside as it is read (null for nothing, and told apart by which it is), and whether a product
      * of two numbers is a stop in it.
      */
-    private record PartAsked(ReadThere part, StoppedValues aside, boolean productsStop) {}
+    private record PartAsked(NodeRead part, StoppedValues aside, boolean productsStop) {}
 
     /** What a part read apart came to, the numbers it named and what it told, each its own until
      *  a reading takes it. */
@@ -710,7 +711,7 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                     Supplier<AffineForms.Outcome<NumericTerm, InputReads>> read) {
                 int from = told.operations.size();
                 PartReadApart kept = told.keptPart(new PartAsked(
-                        new ReadThere(Core.withoutStanding(value), at), stoppedAt,
+                        new NodeRead(Core.withoutStanding(value), at), stoppedAt,
                         told.productsStop), met);
                 AffineForms.Outcome<NumericTerm, InputReads> answer;
                 if (kept != null && kept.outcome() != null) {
@@ -960,7 +961,7 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
             private PartReadApart readApart(Denotation part, StoppedValues aside,
                                             boolean productsStop) {
                 return told.partApart(new PartAsked(
-                        new ReadThere(Core.withoutStanding(part.value()), part.at()), aside,
+                        new NodeRead(Core.withoutStanding(part.value()), part.at()), aside,
                         productsStop), met, () -> {
                             WhatWasTold apart = told.apart();
                             apart.productsStop = productsStop;
@@ -3469,14 +3470,13 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
     static UndividedByARelation.Working workingOfWhatDecides(Core choice, InputReads at,
                                                              InputReading ofTheInput,
                                                              WhatTheAnalysisAnswersFor answersFor) {
-        long[] counting = DECIDED;
-        if (counting != null) {
-            counting[0]++;
+        Deciding watched = DECIDING;
+        if (watched != null) {
+            watched.asked++;
         }
-        KeptByWhatItAsked<ReadThere, Core, UndividedByARelation.Working> kept =
-                ofTheInput.derived(WhatDecidingWorksOut.class,
-                        _ -> new WhatDecidingWorksOut(new KeptByWhatItAsked<>())).kept();
-        ReadThere asked = new ReadThere(Core.withoutStanding(choice), at);
+        KeptByWhatItAsked<NodeRead, Core, UndividedByARelation.Working> kept =
+                ofTheInput.settled(WhatDecidingWorksOut.ASKED, new WhatDecidingWorksOut());
+        NodeRead asked = new NodeRead(Core.withoutStanding(choice), at);
         UndividedByARelation.Working before = kept.of(asked, answersFor.saidOnItsWays());
         if (before != null) {
             return before;
@@ -3485,6 +3485,9 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
         UndividedByARelation.Working worked = workedOutDeciding(choice, at, ofTheInput,
                 answersFor.sayingOnItsWays(held -> said.computeIfAbsent(held,
                         answersFor.saidOnItsWays()::test)));
+        if (watched != null) {
+            watched.workedOut.add(new Deciding.Worked(asked, said));
+        }
         kept.keep(asked, said, worked);
         return worked;
     }
@@ -3495,23 +3498,15 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
      * said on its ways ({@link WhatTheAnalysisAnswersFor#saidOnItsWays}), what the analysis
      * answered. A reading given the same answers works out the same, whichever rule reads it and
      * whichever comparison is read through the choice; one given another answer reads it again.
-     * Asked by readings on several threads.
      */
-    private record WhatDecidingWorksOut(
-            KeptByWhatItAsked<ReadThere, Core, UndividedByARelation.Working> kept) {}
+    private record WhatDecidingWorksOut() {
 
-    /** A node read where it is, told apart by which node it is and by what its names were read
-     *  in. */
-    private record ReadThere(Core node, InputReads at) {
+        static final ReadingQuestion<WhatDecidingWorksOut,
+                KeptByWhatItAsked<NodeRead, Core, UndividedByARelation.Working>> ASKED =
+                new ReadingQuestion<>((asked, _) -> asked.workedOut());
 
-        @Override
-        public boolean equals(Object other) {
-            return other instanceof ReadThere that && node == that.node && at.equals(that.at);
-        }
-
-        @Override
-        public int hashCode() {
-            return 31 * System.identityHashCode(node) + at.hashCode();
+        private KeptByWhatItAsked<NodeRead, Core, UndividedByARelation.Working> workedOut() {
+            return new KeptByWhatItAsked<>();
         }
     }
 
@@ -3520,18 +3515,24 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
     static long[] PARTS;
 
 
-    /** Where a test counts how many times what deciding a choice works out was asked for, and
-     *  how many of those were worked out; null everywhere else. */
-    static long[] DECIDED;
+    /** What a test is told of the askings of what deciding a choice works out. */
+    static final class Deciding {
+
+        /** One working out: the choice, where it was read, and what the analysis answered the
+         *  questions it asked. */
+        record Worked(NodeRead choice, Map<Core, Boolean> answered) {}
+
+        int asked;
+        final List<Worked> workedOut = new ArrayList<>();
+    }
+
+    /** Where a test watches what deciding a choice works out, and null everywhere else. */
+    static Deciding DECIDING;
 
     /** What deciding {@code choice} works out, worked out ({@link #workingOfWhatDecides}). */
     private static UndividedByARelation.Working workedOutDeciding(
             Core choice, InputReads at, InputReading ofTheInput,
             WhatTheAnalysisAnswersFor answersFor) {
-        long[] counting = DECIDED;
-        if (counting != null) {
-            counting[1]++;
-        }
         UndividedByARelation.Working together = new UndividedByARelation.Working(List.of(),
                 WhatARelationLeavesUndivided.Told.EVERY);
         // An attempt decides by building, and what it works out is the values of the fields: the

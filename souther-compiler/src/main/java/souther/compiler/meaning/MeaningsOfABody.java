@@ -17,8 +17,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 
 /**
  * What each condition of one body states, filed under the construct of the model it is asked at.
@@ -172,9 +172,10 @@ public record MeaningsOfABody(Map<Site, Meaning> stated, Set<Site> ambiguous,
          * rule every row out.
          */
         public Proposition whereARunStops() {
+            Conclusion at = new Conclusion(Optional.empty());
             List<Proposition> stops = new ArrayList<>();
             new Walk(step -> step instanceof Derivation.TheRunStopsHere, (step, down) -> {
-                stops.add(down.all());
+                stops.add(down.all(at));
             }).down(how, Down.NO_ARM);
             return stops.isEmpty() ? null : Proposition.any(stops);
         }
@@ -187,17 +188,21 @@ public record MeaningsOfABody(Map<Site, Meaning> stated, Set<Site> ambiguous,
          *
          * <p>What working the relation's comparison out does is worked out where it is read, and
          * nowhere else: a sum on one arm is no sum of a run that takes the other.
+         *
+         * @param at the concluding the conditions are parts of: everything put together with
+         *           where a relation is read is concluded there, so that a part nothing read is
+         *           of one number in all of it and a number is of one part
          */
-        public List<ReadOnAnArm> relationsDownTheArms() {
-            return relationsDownTheArmsOf(how);
+        public List<ReadOnAnArm> relationsDownTheArms(Conclusion at) {
+            return relationsDownTheArmsOf(how, at);
         }
 
         /** The same, of {@code how}, a derivation a site's may be made of. */
-        public static List<ReadOnAnArm> relationsDownTheArmsOf(Derivation how) {
+        public static List<ReadOnAnArm> relationsDownTheArmsOf(Derivation how, Conclusion at) {
             List<ReadOnAnArm> out = new ArrayList<>();
             new Walk(MeaningsOfABody.Meaning::isAComparisonRead, (step, down) -> {
                 out.add(new ReadOnAnArm(((Derivation.AComparisonRead) step).relation(),
-                        down.all()));
+                        down.all(at)));
             }).down(how, Down.NO_ARM);
             return List.copyOf(out);
         }
@@ -221,9 +226,9 @@ public record MeaningsOfABody(Map<Site, Meaning> stated, Set<Site> ambiguous,
          * no relation, and an arm, whose answer a run works out whether the comparison made of it
          * is read or not.
          */
-        public List<StepOnAnArm> stepsDownTheArms(Predicate<Derivation> wanted) {
+        public List<StepOnAnArm> stepsDownTheArms(Predicate<Derivation> wanted, Conclusion at) {
             List<StepOnAnArm> out = new ArrayList<>();
-            new Walk(wanted, (step, down) -> out.add(new StepOnAnArm(step, down.all())))
+            new Walk(wanted, (step, down) -> out.add(new StepOnAnArm(step, down.all(at))))
                     .down(how, Down.NO_ARM);
             return List.copyOf(out);
         }
@@ -321,10 +326,9 @@ public record MeaningsOfABody(Map<Site, Meaning> stated, Set<Site> ambiguous,
                 }
                 if (step instanceof Derivation.IfThenElse(Derivation condition, Derivation then,
                                                           Derivation otherwise)) {
-                    Later decides = new Later(() -> condition.concludes(Optional.empty()));
                     down(condition, down);
-                    down(then, down.and(decides));
-                    down(otherwise, down.and(() -> decides.get().denied()));
+                    down(then, down.and(at -> stated(condition, at)));
+                    down(otherwise, down.and(at -> stated(condition, at).denied()));
                     return;
                 }
                 // An arm is down where it selects the value and, for arms taken in order, no arm
@@ -340,16 +344,14 @@ public record MeaningsOfABody(Map<Site, Meaning> stated, Set<Site> ambiguous,
             }
 
             private void down(List<Derivation.MatchArms.Arm> arms, boolean inOrder, Down down) {
-                List<Later> before = new ArrayList<>();
+                List<Derivation> before = new ArrayList<>();
                 for (Derivation.MatchArms.Arm arm : arms) {
-                    Later selects = new Later(() -> arm.selects().concludes(Optional.empty()));
                     down(arm.selects(), down);
-                    List<Later> earlier = List.copyOf(before);
-                    Supplier<Proposition> reached = !inOrder ? selects
-                            : () -> Derivation.taken(earlier.stream().map(Later::get).toList(),
-                                    selects.get());
-                    down(arm.states(), down.and(reached));
-                    before.add(selects);
+                    List<Derivation> earlier = inOrder ? List.copyOf(before) : List.of();
+                    down(arm.states(), down.and(at -> Derivation.taken(
+                            earlier.stream().map(each -> stated(each, at)).toList(),
+                            stated(arm.selects(), at))));
+                    before.add(arm.selects());
                 }
             }
         }
@@ -363,24 +365,25 @@ public record MeaningsOfABody(Map<Site, Meaning> stated, Set<Site> ambiguous,
             static final Down NO_ARM = new Down(null, null);
 
             private final Down outer;
-            private final Supplier<Proposition> arm;
+            private final Function<Conclusion, Proposition> arm;
             private Proposition all;
 
-            private Down(Down outer, Supplier<Proposition> arm) {
+            private Down(Down outer, Function<Conclusion, Proposition> arm) {
                 this.outer = outer;
                 this.arm = arm;
             }
 
-            Down and(Supplier<Proposition> taken) {
+            Down and(Function<Conclusion, Proposition> taken) {
                 return new Down(this, taken);
             }
 
-            /** Every arm taken: what holds where a step down them is. */
-            Proposition all() {
+            /** Every arm taken, concluded by {@code at}, the one concluding of the walk: what holds
+             *  where a step down them is. */
+            Proposition all(Conclusion at) {
                 if (all == null) {
                     List<Proposition> taken = new ArrayList<>();
                     for (Down each = this; each.arm != null; each = each.outer) {
-                        taken.add(each.arm.get());
+                        taken.add(each.arm.apply(at));
                     }
                     Collections.reverse(taken);
                     all = Proposition.all(taken);
@@ -389,24 +392,9 @@ public record MeaningsOfABody(Map<Site, Meaning> stated, Set<Site> ambiguous,
             }
         }
 
-        /** A condition of an arm, worked out the first time it is asked for. */
-        private static final class Later implements Supplier<Proposition> {
-
-            private Supplier<Proposition> work;
-            private Proposition held;
-
-            Later(Supplier<Proposition> work) {
-                this.work = work;
-            }
-
-            @Override
-            public Proposition get() {
-                if (held == null) {
-                    held = work.get();
-                    work = null;
-                }
-                return held;
-            }
+        /** What the condition {@code decides} states, as {@code at} concludes it. */
+        private static Proposition stated(Derivation decides, Conclusion at) {
+            return at.meaningOf(decides).states();
         }
 
         @Override

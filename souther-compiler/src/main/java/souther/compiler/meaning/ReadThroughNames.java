@@ -19,8 +19,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 
 /**
  * A statement with every number and subject at an element's position told which value there it is
@@ -61,8 +61,9 @@ public final class ReadThroughNames {
      * statement that holds a quantifier: a statement put inside a part of its own is a quantifier
      * over its own element, which {@link Proposition.Some} refuses.
      */
-    private static Proposition.Unread noPartIsToldAsTwo() {
-        throw new IllegalStateException("a telling that gives every part a value told one as two");
+    private static Proposition.Unread noPartIsToldAsTwo(Proposition part) {
+        throw new IllegalStateException("a telling that gives every part a value told one as two: "
+                + part);
     }
 
     /** Thrown by {@link #stopsAtAPartOfNoOneValue} and caught where that was asked for. */
@@ -89,7 +90,7 @@ public final class ReadThroughNames {
      * {@code twoAsOne}.
      */
     static Proposition readThrough(Proposition stated, ElementsNamed names,
-                                   Supplier<Proposition.Unread> twoAsOne) {
+                                   Function<Proposition, Proposition.Unread> twoAsOne) {
         if (names.isEmpty()) {
             return stated;
         }
@@ -110,7 +111,8 @@ public final class ReadThroughNames {
      * handed every name.
      */
     static Proposition ownedBy(DecisionSubject container, Predicate<BindingId> given,
-                               Proposition element, Supplier<Proposition.Unread> twoAsOne) {
+                               Proposition element,
+                               Function<Proposition, Proposition.Unread> twoAsOne) {
         if (!(container instanceof DecisionSubject.AnInput(TermPath at, var _))) {
             return element;
         }
@@ -223,8 +225,8 @@ public final class ReadThroughNames {
      * handed on, no reader of positions can meet two, whatever it keys by; the values it holds are
      * still told apart, so what two statements hold of two elements stays two.
      */
-    public static Proposition oneValueAtEachElement(Proposition stated,
-                                                    Supplier<Proposition.Unread> twoAsOne) {
+    public static Proposition oneValueAtEachElement(
+            Proposition stated, Function<Proposition, Proposition.Unread> twoAsOne) {
         Map<ElementsNamed.Slot, ValueIdentity> first = new HashMap<>();
         return told(stated, (position, had) -> {
             ElementsNamed.Slot slot = ElementsNamed.Slot.innermostOf(position);
@@ -243,7 +245,7 @@ public final class ReadThroughNames {
      *  together and no part stands where another stood. */
     public static boolean holdsOneValueAtEachElement(Proposition stated) {
         try {
-            oneValueAtEachElement(stated, ReadThroughNames::stopsAtAPartOfNoOneValue);
+            oneValueAtEachElement(stated, _ -> stopsAtAPartOfNoOneValue());
             return true;
         } catch (NoOneValue _) {
             return false;
@@ -431,7 +433,7 @@ public final class ReadThroughNames {
      * quantifiers it is inside of.
      */
     private static Proposition told(Proposition stated, Telling telling,
-                                    Supplier<Proposition.Unread> twoAsOne) {
+                                    Function<Proposition, Proposition.Unread> twoAsOne) {
         Map<Proposition, Optional<List<TermPath>>> places = new IdentityHashMap<>();
         return StatementReading.InContext.<List<DecisionSubject>, Proposition>over(
                 new ATelling(telling, twoAsOne),
@@ -459,7 +461,7 @@ public final class ReadThroughNames {
 
     /** One telling of a statement and what is inside it, {@code outside} the elements left
      *  alone. */
-    private record ATelling(Telling outside, Supplier<Proposition.Unread> twoAsOne)
+    private record ATelling(Telling outside, Function<Proposition, Proposition.Unread> twoAsOne)
             implements StatementReading.InContext.AtIn<List<DecisionSubject>, Proposition> {
 
         @Override
@@ -480,7 +482,8 @@ public final class ReadThroughNames {
 
     /** What {@code stated}, which says something beside what its parts say, is told as. */
     private static Proposition toldAlone(Proposition stated, List<DecisionSubject> leftAlone,
-                                         Telling outside, Supplier<Proposition.Unread> twoAsOne,
+                                         Telling outside,
+                                         Function<Proposition, Proposition.Unread> twoAsOne,
                                          StatementReading.InContext<List<DecisionSubject>,
                                                  Proposition> again) {
         Telling telling = leavingAlone(leftAlone, outside);
@@ -502,23 +505,23 @@ public final class ReadThroughNames {
             }
             case Proposition.Compared compared -> {
                 Relation relation = told(compared.relation(), telling);
-                yield relation == null ? twoAsOne.get()
+                yield relation == null ? twoAsOne.apply(stated)
                         : relation == compared.relation() ? stated
                         : new Proposition.Compared(relation, compared.holds());
             }
             case Proposition.Truth truth -> {
                 DecisionSubject of = told(truth.of(), telling);
-                yield of == null ? twoAsOne.get() : of == truth.of() ? stated
+                yield of == null ? twoAsOne.apply(stated) : of == truth.of() ? stated
                         : new Proposition.Truth(of, truth.holds());
             }
             case Proposition.InCases cases -> {
                 DecisionSubject of = told(cases.of(), telling);
-                yield of == null ? twoAsOne.get() : of == cases.of() ? stated
+                yield of == null ? twoAsOne.apply(stated) : of == cases.of() ? stated
                         : new Proposition.InCases(of, cases.cases(), cases.holds());
             }
             case Proposition.Present present -> {
                 DecisionSubject of = told(present.of(), telling);
-                yield of == null ? twoAsOne.get() : of == present.of() ? stated
+                yield of == null ? twoAsOne.apply(stated) : of == present.of() ? stated
                         : new Proposition.Present(of, present.holds());
             }
             case Proposition.SameValue same -> {
@@ -526,7 +529,7 @@ public final class ReadThroughNames {
                 DecisionSubject one = told(same.one(), telling);
                 Operand<DecisionSubject> other =
                         same.other().placedAs(each -> told(each, telling));
-                yield one == null || other == null ? twoAsOne.get()
+                yield (one == null || other == null) ? twoAsOne.apply(stated)
                         : one == same.one() && other == same.other() ? stated
                         : new Proposition.SameValue(one, other, same.holds());
             }
@@ -539,7 +542,7 @@ public final class ReadThroughNames {
             case Proposition.Some some -> {
                 DecisionSubject container = told(some.container(), telling);
                 if (container == null) {
-                    yield twoAsOne.get();
+                    yield twoAsOne.apply(stated);
                 }
                 Proposition element = again.read(some.ofTheElement(),
                         leftAloneInside(leftAlone, some.container()));
@@ -552,7 +555,7 @@ public final class ReadThroughNames {
                     yield stated;
                 }
                 Proposition.InTheStrings.Strings.AtAPosition string = told(at, telling);
-                yield string == null ? twoAsOne.get() : string == at ? stated
+                yield string == null ? twoAsOne.apply(stated) : string == at ? stated
                         : new Proposition.InTheStrings(string, strings.accepts(),
                                 strings.holds());
             }
@@ -560,7 +563,7 @@ public final class ReadThroughNames {
             case Proposition.StringInside inside -> {
                 Quantity inner = told(inside.inner(), telling);
                 Quantity outer = told(inside.outer(), telling);
-                yield inner == null || outer == null ? twoAsOne.get()
+                yield (inner == null || outer == null) ? twoAsOne.apply(stated)
                         : inner == inside.inner() && outer == inside.outer() ? stated
                         : new Proposition.StringInside(inner, outer, inside.where(),
                                 inside.holds());
@@ -569,7 +572,8 @@ public final class ReadThroughNames {
             // subject as any other.
             case Proposition.LastToHold last -> {
                 DecisionSubject container = told(last.container(), telling);
-                yield container == null ? twoAsOne.get() : container == last.container() ? stated
+                yield container == null ? twoAsOne.apply(stated)
+                        : container == last.container() ? stated
                         : new Proposition.LastToHold(container, last.position(), last.holds());
             }
             // Statements that hold their places with no word of which value at them they are
@@ -582,7 +586,7 @@ public final class ReadThroughNames {
                 for (TermPath at : places) {
                     if (!ValueIdentity.AT_THE_POSITION.equals(
                             telling.of(at, ValueIdentity.AT_THE_POSITION))) {
-                        yield twoAsOne.get();
+                        yield twoAsOne.apply(stated);
                     }
                 }
                 yield stated;
@@ -835,7 +839,7 @@ public final class ReadThroughNames {
      */
     private static Proposition toldWhole(Proposition stated, Telling telling) {
         try {
-            return told(stated, telling, ReadThroughNames::stopsAtAPartOfNoOneValue);
+            return told(stated, telling, _ -> stopsAtAPartOfNoOneValue());
         } catch (NoOneValue _) {
             return null;
         }

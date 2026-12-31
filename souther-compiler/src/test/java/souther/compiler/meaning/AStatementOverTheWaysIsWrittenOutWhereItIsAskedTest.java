@@ -6,6 +6,7 @@ import souther.compiler.inputs.TermPath;
 import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.Rel;
+import souther.compiler.numeric.UnheldNumber;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -66,8 +67,8 @@ class AStatementOverTheWaysIsWrittenOutWhereItIsAskedTest {
             conditions.put(i, truth("t" + i));
         }
         return new Proposition.WaysToWrite(eachKeptByItsOwnTruth(forms.size()), conditions,
-                reading, forms, SUM, Optional.empty(), 0, false, Optional.empty(), 0,
-                2 * (1L << forms.size()) - 1);
+                reading, forms, SUM, Optional.empty(), 0, false, Optional.empty(), 1,
+                WaysSamples.givenUp());
     }
 
     /** The numbers of the parts nothing read that stand in {@code stated}. */
@@ -133,8 +134,7 @@ class AStatementOverTheWaysIsWrittenOutWhereItIsAskedTest {
 
     @Test
     void thePartsNothingReadInTheCasesAreNumberedWithinWhatTheStatementWasOwed() {
-        // Every way that keeps both of the first two cannot hold its total: half of the ways, and
-        // the steps that join them are numbered beside, from the same numbers.
+        // Every way that keeps both of the first two cannot hold its total.
         List<LinearForm<Quantity>> forms = ones(7);
         LinearForm<Quantity> greatest = LinearForm.constant(ExactRatio.tenTo(Long.MAX_VALUE));
         forms.set(0, greatest);
@@ -143,21 +143,9 @@ class AStatementOverTheWaysIsWrittenOutWhereItIsAskedTest {
         Set<Integer> numbers = new TreeSet<>();
         numbersIn(new Proposition.OfTheWays(ways, true).written(), numbers);
         assertTrue(numbers.size() > 1);
+        int owed = (1 << 7) * UnheldNumber.values().length;
         assertTrue(numbers.stream().allMatch(number -> number >= ways.firstNumber()
-                && number < ways.firstNumber() + ways.numbersOwed()), () -> "numbered " + numbers);
-    }
-
-    @Test
-    void aStatementOverManyWaysIsOwedNumbersForEveryWayAndEveryStepThatJoinsTwo() {
-        Conclusion concluding = new Conclusion(Optional.empty());
-        Proposition.OfTheWays ways = assertInstanceOf(Proposition.OfTheWays.class,
-                concluding.of(alike(13)));
-        Proposition beside = concluding.of(new Derivation.Stopped(new WhyUnread.NotArithmetic(),
-                false));
-        // 2^13 ways and one fewer steps that join two of them.
-        assertEquals((1 << 14) - 1, ((Proposition.Unread) beside).ordinal(),
-                "a part concluded beside the statement is numbered after all it is owed");
-        assertEquals((1 << 14) - 1, ways.ways().numbersOwed());
+                && number < ways.firstNumber() + owed), () -> "numbered " + numbers);
     }
 
     /** Twelve elements, whose cases are past the figure where the total is held to the middle and
@@ -198,9 +186,8 @@ class AStatementOverTheWaysIsWrittenOutWhereItIsAskedTest {
         for (int i = 1; i < elements; i++) {
             conditions.put(i, truth("t" + i));
         }
-        long ways = kept.work(kept.undecided(), 1L << 40, false);
         return new Proposition.WaysToWrite(kept, conditions, totalAtLeast(7), ones(elements), SUM,
-                Optional.empty(), 0, false, Optional.empty(), 0, 2 * ways - 1);
+                Optional.empty(), 0, false, Optional.empty(), 1, WaysSamples.givenUp());
     }
 
     @Test

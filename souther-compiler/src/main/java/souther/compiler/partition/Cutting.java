@@ -80,8 +80,8 @@ import java.util.stream.Stream;
  * from where it was found.
  *
  * <p><b>What the comparison states, and never how it was written.</b> The statement read once
- * ({@link Pullback#ofAComparison}) says which quantity the rule cuts — a form over the input's
- * numbers, or one number against a place on the order it stands on, which is how a date against a
+ * ({@link Pullback#ofAComparisonOnTheInput}) says which quantity the rule cuts — a form over the
+ * input's numbers, or one number against a place on the order it stands on, which is how a date against a
  * written date and a case of an enumeration are stated — and what is left to decide here is whether
  * this compiler can realize a line on the order that quantity is on. {@code a <= a} states nothing
  * that varies, so it cuts nothing, however its operands are written.
@@ -555,8 +555,8 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
      * The same, said as which of the four it is.
      *
      * <p><b>What the comparison states, put on the input space, and nothing else.</b> What a
-     * comparison states is read once ({@link Pullback#ofAComparison}), and a line is drawn only
-     * where that statement is one line over the input's own numbers: a form of them against a
+     * comparison states is read once ({@link Pullback#ofAComparisonOnTheInput}), and a line is drawn
+     * only where that statement is one line over the input's own numbers: a form of them against a
      * threshold, or one of them against a place on the order it stands on. Nothing here reads the
      * operands for a line of its own, so a line is never drawn where the statement is something
      * else — and where the statement is read further than the operands are, through what an
@@ -585,7 +585,7 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
      */
     static Drawn drawn(String behavior, StatedComparison comparison,
                        InputReading read, InputReads reads, ClosureApplications applying,
-                       Arrivals answering, WhatConditionsState conditions,
+                       Arrivals answering,
                        Optional<ExpansionLineage> writtenIn) {
         List<ClosureApplications.Application> each = switch (applying) {
             case ClosureApplications.Each(var made) -> made;
@@ -596,12 +596,12 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
         };
         if (each == null) {
             return new Drawn(readOnce(behavior, comparison, read, reads, answering,
-                    conditions.comparison(comparison, reads, read), false, writtenIn),
+                    Pullback.ofAComparisonOnTheInput(comparison, reads, read), false, writtenIn),
                     LinesReadOn.NONE);
         }
         LinesReadOn.Taking readOn = new LinesReadOn.Taking();
         return new Drawn(severalOrStopped(comparison, read, reads, answering,
-                onEachApplication(behavior, comparison, read, reads, each, answering, conditions,
+                onEachApplication(behavior, comparison, read, reads, each, answering,
                         writtenIn, readOn)), readOn.taken());
     }
 
@@ -672,18 +672,18 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
      * it.
      */
     static Proposition whereTheRunStops(StatedComparison comparison, InputReading read,
-                                        InputReads reads, ClosureApplications applying,
-                                        WhatConditionsState conditions) {
+                                        InputReads reads, ClosureApplications applying) {
         List<WhereARunStops.OnOneReading> readings = new ArrayList<>();
         switch (applying) {
             case ClosureApplications.Each(var made) -> made.forEach(one -> readings.add(
                     new WhereARunStops.OnOneReading(one.reached(),
-                            conditions.comparison(comparison, one.reads(), read).stated()
+                            Pullback.ofAComparisonOnTheInput(comparison, one.reads(), read).stated()
                                     .meaning())));
             case ClosureApplications.None _ -> { }
             case ClosureApplications.Outside _, ClosureApplications.NotSaid _ ->
                     readings.add(new WhereARunStops.OnOneReading(null,
-                            conditions.comparison(comparison, reads, read).stated().meaning()));
+                            Pullback.ofAComparisonOnTheInput(comparison, reads,
+                                    read).stated().meaning()));
         }
         return WhereARunStops.across(readings);
     }
@@ -732,8 +732,7 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
      * closure, or the applications are not said, and is read once.
      */
     static Optional<List<OnAnApplication>> whatEachApplicationWorksOut(
-            StatedComparison comparison, InputReading read, ClosureApplications applying,
-            WhatConditionsState conditions) {
+            StatedComparison comparison, InputReading read, ClosureApplications applying) {
         if (!(applying instanceof ClosureApplications.Each(var made))) {
             return applying instanceof ClosureApplications.None ? Optional.of(List.of())
                     : Optional.empty();
@@ -743,14 +742,15 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
             if (!one.isMadeOnSomeRow()) {
                 continue;
             }
-            Pullback.OnTheInput onTheInput = conditions.comparison(comparison, one.reads(), read);
+            Pullback.OnTheInput onTheInput = Pullback.ofAComparisonOnTheInput(comparison,
+                    one.reads(), read);
             List<MadeByAWalk> handed = new ArrayList<>();
             for (ClosureApplications.Handed each : one.handed()) {
-                handed.add(new MadeByAWalk(onTheInput.evaluating().apply(each.value()),
+                handed.add(new MadeByAWalk(onTheInput.evaluating(each.value()),
                         each.madeWhere()));
             }
             out.add(new OnAnApplication(one.reached(), workingOf(onTheInput),
-                    onTheInput.stops().get(), onTheInput.onTheArms().get(), handed));
+                    onTheInput.stops(), onTheInput.onTheArms(), handed));
         }
         return Optional.of(out);
     }
@@ -792,7 +792,7 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
     private static Read onEachApplication(String behavior, StatedComparison comparison,
                                           InputReading read, InputReads reads,
                                           List<ClosureApplications.Application> each,
-                                          Arrivals answering, WhatConditionsState conditions,
+                                          Arrivals answering,
                                           Optional<ExpansionLineage> writtenIn,
                                           LinesReadOn.Taking readOn) {
         // What stopped, in the order the applications are made: a whole application's reading, or
@@ -820,7 +820,8 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
             if (!one.isMadeOnSomeRow()) {
                 continue;
             }
-            Pullback.OnTheInput onTheInput = conditions.comparison(comparison, one.reads(), read);
+            Pullback.OnTheInput onTheInput = Pullback.ofAComparisonOnTheInput(comparison,
+                    one.reads(), read);
             derived.add(one.statedOn(onTheInput.stated().meaning().how()));
             switch (readOnce(behavior, comparison, read, one.reads(), answering, onTheInput,
                     one.metOn().levels().isEmpty(), writtenIn)) {
@@ -945,7 +946,7 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
         // applications told.
         if (parts.size() == 1 && WhereAnApplicationIsMade.everywhere(parts.getFirst().cases())
                 && parts.getFirst().working().equals(
-                        workingOf(conditions.comparison(comparison, reads, read)))) {
+                        workingOf(Pullback.ofAComparisonOnTheInput(comparison, reads, read)))) {
             readOn.asAWhole(parts.getFirst().id(), parts.getFirst().line());
             return parts.getFirst().line();
         }
@@ -1509,7 +1510,7 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
     /** What the comparison on {@code onTheInput} is told to work out: what the rule that read it
      *  tells where it tells more, and otherwise what the reading of it told. */
     private static UndividedByARelation.Working workingOf(Pullback.OnTheInput onTheInput) {
-        return onTheInput.working().get();
+        return onTheInput.working();
     }
 
     /**
@@ -1616,7 +1617,7 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
                  Proposition.WhereItAnswers _
                     when !Proposition.leavesSomethingUnread(asLinesAre) ->
                     asLines(behavior, comparison, asLinesAre, onTheInput.arithmetic(),
-                            onTheInput.working(), onTheInput.workingOfRelation(), read, reads,
+                            onTheInput::working, onTheInput::workingOf, read, reads,
                             answering, lines.get());
             // Some element meeting several parts, which is the parts read of that element: a
             // lookup's answer compared as a whole is its entry under the key meeting the
@@ -1626,14 +1627,14 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
             // or below a number is no value above it, and its line is the line on a value.
             case Proposition.Some some when !Proposition.leavesSomethingUnread(some) ->
                     asLines(behavior, comparison, some, onTheInput.arithmetic(),
-                            onTheInput.working(), onTheInput.workingOfRelation(), read, reads,
+                            onTheInput::working, onTheInput::workingOf, read, reads,
                             answering, lines.get());
             // And one some part of which nothing read, as the lines it draws beside that part.
             case Proposition.All _, Proposition.Any _, Proposition.SoManyHold _,
                  Proposition.WhereItAnswers _ when holdsARelation(asLinesAre) ->
                     besideWhatWasNotRead(behavior, comparison, asLinesAre,
-                            onTheInput.arithmetic(), onTheInput.working(),
-                            onTheInput.workingOfRelation(), read, reads, answering, lines.get());
+                            onTheInput.arithmetic(), onTheInput::working,
+                            onTheInput::workingOf, read, reads, answering, lines.get());
             default -> noLine(comparison, asLinesAre,
                     Proposition.stopsIn(asLinesAre), Set.of(), onTheInput.arithmetic(),
                     read, reads, answering);
@@ -1738,7 +1739,7 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
                             workingOf(onTheInput)));
         }
         return asLines(behavior, comparison, one.stated(), onTheInput.arithmetic(),
-                onTheInput.working(), onTheInput.workingOfRelation(), read, reads, answering,
+                onTheInput::working, onTheInput::workingOf, read, reads, answering,
                 Optional.empty()) instanceof Read.Several several
                 && several.parts().stream().allMatch(part -> Read.Several.Part.isALine(part.line())
                         || part.line() instanceof Read.AgainstAnotherValue)
@@ -2359,10 +2360,11 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
      */
     static Read ofALawComparison(String behavior, StatedComparison comparison,
                                  InputReading read, InputReads reads,
-                                 Arrivals answering, WhatConditionsState conditions,
+                                 Arrivals answering,
                                  boolean onEveryElement, Optional<ExpansionLineage> writtenIn) {
         Read drawn = readOnce(behavior, comparison, read, reads, answering,
-                conditions.comparison(comparison, reads, read), onEveryElement, writtenIn);
+                Pullback.ofAComparisonOnTheInput(comparison, reads, read), onEveryElement,
+                        writtenIn);
         // An application states lines, the values it relates, or a stop at the places it compares
         // ({@link ComparisonAssessment#ofAnApplication}), and takes no other reading of a
         // comparison as its own. One that stopped at no place, whole or in a part, compares none,

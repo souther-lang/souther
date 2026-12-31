@@ -4,11 +4,8 @@ import souther.compiler.core.Core;
 import souther.compiler.inputs.InputReads;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 /**
  * What a run works out before it gets to a step, by one way: each part with the names it is
@@ -37,11 +34,8 @@ record BeforeAStep(List<Part> parts) {
     /** What the way {@code first} says a run works out before the step, each part read with
      *  the names where the walk met it. */
     static BeforeAStep onTheWay(WhatARunWorksOutBeforeACount.BeforeAConstruction first) {
-        Set<Core> onEveryRun = Collections.newSetFromMap(new IdentityHashMap<>());
-        onEveryRun.addAll(first.onEveryRun());
-        List<Part> out = new ArrayList<>();
-        first.onSomeRun().forEach(part -> out.add(new Part(part, null, onEveryRun.contains(part))));
-        return new BeforeAStep(out);
+        return new BeforeAStep(first.parts().stream()
+                .map(part -> new Part(part.node(), null, part.every())).toList());
     }
 
     /**
@@ -71,8 +65,8 @@ record BeforeAStep(List<Part> parts) {
         if (parts.stream().anyMatch(part -> part.names() != null)) {
             return Optional.empty();
         }
-        return Optional.of(new WhatARunWorksOutBeforeACount.BeforeAConstruction(
-                parts.stream().map(Part::node).toList(),
-                parts.stream().filter(Part::every).map(Part::node).toList()));
+        return Optional.of(new WhatARunWorksOutBeforeACount.BeforeAConstruction(parts.stream()
+                .map(part -> new WhatARunWorksOutBeforeACount.WorkedOut(part.node(), part.every()))
+                .toList()));
     }
 }

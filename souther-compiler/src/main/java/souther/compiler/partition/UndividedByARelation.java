@@ -38,6 +38,7 @@ import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.NameReach;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.Position;
+import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.inputs.RuleAddress;
 import souther.compiler.inputs.WhatKeepsEveryRunGoing;
 import souther.compiler.inputs.WhereAnEquationHolds;
@@ -131,7 +132,6 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -6545,7 +6545,7 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
         }
         DemandReading.Answered open = past.withoutOwedThat(owed ->
                 !owed.onWhatNoPlaceHolds() && owed.where().equals(Pullback.WorkedOutWhere.ALWAYS)
-                        && owed.runsWheneverItsPartDoes()
+                        && owed.runsWheneverItsPartDoes(read)
                         && owed.places().stream().allMatch(place -> readOff.stream()
                                 .allMatch(reads -> apart(place, reads, read))));
         return open.owed().size() == past.owed().size() ? past : open;
@@ -14328,15 +14328,19 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
     }
 
     /**
-     * What the declarations leave each position of one reading, kept with the reading.
-     *
-     * <p>A function of the position and the reading alone, asked again by every relation over the
-     * position and by each way a row arrives at one along, and each asking walks the rules of every
-     * value around the position. Empty where nothing is shown, since the map holds no null.
+     * What the declarations leave the value at {@code position}: asked again by every relation over
+     * the position and by each way a row arrives at one along, and each asking walks the rules of
+     * every value around the position. Empty where nothing is shown.
      */
-    private static final class Left {
+    private record LeftAt(TermPath position) {
 
-        private final Map<TermPath, Optional<Source>> byPosition = new ConcurrentHashMap<>();
+        static final ReadingQuestion<LeftAt, Optional<Source>> ASKED =
+                new ReadingQuestion<>(LeftAt::workedOut);
+
+        private Optional<Source> workedOut(InputReading.Answering by) {
+            return Optional.ofNullable(
+                    worksOut(new NumericTerm.ValueOf(position), by.read(), Set.of()));
+        }
     }
 
     /** What the declarations leave the value {@code term} is, or is taken of — or null where it is
@@ -14397,15 +14401,7 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
      * of a value it sits in reads it and nothing shows what that leaves it.
      */
     private static Source takes(NumericTerm.ValueOf value, InputReading read) {
-        Left left = read.derived(Left.class, _ -> new Left());
-        // Not computeIfAbsent: a name the cases of a sum share is worked out by asking this of the
-        // position under each case, which would update the map from inside its own update.
-        Optional<Source> kept = left.byPosition.get(value.position());
-        if (kept == null) {
-            kept = Optional.ofNullable(worksOut(value, read, Set.of()));
-            left.byPosition.put(value.position(), kept);
-        }
-        return kept.orElse(null);
+        return read.settled(LeftAt.ASKED, new LeftAt(value.position())).orElse(null);
     }
 
     /**
@@ -14578,23 +14574,27 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
         return out;
     }
 
-    /**
-     * The rules of each name {@link #namedByTheDeclarations} read, and what it answered of each
-     * place, kept with the reading: what a position is left is kept per position ({@link Left}),
-     * many positions sit in one value, and every way a relation is asked along asks again of the
-     * places its statements are about.
-     */
-    private record RulesRead(Map<TypeSymbol.AtModule, PublishedRules> byName,
-                             Map<TermPath, Reached> byPlace,
-                             Map<Declared, TiedOnTheWay> declared,
-                             Map<Written, List<TermPath>> placed,
-                             Map<String, Map<Applied, Set<TermPath>>> appliedAt) {
+    /** The places of the parameter {@code head} each clause of a declaration holds at. */
+    private record AppliedUnder(String head) {
 
-        static RulesRead of(InputReading read) {
-            return read.derived(RulesRead.class, _ -> new RulesRead(
-                    new ConcurrentHashMap<>(), new ConcurrentHashMap<>(),
-                    new ConcurrentHashMap<>(), new ConcurrentHashMap<>(),
-                    new ConcurrentHashMap<>()));
+        static final ReadingQuestion<AppliedUnder, Map<Applied, Set<TermPath>>> ASKED =
+                new ReadingQuestion<>(AppliedUnder::workedOut);
+
+        private Map<Applied, Set<TermPath>> workedOut(InputReading.Answering by) {
+            Map<Applied, Set<TermPath>> out = new HashMap<>();
+            for (Position each : by.read().domain().positions()) {
+                if (!each.path().head().equals(head)) {
+                    continue;
+                }
+                for (Object node : reachedByTheDeclarations(each.path(), by.read())
+                        .nodes().ties()) {
+                    if (node instanceof TiedOnTheWay.Rule held && held.clause() >= 0) {
+                        out.computeIfAbsent(new Applied(held.worn(), held.clause()),
+                                _ -> new LinkedHashSet<>()).add(held.at());
+                    }
+                }
+            }
+            return Collections.unmodifiableMap(out);
         }
     }
 
@@ -14607,24 +14607,8 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
      * fields of it say.
      */
     private static Set<TermPath> appliedAt(TiedOnTheWay.Rule rule, InputReading read) {
-        Map<Applied, Set<TermPath>> clauses = RulesRead.of(read).appliedAt()
-                .computeIfAbsent(rule.at().head(), head -> {
-                    Map<Applied, Set<TermPath>> out = new HashMap<>();
-                    for (Position each : read.domain().positions()) {
-                        if (!each.path().head().equals(head)) {
-                            continue;
-                        }
-                        for (Object node : reachedByTheDeclarations(each.path(), read)
-                                .nodes().ties()) {
-                            if (node instanceof TiedOnTheWay.Rule held && held.clause() >= 0) {
-                                out.computeIfAbsent(new Applied(held.worn(), held.clause()),
-                                        _ -> new LinkedHashSet<>()).add(held.at());
-                            }
-                        }
-                    }
-                    return out;
-                });
-        return clauses.getOrDefault(new Applied(rule.worn(), rule.clause()), Set.of());
+        return read.settled(AppliedUnder.ASKED, new AppliedUnder(rule.at().head()))
+                .getOrDefault(new Applied(rule.worn(), rule.clause()), Set.of());
     }
 
     /**
@@ -14663,18 +14647,21 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
 
     /**
      * What the rules around {@code path} say of it, with the places a name the cases of a sum share
-     * stands at asked as {@link NameReach#standingOf} puts them. Not {@code computeIfAbsent}: the
-     * place a name stands at can itself be a name that crosses, which asks this again of the same
-     * map.
+     * stands at asked as {@link NameReach#standingOf} puts them.
      */
     private static Reached reachedByTheDeclarations(TermPath path, InputReading read) {
-        Map<TermPath, Reached> known = RulesRead.of(read).byPlace();
-        Reached reached = known.get(path);
-        if (reached == null) {
-            reached = reachedWorkedOut(path, read);
-            known.put(path, reached);
+        return read.settled(ReachedAt.ASKED, new ReachedAt(path));
+    }
+
+    /** What the rules around {@code path} say of it ({@link #reachedByTheDeclarations}). */
+    private record ReachedAt(TermPath path) {
+
+        static final ReadingQuestion<ReachedAt, Reached> ASKED =
+                new ReadingQuestion<>(ReachedAt::workedOut);
+
+        private Reached workedOut(InputReading.Answering by) {
+            return reachedWorkedOut(path, by.read());
         }
-        return reached;
     }
 
     private static Reached reachedWorkedOut(TermPath path, InputReading read) {
@@ -14762,9 +14749,8 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
      */
     private static Set<Object> tiedByTheDeclarations(TermPath path, InputReading read,
                                                      Set<Object> ignoring) {
-        TiedOnTheWay declared = RulesRead.of(read).declared().computeIfAbsent(
-                new Declared(path.head(), Set.copyOf(ignoring)),
-                each -> TiedOnTheWay.ofTheDeclarations(each.head(), read, each.ignoring()));
+        TiedOnTheWay declared = read.settled(
+                Declared.ASKED, new Declared(path.head(), Set.copyOf(ignoring)));
         Set<Object> out = new LinkedHashSet<>();
         for (Object node : reachedByTheDeclarations(path, read).nodes().ties()) {
             if (!ignoring.contains(node)) {
@@ -14775,7 +14761,15 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
     }
 
     /** The rules of one parameter, read without the rules in {@code ignoring}. */
-    private record Declared(String head, Set<Object> ignoring) {}
+    private record Declared(String head, Set<Object> ignoring) {
+
+        static final ReadingQuestion<Declared, TiedOnTheWay> ASKED =
+                new ReadingQuestion<>(Declared::workedOut);
+
+        private TiedOnTheWay workedOut(InputReading.Answering by) {
+            return TiedOnTheWay.ofTheDeclarations(head, by.read(), ignoring);
+        }
+    }
 
     /**
      * What the rules of the values a position sits in say of it: nothing, that one reads it alone,
@@ -14987,27 +14981,34 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
      * <p>Empty where some name stands nowhere this reading put a position at.
      */
     private static List<TermPath> placesRead(ClauseRead reading, TermPath here, InputReading read) {
-        return RulesRead.of(read).placed().computeIfAbsent(new Written(here, reading), each -> {
-            List<TermPath> named = read.domain().positionsNamed(here, reading.at());
+        return read.settled(Written.ASKED, new Written(here, reading));
+    }
+
+    /** The positions a reading written in the rules of the value at {@code root} reads
+     *  ({@link #placesRead}). */
+    private record Written(TermPath root, ClauseRead reading) {
+
+        static final ReadingQuestion<Written, List<TermPath>> ASKED =
+                new ReadingQuestion<>(Written::workedOut);
+
+        private List<TermPath> workedOut(InputReading.Answering by) {
+            InputDomain domain = by.read().domain();
+            List<TermPath> named = domain.positionsNamed(root, reading.at());
             if (reading.kind() != ClauseRead.Kind.EACH_ELEMENTS_RUN
                     && reading.kind() != ClauseRead.Kind.ELEMENTS_THE_CLAUSE_NEEDS_APART) {
                 return named;
             }
             List<TermPath> out = new ArrayList<>();
             for (TermPath container : named) {
-                List<TermPath> run = read.domain().positionsNamed(container.element(),
-                        reading.run());
+                List<TermPath> run = domain.positionsNamed(container.element(), reading.run());
                 if (run.isEmpty()) {
                     return List.of();
                 }
                 out.addAll(run);
             }
-            return out;
-        });
+            return Collections.unmodifiableList(out);
+        }
     }
-
-    /** A reading written in the rules of the value at {@code root}. */
-    private record Written(TermPath root, ClauseRead reading) {}
 
     /**
      * The run of {@code count}, how many {@code container} holds, where the region holds it to
@@ -15077,8 +15078,18 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
 
     /** The rules published under {@code name}, read once for the reading {@code read}. */
     private static PublishedRules rulesOf(TypeSymbol.AtModule name, InputReading read) {
-        return RulesRead.of(read).byName().computeIfAbsent(name,
-                each -> PublishedRules.governing(each, read.rules().published()));
+        return read.settled(RulesUnder.ASKED, new RulesUnder(name));
+    }
+
+    /** The rules published under {@code name}. */
+    private record RulesUnder(TypeSymbol.AtModule name) {
+
+        static final ReadingQuestion<RulesUnder, PublishedRules> ASKED =
+                new ReadingQuestion<>(RulesUnder::workedOut);
+
+        private PublishedRules workedOut(InputReading.Answering by) {
+            return PublishedRules.governing(name, by.read().rules().published());
+        }
     }
 
     /** Whether {@code reading}, written in the rules of the value at {@code here}, is met by

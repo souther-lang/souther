@@ -12,6 +12,7 @@ import souther.compiler.types.Type;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -89,12 +90,13 @@ class AnOperationRunsWheneverItsPartDoesOnlyWhereNothingDecidesItTest {
                 "each remainder written is in the tree: " + body);
 
         Map<String, Boolean> runs = new LinkedHashMap<>();
-        runs.put("beside", Evaluated.runsWhenever(body, remainders.get(1L)));
-        runs.put("inAnArm", Evaluated.runsWhenever(body, remainders.get(3L)));
-        runs.put("whereBuilt", Evaluated.runsWhenever(body, remainders.get(4L)));
-        runs.put("afterAnAnd", Evaluated.runsWhenever(body, remainders.get(5L)));
-        runs.put("afterAnOr", Evaluated.runsWhenever(body, remainders.get(6L)));
-        runs.put("leftOfAnAnd", Evaluated.runsWhenever(body, remainders.get(7L)));
+        Set<Core> run = Evaluated.runningWhenever(body);
+        runs.put("beside", run.contains(remainders.get(1L)));
+        runs.put("inAnArm", run.contains(remainders.get(3L)));
+        runs.put("whereBuilt", run.contains(remainders.get(4L)));
+        runs.put("afterAnAnd", run.contains(remainders.get(5L)));
+        runs.put("afterAnOr", run.contains(remainders.get(6L)));
+        runs.put("leftOfAnAnd", run.contains(remainders.get(7L)));
 
         Map<String, Boolean> expected = new LinkedHashMap<>();
         expected.put("beside", true);
@@ -119,7 +121,7 @@ class AnOperationRunsWheneverItsPartDoesOnlyWhereNothingDecidesItTest {
         Core made = new Core.ListLit(List.of(block), Type.list(Type.INT), POS);
         Core held = new Core.ListLit(List.of(operation), Type.list(Type.INT), POS);
 
-        assertFalse(Evaluated.runsWhenever(made, operation));
-        assertTrue(Evaluated.runsWhenever(held, operation), "where it is no body, it is run");
+        assertFalse(Evaluated.runningWhenever(made).contains(operation));
+        assertTrue(Evaluated.runningWhenever(held).contains(operation), "where it is no body, it is run");
     }
 }

@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -77,7 +78,7 @@ class WhatANameStoodForIsTheValueAPartIsAboutTest {
     }
 
     private static Proposition readThrough(Proposition stated, ElementsNamed names) {
-        return ReadThroughNames.readThrough(stated, names, () -> TWO_AS_ONE);
+        return ReadThroughNames.readThrough(stated, names, _ -> TWO_AS_ONE);
     }
 
     private static Proposition unreadSaying(TermPath at, ValueIdentity identity) {
@@ -93,6 +94,17 @@ class WhatANameStoodForIsTheValueAPartIsAboutTest {
     void whatAPartNothingReadWouldBeSaidAsIsToldTheNameThatStoodForItsString() {
         assertEquals(unreadSaying(TEXT, of(A)),
                 readThrough(unreadSaying(TEXT, ValueIdentity.AT_THE_POSITION), named(A)));
+    }
+
+    /** Read through two names, one part nothing read is of two values, and a statement of both
+     *  holds both, as it does of any part read. */
+    @Test
+    void aPartNothingReadThroughTwoNamesIsTwoParts() {
+        Proposition stated = unreadSaying(TEXT, ValueIdentity.AT_THE_POSITION);
+        Proposition both = Proposition.all(List.of(readThrough(stated, named(A)),
+                readThrough(stated, named(B))));
+        assertEquals(Set.of(unreadSaying(TEXT, of(A)), unreadSaying(TEXT, of(B))),
+                Set.copyOf(assertInstanceOf(Proposition.All.class, both).parts()));
     }
 
     /** Where two names stood for the string it is of, the part is no less read and says nothing
@@ -172,7 +184,7 @@ class WhatANameStoodForIsTheValueAPartIsAboutTest {
                         truth(PAID, ValueIdentity.AT_THE_POSITION), TWO_AS_ONE,
                         below(other, of(B)))),
                 ReadThroughNames.ownedBy(new DecisionSubject.AnInput(ITEMS), A::equals, element,
-                        () -> TWO_AS_ONE));
+                        _ -> TWO_AS_ONE));
     }
 
     /**
@@ -323,7 +335,7 @@ class WhatANameStoodForIsTheValueAPartIsAboutTest {
     void aStatementHandedOnHoldsOneValueAtEachElement() {
         Proposition stated = Proposition.all(List.of(truth(PAID, of(A)), truth(PAID, of(B)),
                 below(GATE, ValueIdentity.AT_THE_POSITION)));
-        Proposition kept = ReadThroughNames.oneValueAtEachElement(stated, () -> TWO_AS_ONE);
+        Proposition kept = ReadThroughNames.oneValueAtEachElement(stated, _ -> TWO_AS_ONE);
         assertEquals(Proposition.all(List.of(truth(PAID, of(A)), TWO_AS_ONE,
                 below(GATE, ValueIdentity.AT_THE_POSITION))), kept);
         assertTrue(ReadThroughNames.holdsOneValueAtEachElement(kept));

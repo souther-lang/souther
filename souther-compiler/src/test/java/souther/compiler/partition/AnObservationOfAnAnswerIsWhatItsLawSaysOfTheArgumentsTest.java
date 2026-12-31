@@ -26,7 +26,6 @@ import souther.compiler.query.Compilation;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -548,7 +547,7 @@ class AnObservationOfAnAnswerIsWhatItsLawSaysOfTheArgumentsTest {
      *  string for a string, where {@code callsLookUp}. */
     private static Proposition stated(String body, boolean callsLookUp) {
         Fork fork = fork(body, callsLookUp);
-        return Pullback.ofATruth(fork.condition(), fork.reads(), fork.read(), Optional.empty())
+        return Pullback.ofATruth(fork.condition(), fork.reads(), fork.read())
                 .proposition();
     }
 

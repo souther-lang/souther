@@ -15,6 +15,7 @@ import souther.compiler.types.Type;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -142,7 +143,7 @@ class ACandidateTheChoiceKeepsMeetsTheCachedPartsOfItsOwnTest {
 
         Derivation chosen = RuleChoice.firstThatReadsIt(
                 List.of(candidateThatReadsThePartAnd(stopped), candidateThatReadsThePartAnd(read)),
-                scene.met, Conclusion.reusing());
+                scene.met, new Conclusion(Optional.empty()));
 
         assertSame(read, chosen);
         assertEquals(List.of("the part"), scene.met,
@@ -154,7 +155,7 @@ class ACandidateTheChoiceKeepsMeetsTheCachedPartsOfItsOwnTest {
         Derivation read = new Derivation.WrittenOut(true);
 
         Derivation chosen = RuleChoice.firstThatReadsIt(
-                List.of(candidateThatReadsThePartAnd(read)), scene.met, Conclusion.reusing());
+                List.of(candidateThatReadsThePartAnd(read)), scene.met, new Conclusion(Optional.empty()));
 
         assertSame(read, chosen);
         assertEquals(List.of("the part"), scene.met);

@@ -74,13 +74,13 @@ class TheWalkThatOnlySaysWhereConstructsStandReadsNoConditionTest {
         InputReading met = inputs.reading(rules);
         ComparisonReadings.metOf("m", analysis, met, namesOf(inputs, rules, analysis),
                 ComparisonWitnesses.AtComparisons.NONE);
-        assertEquals(0, WhatConditionsState.of(met).readings(),
+        assertEquals(0, Pullback.conditionsRead(met),
                 "the walk that only says where constructs stand read a condition");
 
         InputReading read = inputs.reading(rules);
         ComparisonReadings.of("m", analysis, read, namesOf(inputs, rules, analysis),
                 ComparisonWitnesses.AtComparisons.NONE);
-        assertTrue(WhatConditionsState.of(read).readings() > 0,
+        assertTrue(Pullback.conditionsRead(read) > 0,
                 "the walk that reads them reads some here, or this model proves nothing");
     }
 

@@ -616,14 +616,15 @@ class AnExpressionIsAskedWhatItIsWithWhatItStandsAsSetAsideTest {
         row(out, c + "core/WhatABodyReads", "anyOf", "(" + core + "Ljava/util/Set;)Z", 1,
                 "asks whether a node reads one of some bindings, and walks on through a Widen into"
                         + " what it holds");
-        row(out, c + "core/WhatABodyReads", "madeOf", "(" + core + "Ljava/util/Set;)V", 2,
+        row(out, c + "core/WhatABodyReads", "madeOf",
+                "(" + core + "Ljava/util/Set;Ljava/util/Set;)V", 2,
                 "asks whether a node binds a name, by a let or by an arm of a match, and walks on"
                         + " through a Widen into what it holds");
-        row(out, c + "core/WhatABodyReads", "boundIn", "(" + core + "Ljava/util/Map;)V", 1,
+        row(out, c + "core/WhatABodyReads", "valuesBoundIn", "(" + core + ")Ljava/util/Map;", 1,
                 "asks whether a node binds a name, and walks on through a Widen into what it"
                         + " holds");
-        row(out, c + "core/WhatABodyReads", "readsIn",
-                "(" + core + "Ljava/util/function/Consumer;)V", 1,
+        row(out, c + "core/WhatABodyReads", "namesReadIn",
+                "(" + core + ")Ljava/util/Set;", 1,
                 "asks whether a node reads a name, and walks on through a Widen into what it"
                         + " holds");
         row(out, c + "core/GrowingFold", "adds", "(" + core + ")I", 2, COUNTS_THROUGH_IT);
@@ -664,7 +665,7 @@ class AnExpressionIsAskedWhatItIsWithWhatItStandsAsSetAsideTest {
                 "whether the node a walk stands at reads a name, calls a behavior or applies a"
                         + " value: a Widen does none of them, and what it holds is met one step"
                         + " down");
-        row(out, c + "core/Core", "bindersIn",
+        row(out, c + "core/Core", "binderOf",
                 "(" + core + "Ljava/util/Set;)V", 1,
                 "whether the node a walk stands at binds a name: a Widen binds none, and what it"
                         + " holds is met one step down");

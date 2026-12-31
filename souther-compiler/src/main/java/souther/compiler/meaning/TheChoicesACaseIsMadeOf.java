@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * What in the model made the parts a case is taken apart on, read off how the statement was
@@ -213,7 +214,7 @@ public final class TheChoicesACaseIsMadeOf {
 
     /** Where a part was made: the frames around the step, that step where it writes out the ways
      *  elements are kept, and the construct of the model that made it ({@link Context#madeIn}). */
-    private record Origin(List<Frame> frames, Optional<Derivation.WaysWrittenWhenAsked> ways,
+    private record Origin(List<Frame> frames, Optional<Identity> ways,
                           Optional<ModelOccurrence> madeIn) {}
 
     private static final class Reading {
@@ -231,7 +232,7 @@ public final class TheChoicesACaseIsMadeOf {
         private final List<Set<ModelOccurrence>> madeAt = new ArrayList<>();
         /** The readings that made each part, as they are asked for. */
         private final Map<Spelling, BitSet> readingsOf = new HashMap<>();
-        private Conclusion concluding;
+        private Map<Derivation, Proposition> concluding;
         private TheWholeNumbersAListStartsWith.Plan plan;
         /** What each conclusion of the derivation being walked comes to put on the elements, by
          *  the conclusion itself: a conclusion a step shares is put once. */
@@ -257,8 +258,8 @@ public final class TheChoicesACaseIsMadeOf {
 
         /** Whether {@code root} was walked within the steps. */
         boolean from(Derivation root) {
-            concluding = new Conclusion(Optional.empty());
-            plan = TheWholeNumbersAListStartsWith.planFor(concluding.of(root));
+            concluding = new Conclusion(Optional.empty()).everyStepOf(root);
+            plan = TheWholeNumbersAListStartsWith.planFor(concluding.get(root));
             putOn = new IdentityHashMap<>();
             ofTheElements = new HashMap<>();
             held = new IdentityHashMap<>();
@@ -271,16 +272,24 @@ public final class TheChoicesACaseIsMadeOf {
             return walked;
         }
 
+        /** The steps {@code step} is made of: what the parts it concludes are held against, for
+         *  those it made itself. The ways of keeping are what makes the parts they come to, and not
+         *  each step they are written out in. */
+        private static List<Derivation> madeOf(Derivation step) {
+            return step instanceof Derivation.WaysWrittenWhenAsked ways ? ways.madeOf()
+                    : WrittenLines.premisesOf(step);
+        }
+
         /** The parts some case is taken apart on that {@code step} concludes. */
         private Set<Spelling> partsUnder(Derivation step) {
             Set<Spelling> known = under.get(step);
             if (known != null) {
                 return known;
             }
-            Proposition concluded = concluding.concludedAt(step);
+            Proposition concluded = concluding.get(step);
             Set<Spelling> out = new HashSet<>();
             if (concluded == null) {
-                WrittenLines.premisesOf(step).forEach(each -> out.addAll(partsUnder(each)));
+                madeOf(step).forEach(each -> out.addAll(partsUnder(each)));
             } else {
                 for (Spelling part : WhereEachLineDecides.partsJoinedBy(concluded)) {
                     if (split.contains(part)) {
@@ -329,12 +338,12 @@ public final class TheChoicesACaseIsMadeOf {
          * {@link #saidOfTheQuantifiers}, which tells what the cases made of them.
          */
         private void whereTheElementsStatementIsMade(Derivation step, Context at) {
-            Proposition concluded = concluding.concludedAt(step);
+            Proposition concluded = concluding.get(step);
             if (concluded == null) {
                 return;
             }
             Set<Spelling> below = new HashSet<>();
-            WrittenLines.premisesOf(step).forEach(each -> below.addAll(heldUnder(each)));
+            madeOf(step).forEach(each -> below.addAll(heldUnder(each)));
             Origin origin = new Origin(at.frames(), Optional.empty(), at.madeIn());
             for (Proposition part : WhereEachLineDecides.partsHeldBy(concluded).values()) {
                 if (below.contains(part.spelling())) {
@@ -362,14 +371,14 @@ public final class TheChoicesACaseIsMadeOf {
          */
         private void saidOfTheQuantifiers() {
             for (Derivation step : inThisRoot) {
-                Proposition concluded = concluding.concludedAt(step);
+                Proposition concluded = concluding.get(step);
                 if (concluded == null) {
                     continue;
                 }
                 // A quantifier is said where it is first concluded, and not again by every step
                 // above it that holds it.
                 Set<Spelling> first = new HashSet<>(heldUnder(step));
-                WrittenLines.premisesOf(step).forEach(each -> first.removeAll(heldUnder(each)));
+                madeOf(step).forEach(each -> first.removeAll(heldUnder(each)));
                 if (first.isEmpty()) {
                     continue;
                 }
@@ -427,10 +436,10 @@ public final class TheChoicesACaseIsMadeOf {
             if (known != null) {
                 return known;
             }
-            Proposition concluded = concluding.concludedAt(step);
+            Proposition concluded = concluding.get(step);
             Set<Spelling> out = new HashSet<>();
             if (concluded == null) {
-                WrittenLines.premisesOf(step).forEach(each -> out.addAll(heldUnder(each)));
+                madeOf(step).forEach(each -> out.addAll(heldUnder(each)));
             } else {
                 out.addAll(WhereEachLineDecides.partsJoinedBy(concluded));
             }
@@ -459,13 +468,14 @@ public final class TheChoicesACaseIsMadeOf {
             }
             inThisRoot.add(step);
             Set<Spelling> own = new HashSet<>(partsUnder(step));
-            WrittenLines.premisesOf(step).forEach(each -> own.removeAll(partsUnder(each)));
+            madeOf(step).forEach(each -> own.removeAll(partsUnder(each)));
             if (!own.isEmpty()) {
                 Origin origin = new Origin(at.frames(),
-                        step instanceof Derivation.WaysWrittenWhenAsked ways ? Optional.of(ways)
+                        step instanceof Derivation.WaysWrittenWhenAsked ways
+                                ? Optional.of(new Identity(ways))
                                 : Optional.empty(), at.madeIn());
                 if (origin.ways().isPresent()) {
-                    order.add(keptBy(origin.ways().get()));
+                    order.add(keptBy(origin.ways().get().of()));
                 }
                 own.forEach(part -> made.computeIfAbsent(part, _ -> new LinkedHashSet<>())
                         .add(origin));
@@ -503,9 +513,20 @@ public final class TheChoicesACaseIsMadeOf {
                     }
                     yield holdsSomething.isEmpty() || visit(holdsSomething.get(), at.plain());
                 }
+                case Derivation.WaysWrittenWhenAsked ways -> {
+                    Context below = at.plain();
+                    for (Map.Entry<Integer, Derivation> each
+                            : new TreeMap<>(ways.conditions()).entrySet()) {
+                        ConstructOccurrence where = ways.madeAt().get(each.getKey());
+                        if (!visit(each.getValue(), where == null ? below : below.readAt(where))) {
+                            yield false;
+                        }
+                    }
+                    yield visit(ways.reading(), below);
+                }
                 default -> {
                     Context below = at.plain();
-                    for (Derivation each : WrittenLines.premisesOf(step)) {
+                    for (Derivation each : madeOf(step)) {
                         if (!visit(each, below)) {
                             yield false;
                         }
@@ -630,8 +651,8 @@ public final class TheChoicesACaseIsMadeOf {
                     }
                     int whole = prefix;
                     origin.ways().ifPresent(ways -> occurrences
-                            .computeIfAbsent(keptBy(ways), _ -> new LinkedHashMap<>())
-                            .computeIfAbsent(new Standing(whole, Optional.of(new Identity(ways)),
+                            .computeIfAbsent(keptBy(ways.of()), _ -> new LinkedHashMap<>())
+                            .computeIfAbsent(new Standing(whole, Optional.of(ways),
                                     OptionalInt.empty()), _ -> new HashSet<>())
                             .add(part));
                 }
@@ -796,8 +817,8 @@ public final class TheChoicesACaseIsMadeOf {
     /** Writings out of the ways elements are kept by the truths at {@code constructs}. */
     private record KeptBy(List<ModelOccurrence> constructs) {}
 
-    /** A step, told apart from every other by being itself. */
-    private record Identity(Object of) {
+    /** The ways written out, told apart from every other by being themselves. */
+    private record Identity(Derivation.WaysWrittenWhenAsked of) {
 
         @Override
         public boolean equals(Object other) {

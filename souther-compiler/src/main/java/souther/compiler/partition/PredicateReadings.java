@@ -288,7 +288,7 @@ record PredicateReadings(List<Reading> predicates, Set<Core> statedAt,
      *  answer made of one. */
     private static boolean relatesTwoStrings(Core.PreservedCall call, InputReads reads,
                                              InputReading read) {
-        return WhatConditionsState.of(read).truth(call, reads, read).proposition()
+        return Pullback.ofATruth(call, reads, read).proposition()
                 instanceof Proposition.StringInside;
     }
 

@@ -228,7 +228,7 @@ final class ConstructionStopAssessment {
         }
         Predicate<Proposition> held = toIt;
         List<ConstructionAsk.Requirement.Is> gotPast = gotPast(before.get().onEveryRun(), asks,
-                ask);
+                ask, read);
         Pullback.Once<NumericDomain<NumericTerm>> relations =
                 new Pullback.Once<>(() -> relationsOf(both));
         Optional<WhatAConstructionAsks> told = ask.toldOf(is -> held.test(is.read())
@@ -344,9 +344,10 @@ final class ConstructionStopAssessment {
      */
     private static List<ConstructionAsk.Requirement.Is> gotPast(List<Core> onEveryRun,
                                                                List<ConstructionAsk> asks,
-                                                               ConstructionAsk ask) {
+                                                               ConstructionAsk ask,
+                                                               InputReading read) {
         Set<Core> worked = Collections.newSetFromMap(new IdentityHashMap<>());
-        onEveryRun.forEach(part -> Evaluated.runningWhenever(part, worked));
+        onEveryRun.forEach(part -> worked.addAll(WhatRunsWhenever.itself(part, read)));
         List<ConstructionAsk.Requirement.Is> out = new ArrayList<>();
         for (ConstructionAsk other : asks) {
             if (other.made() == ask.made()) {

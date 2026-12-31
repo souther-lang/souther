@@ -15,7 +15,6 @@ import souther.compiler.query.Adequacy;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -87,7 +86,7 @@ class WhatAQuantifierOverAListPutTogetherStatesIsAboutWhatItHoldsTest {
             e = Core.withoutStanding(let.body());
         }
         Core.If fork = assertInstanceOf(Core.If.class, e, "the body is one fork");
-        return Pullback.ofATruth(fork.cond(), reads, inputs.reading(rules), Optional.empty())
+        return Pullback.ofATruth(fork.cond(), reads, inputs.reading(rules))
                 .proposition();
     }
 }

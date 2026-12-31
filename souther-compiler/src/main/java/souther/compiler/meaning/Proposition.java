@@ -1146,8 +1146,8 @@ public sealed interface Proposition {
      * What the cases of a statement over the ways are written out from: which truths keep which
      * elements, what each truth that decides a way states, the comparison read over the totals,
      * and the elements the totals are taken over. Written out by {@link Conclusion#writtenOutOver},
-     * which numbers the parts nothing read the cases come to from {@code firstNumber} on, and has
-     * {@code numbersOwed} of them to number.
+     * which numbers the parts nothing read the cases come to from {@code firstNumber} on, each by
+     * the way it was made at.
      *
      * <p>Only what the cases follow from, so that it is a value: alike where it is spelled alike,
      * and the same cases come of it however often they are written out.
@@ -1163,11 +1163,13 @@ public sealed interface Proposition {
         private final int counted;
         private final boolean fixed;
         private final Optional<ModelOccurrence> where;
-        private final long firstNumber;
-        private final long numbersOwed;
+        private final int firstNumber;
+        private final Unread pastTheParts;
         private final Spelling spelled;
 
         /**
+         * What the cases are written out from.
+         *
          * @param kept        which truths keep which elements
          * @param conditions  what each truth that decides a way states
          * @param reading     the comparison, read over the stand-ins for the totals
@@ -1177,16 +1179,14 @@ public sealed interface Proposition {
          * @param counted     how many elements the count is over, which follow those of the total
          * @param fixed       whether a number that cannot be held is the same whatever the input
          * @param where       the construct of the model the condition is, where it is known
-         * @param firstNumber the number of the first part nothing read the cases come to
-         * @param numbersOwed how many numbers the cases are written out with, at the most: a part
-         *                    nothing read is made at a way or at a step that joins two, and no
-         *                    more than once at either
+         * @param firstNumber the first number of a part nothing read at the first way
+         * @param pastTheParts what the cases are given up as where they come to too many parts
          */
         public WaysToWrite(KeptWays kept, Map<Integer, Proposition> conditions,
                            Proposition reading, List<LinearForm<Quantity>> forms,
                            Quantity.TheKeptTotal sum, Optional<Quantity.TheKeptTotal> count,
                            int counted, boolean fixed, Optional<ModelOccurrence> where,
-                           long firstNumber, long numbersOwed) {
+                           int firstNumber, Unread pastTheParts) {
             this.kept = Objects.requireNonNull(kept, "the ways are of some elements");
             this.conditions = Map.copyOf(conditions);
             this.reading = Objects.requireNonNull(reading, "the ways are given their totals");
@@ -1197,7 +1197,7 @@ public sealed interface Proposition {
             this.fixed = fixed;
             this.where = Objects.requireNonNull(where, "the condition is somewhere or not known");
             this.firstNumber = firstNumber;
-            this.numbersOwed = numbersOwed;
+            this.pastTheParts = Objects.requireNonNull(pastTheParts, "the ways may be given up");
             this.spelled = spell();
         }
 
@@ -1237,12 +1237,12 @@ public sealed interface Proposition {
             return where;
         }
 
-        long firstNumber() {
+        int firstNumber() {
             return firstNumber;
         }
 
-        long numbersOwed() {
-            return numbersOwed;
+        Unread pastTheParts() {
+            return pastTheParts;
         }
 
         /** What these are made of, which tells them from others. */
@@ -1261,7 +1261,8 @@ public sealed interface Proposition {
                 pieces.add(condition.spelling());
             });
             pieces.add(Spelling.of("|" + forms + "|" + sum + "|" + count + "|" + counted + "|"
-                    + fixed + "|" + where + "|" + firstNumber + "+" + numbersOwed));
+                    + fixed + "|" + where + "|" + firstNumber + "|"));
+            pieces.add(pastTheParts.spelling());
             return Spelling.joined(pieces);
         }
 
@@ -1286,7 +1287,7 @@ public sealed interface Proposition {
      * @param spelling spelled from the parts' own when it is made, whatever is handed in
      * @param denial   a new one when it is made, whatever is handed in
      */
-    record All(List<Proposition> parts, Spelling spelling, @DecidedByTheRest Denial denial)
+    record All(PartsInOrder parts, Spelling spelling, @DecidedByTheRest Denial denial)
             implements Proposition {
 
         @Override
@@ -1302,15 +1303,14 @@ public sealed interface Proposition {
         private static final Spelling OPENING = Spelling.of("all[");
 
         public All(List<Proposition> parts) {
-            this(parts, null, null);
+            this(PartsInOrder.of(parts), null, null);
         }
 
         public All {
-            parts = List.copyOf(parts);
             if (parts.size() < 2) {
                 throw new IllegalArgumentException("a conjunction is of two or more parts");
             }
-            spelling = spellingOf(OPENING, parts);
+            spelling = Spelling.of(OPENING, parts.spelling(), Spelling.CLOSE);
             denial = new Denial();
         }
 
@@ -1327,7 +1327,7 @@ public sealed interface Proposition {
      * @param spelling spelled from the parts' own when it is made, whatever is handed in
      * @param denial   a new one when it is made, whatever is handed in
      */
-    record Any(List<Proposition> parts, Spelling spelling, @DecidedByTheRest Denial denial)
+    record Any(PartsInOrder parts, Spelling spelling, @DecidedByTheRest Denial denial)
             implements Proposition {
 
         @Override
@@ -1343,15 +1343,14 @@ public sealed interface Proposition {
         private static final Spelling OPENING = Spelling.of("any[");
 
         public Any(List<Proposition> parts) {
-            this(parts, null, null);
+            this(PartsInOrder.of(parts), null, null);
         }
 
         public Any {
-            parts = List.copyOf(parts);
             if (parts.size() < 2) {
                 throw new IllegalArgumentException("a disjunction is of two or more parts");
             }
-            spelling = spellingOf(OPENING, parts);
+            spelling = Spelling.of(OPENING, parts.spelling(), Spelling.CLOSE);
             denial = new Denial();
         }
 
@@ -1832,7 +1831,12 @@ public sealed interface Proposition {
      *                that met it would read the string it is of. It is what a way through the body
      *                may take of the part, which is what the statement makes certain, on whichever
      *                side the way comes out
-     * @param spelling    spelled from where and which it is when it is made, whatever is handed in
+     * @param spelling    spelled when it is made, whatever is handed in, from where and which it is
+     *                    and what it could be. Why it was not read and whether it is fixed are said
+     *                    of which it is, since a number is of one stop in the concluding that gave
+     *                    it ({@link Conclusion}), and statements put together are of one; what
+     *                    it could be is told the names it is read through, and through others is
+     *                    of another value
      */
     record Unread(Optional<ModelOccurrence> where, int ordinal, WhyUnread why, boolean fixed,
                   boolean holds, Optional<CouldBe> couldBe, Spelling spelling)
@@ -1874,7 +1878,9 @@ public sealed interface Proposition {
                 throw new IllegalArgumentException("an unread part stopped somewhere, for a reason");
             }
             spelling = Spelling.of((holds ? "" : "!") + "unread "
-                    + where.map(String::valueOf).orElse("") + "#" + ordinal);
+                    + where.map(String::valueOf).orElse("") + "#" + ordinal
+                    + couldBe.map(could -> " could be " + could.string().spelled() + " in "
+                            + could.accepts().spelled()).orElse(""));
         }
 
         @Override
@@ -2959,30 +2965,28 @@ public sealed interface Proposition {
     }
 
     private static Proposition joined(List<Proposition> parts, boolean every) {
-        // In the order of their spellings, a part whose spelling is already kept left out.
-        List<Proposition> kept = new ArrayList<>();
+        PartsInOrder kept = PartsInOrder.NONE;
         for (Proposition part : parts) {
-            List<Proposition> flat = switch (part) {
-                case All all when every -> all.parts();
-                case Any any when !every -> any.parts();
-                default -> List.of(part);
-            };
-            for (Proposition one : flat) {
-                if (one instanceof Always(boolean holds)) {
-                    if (holds != every) {
-                        return one;
-                    }
-                    continue;
+            switch (part) {
+                case Always(boolean holds) when holds != every -> {
+                    return part;
                 }
-                keptInOrder(kept, one);
+                case Always _ -> { }
+                case All all when every -> kept = kept.and(all.parts());
+                case Any any when !every -> kept = kept.and(any.parts());
+                default -> kept = kept.and(part);
             }
         }
         if (kept.size() > 1 && kept.stream().anyMatch(Some.class::isInstance)) {
-            List<Proposition> joinedAsKept = List.copyOf(kept);
-            kept.removeIf(one -> saidByAContainerHolding(one, joinedAsKept, every));
+            List<Proposition> joined = kept;
+            List<Proposition> said = joined.stream()
+                    .filter(one -> !saidByAContainerHolding(one, joined, every)).toList();
+            if (said.size() < joined.size()) {
+                kept = PartsInOrder.of(said);
+            }
         }
         if (every && kept.size() > 1) {
-            Proposition byCases = byTheCases(List.copyOf(kept));
+            Proposition byCases = byTheCases(kept);
             if (byCases != null) {
                 return byCases;
             }
@@ -2990,46 +2994,8 @@ public sealed interface Proposition {
         return switch (kept.size()) {
             case 0 -> new Always(every);
             case 1 -> kept.getFirst();
-            default -> SharedPropositions.shared(every ? new All(List.copyOf(kept))
-                    : new Any(List.copyOf(kept)));
+            default -> SharedPropositions.shared(every ? new All(kept, null, null)
+                    : new Any(kept, null, null));
         };
-    }
-
-    /**
-     * {@code one} put among {@code kept}, which is in the order of its spellings with no two
-     * spelled alike, where its spelling puts it — left out where one spelled alike is kept.
-     *
-     * <p>Asked of the last first. Parts are mostly handed over in that order already — the parts of
-     * a conjunction this made, put through something that changes a few of them, or with one more
-     * beside them — and a part that goes after every one kept is placed by one comparison, where a
-     * search from the middle would take as many as the halvings. A part that does not is searched
-     * for.
-     */
-    private static void keptInOrder(List<Proposition> kept, Proposition one) {
-        Spelling spelled = one.spelling();
-        int last = kept.size() - 1;
-        int afterLast = last < 0 ? 1 : spelled.compareTo(kept.get(last).spelling());
-        if (afterLast > 0) {
-            kept.add(one);
-            return;
-        }
-        if (afterLast == 0) {
-            return;
-        }
-        int low = 0;
-        int high = last - 1;
-        while (low <= high) {
-            int middle = (low + high) >>> 1;
-            int against = spelled.compareTo(kept.get(middle).spelling());
-            if (against == 0) {
-                return;
-            }
-            if (against > 0) {
-                low = middle + 1;
-            } else {
-                high = middle - 1;
-            }
-        }
-        kept.add(low, one);
     }
 }

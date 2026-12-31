@@ -1378,11 +1378,11 @@ sealed interface ComparisonAssessment {
                                    InputReading read, InputReads reads,
                                    ClosureApplications applying,
                                    Set<BindingId> answer, Arrivals answering,
-                                   boolean drawnByAnInvariant, WhatConditionsState conditions,
+                                   boolean drawnByAnInvariant,
                                    Optional<ExpansionLineage> writtenIn,
                                    ComparisonWitnesses.AtAComparison witnesses) {
         return ofEach(behavior, comparison, at, read, reads, applying, answer, answering,
-                drawnByAnInvariant, conditions, writtenIn, witnesses).assessment();
+                drawnByAnInvariant, writtenIn, witnesses).assessment();
     }
 
     /**
@@ -1402,7 +1402,7 @@ sealed interface ComparisonAssessment {
     static Assessed ofEach(String behavior, StatedComparison comparison, Citation at,
                            InputReading read, InputReads reads, ClosureApplications applying,
                            Set<BindingId> answer, Arrivals answering, boolean drawnByAnInvariant,
-                           WhatConditionsState conditions, Optional<ExpansionLineage> writtenIn,
+                                   Optional<ExpansionLineage> writtenIn,
                            ComparisonWitnesses.AtAComparison witnesses) {
         // Asked first, and of the whole comparison. A rule that reads the answer anywhere in it is
         // one this reading does not put on the input space, whichever side the answer is on and
@@ -1421,9 +1421,9 @@ sealed interface ComparisonAssessment {
             return new Assessed(new AnswerDependent(), LinesReadOn.NONE);
         }
         Cutting.Drawn drawn = Cutting.drawn(behavior, comparison, read, reads, applying,
-                answering, conditions, writtenIn);
+                answering, writtenIn);
         return new Assessed(assessed(behavior, comparison, at, read, reads, drawnByAnInvariant,
-                conditions, witnesses, drawn.read()), drawn.readOn());
+                witnesses, drawn.read()), drawn.readOn());
     }
 
     /** What {@code cut}, the reading of {@code comparison} as lines, comes to on the input
@@ -1431,7 +1431,6 @@ sealed interface ComparisonAssessment {
     private static ComparisonAssessment assessed(String behavior, StatedComparison comparison,
                                                  Citation at, InputReading read,
                                                  InputReads reads, boolean drawnByAnInvariant,
-                                                 WhatConditionsState conditions,
                                                  ComparisonWitnesses.AtAComparison witnesses,
                                                  Cutting.Read cut) {
         // Where the reading stopped, its own answer for having stopped — decided where it
@@ -1446,7 +1445,8 @@ sealed interface ComparisonAssessment {
             case Cutting.Read.Cuts _, Cutting.Read.NoOrderToCountOn _,
                  Cutting.Read.NumberNoRatioHolds _ -> aLine(cut, at, read, drawnByAnInvariant,
                     () -> aboutNoPosition(comparison, reads, read.newtypes()), witnesses,
-                    () -> conditions.comparison(comparison, reads, read).working().get());
+                    () -> Pullback.ofAComparisonOnTheInput(comparison, reads,
+                            read).working());
             // One rule and a line for each relation it holds, each line read as a comparison of
             // one line is and carrying where it decides.
             case Cutting.Read.Several several -> eachLineOf(behavior,
@@ -1471,7 +1471,8 @@ sealed interface ComparisonAssessment {
             // the comparison states, which is what the table makes its column of.
             case Cutting.Read.Stopped _, Cutting.Read.AgainstAnotherValue _
                     when WhatAnAnswerTakesUp.comparison(
-                            conditions.comparison(comparison, reads, read).stated().proposition())
+                            Pullback.ofAComparisonOnTheInput(comparison, reads, read).stated()
+                                    .proposition())
                     -> new OnADependencysAnswer();
             // A relation of the input to another value, read to the end, which the rule is and
             // nothing short of it.

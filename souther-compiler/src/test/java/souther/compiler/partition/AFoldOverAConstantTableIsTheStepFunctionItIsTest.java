@@ -18,7 +18,6 @@ import souther.compiler.query.PartitionEvidence;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -267,7 +266,7 @@ class AFoldOverAConstantTableIsTheStepFunctionItIsTest {
             e = Core.withoutStanding(let.body());
         }
         Core.If fork = assertInstanceOf(Core.If.class, e, "the body ends in one fork");
-        return Pullback.ofATruth(fork.cond(), reads, inputs.reading(rules), Optional.empty())
+        return Pullback.ofATruth(fork.cond(), reads, inputs.reading(rules))
                 .proposition();
     }
 }

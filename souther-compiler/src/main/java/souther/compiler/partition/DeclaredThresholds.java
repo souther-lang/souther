@@ -96,8 +96,8 @@ public final class DeclaredThresholds {
                 Citation.of(clause.wrote()), read,
                 InputReads.ofADeclaredClause(roots, read.declared()),
                 ClosureApplications.OUTSIDE, Set.of(),
-                Arrivals.inTheTree(clause.readOutOf()), true,
-                WhatConditionsState.of(read), Optional.empty(), ComparisonWitnesses.AtAComparison.NONE);
+                Arrivals.inTheTree(clause.readOutOf()), true, Optional.empty(),
+                        ComparisonWitnesses.AtAComparison.NONE);
         // Only the quantity that is on no position. Why this drew no line where it drew none is not
         // said here: the reading of ends already answered for this clause at each position it names,
         // and a second sentence about one rule is two answers to one question.

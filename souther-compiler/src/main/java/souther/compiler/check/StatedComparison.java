@@ -3,6 +3,7 @@ package souther.compiler.check;
 import souther.compiler.core.Core;
 import souther.compiler.numeric.Rel;
 
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 
@@ -44,6 +45,14 @@ public record StatedComparison(ComparisonClaim claim, Core left, Core right,
     public StatedComparison(ComparisonClaim claim, Core left, Core right,
                             Core.BinaryReading reading) {
         this(claim, left, right, reading, Optional.empty());
+    }
+
+    /** Asked for every reading kept while the arms of a comparison are read, so it does not walk
+     *  the sides. */
+    @Override
+    public int hashCode() {
+        return Objects.hash(claim, Core.hashWithoutWalking(left), Core.hashWithoutWalking(right),
+                reading, ordering);
     }
 
     /**

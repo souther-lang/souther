@@ -35,7 +35,6 @@ final class WayThroughAClause {
     private final InputReading read;
     private final Symbols symbols;
     private final DeclarationNewtypes newtypes;
-    private final WhatConditionsState conditions;
     private final ConditionNumbering numbering;
     private List<OnTheWay> way = List.of();
 
@@ -43,7 +42,6 @@ final class WayThroughAClause {
         this.read = read;
         this.symbols = read.symbols();
         this.newtypes = read.newtypes();
-        this.conditions = WhatConditionsState.of(read);
         this.numbering = new ConditionNumbering(symbols.module(), behavior,
                 ConditionOccurrence.Reading.DIVIDING);
     }
@@ -61,7 +59,7 @@ final class WayThroughAClause {
     void held(ClauseStatements.Statement said) {
         if (said instanceof ClauseStatements.Statement.Compares comparison) {
             way = ComparisonReadings.taking(Condition.of(comparison.stated(), comparison.reads(),
-                    symbols, newtypes, numbering), true, read, way, conditions, numbering);
+                    symbols, newtypes, numbering), true, read, way, numbering);
         }
     }
 }

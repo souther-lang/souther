@@ -12,6 +12,7 @@ import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.Position;
 import souther.compiler.inputs.Quantities;
+import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.inputs.Refinement;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.CountsWrittenOut;
@@ -39,7 +40,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Whether the declarations prove that no input brings what a condition states out one way.
@@ -73,19 +73,18 @@ public final class WhatTheDeclarationsLeave {
     private static final AWayThrough LEFT = new AWayThrough.NotRuledOut(List.of());
 
     /**
-     * What this reading has already answered, by the statement and the way asked.
-     *
-     * <p>Kept with the reading because the answer is a function of it and the question is asked
-     * many times: every arm of a {@code match} states the denial of the arms before it, so one
-     * part is asked once per arm after it, and the readers of a way through and of the branch count
-     * ask the same arm of the same reading. Not held across a recursive ask, so a part answered
-     * while its whole is being answered is filed on its own.
+     * Whether the declarations prove that no input brings {@code stated} out {@code want}: asked
+     * many times of one reading, since every arm of a {@code match} states the denial of the arms
+     * before it, and the readers of a way through and of the branch count ask the same arm.
      */
-    private static final class Answered {
+    private record WhetherLeft(Proposition stated, boolean want) {
 
-        private record Asked(Proposition stated, boolean want) {}
+        static final ReadingQuestion<WhetherLeft, AWayThrough> ASKED =
+                new ReadingQuestion<>(WhetherLeft::workedOut);
 
-        private final Map<Asked, AWayThrough> filed = new ConcurrentHashMap<>();
+        private AWayThrough workedOut(InputReading.Answering by) {
+            return answer(stated, want, by.read());
+        }
     }
 
     /**
@@ -110,17 +109,8 @@ public final class WhatTheDeclarationsLeave {
     private static AWayThrough ruledOut(Proposition stated, boolean want, InputReading read) {
         // A statement no part of which is about the input is answered without one, and has nothing
         // to be kept with.
-        if (read == null) {
-            return answer(stated, want, null);
-        }
-        Answered answered = read.derived(Answered.class, _ -> new Answered());
-        Answered.Asked asked = new Answered.Asked(stated, want);
-        AWayThrough kept = answered.filed.get(asked);
-        if (kept == null) {
-            kept = answer(stated, want, read);
-            answered.filed.put(asked, kept);
-        }
-        return kept;
+        return read == null ? answer(stated, want, null)
+                : read.settled(WhetherLeft.ASKED, new WhetherLeft(stated, want));
     }
 
     private static AWayThrough answer(Proposition stated, boolean want, InputReading read) {

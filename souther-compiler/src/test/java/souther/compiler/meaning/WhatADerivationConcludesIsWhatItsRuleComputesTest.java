@@ -1070,6 +1070,6 @@ class WhatADerivationConcludesIsWhatItsRuleComputesTest {
                 new Proposition.Unread(Optional.empty(), 0, why, true, true),
                 new Proposition.Unread(Optional.empty(), 1, why, true, true))), stated);
         assertEquals(new Proposition.Unread(Optional.empty(), 0, why, true, true),
-                conclusion.concludedAt(stopped));
+                conclusion.of(stopped));
     }
 }

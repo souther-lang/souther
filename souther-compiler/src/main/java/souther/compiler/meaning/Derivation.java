@@ -8,6 +8,7 @@ import souther.compiler.check.DeclaredArgument;
 import souther.compiler.check.DefaultBoundOperationFacts;
 import souther.compiler.check.TheSignOfAnOrder;
 import souther.compiler.core.WhatABodyReads;
+import souther.compiler.identity.DecidedByTheRest;
 import souther.compiler.inputs.CasesLeft;
 import souther.compiler.inputs.ElementsNamed;
 import souther.compiler.inputs.NumericTerm;
@@ -50,6 +51,7 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 
@@ -80,7 +82,8 @@ public sealed interface Derivation {
     Proposition conclusion(Conclusion numbering);
 
     /** What this concludes, read at {@code where}, as it is handed to a reader of positions
-     *  ({@link Conclusion#atOneValueEach}). */
+     *  ({@link Conclusion#atOneValueEach}), for one that puts it together with nothing: its parts
+     *  nothing read are numbered apart from those of whatever else is concluded. */
     default Proposition concludes(Optional<ModelOccurrence> where) {
         Conclusion numbering = new Conclusion(where);
         return numbering.atOneValueEach(numbering.of(this));
@@ -715,25 +718,26 @@ public sealed interface Derivation {
 
         @Override
         public Proposition conclusion(Conclusion numbering) {
-            Proposition concluded = numbering.concludedAt(reading);
-            return stated(numbering, concluded != null ? concluded : numbering.of(reading), sum,
-                    there, count, kept, fixed);
+            return stated(numbering::numberNotHeldHere, numbering.of(reading), sum, there, count,
+                    kept, fixed);
         }
 
         /**
          * What {@code reading} states of a way that keeps the elements whose forms are
          * {@code there}, {@code kept} of those the count is over: each total given as the way
-         * makes it, or a part nothing read where a number of the way cannot be held.
+         * makes it, or the part nothing read {@code stops} makes of it where a number of the way
+         * cannot be held.
          */
-        static Proposition stated(Conclusion numbering, Proposition reading,
-                                  Quantity.TheKeptTotal sum, List<LinearForm<Quantity>> there,
+        static Proposition stated(BiFunction<UnheldNumber, Boolean, Proposition.Unread> stops,
+                                  Proposition reading, Quantity.TheKeptTotal sum,
+                                  List<LinearForm<Quantity>> there,
                                   Optional<Quantity.TheKeptTotal> count, long kept,
                                   boolean fixed) {
             LinearForm<Quantity> total;
             switch (FormsReadApart.sum(there)) {
                 case ExactAnswer.Held<LinearForm<Quantity>>(var held) -> total = held;
                 case ExactAnswer.Unheld<LinearForm<Quantity>>(var why) -> {
-                    return numbering.numberNotHeld(why, fixed);
+                    return stops.apply(why, fixed);
                 }
             }
             Map<Quantity, LinearForm<Quantity>> totals = new HashMap<>();
@@ -742,7 +746,7 @@ public sealed interface Derivation {
             return switch (GivenTotals.in(reading, totals)) {
                 case ExactAnswer.Held<Proposition>(var given) -> given;
                 case ExactAnswer.Unheld<Proposition>(var why) ->
-                        numbering.numberNotHeld(why, false);
+                        stops.apply(why, false);
             };
         }
 
@@ -758,10 +762,10 @@ public sealed interface Derivation {
      * every way is given its totals in are concluded now, and the cases are written out where a
      * reader asks for them.
      *
-     * <p>Held as what the ways are and what states each, and nothing that writes them: the
-     * derivation of every way is {@link #ways}, made from this where a reader of the derivation
-     * asks for it, and the cases of the statement are written out from what {@link Conclusion}
-     * concluded of the conditions and the reading, where a reader of the statement asks for them.
+     * <p>Held as what the ways are and what states each. Where the ways are few the derivation of
+     * every way is {@link #written}. Past that nothing holds it: the cases of the statement are
+     * written out from what {@link Conclusion} concluded of the conditions and the reading, where a
+     * reader of the statement asks for them.
      *
      * @param kept       which truths keep which elements, and so which ways there are
      * @param conditions what decides each truth that decides a way, each read once
@@ -773,13 +777,26 @@ public sealed interface Derivation {
      * @param counted    how many elements the count is over, which follow those of the total
      * @param madeAt     the construct of the model a truth is, where some source wrote it
      * @param fixed      whether a number that cannot be held is the same whatever the input
+     * @param written    the ways, decided in turn, each leaf given its totals, where they are few
+     *                   enough to be concluded written out. Made when this is made, whatever is
+     *                   handed in, and not where it is asked: a step is told apart by the step it
+     *                   is, so whoever goes into this goes into the one derivation
      */
     record WaysWrittenWhenAsked(KeptWays kept, Map<Integer, Derivation> conditions,
                                 Derivation reading, List<LinearForm<Quantity>> forms,
                                 Quantity.TheKeptTotal sum, Optional<Quantity.TheKeptTotal> count,
                                 int counted, Map<Integer, ConstructOccurrence> madeAt,
-                                boolean fixed)
+                                boolean fixed, @DecidedByTheRest Optional<StepMade> written)
             implements Derivation {
+
+        public WaysWrittenWhenAsked(KeptWays kept, Map<Integer, Derivation> conditions,
+                                    Derivation reading, List<LinearForm<Quantity>> forms,
+                                    Quantity.TheKeptTotal sum,
+                                    Optional<Quantity.TheKeptTotal> count, int counted,
+                                    Map<Integer, ConstructOccurrence> madeAt, boolean fixed) {
+            this(kept, conditions, reading, forms, sum, count, counted, madeAt, fixed,
+                    Optional.empty());
+        }
 
         public WaysWrittenWhenAsked {
             Objects.requireNonNull(kept, "the ways are of some elements");
@@ -789,10 +806,18 @@ public sealed interface Derivation {
             Objects.requireNonNull(sum, "the ways keep a total");
             Objects.requireNonNull(count, "the ways keep a count or none");
             madeAt = Map.copyOf(madeAt);
+            written = Conclusion.writtenAtOnce(kept)
+                    ? Optional.of(new StepMade(everyWay(kept, conditions, reading, forms, sum,
+                            count, counted, madeAt, fixed)))
+                    : Optional.empty();
         }
 
-        /** The ways, decided in turn, each leaf given its totals. */
-        public Derivation ways() {
+        private static Derivation everyWay(KeptWays kept, Map<Integer, Derivation> conditions,
+                                           Derivation reading, List<LinearForm<Quantity>> forms,
+                                           Quantity.TheKeptTotal sum,
+                                           Optional<Quantity.TheKeptTotal> count, int counted,
+                                           Map<Integer, ConstructOccurrence> madeAt,
+                                           boolean fixed) {
             return new AComparisonOfAChoice(kept.made(new KeptWays.Making<Derivation>() {
                 @Override
                 public Derivation split(int truth, Derivation where, Derivation otherwise) {
@@ -816,11 +841,11 @@ public sealed interface Derivation {
          *
          * <p>A run taking a way works out that way's total and no other's, so what is said of a
          * way is said where it is taken. Where it is taken is worked out when {@code at} asks for
-         * it, and what each truth states is concluded once for every way it decides.
+         * it, by {@code concluding}, which concluded {@code reached} as well: the two are put
+         * together, and a number of a part nothing read is of one part in both.
          */
-        public void forEachWay(Supplier<Proposition> reached,
+        public void forEachWay(Conclusion concluding, Proposition reached,
                                BiConsumer<Supplier<Proposition>, List<LinearForm<Quantity>>> at) {
-            Map<Integer, Proposition> stated = new HashMap<>();
             kept.made(new KeptWays.Making<Void>() {
                 @Override
                 public Void split(int truth, Void where, Void otherwise) {
@@ -830,7 +855,7 @@ public sealed interface Derivation {
                 @Override
                 public Void leaf(Boolean[] decided) {
                     Boolean[] way = decided.clone();
-                    at.accept(() -> takenWhere(reached.get(), way, stated),
+                    at.accept(() -> takenWhere(concluding, reached, way),
                             kept.thereOf(forms, decided));
                     return null;
                 }
@@ -838,9 +863,9 @@ public sealed interface Derivation {
         }
 
         /** Where the way {@code decided} is taken: {@code reached}, and what decides each truth
-         *  it is split on holding or not as it has it, each concluded once into {@code stated}. */
-        private Proposition takenWhere(Proposition reached, Boolean[] decided,
-                                       Map<Integer, Proposition> stated) {
+         *  it is split on holding or not as it has it. */
+        private Proposition takenWhere(Conclusion concluding, Proposition reached,
+                                       Boolean[] decided) {
             List<Proposition> taken = new ArrayList<>();
             taken.add(reached);
             for (int truth = 0; truth < decided.length; truth++) {
@@ -848,8 +873,7 @@ public sealed interface Derivation {
                 if (decided[truth] == null || condition == null) {
                     continue;
                 }
-                Proposition holds = stated.computeIfAbsent(truth,
-                        _ -> condition.concludes(Optional.empty()));
+                Proposition holds = concluding.meaningOf(condition).states();
                 taken.add(decided[truth] ? holds : holds.denied());
             }
             return Proposition.all(taken);
@@ -866,9 +890,15 @@ public sealed interface Derivation {
          * more rows than reach it, which a stop is allowed to be.
          */
         public List<Derivation> premises() {
-            if (Conclusion.writtenAtOnce(kept)) {
-                return List.of(ways());
-            }
+            return written.map(made -> List.of(made.step())).orElseGet(this::madeOf);
+        }
+
+        /**
+         * What the ways are written out of, whether or not they are written: the conditions that
+         * decide them and the reading each is given its totals in. A part these do not state is
+         * one the totals made, and so one these ways made.
+         */
+        List<Derivation> madeOf() {
             List<Derivation> shared = new ArrayList<>(new TreeMap<>(conditions).values());
             shared.add(reading);
             return Collections.unmodifiableList(shared);
@@ -879,9 +909,10 @@ public sealed interface Derivation {
             return numbering.overTheWays(this);
         }
 
+        /** The reading, which is what every way states, given the totals the way makes. */
         @Override
         public List<Derivation> oneOf() {
-            return List.of(ways());
+            return List.of(reading);
         }
     }
 
@@ -1248,7 +1279,7 @@ public sealed interface Derivation {
                     // The elements of the lists of an outer list put end to end, which stand at no
                     // one position: what is read is that the key occurs among them.
                     // Counted for the value the call has at the argument the key is asked to be.
-                    case SomeElementEqualToAKey(var occurrences) -> some.holds()
+                    case SomeElementEqualToAKey(var occurrences, var _) -> some.holds()
                             && some.ofTheElement() instanceof LawProposition.Same<
                                     DeclaredArgument>(var one, var asked, var alike)
                             && alike && one instanceof LawSubject.KeyOf<DeclaredArgument>(
@@ -2206,34 +2237,37 @@ public sealed interface Derivation {
      * statement about them is a comparison of. The same count is the one the counter an entry holds
      * is read of, so the lookup finding something and what it finds are of one number.
      *
-     * <p>It holds the count and nothing else: what it concludes is the count at least one, worked
-     * out from the count here, so no reading can hand it another statement to conclude.
+     * <p>What it concludes is the count at least one, worked out from the count here, so no reading
+     * can hand it another statement to conclude.
      * {@link ByALaw} holds it to the key the call was handed. That the elements counted are the
      * ones the map the call was handed was filed from is the reading's, which makes this only of
      * the fold that built that map ({@code Pullback.acrossTheListsOfAFold}).
      *
      * @param occurrences how often the key occurs among the elements
+     * @param atLeastOne  the count compared with one, which is all an element's being the key comes
+     *                    to; made when this is made, whatever is handed in, so that it is one step
+     *                    to whoever asks
      */
-    record SomeElementEqualToAKey(NumericTerm.OccurrencesOfAKey occurrences)
-            implements Derivation {
+    record SomeElementEqualToAKey(NumericTerm.OccurrencesOfAKey occurrences,
+                                  @DecidedByTheRest StepMade atLeastOne) implements Derivation {
+
+        public SomeElementEqualToAKey(NumericTerm.OccurrencesOfAKey occurrences) {
+            this(occurrences, null);
+        }
 
         public SomeElementEqualToAKey {
             Objects.requireNonNull(occurrences, "a key occurs as often as it does");
-        }
-
-        /** The count compared with one, which is all an element's being the key comes to. */
-        public Derivation atLeastOne() {
             Relation.OneWay<Quantity> one = Relation.OneWay.of(new LinearForm<>(
                     ExactRatio.of(-1), Map.of(new DecisionAtom.OfTheInput(occurrences),
                             ExactRatio.ONE)), Rel.GE);
-            return new AComparisonRead(ComparisonReading.AS_A_CUT,
+            atLeastOne = new StepMade(new AComparisonRead(ComparisonReading.AS_A_CUT,
                     new Relation.Affine(one.form(), one.proposition()), one.holds(),
-                    AComparisonRead.Facing.NOTHING_WRITTEN);
+                    AComparisonRead.Facing.NOTHING_WRITTEN));
         }
 
         @Override
         public Proposition conclusion(Conclusion numbering) {
-            return numbering.of(atLeastOne());
+            return numbering.of(atLeastOne.step());
         }
     }
 

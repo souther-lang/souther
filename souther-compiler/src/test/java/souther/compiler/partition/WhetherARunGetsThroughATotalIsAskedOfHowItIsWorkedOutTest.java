@@ -469,7 +469,7 @@ class WhetherARunGetsThroughATotalIsAskedOfHowItIsWorkedOutTest {
         ComparisonReadings.Reading only = read.only();
         return Pullback.ofAComparisonOnTheInput(
                 ((ComparisonReadings.Stated.AComparison) only.statement()).comparison(),
-                only.reads(), read.inputs().reading(read.rules())).working().get();
+                only.reads(), read.inputs().reading(read.rules())).working();
     }
 
     /** Whether no row of {@code working} is shown to get past what it works out: not every

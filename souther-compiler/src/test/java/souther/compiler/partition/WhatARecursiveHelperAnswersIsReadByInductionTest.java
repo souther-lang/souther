@@ -19,7 +19,6 @@ import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 
 import java.util.List;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -263,6 +262,6 @@ class WhatARecursiveHelperAnswersIsReadByInductionTest {
                 inputs.declared(rules), ElementBindings.of(analysis, rules.newtypes()),
                 inputs.dependencies());
         Core.If fork = assertInstanceOf(Core.If.class, Core.withoutStanding(analysis.core()));
-        return Pullback.ofATruth(fork.cond(), reads, read, Optional.empty()).proposition();
+        return Pullback.ofATruth(fork.cond(), reads, read).proposition();
     }
 }

@@ -85,6 +85,7 @@ class EveryTableThatOutlivesACompilationSaysWhatItTurnsOnTest {
                     "turns on budgets none of which a compilation may set, named in"
                             + " WHILE_NOT_SET and refused where one is"),
             Map.entry("souther.compiler.meaning.SharedPropositions#KEPT", SHARES),
+            Map.entry("souther.compiler.meaning.SharedPropositions#PARTS", SHARES),
             Map.entry("souther.compiler.partition.OnTheWay$OneOf#MADE", SHARES),
             Map.entry("souther.compiler.inputs.TermPath#FILED", SHARES),
             Map.entry("souther.compiler.inputs.RepresentationBounds#UP_TO", OF_ITS_KEY),

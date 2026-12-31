@@ -25,7 +25,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -242,7 +241,7 @@ class EveryStatementReadToTheEndIsDrawnOrSaidAsTheModelsTest {
                 inputs.dependencies());
         Core.If fork = assertInstanceOf(Core.If.class, Core.withoutStanding(analysis.core()));
         Proposition stated =
-                Pullback.ofATruth(fork.cond(), reads, read, Optional.empty()).proposition();
+                Pullback.ofATruth(fork.cond(), reads, read).proposition();
         ComparisonReadings walk = ComparisonReadings.of("f", analysis, read, reads,
                 ComparisonWitnesses.AtComparisons.NONE);
         List<BlockReason.RuleWithoutLineReason> said = new ArrayList<>();

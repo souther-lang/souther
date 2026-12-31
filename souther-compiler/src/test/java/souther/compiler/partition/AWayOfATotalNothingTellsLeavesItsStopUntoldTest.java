@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.core.Core;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.inputs.WhatARelationLeavesUndivided;
+import souther.compiler.meaning.Conclusion;
 import souther.compiler.meaning.Derivation;
 import souther.compiler.meaning.KeptWays;
 import souther.compiler.meaning.Proposition;
@@ -14,6 +15,7 @@ import souther.compiler.numeric.LinearForm;
 import souther.compiler.types.Type;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -41,11 +43,13 @@ class AWayOfATotalNothingTellsLeavesItsStopUntoldTest {
     private static Derivation.WaysWrittenWhenAsked waysOf(int elements) {
         List<List<KeptWays.Keep>> keptBy = new ArrayList<>();
         List<LinearForm<Quantity>> forms = new ArrayList<>();
+        Map<Integer, Derivation> conditions = new HashMap<>();
         for (int i = 0; i < elements; i++) {
             keptBy.add(List.of(new KeptWays.Keep(i, true)));
             forms.add(LinearForm.constant(ExactRatio.of(1L)));
+            conditions.put(i, new Derivation.TheRunStopsHere());
         }
-        return new Derivation.WaysWrittenWhenAsked(new KeptWays(keptBy, elements), Map.of(),
+        return new Derivation.WaysWrittenWhenAsked(new KeptWays(keptBy, elements), conditions,
                 new Derivation.TheRunStopsHere(), forms, new Quantity.TheKeptTotal(1, false),
                 Optional.empty(), 0, Map.of(), false);
     }
@@ -55,7 +59,7 @@ class AWayOfATotalNothingTellsLeavesItsStopUntoldTest {
             Function<LinearForm<Quantity>, UndividedByARelation.Working> totalOfAWay) {
         Pullback.Trial trial = new Pullback.Trial();
         trial.readOnTheWays(ways, TOTAL, totalOfAWay);
-        return trial.onTheWays(ways, ANYWHERE);
+        return trial.onTheWays(ways, ANYWHERE, new Conclusion(Optional.empty()));
     }
 
     @Test
@@ -109,7 +113,7 @@ class AWayOfATotalNothingTellsLeavesItsStopUntoldTest {
         Derivation.WaysWrittenWhenAsked ways = waysOf(1);
         read.readOnTheWays(ways, TOTAL, _ -> null);
         assertTrue(read.saidOnItsWays(TOTAL));
-        assertTrue(read.onTheWays(ways, ANYWHERE).stream()
+        assertTrue(read.onTheWays(ways, ANYWHERE, new Conclusion(Optional.empty())).stream()
                         .allMatch(each -> each.stops().operations().aStopUntold()),
                 "said on its ways, as untold on each");
         Pullback.Trial keeping = new Pullback.Trial();

@@ -499,8 +499,7 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
      * is declined whole, at the condition rather than at an operand — neither operand is what could
      * not be carried.
      */
-    static Stating stating(Condition node, InputReading read, boolean holding,
-                           WhatConditionsState conditions) {
+    static Stating stating(Condition node, InputReading read, boolean holding) {
         // What the condition asks is {@link DemandReading}'s, connectives and all, and each thing
         // it asks is put on the way at the condition of the shape that asked it. A truth stays
         // the truth it is: what a report names and where a run through it is seen are the
@@ -509,7 +508,7 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
         // be carried.
         List<OnTheWay> entries = new ArrayList<>();
         SaidOnTheWay.Filing by = new SaidOnTheWay.Filing();
-        for (DemandReading.Stated each : DemandReading.stated(node, read, holding, conditions)) {
+        for (DemandReading.Stated each : DemandReading.stated(node, read, holding)) {
             entries.add(onTheWay(each.where().occurrence(), each.where().anchor(), each.read(),
                     read, each.readOff(), by, Optional.empty(),
                     NamedElements.of(each.where().occurrence(), each.named())));
@@ -722,7 +721,7 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
     private static Stating enteredWhole(Core.Match match, int part, InputReading read,
                                         InputReads reads, ConditionOccurrence met,
                                         ConditionReportAnchor at) {
-        return armStated(WhatConditionsState.of(read).arm(match, part, reads), met, at, read,
+        return armStated(Pullback.ofTheArm(match, part, reads, read), met, at, read,
                 copyOf(match.occurrence()), EnteredArm.of(match.cases().get(part)),
                 NamedElements.of(met, reads.elementsNamedIn(match.scrutinee(),
                         read.rules().newtypes())));
@@ -854,7 +853,7 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
                               InputReading read, InputReads reads,
                               ConditionNumbering numbering) {
         ConditionOccurrence met = numbering.metEntering(attempt, part);
-        return armStated(WhatConditionsState.of(read).arm(attempt, part, reads), met,
+        return armStated(Pullback.ofTheArm(attempt, part, reads, read), met,
                 numbering.anchorOfArm(attempt.origin(), part, at, met), read,
                 copyOf(attempt.occurrence()), Optional.empty(),
                 NamedElements.of(met, reads.elementsNamedIn(attempt, read.rules().newtypes())));
@@ -884,8 +883,8 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
         NamedElements named = NamedElements.of(met, reads.elementsNamedIn(construction,
                 read.rules().newtypes()));
         List<PassedConstruction> out = new ArrayList<>();
-        for (Pullback.OfAClause each : WhatConditionsState.of(read).constructed(construction,
-                reads)) {
+        for (Pullback.OfAClause each : Pullback.ofAConstruction(construction,
+                reads, read)) {
             List<OnTheWay> states = armStated(each.stated(), met, at, read, ModelOccurrences.NONE,
                     Optional.empty(), named).entries();
             if (!states.isEmpty()) {
@@ -987,7 +986,7 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
         List<OnTheWay> entries = new ArrayList<>();
         SaidOnTheWay.Filing by = new SaidOnTheWay.Filing();
         for (DemandReading.Stated each
-                : DemandReading.askedAt(at, decides, read, WhatConditionsState.of(read))) {
+                : DemandReading.askedAt(at, decides, read)) {
             entries.add(onTheWay(at.occurrence(), at.anchor(), each.read(), read, each.readOff(),
                     by, Optional.empty(), NamedElements.of(at.occurrence(), each.named())));
         }

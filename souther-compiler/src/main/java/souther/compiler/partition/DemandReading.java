@@ -13,6 +13,7 @@ import souther.compiler.inputs.ElementsNamed;
 import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.NumericTerm;
+import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.inputs.Refinement;
 import souther.compiler.inputs.SearchRegion;
 import souther.compiler.inputs.TermOrders;
@@ -59,7 +60,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
@@ -689,13 +689,13 @@ final class DemandReading {
 
     /** What {@code at} states, read as the one reading of it reads it, or null for a joined
      *  condition, whose statement is its halves'. */
-    private static Pullback.Pulled pulledOf(Condition at, InputReading read,
-                                            WhatConditionsState conditions) {
+    private static Pullback.Pulled pulledOf(Condition at, InputReading read) {
         return switch (at) {
             case Condition.Joined _ -> null;
             case Condition.Compares one ->
-                    conditions.comparison(one.comparison().stated(), one.reads(), read).stated();
-            case Condition.Truth truth -> conditions.truth(truth.value(), truth.reads(), read);
+                    Pullback.ofAComparisonOnTheInput(one.comparison().stated(), one.reads(),
+                            read).stated();
+            case Condition.Truth truth -> Pullback.ofATruth(truth.value(), truth.reads(), read);
         };
     }
 
@@ -722,9 +722,8 @@ final class DemandReading {
      * {@code at}'s statement it turns on — a proposition no condition of the shape states, such
      * as where a line of a statement of several decides.
      */
-    static List<Stated> askedAt(Condition at, Proposition stated, InputReading read,
-                                WhatConditionsState conditions) {
-        Projected made = projectedOff(pulledOf(at, read, conditions), stated, read, own(at));
+    static List<Stated> askedAt(Condition at, Proposition stated, InputReading read) {
+        Projected made = projectedOff(pulledOf(at, read), stated, read, own(at));
         return made.reads().stream()
                 .map(each -> new Stated(at, each, made.readOff(), made.namedOf(each))).toList();
     }
@@ -741,11 +740,9 @@ final class DemandReading {
      * gave it; and this is the one place what a conjunction asks is composed, so a way on to a
      * border and a predicate asked of each element read one connective one way.
      *
-     * @param conditions what each part states, read once for every reader of the same reading
      */
-    static List<Stated> stated(Condition condition, InputReading read, boolean holding,
-                               WhatConditionsState conditions) {
-        return stated(condition, read, holding, conditions, new IdentityHashMap<>());
+    static List<Stated> stated(Condition condition, InputReading read, boolean holding) {
+        return stated(condition, read, holding, new IdentityHashMap<>());
     }
 
     /**
@@ -754,24 +751,23 @@ final class DemandReading {
      * one condition held twice, and it asks what it asks once.
      */
     private static List<Stated> stated(Condition condition, InputReading read, boolean holding,
-                                       WhatConditionsState conditions,
                                        Map<Condition, List<Stated>> done) {
         List<Stated> already = done.get(condition);
         if (already != null) {
             return already;
         }
-        List<Stated> made = statedAfresh(condition, read, holding, conditions, done);
+        List<Stated> made = statedAfresh(condition, read, holding, done);
         done.put(condition, made);
         return made;
     }
 
     private static List<Stated> statedAfresh(Condition condition, InputReading read,
-                                             boolean holding, WhatConditionsState conditions,
+                                             boolean holding,
                                              Map<Condition, List<Stated>> done) {
         return switch (condition) {
             case Condition.Joined joined -> {
-                List<Stated> left = stated(joined.left(), read, holding, conditions, done);
-                List<Stated> right = stated(joined.right(), read, holding, conditions, done);
+                List<Stated> left = stated(joined.left(), read, holding, done);
+                List<Stated> right = stated(joined.right(), read, holding, done);
                 if (joined.how().under(holding) == ConditionJoin.BOTH) {
                     yield List.copyOf(both(left, right));
                 }
@@ -782,18 +778,18 @@ final class DemandReading {
                 yield keptAlike(oneOf(halves, Stated::read,
                         (each, parts) -> new Stated(joined, each, ReadOff.joined(each, parts),
                                 Stated.namedIn(parts)),
-                        Optional.of(holdingAs(statedBy(joined, read, conditions), holding))),
+                        Optional.of(holdingAs(statedBy(joined, read), holding))),
                         halves);
             }
             // What a comparison states, read as what it states: a size held against a number that
             // parts nought from every size above it asks what the container holding something
             // asks, and any other comparison is the relation it states.
             case Condition.Compares one -> {
-                Pullback.Pulled pulled = pulledOf(one, read, conditions);
+                Pullback.Pulled pulled = pulledOf(one, read);
                 yield statedOff(one, pulled, holding, read);
             }
             case Condition.Truth truth -> {
-                Pullback.Pulled pulled = pulledOf(truth, read, conditions);
+                Pullback.Pulled pulled = pulledOf(truth, read);
                 yield statedOff(truth, pulled, holding, read);
             }
         };
@@ -881,17 +877,16 @@ final class DemandReading {
     /**
      * What {@code condition} coming out true states, whole, as the one reading of a truth reads it.
      *
-     * @param conditions what each part states, read once for every reader of the same reading
      */
-    static Proposition statedBy(Condition condition, InputReading read,
-                                WhatConditionsState conditions) {
+    static Proposition statedBy(Condition condition, InputReading read) {
         return switch (condition) {
             case Condition.Joined joined ->
-                    conditions.truth(joined.value(), joined.reads(), read).proposition();
-            case Condition.Compares one -> conditions.comparison(one.comparison().stated(),
+                    Pullback.ofATruth(joined.value(), joined.reads(), read).proposition();
+            case Condition.Compares one -> Pullback.ofAComparisonOnTheInput(
+                    one.comparison().stated(),
                     one.reads(), read).stated().proposition();
             case Condition.Truth truth ->
-                    conditions.truth(truth.value(), truth.reads(), read).proposition();
+                    Pullback.ofATruth(truth.value(), truth.reads(), read).proposition();
         };
     }
 
@@ -2094,26 +2089,26 @@ final class DemandReading {
          * or not it turns out closed, so a walk among closed ways stops where it is told to.
          */
         static List<AnElementsWay> eachWhole(List<List<AnElementsWay>> parts, InputReading read) {
-            return read.derived(Walked.class, _ -> new Walked())
-                    .filed.computeIfAbsent(parts, asked -> walkedWhole(asked, read));
+            return read.settled(EachWhole.ASKED, new EachWhole(parts));
         }
 
         private static final AtomicLong WALKS = new AtomicLong();
 
         /**
-         * The ways made whole out of each list of parts, kept with the reading they were walked in.
+         * The ways made whole out of {@code parts}.
          *
          * <p>What a walk makes is settled by the parts and by what the declarations leave every
-         * element, which is this reading's, so the same parts walked again come to the same ways.
-         * And the same parts are walked again many times: a choice between statements is read
-         * wherever a statement it names is asked, and each of those readings walks it. Kept by the
-         * reading rather than by one question asked of it, because the questions that ask the same
-         * parts are many and each one is asked from its own start.
+         * element. And the same parts are walked many times: a choice between statements is read
+         * wherever a statement it names is asked, and each of those readings walks it.
          */
-        private static final class Walked {
+        private record EachWhole(List<List<AnElementsWay>> parts) {
 
-            private final Map<List<List<AnElementsWay>>, List<AnElementsWay>> filed =
-                    new ConcurrentHashMap<>();
+            static final ReadingQuestion<EachWhole, List<AnElementsWay>> ASKED =
+                    new ReadingQuestion<>(EachWhole::workedOut);
+
+            private List<AnElementsWay> workedOut(InputReading.Answering by) {
+                return walkedWhole(parts, by.read());
+            }
         }
 
         /** {@link #eachWhole}, worked out. */

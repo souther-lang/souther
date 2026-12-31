@@ -46,7 +46,7 @@ public record WhereAClosureIsApplied(List<String> containers, Proposition holdin
      * <p>A container holding a position's elements only under a condition ({@link
      * ElementsHeldFrom}) holds something where the condition holds and the position does. One at
      * no position holds something where what the library says of the operation that made it
-     * holding something does ({@link WhatConditionsState#holdingSomething}): a list of every whole
+     * holding something does ({@link Pullback#ofHoldingSomething}): a list of every whole
      * number between two holds one where the second is not below the first. An option at no
      * position is not asked.
      */
@@ -62,7 +62,7 @@ public record WhereAClosureIsApplied(List<String> containers, Proposition holdin
                 if (each.anOption()) {
                     return Optional.empty();
                 }
-                Proposition made = WhatConditionsState.of(read).holdingSomething(
+                Proposition made = Pullback.ofHoldingSomething(
                         each.container().value(), each.container().at(), read).proposition();
                 if (Proposition.firstStopIn(made) != null) {
                     return Optional.empty();

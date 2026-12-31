@@ -49,7 +49,7 @@ final class Tallied {
     @interface InTheMark {}
 
     /** A part, which counts every change made to it into {@link #changes}. */
-    sealed interface Part permits Value, Group, Sequence, Table {
+    sealed interface Part permits Value, Group, Sequence, Table, WorkedOut {
         Changes changes();
     }
 
@@ -108,6 +108,42 @@ final class Tallied {
         /** A table, held in what {@code made} makes when the first key is put in. */
         <K, V> Table<K, V> table(Supplier<Map<K, V>> made) {
             return new Table<>(this, made);
+        }
+
+        /** What {@code making} works out of parts of this count, and of nothing else that
+         *  changes. */
+        <T> WorkedOut<T> workedOut(Supplier<T> making) {
+            return new WorkedOut<>(this, making);
+        }
+    }
+
+    /**
+     * What is worked out of the parts of one count, kept for as long as none of them changes. It
+     * says nothing its parts do not, so working it out is no change.
+     */
+    static final class WorkedOut<T> implements Part {
+        private final Changes changes;
+        private final Supplier<T> making;
+        private T made;
+        /** The count it was worked out at. */
+        private long at;
+
+        private WorkedOut(Changes changes, Supplier<T> making) {
+            this.changes = changes;
+            this.making = making;
+        }
+
+        @Override
+        public Changes changes() {
+            return changes;
+        }
+
+        T get() {
+            if (made == null || at != changes.count()) {
+                at = changes.count();
+                made = making.get();
+            }
+            return made;
         }
     }
 
@@ -187,6 +223,10 @@ final class Tallied {
 
         boolean isEmpty() {
             return held == null || held.isEmpty();
+        }
+
+        int size() {
+            return held == null ? 0 : held.size();
         }
 
         void clear() {

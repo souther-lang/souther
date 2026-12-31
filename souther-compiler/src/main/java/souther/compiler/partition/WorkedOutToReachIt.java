@@ -30,6 +30,7 @@ import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.ReadMeaning;
+import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.inputs.RepresentationBounds;
 import souther.compiler.inputs.SearchRegion;
 import souther.compiler.inputs.TermPath;
@@ -65,7 +66,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -296,7 +296,7 @@ final class WorkedOutToReachIt {
      * The arms every run working out an expression has entered on the way to it, outermost first,
      * and the region of the input they leave.
      *
-     * <p>What a run entering an arm states ({@link WhatConditionsState#arm}) holds on every run
+     * <p>What a run entering an arm states ({@link Pullback#ofTheArm}) holds on every run
      * that works out what the arm is made of, so the numbers such a run holds lie where the region
      * narrowed by it leaves them. What a region cannot carry of it narrows nothing, which leaves
      * the region holding every run that enters the arm.
@@ -374,9 +374,9 @@ final class WorkedOutToReachIt {
             return known != null && known.holdsNoRow();
         }
 
-        /** What these leave under {@code read}: the one the reading keeps for no arm, or what the
-         *  one before keeps for the last arm. Kept with these, but for no arm, which stands for
-         *  every reading. First asked under as many arms as there are, so the arms not yet asked
+        /** What these leave under {@code read}: the one the reading keeps for no arm, or the one it
+         *  keeps for the last arm past the one before ({@link PastAnArm}). Kept with these, but
+         *  for no arm, which stands for every reading. First asked under as many arms as there are, so the arms not yet asked
          *  are gathered and read outermost first, and not each from inside the next. */
         private RegionLeft left(InputReading read) {
             Deque<ArmsTaken> notYetAsked = new ArrayDeque<>();
@@ -386,8 +386,8 @@ final class WorkedOutToReachIt {
                 known = known.past;
             }
             RegionLeft here = known.last != null ? known.left
-                    : known.root != null ? known.root : read.derived(RegionLeft.class,
-                            _ -> new RegionLeft(read.quantities().region()));
+                    : known.root != null ? known.root
+                    : read.settled(WithNoArm.ASKED, new WithNoArm());
             for (ArmsTaken each : notYetAsked) {
                 here = here.past(each.last, read);
                 each.left = here;
@@ -421,9 +421,8 @@ final class WorkedOutToReachIt {
     }
 
     /**
-     * The region a run that entered some arms leaves, whether it is shown to hold no row, which is
-     * asked of it only where a reader asks and then once, and what a run entering one more arm
-     * leaves, by that arm.
+     * The region a run that entered some arms leaves, and whether it is shown to hold no row, which
+     * is asked of it only where a reader asks and then once.
      *
      * <p>Kept with the reading of the input from the region it leaves with no arm entered: a
      * function of the arms and the reading alone, asked by every reader of what a run works out
@@ -434,7 +433,6 @@ final class WorkedOutToReachIt {
 
         private final SearchRegion region;
         private volatile Boolean holdsNoRow;
-        private final Map<ArmTaken, RegionLeft> past = new ConcurrentHashMap<>();
 
         RegionLeft(SearchRegion region) {
             this.region = region;
@@ -455,24 +453,22 @@ final class WorkedOutToReachIt {
             if (holdsNoRow()) {
                 return this;
             }
-            RegionLeft known = past.get(arm);
-            if (known != null) {
-                return known;
-            }
+            return read.settled(PastAnArm.ASKED, new PastAnArm(this, arm));
+        }
+
+        private RegionLeft enteringToo(ArmTaken arm, InputReading read) {
             SearchRegion narrowed = region;
             // What entering the arm states is the arm's own condition, whichever arm of an earlier
             // choice the reading that reached it was on: asked untaken, it is one reading of it.
-            Proposition stated = WhatConditionsState.of(read)
-                    .arm(arm.fork(), arm.part(), arm.at().untaken()).proposition();
+            Proposition stated = Pullback.ofTheArm(arm.fork(), arm.part(), arm.at().untaken(), read)
+                    .proposition();
             if (DemandReading.placedInTheRegion(stated, read)) {
                 for (TakenConstraint taken : DemandReading.regionAnswered(stated, read)
                         .narrowing()) {
                     narrowed = taken.narrowing(narrowed);
                 }
             }
-            RegionLeft made = new RegionLeft(narrowed);
-            RegionLeft had = past.putIfAbsent(arm, made);
-            return had != null ? had : made;
+            return new RegionLeft(narrowed);
         }
 
         boolean holdsNoRow() {
@@ -482,6 +478,29 @@ final class WorkedOutToReachIt {
                 holdsNoRow = known;
             }
             return known;
+        }
+    }
+
+    /** What a run that has entered no arm leaves. */
+    private record WithNoArm() {
+
+        static final ReadingQuestion<WithNoArm, RegionLeft> ASKED =
+                new ReadingQuestion<>(WithNoArm::workedOut);
+
+        private RegionLeft workedOut(InputReading.Answering by) {
+            return new RegionLeft(by.read().quantities().region());
+        }
+    }
+
+    /** What a run leaves that entered {@code arm} where {@code before} was left, by which one of
+     *  those it was. */
+    private record PastAnArm(RegionLeft before, ArmTaken arm) {
+
+        static final ReadingQuestion<PastAnArm, RegionLeft> ASKED =
+                new ReadingQuestion<>(PastAnArm::workedOut);
+
+        private RegionLeft workedOut(InputReading.Answering by) {
+            return before.enteringToo(arm, by.read());
         }
     }
 
@@ -998,7 +1017,7 @@ final class WorkedOutToReachIt {
             }
             if (keeps != null && Core.withoutStanding(CallArguments.of(keeps.closure(), call))
                     instanceof Core.Block test && test.params().size() == 1) {
-                out.add(WhatConditionsState.of(read).truth(test.body(), at.at(), read)
+                out.add(Pullback.ofATruth(test.body(), at.at(), read)
                         .proposition());
             }
             at = theOneValueOf(new Denotation(CallArguments.of(source, call), at.at()));

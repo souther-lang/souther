@@ -234,7 +234,7 @@ class AListPutTogetherOfPiecesNamesEveryElementWhereItIsKeptTest {
             List<String> kept = new ArrayList<>();
             InputReading reading = read.inputs().reading(read.rules());
             for (ReadMeaning.Occurrence.Kept by : occurrence.keptWhere()) {
-                kept.add(switch (WhatConditionsState.of(reading).kept(by, reading)) {
+                kept.add(switch (KeptTruths.stated(by, reading)) {
                     case Proposition.Always(boolean holds) -> holds ? "every row" : "no row";
                     case Proposition.Unread _ -> "unread";
                     default -> "the row";

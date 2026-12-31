@@ -157,9 +157,11 @@ final class ReadingState {
     static final class Scoped<T> extends Part {
 
         private T value;
+        private T made;
 
         private Scoped(ReadingState state, Compared compared, T value) {
             super(state, compared);
+            this.made = value;
             this.value = value;
         }
 
@@ -189,7 +191,13 @@ final class ReadingState {
             }
         }
 
-        /** Sets what this begins as, for a reader just made. */
+        /** Sets what this is made as, which is what it is where nothing has been entered. */
+        void madeAs(T value) {
+            this.made = value;
+            this.value = value;
+        }
+
+        /** Sets what this begins as, for a reader made to read something entered. */
         void beginAs(T value) {
             this.value = value;
         }
@@ -504,6 +512,26 @@ final class ReadingState {
                 default -> throw new IllegalStateException("a search holds a collection");
             };
             if (!empty) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Whether nothing has been entered: every part a reading is compared on is as a reader just
+     *  made has it. */
+    boolean standsAsMade() {
+        if (!holdsNothing() || (aggregates != null && !aggregates.isEmpty())) {
+            return false;
+        }
+        for (Part each : inputs) {
+            boolean asMade = switch (each) {
+                case Scoped<?> scoped -> scoped.value == scoped.made;
+                case Members<?> members -> members.isEmpty();
+                case Bindings<?, ?> bindings -> bindings.isEmpty();
+                case Layers<?> layers -> layers.isEmpty();
+            };
+            if (!asMade) {
                 return false;
             }
         }

@@ -1,6 +1,7 @@
 package souther.compiler.partition;
 
 import souther.compiler.inputs.InputReading;
+import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.meaning.Proposition;
 
 import java.util.Map;
@@ -28,7 +29,7 @@ import java.util.function.Supplier;
  *
  * <p>Of one reading, which is held and asked for: what a comparison asks is read against the
  * declarations of the input, and an answer under one reading is no answer under another
- * ({@link InputReading#derived}).
+ * ({@link InputReading#settled}).
  */
 final class RelationsAsked {
 
@@ -36,7 +37,18 @@ final class RelationsAsked {
 
     /** What the comparisons over {@code read} ask of a row, kept for that reading. */
     static RelationsAsked of(InputReading read) {
-        return read.derived(RelationsAsked.class, _ -> new RelationsAsked());
+        return read.settled(OfTheReading.ASKED, new OfTheReading());
+    }
+
+    /** The one of a reading of the input. */
+    private record OfTheReading() {
+
+        static final ReadingQuestion<OfTheReading, RelationsAsked> ASKED =
+                new ReadingQuestion<>((asked, _) -> asked.workedOut());
+
+        private RelationsAsked workedOut() {
+            return new RelationsAsked();
+        }
     }
 
     /**

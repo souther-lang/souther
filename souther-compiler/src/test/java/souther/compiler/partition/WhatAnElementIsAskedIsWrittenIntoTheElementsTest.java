@@ -275,7 +275,7 @@ class WhatAnElementIsAskedIsWrittenIntoTheElementsTest {
                         rules().symbols(), rules().newtypes(),
                         new ConditionNumbering(module(), behavior,
                                 ConditionOccurrence.Reading.DIVIDING)),
-                reading, true, WhatConditionsState.of(reading)).entries();
+                reading, true).entries();
         assertEquals(1, stated.size(), () -> "one condition: " + stated);
         return stated;
     }

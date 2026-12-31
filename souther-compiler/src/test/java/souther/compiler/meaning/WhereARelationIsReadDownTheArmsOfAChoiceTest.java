@@ -44,7 +44,8 @@ class WhereARelationIsReadDownTheArmsOfAChoiceTest {
                         new MeaningsOfABody.Meaning.ReadOnAnArm(THEN, Proposition.all(List.of(taken))),
                         new MeaningsOfABody.Meaning.ReadOnAnArm(OTHERWISE,
                                 Proposition.all(List.of(taken.denied())))),
-                MeaningsOfABody.Meaning.relationsDownTheArmsOf(choice));
+                MeaningsOfABody.Meaning.relationsDownTheArmsOf(choice,
+                        new Conclusion(Optional.empty())));
         assertEquals(List.of(DECIDED, THEN, OTHERWISE),
                 MeaningsOfABody.Meaning.relationsReadIn(choice));
     }
@@ -66,7 +67,8 @@ class WhereARelationIsReadDownTheArmsOfAChoiceTest {
                                 Proposition.all(List.of(a, b.denied()))),
                         new MeaningsOfABody.Meaning.ReadOnAnArm(DECIDED,
                                 Proposition.all(List.of(a.denied())))),
-                MeaningsOfABody.Meaning.relationsDownTheArmsOf(choice));
+                MeaningsOfABody.Meaning.relationsDownTheArmsOf(choice,
+                        new Conclusion(Optional.empty())));
     }
 
     private static Derivation read(Relation relation) {

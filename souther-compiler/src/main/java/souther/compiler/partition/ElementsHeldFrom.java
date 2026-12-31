@@ -89,7 +89,6 @@ record ElementsHeldFrom(TermPath position, TermPath elements, Proposition where)
         if (choice == null) {
             return Optional.empty();
         }
-        WhatConditionsState conditions = WhatConditionsState.of(read);
         ElementsHeldFrom arrived = null;
         List<Proposition> taken = new ArrayList<>();
         for (int part = 0; part < choice.arms().size(); part++) {
@@ -107,7 +106,8 @@ record ElementsHeldFrom(TermPath position, TermPath elements, Proposition where)
             }
             arrived = inTheArm.get();
             taken.add(WhereAnApplicationIsMade.past(
-                    conditions.arm(fork, part, whole.at()).proposition(), inTheArm.get().where()));
+                    Pullback.ofTheArm(fork, part, whole.at(), read)
+                            .proposition(), inTheArm.get().where()));
         }
         return arrived == null ? Optional.empty()
                 : Optional.of(new ElementsHeldFrom(arrived.position(), arrived.elements(),

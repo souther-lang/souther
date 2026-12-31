@@ -93,7 +93,7 @@ class WhatAStatementSaysOfARemainderHoldsEveryRemainderItCanBeMetAtTest {
                 Proposition other = statement(random, divisor, 2).proposition();
                 BigInteger by = BigInteger.valueOf(divisor);
                 WholeNumberRuns both = ResiduesAStatementLeaves.of(
-                        new Proposition.All(List.of(one, other)), form(moved), by);
+                        Proposition.all(List.of(one, other)), form(moved), by);
                 for (Proposition each : List.of(one, other)) {
                     WholeNumberRuns alone = ResiduesAStatementLeaves.of(each, form(moved), by);
                     for (long r = 0; r < divisor; r++) {
@@ -156,8 +156,8 @@ class WhatAStatementSaysOfARemainderHoldsEveryRemainderItCanBeMetAtTest {
                     parts.add(part.proposition());
                     whole &= part.readWhole();
                 }
-                yield new Statement(kind == 5 ? new Proposition.All(parts)
-                        : new Proposition.Any(parts), whole);
+                yield new Statement(kind == 5 ? Proposition.all(parts) : Proposition.any(parts),
+                        whole);
             }
         };
     }

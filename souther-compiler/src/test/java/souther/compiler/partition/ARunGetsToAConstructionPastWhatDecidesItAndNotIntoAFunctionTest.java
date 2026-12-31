@@ -4,7 +4,10 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
 import souther.compiler.check.AnalysisBody;
+import souther.compiler.check.RuleReadings;
 import souther.compiler.core.Core;
+import souther.compiler.inputs.InputReading;
+import souther.compiler.query.Adequacy;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 
@@ -44,7 +47,10 @@ class ARunGetsToAConstructionPastWhatDecidesItAndNotIntoAFunctionTest {
                 constructs CONSTRUCTED
             """;
 
-    private static Core bodyOf(String body) {
+    /** The tree of {@code pick}, and a reading of its input. */
+    private record Model(Core root, InputReading read) {}
+
+    private static Model modelOf(String body) {
         Compilation compilation = ACompiledModel.answered(HEAD.replace("CONSTRUCTED",
                 body.contains("Named {") ? "Domain, Named" : "Domain") + "\n" + body);
         String module = compilation.modules().getFirst();
@@ -52,17 +58,20 @@ class ARunGetsToAConstructionPastWhatDecidesItAndNotIntoAFunctionTest {
         assertNotNull(checked, "the model under test compiles");
         AnalysisBody analysis = checked.analysisBodies().get("pick");
         assertNotNull(analysis, "the model under test writes pick");
-        return analysis.core();
+        return new Model(analysis.core(), compilation.db().ask(new Adequacy.Inputs(module)).value()
+                .get("pick").reading(RuleReadings.of(compilation, module)));
     }
 
     /** What a run works out before the one construction made of {@code t}, where that is read. */
     private static Optional<WhatARunWorksOutBeforeACount.BeforeAConstruction> toTheConstructionOfT(
             String body) {
-        Core root = bodyOf(body);
+        Model model = modelOf(body);
+        Core root = model.root();
         List<Core.Construct> ofT = new ArrayList<>();
         collect(root, ofT);
         assertEquals(1, ofT.size(), () -> "one construction of t is written: " + ofT);
-        return WhatARunWorksOutBeforeACount.workedOutBeforeASite(root, ofT.getFirst());
+        return WhatARunWorksOutBeforeACount.workedOutBeforeASite(
+                WayToAStep.to(root, ofT.getFirst(), model.read()));
     }
 
     private static void collect(Core e, List<Core.Construct> ofT) {

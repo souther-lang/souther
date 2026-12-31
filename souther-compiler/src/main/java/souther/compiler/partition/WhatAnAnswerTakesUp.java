@@ -19,7 +19,7 @@ import souther.compiler.meaning.Proposition;
  *
  * <p><b>The decision table's own answer, asked rather than worked out again.</b> What a dependency's
  * answer is, {@link DecisionSubjects} says; what a comparison states is the one statement every
- * reader of the condition takes ({@link WhatConditionsState}). The decision reading makes its
+ * reader of the condition takes ({@link Pullback}). The decision reading makes its
  * columns from the same two, so a condition the reading of the input hands over is one that
  * reading names. A reader that recognised calls to dependencies for itself would hand over
  * conditions the table holds no column for, and those would leave the account as read by nobody.
