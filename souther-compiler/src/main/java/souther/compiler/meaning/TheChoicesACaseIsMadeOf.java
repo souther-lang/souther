@@ -214,7 +214,7 @@ public final class TheChoicesACaseIsMadeOf {
 
     /** Where a part was made: the frames around the step, that step where it writes out the ways
      *  elements are kept, and the construct of the model that made it ({@link Context#madeIn}). */
-    private record Origin(List<Frame> frames, Optional<Derivation.WaysWrittenWhenAsked> ways,
+    private record Origin(List<Frame> frames, Optional<Identity> ways,
                           Optional<ModelOccurrence> madeIn) {}
 
     private static final class Reading {
@@ -471,10 +471,11 @@ public final class TheChoicesACaseIsMadeOf {
             madeOf(step).forEach(each -> own.removeAll(partsUnder(each)));
             if (!own.isEmpty()) {
                 Origin origin = new Origin(at.frames(),
-                        step instanceof Derivation.WaysWrittenWhenAsked ways ? Optional.of(ways)
+                        step instanceof Derivation.WaysWrittenWhenAsked ways
+                                ? Optional.of(new Identity(ways))
                                 : Optional.empty(), at.madeIn());
                 if (origin.ways().isPresent()) {
-                    order.add(keptBy(origin.ways().get()));
+                    order.add(keptBy(origin.ways().get().of()));
                 }
                 own.forEach(part -> made.computeIfAbsent(part, _ -> new LinkedHashSet<>())
                         .add(origin));
@@ -650,8 +651,8 @@ public final class TheChoicesACaseIsMadeOf {
                     }
                     int whole = prefix;
                     origin.ways().ifPresent(ways -> occurrences
-                            .computeIfAbsent(keptBy(ways), _ -> new LinkedHashMap<>())
-                            .computeIfAbsent(new Standing(whole, Optional.of(new Identity(ways)),
+                            .computeIfAbsent(keptBy(ways.of()), _ -> new LinkedHashMap<>())
+                            .computeIfAbsent(new Standing(whole, Optional.of(ways),
                                     OptionalInt.empty()), _ -> new HashSet<>())
                             .add(part));
                 }
@@ -816,8 +817,8 @@ public final class TheChoicesACaseIsMadeOf {
     /** Writings out of the ways elements are kept by the truths at {@code constructs}. */
     private record KeptBy(List<ModelOccurrence> constructs) {}
 
-    /** A step, told apart from every other by being itself. */
-    private record Identity(Object of) {
+    /** The ways written out, told apart from every other by being themselves. */
+    private record Identity(Derivation.WaysWrittenWhenAsked of) {
 
         @Override
         public boolean equals(Object other) {

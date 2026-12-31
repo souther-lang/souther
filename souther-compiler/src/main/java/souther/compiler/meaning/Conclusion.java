@@ -461,7 +461,7 @@ public final class Conclusion {
                     ways.fixed()));
         }
         if (ways.written().isPresent()) {
-            return of(ways.written().get());
+            return of(ways.written().get().step());
         }
         Map<Integer, Proposition> conditions = new HashMap<>();
         ways.conditions().forEach((truth, condition) -> conditions.put(truth, of(condition)));

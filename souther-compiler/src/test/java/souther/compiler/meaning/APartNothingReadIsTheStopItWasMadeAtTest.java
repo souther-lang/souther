@@ -12,6 +12,7 @@ import souther.compiler.semantics.ConditionJoin;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 
+import java.time.Duration;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -21,6 +22,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -151,5 +153,30 @@ class APartNothingReadIsTheStopItWasMadeAtTest {
             concluded.addAll(new Conclusion(Optional.empty()).everyStepOf(each).keySet());
             assertTrue(concluded.containsAll(WrittenLines.premisesOf(each)), each::toString);
         }
+    }
+
+    /** What a step made of the rest goes into, the rest goes into: compared, hashed or written out
+     *  with it, ways kept by ways would be gone into twice as often for each one inside another. */
+    @Test
+    void aStepMadeOfTheRestIsNoPartOfWhichStepHoldsIt() {
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            Derivation one = keptByWays(40);
+            Derivation other = keptByWays(40);
+            assertEquals(one, other);
+            assertEquals(one.hashCode(), other.hashCode());
+            assertEquals(one.toString(), other.toString());
+        });
+    }
+
+    /** The ways an element is kept, kept by the ways another is, {@code deep} times over. */
+    private static Derivation keptByWays(int deep) {
+        Derivation at = ONE;
+        for (int i = 0; i < deep; i++) {
+            at = new Derivation.WaysWrittenWhenAsked(
+                    new KeptWays(List.of(List.of(new KeptWays.Keep(0, true))), 1), Map.of(0, at),
+                    new Derivation.WrittenOut(true), List.of(LinearForm.constant(ExactRatio.ONE)),
+                    new Quantity.TheKeptTotal(1, false), Optional.empty(), 0, Map.of(), false);
+        }
+        return at;
     }
 }

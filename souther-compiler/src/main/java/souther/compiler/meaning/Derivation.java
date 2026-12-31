@@ -8,6 +8,7 @@ import souther.compiler.check.DeclaredArgument;
 import souther.compiler.check.DefaultBoundOperationFacts;
 import souther.compiler.check.TheSignOfAnOrder;
 import souther.compiler.core.WhatABodyReads;
+import souther.compiler.identity.DecidedByTheRest;
 import souther.compiler.inputs.CasesLeft;
 import souther.compiler.inputs.ElementsNamed;
 import souther.compiler.inputs.NumericTerm;
@@ -781,7 +782,7 @@ public sealed interface Derivation {
                                 Derivation reading, List<LinearForm<Quantity>> forms,
                                 Quantity.TheKeptTotal sum, Optional<Quantity.TheKeptTotal> count,
                                 int counted, Map<Integer, ConstructOccurrence> madeAt,
-                                boolean fixed, Optional<Derivation> written)
+                                boolean fixed, @DecidedByTheRest Optional<StepMade> written)
             implements Derivation {
 
         public WaysWrittenWhenAsked(KeptWays kept, Map<Integer, Derivation> conditions,
@@ -802,8 +803,8 @@ public sealed interface Derivation {
             Objects.requireNonNull(count, "the ways keep a count or none");
             madeAt = Map.copyOf(madeAt);
             written = Conclusion.writtenAtOnce(kept)
-                    ? Optional.of(everyWay(kept, conditions, reading, forms, sum, count, counted,
-                            madeAt, fixed))
+                    ? Optional.of(new StepMade(everyWay(kept, conditions, reading, forms, sum,
+                            count, counted, madeAt, fixed)))
                     : Optional.empty();
         }
 
@@ -885,7 +886,7 @@ public sealed interface Derivation {
          * more rows than reach it, which a stop is allowed to be.
          */
         public List<Derivation> premises() {
-            return written.map(List::of).orElseGet(this::madeOf);
+            return written.map(made -> List.of(made.step())).orElseGet(this::madeOf);
         }
 
         /**
@@ -2244,7 +2245,7 @@ public sealed interface Derivation {
      *                    to whoever asks
      */
     record SomeElementEqualToAKey(NumericTerm.OccurrencesOfAKey occurrences,
-                                  Derivation atLeastOne) implements Derivation {
+                                  @DecidedByTheRest StepMade atLeastOne) implements Derivation {
 
         public SomeElementEqualToAKey(NumericTerm.OccurrencesOfAKey occurrences) {
             this(occurrences, null);
@@ -2255,14 +2256,14 @@ public sealed interface Derivation {
             Relation.OneWay<Quantity> one = Relation.OneWay.of(new LinearForm<>(
                     ExactRatio.of(-1), Map.of(new DecisionAtom.OfTheInput(occurrences),
                             ExactRatio.ONE)), Rel.GE);
-            atLeastOne = new AComparisonRead(ComparisonReading.AS_A_CUT,
+            atLeastOne = new StepMade(new AComparisonRead(ComparisonReading.AS_A_CUT,
                     new Relation.Affine(one.form(), one.proposition()), one.holds(),
-                    AComparisonRead.Facing.NOTHING_WRITTEN);
+                    AComparisonRead.Facing.NOTHING_WRITTEN));
         }
 
         @Override
         public Proposition conclusion(Conclusion numbering) {
-            return numbering.of(atLeastOne);
+            return numbering.of(atLeastOne.step());
         }
     }
 
