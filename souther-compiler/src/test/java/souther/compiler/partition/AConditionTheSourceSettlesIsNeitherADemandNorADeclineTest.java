@@ -206,7 +206,7 @@ class AConditionTheSourceSettlesIsNeitherADemandNorADeclineTest {
 
     private static OnTheWay only(String behavior, boolean holding) {
         InputReading read = domain(behavior).reading(rules());
-        List<OnTheWay> stated = ReachingCuts.stating(conditionOf(behavior), read, holding)
+        List<OnTheWay> stated = new ConditionMeanings(read).stating(conditionOf(behavior), holding)
                 .entries();
         assertEquals(1, stated.size(), () -> behavior + " is one condition: " + stated);
         return stated.getFirst();

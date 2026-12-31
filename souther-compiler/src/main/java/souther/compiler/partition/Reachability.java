@@ -88,18 +88,19 @@ public sealed interface Reachability {
                 for (OneOfEach.Way<OnTheWay> one : ways) {
                     switch (one) {
                         case OneOfEach.Way.Chosen<OnTheWay>(var entries, var _) -> {
-                            along.add(reaching(new WayToTheBorder(entries), declarations));
+                            along.add(reaching(way.holdingItsElements(entries), declarations));
                             chosenAs.add(Optional.of(entries));
                         }
                         // A condition the walk left as it stands is one this way was not split
                         // at past the figure, and is said as one, so that a row composed along
                         // it is not taken to have met it.
                         case OneOfEach.Way.LeftUnchosen<OnTheWay>(var chosen, var unchosen) -> {
-                            along.add(reaching(new WayToTheBorder(chosen), declarations).splitAs(
-                                    new Ways.Whole(unchosen, stoppedBy, List.of(), List.of(),
-                                            new ReadFrom(new WayToTheBorder(Stream.concat(
-                                                    chosen.stream(), unchosen.stream())
-                                                    .toList()), declarations))));
+                            along.add(reaching(way.holdingItsElements(chosen), declarations)
+                                    .splitAs(new Ways.Whole(unchosen, stoppedBy, List.of(),
+                                            List.of(), new ReadFrom(way.holdingItsElements(
+                                                    Stream.concat(chosen.stream(),
+                                                            unchosen.stream()).toList()),
+                                                    declarations))));
                             chosenAs.add(Optional.empty());
                         }
                     }
@@ -268,7 +269,18 @@ public sealed interface Reachability {
              */
             public boolean composedAgainstWhole(String behavior) {
                 return unsplit.stream().anyMatch(each ->
-                        RealizationTarget.ElementsMeetingTogether.of(behavior, each).isPresent());
+                        metTogether(behavior, each).isPresent());
+            }
+
+            /** What {@code each}, a condition it was not split at, states as a statement the
+             *  elements of one container meet together
+             *  ({@link RealizationTarget.ElementsMeetingTogether#of}): nothing where it reads an
+             *  element through another name than the way holds it by. */
+            Optional<RealizationTarget.ElementsMeetingTogether> metTogether(String behavior,
+                                                                            OnTheWay each) {
+                return from.way().holdsTheElementsOf(each)
+                        ? RealizationTarget.ElementsMeetingTogether.of(behavior, each)
+                        : Optional.empty();
             }
         }
     }
@@ -313,9 +325,9 @@ public sealed interface Reachability {
         }
 
         /** {@code onTheWay}, conditions some of which are this way's, read over the same
-         *  declarations and past what this way got past. */
+         *  declarations and past what this way got past, holding the elements this way holds. */
         public Reachability readAs(List<OnTheWay> onTheWay) {
-            Reachability read = Reachability.of(WayToTheBorder.forArrival(onTheWay), declarations);
+            Reachability read = Reachability.of(way.holdingItsElements(onTheWay), declarations);
             if (!(read instanceof Reaching reaching)) {
                 return read;
             }

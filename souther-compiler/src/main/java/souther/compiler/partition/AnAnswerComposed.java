@@ -310,7 +310,7 @@ public final class AnAnswerComposed {
 
         @Override
         public Set<TermPath> positions(Asked entry) {
-            return entry.read() instanceof DemandReading.Read.Demands(var demand)
+            return entry.read() instanceof DemandReading.Read.Demands(var demand, var _)
                     ? demand.positions() : Set.of();
         }
 
@@ -325,7 +325,8 @@ public final class AnAnswerComposed {
             if (!composedAgainst(entry.read())) {
                 return new OneOfEach.Step.Closed<>(entry);
             }
-            if (!(entry.read() instanceof DemandReading.Read.Demands(RowDemand.ATruth truth))) {
+            if (!(entry.read() instanceof DemandReading.Read.Demands(RowDemand.ATruth truth,
+                    var _))) {
                 return new OneOfEach.Step.Held<>(so);
             }
             List<RowDemand.ATruth> truths = new ArrayList<>(so);
@@ -524,7 +525,7 @@ public final class AnAnswerComposed {
         List<Taken> ofStatements = new ArrayList<>();
         for (Asked each : way) {
             switch (each.read()) {
-                case DemandReading.Read.Demands(RowDemand.OfACondition demand) -> {
+                case DemandReading.Read.Demands(RowDemand.OfACondition demand, var _) -> {
                     if (demand instanceof RowDemand.ATruth written) {
                         asked.add(written);
                     }

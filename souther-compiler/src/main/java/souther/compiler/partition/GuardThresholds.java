@@ -429,22 +429,19 @@ public final class GuardThresholds {
                             // run stops in it is asked of the rows that get to it, since a run
                             // that stops there has not got past it.
                             AskedOver toItsValue = new AskedOver(
-                                    Reachability.gettingPast(Reachability.of(
-                                            new WayToTheBorder(each.assumed()),
+                                    Reachability.gettingPast(Reachability.of(each.way(),
                                             read.quantities().region()), each.getsPast()),
                                     new WaysToACase(each.assumed(),
                                             decides -> aCase.apply(decides).entries(), put ->
                                             Reachability.gettingPast(Reachability.of(
-                                                    new WayToTheBorder(each.wayToACase(put)),
+                                                    each.wayToACase(put),
                                                     read.quantities().region()), each.getsPast())),
                                     arrivals, false);
                             AskedOver toItself = new AskedOver(
-                                    Reachability.of(new WayToTheBorder(each.assumed()),
-                                            read.quantities().region()),
+                                    Reachability.of(each.way(), read.quantities().region()),
                                     new WaysToACase(each.assumed(),
                                             decides -> aCase.apply(decides).entries(), put ->
-                                            Reachability.of(
-                                                    new WayToTheBorder(each.wayToACase(put)),
+                                            Reachability.of(each.wayToACase(put),
                                                     read.quantities().region())),
                                     arrivals, true);
                             ComparisonAssessment arrived =
@@ -1321,8 +1318,8 @@ public final class GuardThresholds {
             return false;
         }
         Proposition reached = reachedWhere(worked);
-        List<OnTheWay> way = reached == null
-                ? each.assumed() : each.wayToACase(wayToACase.putOn(reached));
+        WayToTheBorder way = reached == null
+                ? each.way() : each.wayToACase(wayToACase.putOn(reached));
         WhatAWayLeavesOfAValue left = WhatAWayLeavesOfAValue.along(read, way);
         return left != null
                 && over.stream().anyMatch(operation -> !left.keepsWithinItsType(operation));

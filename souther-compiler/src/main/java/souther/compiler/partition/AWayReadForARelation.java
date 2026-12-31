@@ -130,7 +130,9 @@ final class AWayReadForARelation {
     /** The way {@code whole} was read from, read again for a relation reading {@code read}. */
     static ReadAgain of(Reachability.Ways.Whole whole, Set<TermPath> read,
                         Declarations declarations) {
-        if (!whole.from().way().declined().isEmpty()) {
+        // What it reads is put together by position, which says one value only where one name does.
+        if (!whole.from().way().declined().isEmpty()
+                || !whole.from().way().readsEachElementByOneName()) {
             return new ReadAgain(Optional.empty(), Set.of());
         }
         AWayReadForARelation reading = new AWayReadForARelation(whole, read, declarations);

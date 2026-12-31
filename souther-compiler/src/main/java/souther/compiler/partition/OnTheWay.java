@@ -581,6 +581,7 @@ public sealed interface OnTheWay {
             return admitted;
         }
 
+        /** The statement read. */
         public Proposition stated() {
             return stated;
         }

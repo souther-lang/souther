@@ -208,38 +208,19 @@ final class ConstructionStopAssessment {
             return unresolved(one, ask, ask.toldOf(is -> toTheComparison.test(is.read())),
                     WhyAConstructionStopIsNotShown.REACH_NOT_SHOWN);
         }
-        // The way to the comparison and the way to the construction, both of which a run that
-        // gets to it on the way to the comparison takes.
-        List<OnTheWay> both = new ArrayList<>(reach.toTheComparison());
-        for (OnTheWay entry : reach.toIt()) {
-            if (!both.contains(entry)) {
-                both.add(entry);
-            }
-        }
-        Predicate<Proposition> toIt = toTheComparison;
-        if (both.size() > reach.toTheComparison().size()) {
-            Reachability taken = Reachability.of(new WayToTheBorder(both),
-                    read.quantities().region());
-            if (!taken.leavesARow()) {
-                return new Judgement.Safe(one.made());
-            }
-            toIt = heldOnEvery(taken instanceof Reachability.Reaching reaching
-                    ? List.of(reaching.region()) : List.of(), read);
-        }
-        Predicate<Proposition> held = toIt;
         List<ConstructionAsk.Requirement.Is> gotPast = gotPast(before.get().onEveryRun(), asks,
                 ask, read);
         Pullback.Once<NumericDomain<NumericTerm>> relations =
-                new Pullback.Once<>(() -> relationsOf(both));
-        Optional<WhatAConstructionAsks> told = ask.toldOf(is -> held.test(is.read())
+                new Pullback.Once<>(() -> relationsOf(reach.way().takenIn()));
+        Optional<WhatAConstructionAsks> told = ask.toldOf(is -> toTheComparison.test(is.read())
                 || (is.exact() != null && (gotPast.stream()
                         .anyMatch(past -> past.exact().implies(is.exact()))
                         || entailedBy(relations.get(), is.exact()))));
         if (told.isEmpty()) {
             return new Judgement.Safe(one.made());
         }
-        Found found = aStopAt(ask, told.get(), before.get(), both, reach.wayRead().get(), asks,
-                waysTo, read, definitions);
+        Found found = aStopAt(ask, told.get(), before.get(), reach.way(), reach.wayRead().get(),
+                asks, waysTo, read, definitions);
         return switch (found) {
             case Found.AStop(Shown shown) -> new Judgement.Stops(one.made(), shown);
             case Found.None(WhyAConstructionStopIsNotShown why) -> unresolved(one, ask, told, why);
@@ -262,11 +243,10 @@ final class ConstructionStopAssessment {
      * arm of {@code if a <= b} taken the other way says of both, is held here. Taken as dense, what
      * it proves holds of every value and so of every whole one.
      */
-    private static NumericDomain<NumericTerm> relationsOf(List<OnTheWay> way) {
+    private static NumericDomain<NumericTerm> relationsOf(List<OnTheWay.TakenIn> way) {
         NumericDomain<NumericTerm> out = NumericDomain.top(NumericTerm.inOneOrder());
-        for (OnTheWay entry : way) {
-            if (entry instanceof OnTheWay.TakenIn(var _,
-                    RowDemand.Relational(TakenConstraint.Affine affine), var _, var _)) {
+        for (OnTheWay.TakenIn entry : way) {
+            if (entry.demand() instanceof RowDemand.Relational(TakenConstraint.Affine affine)) {
                 Map<NumericTerm, NumberSpace> spaces = new HashMap<>();
                 affine.form().coefs().keySet()
                         .forEach(atom -> spaces.put(atom, NumberSpace.spacedOnly(Granularity.DENSE)));
@@ -387,14 +367,15 @@ final class ConstructionStopAssessment {
         }
 
         /** {@code ask}'s construction, met on {@code itsWay} — none where the walk did not meet
-         *  it on one way — before one met on {@code way}. */
-        static Before of(ConstructionAsk ask, List<OnTheWay> itsWay, List<OnTheWay> way) {
+         *  it on one way — before one met on {@code way}: what {@code itsWay} asks is asked of
+         *  the elements {@code way} holds, which are the ones the value is looked for at. */
+        static Before of(ConstructionAsk ask, List<OnTheWay> itsWay, WayToTheBorder way) {
             if (itsWay == null) {
                 return new Before(ask, List.of());
             }
             List<TakenConstraint.Affine> only = new ArrayList<>();
-            for (OnTheWay entry : itsWay) {
-                if (way.contains(entry)) {
+            for (OnTheWay entry : way.holdingItsElements(itsWay).ofOneElementEach()) {
+                if (way.onTheWay().contains(entry)) {
                     continue;
                 }
                 if (entry instanceof OnTheWay.TakenIn(var _,
@@ -433,7 +414,7 @@ final class ConstructionStopAssessment {
      */
     private static Found aStopAt(ConstructionAsk ask, WhatAConstructionAsks told,
                                  WhatARunWorksOutBeforeACount.BeforeAConstruction before,
-                                 List<OnTheWay> way, boolean wayRead, List<ConstructionAsk> asks,
+                                 WayToTheBorder way, boolean wayRead, List<ConstructionAsk> asks,
                                  Map<Core, List<OnTheWay>> waysTo, InputReading read,
                                  ValueTemplates definitions) {
         List<ConstructionAsk> passed = new ArrayList<>();
@@ -447,7 +428,7 @@ final class ConstructionStopAssessment {
             return new Found.None(WhyAConstructionStopIsNotShown.A_CONDITION_NOT_READ);
         }
         List<TakenConstraint.Affine> taken = new ArrayList<>();
-        for (OnTheWay entry : way) {
+        for (OnTheWay entry : way.ofOneElementEach()) {
             if (entry instanceof OnTheWay.TakenIn(var _,
                     RowDemand.Relational(TakenConstraint.Affine affine), var _, var _)) {
                 taken.add(affine);

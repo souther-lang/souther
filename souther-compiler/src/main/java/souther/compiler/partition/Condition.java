@@ -4,13 +4,13 @@ import souther.compiler.check.Comparison;
 import souther.compiler.check.DeclarationNewtypes;
 import souther.compiler.check.Symbols;
 import souther.compiler.core.Core;
-import souther.compiler.inputs.ElementsNamed;
 import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.ReadMeaning;
 import souther.compiler.semantics.ConditionJoin;
 import souther.compiler.types.ConstructOccurrence;
 import souther.compiler.types.ModelOccurrence;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -86,17 +86,11 @@ sealed interface Condition {
      */
     ConditionReportAnchor anchor();
 
-    /**
-     * Which element of each container the names in it stand for, read where it stands: what an
-     * entry made of it keeps once what it states is said at positions ({@link NamedElements}).
-     */
-    default ElementsNamed elementsNamed(DeclarationNewtypes newtypes) {
-        return switch (this) {
-            case Joined joined -> joined.reads().elementsNamedIn(joined.value(), newtypes);
-            case Compares one -> one.reads().elementsNamedIn(one.comparison().left(), newtypes)
-                    .and(one.reads().elementsNamedIn(one.comparison().right(), newtypes));
-            case Truth truth -> truth.reads().elementsNamedIn(truth.value(), newtypes);
-        };
+    /** The conditions this is made of, in the one list it holds them in, in the order they are
+     *  evaluated; none for one that is not two of them joined. */
+    default List<List<Condition>> inside() {
+        return this instanceof Joined joined ? List.of(List.of(joined.left(), joined.right()))
+                : List.of();
     }
 
     /**
@@ -110,8 +104,15 @@ sealed interface Condition {
      *              what the whole states is read off it once, as any truth is
      */
     record Joined(ConditionOccurrence occurrence, ConditionReportAnchor anchor, ConditionJoin how,
-                  Condition left, Condition right, Core value, InputReads reads)
-            implements Condition {}
+                  Condition left, Condition right, Core.Binary value, InputReads reads)
+            implements Condition {
+
+        /** Which way {@code left} comes out where {@code right} is evaluated: what the operator
+         *  says of a run, and not worked out from what the two together state. */
+        boolean rightRunsWhenLeftIs() {
+            return value.op().rightRunsWhenLeftIs();
+        }
+    }
 
     /**
      * A condition that is one construct a run comes out of — a comparison or a truth — and not

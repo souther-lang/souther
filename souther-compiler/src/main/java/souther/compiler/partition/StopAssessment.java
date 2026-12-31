@@ -286,10 +286,11 @@ final class StopAssessment {
      * {@link #MOST_WAYS_OF_ALTERNATIVES}. Null where some entry is not read so; a way not made for
      * the figure is said by {@code left}.
      */
-    static List<List<TakenConstraint.Affine>> asWaysOfRelations(List<OnTheWay> way,
+    static List<List<TakenConstraint.Affine>> asWaysOfRelations(WayToTheBorder way,
                                                                 boolean[] left) {
         List<List<TakenConstraint.Affine>> out = new ArrayList<>();
-        return waysOfRelations(way, 0, new ArrayList<>(), out, left, false) ? out : null;
+        return waysOfRelations(way, way.onTheWay(), new ArrayList<>(), out, left, false)
+                ? out : null;
     }
 
     /**
@@ -297,53 +298,57 @@ final class StopAssessment {
      * least, for a reader asking where a run on it may not go, which a way holding less leaves
      * wider and never narrower. A way left unmade for the figure is said by {@code left}.
      */
-    static List<List<TakenConstraint.Affine>> asWaysOfRelationsAtLeast(List<OnTheWay> way,
+    static List<List<TakenConstraint.Affine>> asWaysOfRelationsAtLeast(WayToTheBorder way,
                                                                        boolean[] left) {
         List<List<TakenConstraint.Affine>> out = new ArrayList<>();
-        waysOfRelations(way, 0, new ArrayList<>(), out, left, true);
+        waysOfRelations(way, way.onTheWay(), new ArrayList<>(), out, left, true);
         return out;
     }
 
-    private static boolean waysOfRelations(List<OnTheWay> way, int at,
-                                           List<TakenConstraint.Affine> sofar,
+    /** Each way {@code rest} may be gone along past {@code chosen}, both of {@code way}, put into
+     *  {@code out} as the relations of the elements it holds. */
+    private static boolean waysOfRelations(WayToTheBorder way, List<OnTheWay> rest,
+                                           List<OnTheWay> chosen,
                                            List<List<TakenConstraint.Affine>> out,
                                            boolean[] left, boolean leavingOutWhatIsNotRead) {
         // Past the figure nothing more is made, and nothing more is looked at to make it.
         if (left[0]) {
             return true;
         }
-        if (at == way.size()) {
-            if (out.size() >= MOST_WAYS_OF_ALTERNATIVES) {
-                left[0] = true;
-            } else {
-                out.add(List.copyOf(sofar));
+        int mark = chosen.size();
+        try {
+            for (int at = 0; at < rest.size(); at++) {
+                if (!(rest.get(at) instanceof OnTheWay.OneOf several)) {
+                    chosen.add(rest.get(at));
+                    continue;
+                }
+                for (List<OnTheWay> alternative : several.alternatives()) {
+                    List<OnTheWay> past = new ArrayList<>(alternative);
+                    past.addAll(rest.subList(at + 1, rest.size()));
+                    if (!waysOfRelations(way, past, chosen, out, left,
+                            leavingOutWhatIsNotRead)) {
+                        return false;
+                    }
+                }
+                return true;
             }
-            return true;
-        }
-        OnTheWay entry = way.get(at);
-        if (entry instanceof OnTheWay.OneOf several) {
-            for (List<OnTheWay> alternative : several.alternatives()) {
-                List<OnTheWay> past = new ArrayList<>(alternative);
-                past.addAll(way.subList(at + 1, way.size()));
-                if (!waysOfRelations(past, 0, sofar, out, left, leavingOutWhatIsNotRead)) {
+            List<TakenConstraint.Affine> relations = new ArrayList<>();
+            for (OnTheWay each : way.holdingItsElements(chosen).ofOneElementEach()) {
+                List<TakenConstraint.Affine> one = asRelations(List.of(each));
+                if (one != null) {
+                    relations.addAll(one);
+                } else if (!leavingOutWhatIsNotRead) {
                     return false;
                 }
             }
-            return true;
-        }
-        List<TakenConstraint.Affine> one = asRelations(List.of(entry));
-        if (one == null) {
-            if (!leavingOutWhatIsNotRead) {
-                return false;
+            if (out.size() >= MOST_WAYS_OF_ALTERNATIVES) {
+                left[0] = true;
+            } else {
+                out.add(List.copyOf(relations));
             }
-            one = List.of();
-        }
-        int mark = sofar.size();
-        sofar.addAll(one);
-        try {
-            return waysOfRelations(way, at + 1, sofar, out, left, leavingOutWhatIsNotRead);
+            return true;
         } finally {
-            sofar.subList(mark, sofar.size()).clear();
+            chosen.subList(mark, chosen.size()).clear();
         }
     }
 

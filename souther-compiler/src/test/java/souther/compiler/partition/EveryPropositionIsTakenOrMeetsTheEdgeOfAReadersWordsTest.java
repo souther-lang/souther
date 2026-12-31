@@ -182,7 +182,8 @@ class EveryPropositionIsTakenOrMeetsTheEdgeOfAReadersWordsTest {
         assertTrue(asked.stream().noneMatch(DemandReading.Read.OneOf.class::isInstance),
                 () -> "and no alternative of the row: " + asked);
         List<RowDemand.Exists> exists = asked.stream()
-                .filter(each -> each instanceof DemandReading.Read.Demands(RowDemand.Exists _))
+                .filter(each -> each instanceof DemandReading.Read.Demands(RowDemand.Exists _,
+                        var _))
                 .map(each -> (RowDemand.Exists) ((DemandReading.Read.Demands) each).demand())
                 .toList();
         assertEquals(1, exists.size(), () -> "one element meeting one of the two: " + asked);
@@ -191,7 +192,7 @@ class EveryPropositionIsTakenOrMeetsTheEdgeOfAReadersWordsTest {
         assertTrue(ways.stream().allMatch(way -> RowDemand.relationsAmong(way).size() == 1),
                 () -> "each a relation of the element: " + ways);
         assertTrue(asked.stream().noneMatch(each -> each instanceof DemandReading.Read.Demands(
-                        RowDemand.ForTheRun _)),
+                        RowDemand.ForTheRun _, var _)),
                 () -> "and nothing of it is left to the run: " + asked);
     }
 

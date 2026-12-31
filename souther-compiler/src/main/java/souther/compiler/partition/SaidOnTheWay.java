@@ -63,9 +63,10 @@ public record SaidOnTheWay(Map<OnTheWay, ModelOccurrences> entries,
      * What put the conditions of the place {@code declined} stands for on the way, for a declined
      * condition that was made after who put things on the way was told.
      *
-     * <p>A way kept for arrival declines a condition for another element where it is made, and has
-     * no account of who put things on it to carry over. The condition declined is the one a place
-     * made, so it is told of what put any condition of that place.
+     * <p>A way handed to a composer declines a condition for another element where it is handed on
+     * ({@link ElementsOnTheWay}), and what is told here is told of the way as it stands. The
+     * condition declined is the one a place made, so it is told of what put any condition of that
+     * place.
      */
     private ModelOccurrences ofTheConditionsOfThePlaceOf(OnTheWay.Declined declined) {
         ModelOccurrences.Gathering out = new ModelOccurrences.Gathering();

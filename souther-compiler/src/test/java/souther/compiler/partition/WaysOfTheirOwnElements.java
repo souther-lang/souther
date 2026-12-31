@@ -549,10 +549,10 @@ final class WaysOfTheirOwnElements {
                 inputs.declared(rules), ElementBindings.of(analysis, rules.newtypes()),
                 inputs.dependencies());
         InputReading reading = inputs.reading(rules);
-        return ReachingCuts.stating(Condition.of(analysis.core(), reads, rules.symbols(),
+        return new ConditionMeanings(reading).stating(
+                        Condition.of(analysis.core(), reads, rules.symbols(),
                         rules.newtypes(), new ConditionNumbering(module, behavior,
-                                ConditionOccurrence.Reading.DIVIDING)),
-                reading, true).entries();
+                                ConditionOccurrence.Reading.DIVIDING)), true).entries();
     }
 
     /** The lines drawn on {@code x.gate} past {@code guard}, each as what it is on and the points
@@ -662,11 +662,10 @@ final class WaysOfTheirOwnElements {
                 inputs.declared(rules()), ElementBindings.of(analysis, rules().newtypes()),
                 inputs.dependencies());
         InputReading reading = inputs.reading(rules());
-        return ReachingCuts.stating(Condition.of(analysis.core(), reads,
+        return new ConditionMeanings(reading).stating(Condition.of(analysis.core(), reads,
                         rules().symbols(), rules().newtypes(),
                         new ConditionNumbering(module(), behavior,
-                                ConditionOccurrence.Reading.DIVIDING)),
-                reading, true).entries();
+                                ConditionOccurrence.Reading.DIVIDING)), true).entries();
     }
 
     private String module() {

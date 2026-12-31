@@ -36,31 +36,25 @@ record AConstructionOnTheWay(Core.Construct made, Asked asked, List<Reach> reach
     /**
      * One way a run on the way to the comparison gets to the construction.
      *
-     * @param entry           which way into the body the comparison stands in it is, the same
-     *                        number for every construction on it
-     * @param toTheComparison what stood on the way to the comparison by that way in
-     * @param toIt            what stood on the way to the construction, as the walk met it
-     * @param before          what a run on it works out before the construction, where a run
-     *                        taking both ways works it out before the comparison unless something
-     *                        before it ends the run
-     *                        ({@link WhatARunWorksOutBeforeACount#workedOutBeforeASite});
-     *                        empty where that is not shown. Worked out the first time it is
-     *                        asked: a construction the way to the comparison already holds what
-     *                        it asks of is never asked it, and the walk goes down the tree from
-     *                        its top
-     * @param wayRead         whether {@code toTheComparison} and {@code toIt} hold every
-     *                        condition on the way: not where a place inside a function value is
-     *                        got to only on some applications, which is said of each application
-     *                        and not on the way the walk carries. Worked out the first time it is
-     *                        asked, as {@code before} is
+     * @param entry   which way into the body the comparison stands in it is, the same number for
+     *                every construction on it
+     * @param way     what stood on the way to the construction by that way in
+     * @param before  what a run on it works out before the construction, unless something before
+     *                it ends the run ({@link WhatARunWorksOutBeforeACount#workedOutBeforeASite});
+     *                empty where that is not shown. Worked out the first time it is asked: a
+     *                construction the way to the comparison already holds what it asks of is never
+     *                asked it, and the walk goes down the tree from its top
+     * @param wayRead whether {@code way} holds every condition on the way: not where a place
+     *                inside a function value is got to only on some applications, which is said of
+     *                each application and not on the way the walk carries. Worked out the first
+     *                time it is asked, as {@code before} is
      */
-    record Reach(int entry, List<OnTheWay> toTheComparison, List<OnTheWay> toIt,
+    record Reach(int entry, WayToTheBorder way,
                  Supplier<Optional<WhatARunWorksOutBeforeACount.BeforeAConstruction>> before,
                  Supplier<Boolean> wayRead) {
 
         Reach {
-            toTheComparison = List.copyOf(toTheComparison);
-            toIt = List.copyOf(toIt);
+            Objects.requireNonNull(way, "what stood on the way to it");
             Objects.requireNonNull(before, "what comes before it, or that it is not shown");
             Objects.requireNonNull(wayRead, "whether the way is read whole");
         }

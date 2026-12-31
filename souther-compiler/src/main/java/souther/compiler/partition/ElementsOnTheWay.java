@@ -1,19 +1,16 @@
 package souther.compiler.partition;
 
 import souther.compiler.inputs.ElementsNamed;
+import souther.compiler.inputs.Requirements;
 import souther.compiler.meaning.WhyNotTaken;
-import souther.compiler.types.BindingId;
-import souther.compiler.types.ModelOccurrences;
 
 import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
+import java.util.Collections;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 /**
- * Which conditions on a way may be composed as statements of one value.
+ * A way as statements of one value at each position: what a composer that writes one value there,
+ * and a region that measures one, are handed of it.
  *
  * <p>A region, a requirement and a truth asked are each keyed by position, and a position inside a
  * container's elements says an element and not which one: composed together, {@code a.n < 0} and
@@ -21,21 +18,26 @@ import java.util.Set;
  * shown taken by none. So for each element of a container, the conditions read of it through one
  * name are taken in and the ones read through another are declined. The region a way leaves is then
  * still every row that arrives, since what it does not take in only leaves it wider, and a condition
- * on the row itself is never given up for it.
+ * of the row itself is never given up for it.
  *
  * <p>The name kept is the one the border is read through, where the border reads that element:
  * what is looked for there is a value of that element. Elsewhere it is the first name the way met
  * it by. Where the border reads one element through two names, or through one and through a name
  * whose element is not known, nothing on the way is kept for it.
  *
+ * <p>Whether a row takes a way at all is not asked of this. Conditions of two elements are told
+ * apart by their names there ({@link HeldOfEachElement}), and none is given up. This is made of a
+ * way where it is handed on, and of the conditions the way itself states: what a condition of
+ * several ways holds is stated along one of them, and is kept where that way is made.
+ *
  * <p>Only what the names say. A condition whose names stood for no element is the row's, and one
- * whose names were not worked out names nothing here; both are taken as they stand. A condition of
- * several ways, or a count of statements, is declined whole where something inside it is: what it
- * states is one statement of all of its parts.
+ * whose names were not worked out names nothing here; both are taken as they stand.
+ *
+ * @param entries the conditions of the way, in their order, each as it stands or declined
+ * @param held    the elements the way holds, by the one name it holds each by: the border's, and
+ *                the ones its conditions were kept by
  */
-final class ElementsOnTheWay {
-
-    private ElementsOnTheWay() {}
+record ElementsOnTheWay(List<OnTheWay> entries, ElementsNamed held) {
 
     /**
      * Why a condition read of another element than the one the way holds was not taken in: what
@@ -45,140 +47,80 @@ final class ElementsOnTheWay {
             WhyNotTaken.DomainLimit.ANOTHER_ELEMENT_THAN_THE_WAY_HOLDS));
 
     /**
-     * {@code way} with every condition read of an element through a name other than the one kept
-     * for that element declined — {@code way} itself where none is.
+     * {@code way} beside {@code border}, the elements the border is read of.
      *
-     * @param border the elements the border is read of, which decide the name kept for each of
-     *               them; {@link ElementsNamed#NONE} where the way is asked of no border
+     * <p>What the row is asked is taken in first, whatever its place: a case of the row's decides
+     * where a name the cases of a sum share stands, and by it two elements of two containers may
+     * come to one position. The second of them is then another element as well, though no name says
+     * so, and is told by what it requires holding beside the row and not beside the first.
      */
-    static List<OnTheWay> keptToOneElementEach(List<OnTheWay> way, ElementsNamed border) {
-        if (border.isEmpty() && way.stream().allMatch(each -> namedIn(each).isEmpty())) {
-            return way;
+    static ElementsOnTheWay of(List<OnTheWay> way, ElementsNamed border) {
+        if (way.stream().allMatch(each -> namedByItself(each).isEmpty())) {
+            return new ElementsOnTheWay(way, border);
         }
-        Map<ElementsNamed.Slot, BindingId> kept = new LinkedHashMap<>();
-        Set<ElementsNamed.Slot> keptNone = new HashSet<>();
-        border.named().forEach((slot, names) -> {
-            if (names.size() == 1) {
-                kept.put(slot, names.iterator().next());
-            } else {
-                keptNone.add(slot);
-            }
-        });
-        keptNone.addAll(border.unnamed());
-        kept.keySet().removeAll(keptNone);
-        boolean anyNamed = !border.isEmpty();
-        List<ElementsNamed> namedInEach = new ArrayList<>(way.size());
+        Requirements required = Requirements.NONE;
         for (OnTheWay each : way) {
-            ElementsNamed named = namedIn(each);
-            namedInEach.add(named);
-            anyNamed |= !named.isEmpty();
-            named.named().forEach((slot, names) -> {
-                if (names.size() == 1 && !keptNone.contains(slot)) {
-                    kept.putIfAbsent(slot, names.iterator().next());
+            if (each instanceof OnTheWay.Narrowed ofTheRow && namedByItself(each).isEmpty()
+                    && required.merge(ofTheRow.requirements())
+                            instanceof Requirements.Merge.Merged(Requirements both)) {
+                required = both;
+            }
+        }
+        ElementsNamed held = border;
+        List<OnTheWay> entries = new ArrayList<>(way.size());
+        for (OnTheWay each : way) {
+            ElementsNamed named = namedByItself(each);
+            boolean stands = named.isEmpty() || named.ofOneValueEachBeside(held);
+            if (stands && !named.isEmpty() && each instanceof OnTheWay.Narrowed narrowed) {
+                switch (required.merge(narrowed.requirements())) {
+                    case Requirements.Merge.Merged(Requirements both) -> required = both;
+                    case Requirements.Merge.Conflict _ -> stands = false;
                 }
-            });
-        }
-        if (!anyNamed) {
-            return way;
-        }
-        List<OnTheWay> out = null;
-        for (int at = 0; at < way.size(); at++) {
-            OnTheWay each = way.get(at);
-            if (agrees(namedInEach.get(at), kept)) {
-                if (out != null) {
-                    out.add(each);
-                }
-                continue;
             }
-            if (out == null) {
-                out = new ArrayList<>(way.subList(0, at));
-            }
-            out.add(declined(each));
+            held = stands ? held.and(named) : held;
+            entries.add(stands ? each : declined(each));
         }
-        return out == null ? way : List.copyOf(out);
+        return new ElementsOnTheWay(Collections.unmodifiableList(entries), held);
     }
 
-    /**
-     * A way kept to one element each, and who put each entry on it.
-     *
-     * @param way  the way, as {@link #keptToOneElementEach(List, ElementsNamed)} says it
-     * @param said what put each entry of {@code way} there: a condition declined for another
-     *             element is told of the copies that put the condition it was made of
-     */
-    record Kept(List<OnTheWay> way, SaidOnTheWay said) { }
-
-    /**
-     * {@link #keptToOneElementEach(List, ElementsNamed)} of {@code way}, with what put each entry
-     * of it there carried over to the entry that stands for it now.
-     *
-     * <p>A declined condition is a value of its own, and who put things on a way is filed by the
-     * value: told only of the condition it was made of, a gap that names the declined one is read
-     * off nothing and a report cannot say where it came from.
-     */
-    static Kept keptToOneElementEach(List<OnTheWay> way, ElementsNamed border, SaidOnTheWay said) {
-        List<OnTheWay> kept = keptToOneElementEach(way, border);
-        if (kept == way) {
-            return new Kept(way, said);
-        }
-        SaidOnTheWay.Filing filing = new SaidOnTheWay.Filing();
-        for (int at = 0; at < way.size(); at++) {
-            carried(kept.get(at), way.get(at), said, filing);
-        }
-        return new Kept(kept, new SaidOnTheWay(filing.said().entries(), said.stated(),
-                said.unstated()));
+    /** {@code inside}, a condition the way holds inside another, as it is kept where that states
+     *  it: declined where it reads an element through another name than the way holds it by. */
+    OnTheWay asHeld(OnTheWay inside) {
+        ElementsNamed named = namedByItself(inside);
+        return (named.isEmpty() || named.ofOneValueEachBeside(held)) ? inside : declined(inside);
     }
 
-    /**
-     * What put {@code was} on the way, told of {@code now}, the entry that stands for it, and of
-     * what is inside {@code now} where it is {@code was} as it stood.
-     *
-     * <p>Filed as the way is told, which is in its order, and together where several entries have
-     * become one: two conditions of one place declined for one reason are one declined condition,
-     * put there by whatever put either. What was inside a condition that is declined whole is not
-     * on the way, so it is not told of.
-     */
-    private static void carried(OnTheWay now, OnTheWay was, SaidOnTheWay said,
-                                SaidOnTheWay.Filing into) {
-        if (now != was) {
-            into.alone(now, said.entries().getOrDefault(was, ModelOccurrences.NONE));
-            return;
-        }
-        OnTheWay.eachOnce(List.of(now), each ->
-                into.alone(each, said.entries().getOrDefault(each, ModelOccurrences.NONE)));
-    }
-
-    /** Whether every element {@code named} reads is read through the name kept for it: none
-     *  through a name whose element is not known. */
-    private static boolean agrees(ElementsNamed named, Map<ElementsNamed.Slot, BindingId> kept) {
-        if (!named.unnamed().isEmpty()) {
-            return false;
-        }
-        for (Map.Entry<ElementsNamed.Slot, Set<BindingId>> each : named.named().entrySet()) {
-            BindingId one = kept.get(each.getKey());
-            if (one == null || !each.getValue().equals(Set.of(one))) {
-                return false;
-            }
-        }
-        return true;
+    /** The elements the names in what {@code entry} states of its own stood for: none for a
+     *  condition of several ways or a count, which states what is inside it along some way. */
+    static ElementsNamed namedByItself(OnTheWay entry) {
+        return switch (entry) {
+            case OnTheWay.TakenIn taken -> taken.named().elements();
+            case OnTheWay.Narrowed narrowed -> narrowed.named().elements();
+            case OnTheWay.OneOf _, OnTheWay.Counted _, OnTheWay.Settled _,
+                 OnTheWay.Declined _ -> ElementsNamed.NONE;
+        };
     }
 
     /** The elements the names in {@code entry} stood for, inside every way it leaves a row and
      *  every statement it counts as well. */
     static ElementsNamed namedIn(OnTheWay entry) {
         return switch (entry) {
-            case OnTheWay.TakenIn taken -> taken.named().elements();
-            case OnTheWay.Narrowed narrowed -> narrowed.named().elements();
             // Worked out once, where the condition holding others was made.
             case OnTheWay.OneOf several -> several.elementsNamed();
             case OnTheWay.Counted counted -> counted.elementsNamed();
-            case OnTheWay.Settled _, OnTheWay.Declined _ -> ElementsNamed.NONE;
+            case OnTheWay.TakenIn _, OnTheWay.Narrowed _, OnTheWay.Settled _,
+                 OnTheWay.Declined _ -> namedByItself(entry);
         };
+    }
+
+    /** The elements the names in every one of {@code entries} stood for. */
+    static ElementsNamed namedInEach(List<OnTheWay> entries) {
+        return ElementsNamed.allOf(entries.stream().map(ElementsOnTheWay::namedIn).toList());
     }
 
     /** The elements the names in every condition inside {@code entry} stood for. */
     static ElementsNamed namedInside(OnTheWay entry) {
-        return ElementsNamed.allOf(entry.inside().stream().flatMap(List::stream)
-                .map(ElementsOnTheWay::namedIn).toList());
+        return namedInEach(entry.inside().stream().flatMap(List::stream).toList());
     }
 
     /** {@code entry}, which reads an element through another name than the way holds it by,

@@ -447,11 +447,11 @@ class AMembershipIsComposedIntoTheRowTest {
         InputReads reads = InputReads.ofParametersWhereCallsStand(inputs.parameterReads(),
                 reading.declared(), ElementBindings.of(analysis, rules().newtypes()),
                 inputs.dependencies());
-        List<OnTheWay> stated = ReachingCuts.stating(Condition.of(analysis.core(), reads,
+        List<OnTheWay> stated = new ConditionMeanings(reading).stating(
+                        Condition.of(analysis.core(), reads,
                         rules().symbols(), rules().newtypes(),
                         new ConditionNumbering(module(), behavior,
-                                ConditionOccurrence.Reading.DIVIDING)),
-                reading, holding).entries();
+                                ConditionOccurrence.Reading.DIVIDING)), holding).entries();
         assertFalse(stated.isEmpty(), () -> "the body asks something of a row: " + behavior);
         return stated;
     }

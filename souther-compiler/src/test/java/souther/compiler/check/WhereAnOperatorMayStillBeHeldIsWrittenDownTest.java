@@ -426,6 +426,10 @@ class WhereAnOperatorMayStillBeHeldIsWrittenDownTest {
                             + " else about them is read off the shape it leaves"),
             new Held("souther.compiler.partition.Condition.of",
                     "the composition, which the shape it makes carries"),
+            new Held("souther.compiler.partition.Condition.Joined.rightRunsWhenLeftIs",
+                    "asks which way the left of a joined condition comes out where its right is"
+                            + " evaluated, which the operator says and what the two state together"
+                            + " does not"),
             new Held("souther.compiler.partition.MeaningsOfABodyReading.walk",
                     "where a short-circuit's left operand is the truth a reader of the tree that"
                             + " runs takes in before its right one, which is a site to file what"

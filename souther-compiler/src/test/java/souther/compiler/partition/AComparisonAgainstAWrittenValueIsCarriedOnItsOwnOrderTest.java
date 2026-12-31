@@ -336,9 +336,9 @@ class AComparisonAgainstAWrittenValueIsCarriedOnItsOwnOrderTest {
                         RuleReadingSource rules, String module, String behavior) {
 
         List<OnTheWay> stating(boolean holding) {
-            return ReachingCuts.stating(Condition.of(body, reads, rules.symbols(),
+            return new ConditionMeanings(read).stating(Condition.of(body, reads, rules.symbols(),
                     rules.newtypes(), new ConditionNumbering(module, behavior,
-                            ConditionOccurrence.Reading.DIVIDING)), read, holding).entries();
+                            ConditionOccurrence.Reading.DIVIDING)), holding).entries();
         }
     }
 

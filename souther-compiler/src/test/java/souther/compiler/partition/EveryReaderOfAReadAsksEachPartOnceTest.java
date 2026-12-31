@@ -49,7 +49,6 @@ class EveryReaderOfAReadAsksEachPartOnceTest {
     /** Readers that answer on the chain of the kind named, so that finding none is not a pass. */
     private static final Set<String> MUST_ANSWER = Set.of(
             "DemandReading$ReadOff.of on counts",
-            "DemandReading$ReadOff.resolved on counts",
             "DemandReading$ReadOff.alike on counts" + ReadersOfAGraph.BESIDE_ONE_ALIKE,
             "DemandReading.waysOf(List, List, boolean, Some, InputReading) on choices of relations",
             "DemandReading.placesOfRelations on choices of relations",

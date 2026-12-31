@@ -143,7 +143,7 @@ class EveryShapeOfAConditionOverAContainerABoundValueOrASizeIsReadToTheEndTest {
             }
             for (boolean holding : List.of(true, false)) {
                 for (OnTheWay asked
-                        : ReachingCuts.stating(condition, read, holding).entries()) {
+                        : new ConditionMeanings(read).stating(condition, holding).entries()) {
                     declined(asked, name + " asked of a row coming out " + holding, unread);
                 }
                 if (DecisionMeanings.columnOf(stated, holding, new ConditionOccurrence(

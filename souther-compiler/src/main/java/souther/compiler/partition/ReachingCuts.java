@@ -80,7 +80,7 @@ import java.util.function.Supplier;
  * the list is what lets a report say a condition is unaccounted for; it is not what the region is
  * built from.
  */
-public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
+public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
                            Lookup<ALine, SaidOnTheWay> saidByLine,
                            Lookup<ModelOccurrence, List<ConditionOnTheWay>> byOutcome,
                            Lookup<ModelOccurrence, List<ConditionOnTheWay>> byFork,
@@ -272,9 +272,8 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
         List<OnTheWay> asked = held ? met.holding() : met.failing();
         List<OnTheWay> onTheWay = new ArrayList<>(met.assumed());
         onTheWay.addAll(asked);
-        WayToTheBorder whole = WayToTheBorder.forArrival(onTheWay);
         List<HeldOutcome.Bringing> each = new ArrayList<>();
-        switch (WayToTheBorder.forArrival(asked).along()) {
+        switch (new WayToTheBorder(asked).along()) {
             case OneOfEach.Walked.Closed<OnTheWay, Reachability> _ -> {
                 return new HeldOutcome.Bringing.NoValueCanStandThere();
             }
@@ -290,8 +289,12 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
                     // asks, and the figure is said above.
                     if (alternative instanceof OneOfEach.Way.Chosen<OnTheWay>(var entries,
                             var choices)) {
-                        each.add(alongEach(whole, entries, HeldOutcome.byCondition(choices),
-                                declarations));
+                        ElementsOnTheWay asks =
+                                ElementsOnTheWay.of(entries, ElementsNamed.NONE);
+                        // The way to it holds the elements the alternative is of, since what is
+                        // asked of the row and what it is composed against are of the same ones.
+                        each.add(alongEach(new WayToTheBorder(onTheWay, asks.held()),
+                                asks.entries(), HeldOutcome.byCondition(choices), declarations));
                     }
                 }
             }
@@ -391,9 +394,9 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
         if (!(origin instanceof LineOrigin.ComparisonOrigin comparison)) {
             return WayToTheBorder.UNTOUCHED;
         }
-        List<OnTheWay> found =
+        WayToTheBorder found =
                 byLine.get(new ALine(comparison.read().states(), comparison.part()));
-        return new WayToTheBorder(found == null ? List.of() : found);
+        return found == null ? WayToTheBorder.UNTOUCHED : found;
     }
 
     /**
@@ -409,9 +412,9 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
         if (!(origin instanceof LineOrigin.ComparisonOrigin comparison)) {
             return WayToTheBorder.UNTOUCHED;
         }
-        List<OnTheWay> found =
+        WayToTheBorder found =
                 byLine.get(new ALine(comparison.read().states(), Optional.empty()));
-        return new WayToTheBorder(found == null ? List.of() : found);
+        return found == null ? WayToTheBorder.UNTOUCHED : found;
     }
 
     /**
@@ -440,7 +443,7 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
         }
         List<OnTheWay> joined = new ArrayList<>(first.onTheWay());
         joined.addAll(second.onTheWay());
-        WayToTheBorder both = WayToTheBorder.forArrival(joined);
+        WayToTheBorder both = new WayToTheBorder(joined);
         TermPath twice = switch (both.requirements()) {
             case Requirements.Merge.Conflict conflict -> conflict.at();
             case Requirements.Merge.Merged _ ->
@@ -498,8 +501,12 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
      * them failed and names neither, and narrowing on either would exclude rows that arrive. So it
      * is declined whole, at the condition rather than at an operand — neither operand is what could
      * not be carried.
+     *
+     * @param asked what each condition asked coming out this way, for every condition of the
+     *              reading this is one of ({@link ConditionMeanings#stating})
      */
-    static Stating stating(Condition node, InputReading read, boolean holding) {
+    static Stating stating(Condition node, InputReading read, boolean holding,
+                           EachNodeOnce<Condition, List<DemandReading.Stated>> asked) {
         // What the condition asks is {@link DemandReading}'s, connectives and all, and each thing
         // it asks is put on the way at the condition of the shape that asked it. A truth stays
         // the truth it is: what a report names and where a run through it is seen are the
@@ -508,10 +515,10 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
         // be carried.
         List<OnTheWay> entries = new ArrayList<>();
         SaidOnTheWay.Filing by = new SaidOnTheWay.Filing();
-        for (DemandReading.Stated each : DemandReading.stated(node, read, holding)) {
+        for (DemandReading.Stated each : DemandReading.stated(node, read, holding,
+                asked)) {
             entries.add(onTheWay(each.where().occurrence(), each.where().anchor(), each.read(),
-                    read, each.readOff(), by, Optional.empty(),
-                    NamedElements.of(each.where().occurrence(), each.named())));
+                    read, each.readOff(), by, Optional.empty()));
         }
         return Stating.filedWhenAsked(entries, by::said);
     }
@@ -722,9 +729,7 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
                                         InputReads reads, ConditionOccurrence met,
                                         ConditionReportAnchor at) {
         return armStated(Pullback.ofTheArm(match, part, reads, read), met, at, read,
-                copyOf(match.occurrence()), EnteredArm.of(match.cases().get(part)),
-                NamedElements.of(met, reads.elementsNamedIn(match.scrutinee(),
-                        read.rules().newtypes())));
+                copyOf(match.occurrence()), EnteredArm.of(match.cases().get(part)));
     }
 
     /**
@@ -855,8 +860,7 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
         ConditionOccurrence met = numbering.metEntering(attempt, part);
         return armStated(Pullback.ofTheArm(attempt, part, reads, read), met,
                 numbering.anchorOfArm(attempt.origin(), part, at, met), read,
-                copyOf(attempt.occurrence()), Optional.empty(),
-                NamedElements.of(met, reads.elementsNamedIn(attempt, read.rules().newtypes())));
+                copyOf(attempt.occurrence()), Optional.empty());
     }
 
     /**
@@ -880,13 +884,11 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
         }
         ConditionOccurrence met = numbering.metGettingPast(construction);
         ConditionReportAnchor at = numbering.anchorOf(null, construction.pos(), met);
-        NamedElements named = NamedElements.of(met, reads.elementsNamedIn(construction,
-                read.rules().newtypes()));
         List<PassedConstruction> out = new ArrayList<>();
         for (Pullback.OfAClause each : Pullback.ofAConstruction(construction,
                 reads, read)) {
             List<OnTheWay> states = armStated(each.stated(), met, at, read, ModelOccurrences.NONE,
-                    Optional.empty(), named).entries();
+                    Optional.empty()).entries();
             if (!states.isEmpty()) {
                 out.add(new PassedConstruction(states, construction.pos(), each.clause()));
             }
@@ -900,19 +902,16 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
      * fork itself states read off {@code fork}, the copy it stands in.
      *
      * @param entered the arm of the match that is entered, where it is one
-     * @param named   which elements the names the fork reads stood for
      */
     private static Stating armStated(Pullback.Pulled arm, ConditionOccurrence met,
                                      ConditionReportAnchor at, InputReading read,
-                                     ModelOccurrences fork, Optional<EnteredArm> entered,
-                                     NamedElements named) {
+                                     ModelOccurrences fork, Optional<EnteredArm> entered) {
         DemandReading.Projected made =
                 DemandReading.projectedOff(arm, arm.proposition(), read, fork);
         List<OnTheWay> entries = new ArrayList<>();
         SaidOnTheWay.Filing by = new SaidOnTheWay.Filing();
         for (DemandReading.Read each : made.reads()) {
-            entries.add(onTheWay(met, at, each, read, made.readOff(), by, entered,
-                    NamedElements.of(met, named.elements().and(made.namedOf(each)))));
+            entries.add(onTheWay(met, at, each, read, made.readOff(), by, entered));
         }
         return Stating.filedWhenAsked(entries, by::said);
     }
@@ -988,7 +987,7 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
         for (DemandReading.Stated each
                 : DemandReading.askedAt(at, decides, read)) {
             entries.add(onTheWay(at.occurrence(), at.anchor(), each.read(), read, each.readOff(),
-                    by, Optional.empty(), NamedElements.of(at.occurrence(), each.named())));
+                    by, Optional.empty()));
         }
         return Stating.filedWhenAsked(entries, by::said);
     }
@@ -1075,6 +1074,7 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
      *
      * <p>And which copies of the model's code it was read off, filed into {@code by} as it is
      * made: what {@code readOff} says of the read, and of each read inside an alternative of it.
+     * The elements a read is of stay on the entry made of it ({@link NamedElements}).
      *
      * <p>A read held in several places inside {@code read} is put on the way once and that one is
      * what each place holds. Everything but the read is the same down the whole walk, and what a
@@ -1084,10 +1084,10 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
                                      DemandReading.Read read, InputReading input,
                                      DemandReading.ReadOff readOff,
                                      SaidOnTheWay.Filing by,
-                                     Optional<EnteredArm> entered, NamedElements named) {
+                                     Optional<EnteredArm> entered) {
         EachNodeOnce<DemandReading.Read, OnTheWay> once = new EachNodeOnce<>();
         return once.ofPartsFirst(read, DemandReading.Read::inside, node -> madeOnTheWay(condition,
-                at, node, input, readOff, by, entered, named, once));
+                at, node, input, readOff, by, entered, once));
     }
 
     /** {@code read} put on the way, every read inside it put there already ({@code inside}). */
@@ -1095,14 +1095,16 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
                                          DemandReading.Read read, InputReading input,
                                          DemandReading.ReadOff readOff,
                                          SaidOnTheWay.Filing by,
-                                         Optional<EnteredArm> entered, NamedElements named,
+                                         Optional<EnteredArm> entered,
                                          EachNodeOnce<DemandReading.Read, OnTheWay> inside) {
         OnTheWay made = switch (read) {
-            case DemandReading.Read.Demands(var demand) -> new OnTheWay.TakenIn(at, demand, named);
+            case DemandReading.Read.Demands(var demand, var elements) ->
+                    new OnTheWay.TakenIn(at, demand, NamedElements.of(condition, elements));
             case DemandReading.Read.Settled(var thisWay) ->
                     new OnTheWay.Settled(condition, at, thisWay);
-            case DemandReading.Read.Narrows(TermPath position, CasesLeft cases) ->
-                    narrowing(condition, at, position, cases, input, named);
+            case DemandReading.Read.Narrows(TermPath position, CasesLeft cases, var elements) ->
+                    narrowing(condition, at, position, cases, input,
+                            NamedElements.of(condition, elements));
             case DemandReading.Read.OneOf oneOf -> OnTheWay.OneOf.of(
                     condition, at, oneOf.alternatives().stream()
                             .map(each -> each.stream().map(inside::known).toList()).toList(),
@@ -1165,7 +1167,7 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
     /** These conditions, with the rule stated at {@code states} reached under {@code assumed}. */
     static final class Collected {
 
-        private final Map<ALine, List<OnTheWay>> byLine = new LinkedHashMap<>();
+        private final Map<ALine, WayToTheBorder> byLine = new LinkedHashMap<>();
         private final Map<ALine, SaidOnTheWay> saidByLine = new LinkedHashMap<>();
         private final Map<ModelOccurrence, List<ConditionOnTheWay>> byOutcome =
                 new LinkedHashMap<>();
@@ -1229,10 +1231,10 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
          * told of a call a row at it never goes through.
          *
          * @param said who put each entry of {@code assumed} there
-         * @param readsTheElements the elements the comparison reads, which the way to a line is
-         *                         kept to once the case where the line decides is on it: a case
-         *                         names the elements of the conditions it is made of, and a line
-         *                         is looked for as a statement of the ones the comparison reads
+         * @param readsTheElements the elements the comparison reads, which the way to each of its
+         *                         lines holds: a case names the elements of the conditions it is
+         *                         made of, and a line is looked for as a statement of the ones
+         *                         the comparison reads
          */
         void reached(ModelOccurrence states, List<OnTheWay> assumed,
                      ElementsNamed readsTheElements,
@@ -1247,18 +1249,23 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
             // reaches the rule through any of them, so what a row owes is what every way here
             // states — kept by neither alone, which would owe a row the conditions of a copy it
             // does not go through.
-            byLine.merge(new ALine(states, Optional.empty()), List.copyOf(assumed),
-                    Collected::commonTo);
+            byLine.merge(new ALine(states, Optional.empty()),
+                    new WayToTheBorder(assumed, readsTheElements), Collected::commonTo);
             whereEachDecides.forEach((part, decides) -> {
                 List<OnTheWay> way = new ArrayList<>(assumed);
                 way.addAll(decides.entries());
-                ElementsOnTheWay.Kept kept = ElementsOnTheWay.keptToOneElementEach(
-                        List.copyOf(way), readsTheElements, said.and(decides.by()));
-                byLine.merge(new ALine(states, Optional.of(part)), kept.way(),
-                        Collected::commonTo);
-                saidByLine.merge(new ALine(states, Optional.of(part)), kept.said(),
+                byLine.merge(new ALine(states, Optional.of(part)),
+                        new WayToTheBorder(way, readsTheElements), Collected::commonTo);
+                saidByLine.merge(new ALine(states, Optional.of(part)), said.and(decides.by()),
                         SaidOnTheWay::and);
             });
+        }
+
+        /** What a row owes whichever of two ways it reaches one line by, held as a statement of
+         *  every element the line is read of by either. */
+        private static WayToTheBorder commonTo(WayToTheBorder one, WayToTheBorder other) {
+            return new WayToTheBorder(commonTo(one.onTheWay(), other.onTheWay()),
+                    one.border().and(other.border()));
         }
 
         /**

@@ -584,7 +584,8 @@ public sealed interface RealizationTarget {
          * one container meet together — or empty where no one proposition states it, where a row
          * cannot be asked it, or where it reads anything but the elements of one container a
          * parameter is. A narrowing to several cases states which case one value is, which is
-         * none of these.
+         * none of these. Whether the elements it reads are the ones a way holds is the way's to
+         * say ({@link Reachability.Ways.Whole#metTogether}).
          *
          * @param behavior the behavior whose input the statement reads
          */

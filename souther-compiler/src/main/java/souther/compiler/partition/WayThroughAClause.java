@@ -32,14 +32,14 @@ import java.util.List;
  */
 final class WayThroughAClause {
 
-    private final InputReading read;
+    private final ConditionMeanings states;
     private final Symbols symbols;
     private final DeclarationNewtypes newtypes;
     private final ConditionNumbering numbering;
     private List<OnTheWay> way = List.of();
 
     WayThroughAClause(String behavior, InputReading read) {
-        this.read = read;
+        this.states = new ConditionMeanings(read);
         this.symbols = read.symbols();
         this.newtypes = read.newtypes();
         this.numbering = new ConditionNumbering(symbols.module(), behavior,
@@ -51,7 +51,7 @@ final class WayThroughAClause {
      * what the declarations leave.
      */
     boolean mayReachTheNext() {
-        return Reachability.of(WayToTheBorder.forArrival(way), read.quantities().region())
+        return Reachability.of(new WayToTheBorder(way), states.read().quantities().region())
                 .leavesARow();
     }
 
@@ -59,7 +59,7 @@ final class WayThroughAClause {
     void held(ClauseStatements.Statement said) {
         if (said instanceof ClauseStatements.Statement.Compares comparison) {
             way = ComparisonReadings.taking(Condition.of(comparison.stated(), comparison.reads(),
-                    symbols, newtypes, numbering), true, read, way, numbering);
+                    symbols, newtypes, numbering), true, states, way, numbering);
         }
     }
 }
