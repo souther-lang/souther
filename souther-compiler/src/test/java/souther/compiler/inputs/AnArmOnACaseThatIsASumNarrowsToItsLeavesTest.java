@@ -205,7 +205,7 @@ class AnArmOnACaseThatIsASumNarrowsToItsLeavesTest {
         assertNotNull(station, () -> "a rule goes through Station: " + rules);
         assertEquals(List.of("v.kind -> {Hospital|Station}", "v.kind -> Station"),
                 answers(station.rule()), "the rule through Station takes the column above it too");
-        Requirements.Merge required = station.states().requirements();
+        Requirements.Merge required = station.states().ofOneElementEach().requirements();
         assertEquals("Station", assertInstanceOf(Requirements.Merge.Merged.class, required,
                         () -> "a row can take the way: " + required).requirements()
                         .at(TermPath.of("v").then("kind")).spelled(),

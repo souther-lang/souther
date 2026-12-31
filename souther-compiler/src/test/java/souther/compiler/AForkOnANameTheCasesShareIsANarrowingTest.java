@@ -93,7 +93,7 @@ class AForkOnANameTheCasesShareIsANarrowingTest {
             List<OnTheWay> onTheWay = each.states().onTheWay();
             assertTrue(onTheWay.stream().allMatch(step -> step instanceof OnTheWay.Narrowed),
                     () -> "the arm is read as a narrowing: " + onTheWay);
-            assertTrue(each.states().declined().isEmpty(),
+            assertTrue(each.states().ofOneElementEach().declined().isEmpty(),
                     () -> "and nothing on the way is declined: " + each);
         }
         assertEquals(List.of(List.of("r.q.flag -> Yes"), List.of("r.q.flag -> No")),
@@ -186,7 +186,8 @@ class AForkOnANameTheCasesShareIsANarrowingTest {
     }
 
     private static Requirements mergedOf(DecisionReading.Ruled ruled) {
-        return assertInstanceOf(Requirements.Merge.Merged.class, ruled.states().requirements(),
+        return assertInstanceOf(Requirements.Merge.Merged.class,
+                ruled.states().ofOneElementEach().requirements(),
                 () -> "a row can take the way: " + ruled).requirements();
     }
 

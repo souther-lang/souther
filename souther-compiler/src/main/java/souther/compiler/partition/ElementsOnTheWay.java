@@ -2,6 +2,7 @@ package souther.compiler.partition;
 
 import souther.compiler.inputs.ElementsNamed;
 import souther.compiler.inputs.Requirements;
+import souther.compiler.inputs.SearchRegion;
 import souther.compiler.meaning.WhyNotTaken;
 
 import java.util.ArrayList;
@@ -37,7 +38,7 @@ import java.util.List;
  * @param held    the elements the way holds, by the one name it holds each by: the border's, and
  *                the ones its conditions were kept by
  */
-record ElementsOnTheWay(List<OnTheWay> entries, ElementsNamed held) {
+public record ElementsOnTheWay(List<OnTheWay> entries, ElementsNamed held) {
 
     /**
      * Why a condition read of another element than the one the way holds was not taken in: what
@@ -85,6 +86,18 @@ record ElementsOnTheWay(List<OnTheWay> entries, ElementsNamed held) {
 
     /** {@code inside}, a condition the way holds inside another, as it is kept where that states
      *  it: declined where it reads an element through another name than the way holds it by. */
+    /** {@code entries}, which state what a row past the way is past as well or instead, holding
+     *  each element by the name the way holds it by. */
+    WayToTheBorder heldBy(List<OnTheWay> entries) {
+        return new WayToTheBorder(entries, held);
+    }
+
+    /** Whether {@code entry} and everything inside it reads each element through one name, and
+     *  through no other than the way holds it by. */
+    boolean holdsThoseOf(OnTheWay entry) {
+        return namedIn(entry).ofOneValueEachBeside(held);
+    }
+
     OnTheWay asHeld(OnTheWay inside) {
         ElementsNamed named = namedByItself(inside);
         return (named.isEmpty() || named.ofOneValueEachBeside(held)) ? inside : declined(inside);
@@ -92,6 +105,125 @@ record ElementsOnTheWay(List<OnTheWay> entries, ElementsNamed held) {
 
     /** The elements the names in what {@code entry} states of its own stood for: none for a
      *  condition of several ways or a count, which states what is inside it along some way. */
+    /**
+     * {@code base} narrowed by what of the {@link OnTheWay.TakenIn} entries a region can say, in
+     * the order they are written.
+     *
+     * <p>Three things hold of what comes back, and the first two are {@link SearchRegion}'s own:
+     *
+     * <pre>what reaches the border ⊆ this ⊆ what the declarations leave</pre>
+     *
+     * <p>A {@link OnTheWay.Declined} entry never narrows it — it is the record that something on the
+     * way is not represented in what comes back. Nor does a {@link OnTheWay.Settled} one, which asks
+     * nothing of a row or is a way none takes ({@link WayToTheBorder#neverComesOut}).
+     *
+     * <p>And what a {@link OnTheWay.TakenIn} entry asks is what a composer builds a row to meet;
+     * the region carries the part of it a region can say, which is settled where the entry is made
+     * rather than hoped for here. A relation is that whole; that some element meets something is
+     * the container holding one; that every element does is nothing a region says, since a
+     * container holding none meets it and a region reads a term inside the elements as one that is
+     * there. Nor is the region narrower for each relation: a constraint the rules already hold is
+     * taken in again and leaves it where it was. What holds is the one thing a reader of an account
+     * acts on — that the region a search runs over admits every row that meets what was taken in.
+     */
+    public SearchRegion narrowing(SearchRegion base) {
+        return WayToTheBorder.withTheYearsLeftBy(base.narrowingsKept().through(base,
+                takenIntoTheRegion(), TakenConstraint::narrowing),
+                asking(RowDemand.OnARemainder.class));
+    }
+
+    /**
+     * What {@link #narrowing} takes into a region, in the order it takes it in: the region a way
+     * leaves is the base with each of these taken in, and the years the remainders of the way
+     * leave a date ({@link WayToTheBorder#withTheYearsLeftBy}), and nothing else.
+     */
+    public List<TakenConstraint> takenIntoTheRegion() {
+        return entries.stream().flatMap(each -> WayToTheBorder.takenInBy(each).stream()).toList();
+    }
+
+    /**
+     * What has to be true of the parameters for a row to reach the border, off the narrowings the
+     * way took in.
+     *
+     * <p>The other half of what a region is. A region says which numbers a position may hold and has
+     * no word for which case a value turned out to be, so a fork on the way lands here — and a
+     * composer holding both is holding the whole of what this reading could state.
+     *
+     * <p>Or nothing, where two narrowings on the way cannot hold together. That is a way no row
+     * takes, which is a fact about the model and not something to compose against: read as an
+     * absence of requirements, a row would be composed for a border down a path nothing reaches.
+     */
+    public Requirements.Merge requirements() {
+        Requirements out = Requirements.NONE;
+        for (OnTheWay each : entries) {
+            if (each instanceof OnTheWay.Narrowed narrowed) {
+                Requirements.Merge both = out.merge(narrowed.requirements());
+                if (!(both instanceof Requirements.Merge.Merged merged)) {
+                    return both;
+                }
+                out = merged.requirements();
+            }
+        }
+        return new Requirements.Merge.Merged(out);
+    }
+
+    /**
+     * Which value each {@code Bool} position the way read is asked to hold, off the truths it took
+     * in — the third of what a row has to be, beside {@link #narrowing} and {@link #requirements}.
+     *
+     * <p>Or the position asked for both, which is a way no row takes for the reason two narrowings
+     * no position holds together are: whichever condition said which, no value is both.
+     */
+    public TruthsAsked.Merge truths() {
+        return TruthsAsked.of(asking(RowDemand.ATruth.class));
+    }
+
+    /** Each demand of {@code kind} the way asks of a row. */
+    private <T> List<T> asking(Class<T> kind) {
+        return takenIn().stream().map(OnTheWay.TakenIn::demand)
+                .filter(kind::isInstance).map(kind::cast).toList();
+    }
+
+    /**
+     * What the way asks of a row, each where it was taken in. Only some of them narrow a region
+     * built from this: what every element meets leaves it as it is, since a container holding none
+     * meets it.
+     */
+    public List<OnTheWay.TakenIn> takenIn() {
+        return only(entries, OnTheWay.TakenIn.class);
+    }
+
+    private static <T> List<T> only(List<OnTheWay> entries, Class<T> kind) {
+        return entries.stream().filter(kind::isInstance).map(kind::cast).toList();
+    }
+
+    /** The ones this reading could state in neither vocabulary, which is what a search composing
+     *  against both of them still does not represent — inside an alternative as much as beside
+     *  one. */
+    public List<OnTheWay.Declined> declined() {
+        return only(stated(), OnTheWay.Declined.class);
+    }
+
+    /**
+     * Every condition the way states, in the order it states them: a condition of several ways,
+     * and after it what each of its alternatives states, in the order they are kept.
+     *
+     * <p>The one walk of the way's conditions that goes inside an alternative, so that a reader
+     * placing something on the way and a reader asking what it declined go inside it alike. Placed
+     * by the conditions on top alone, two conditions inside one alternative and inside another
+     * would be at no place of the way, and what came of them in whatever order it was put
+     * together in.
+     *
+     * <p>As a composer is handed them. One inside an alternative is held against the elements the
+     * way itself holds, whichever alternative is taken; what else is declined along the
+     * alternatives chosen together is said by the way they make.
+     */
+    public List<OnTheWay> stated() {
+        List<OnTheWay> out = new ArrayList<>();
+        OnTheWay.eachOnce(entries, each -> out.add(asHeld(each)));
+        return List.copyOf(out);
+    }
+
     static ElementsNamed namedByItself(OnTheWay entry) {
         return switch (entry) {
             case OnTheWay.TakenIn taken -> taken.named().elements();

@@ -41,8 +41,8 @@ import java.util.stream.IntStream;
  * How a row for one border came to be looked for where it is: every condition on the way, in the
  * order the walk met them.
  *
- * <p>An account and not a place. Where a row is looked for is {@link #narrowing(SearchRegion)} and
- * {@link #requirements()} of what the declarations leave, and those are worked out from this
+ * <p>An account and not a place. Where a row is looked for is {@link ElementsOnTheWay#narrowing}
+ * and {@link ElementsOnTheWay#requirements} of what the declarations leave, worked out from this
  * whenever somebody needs them — so they cannot come to say different things, because there is only
  * one of them. A pair kept side by side would be values that have to agree and nothing able to check
  * that they do: {@link SearchRegion} answers questions about values and does not say which
@@ -55,8 +55,8 @@ import java.util.stream.IntStream;
  * an inequality over a form of them is the arithmetic's, and a position held against a written value
  * on an order that counts nothing is a bound on that order ({@link TakenConstraint}). And a truth
  * of a {@code Bool} position is neither: it is a value, which a region has no order for and a
- * narrowing has no case for ({@link #truths()}). So a search composing a row against this reads
- * them all, and what it still does not represent is {@link #declined()}.
+ * narrowing has no case for ({@link ElementsOnTheWay#truths}). So a search composing a row against
+ * this reads them all, and what it still does not represent is {@link ElementsOnTheWay#declined}.
  *
  * <p><b>This is what an answer keeps.</b> A region is a way of asking rather than something that
  * says what it is, and one kept in an answer carries the whole reading of a module's rules — down to
@@ -72,9 +72,8 @@ import java.util.stream.IntStream;
  * <p><b>Two questions, and only one of them gives a condition up.</b> Whether a row takes the way
  * is asked of every condition on it, each of the element it was read of ({@link #along}). What a
  * composer is handed of it is said at positions, which have room for one element of a container
- * each, so that is the way as the border holds its elements ({@link #ofOneElementEach}): what
- * {@link #narrowing}, {@link #requirements}, {@link #truths} and {@link #takenIn} state, with the
- * rest among the {@link #declined()}.
+ * each, so that is the way as the border holds its elements ({@link #ofOneElementEach}), and only
+ * that answers what a composer asks.
  *
  * @param onTheWay every condition on it, as the walk met it
  * @param border   the elements the border is read of, by the names it is read through
@@ -109,21 +108,8 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
     /** The conditions on it as statements of one value at each position, which is what a composer
      *  and a region are handed ({@link ElementsOnTheWay}): each as it stands, or declined where it
      *  reads an element through another name than the way holds it by. */
-    public List<OnTheWay> ofOneElementEach() {
-        return ElementsOnTheWay.of(onTheWay, border).entries();
-    }
-
-    /** {@code entries}, which state what a row past this way is past as well or instead, holding
-     *  each element by the name this way holds it by. */
-    WayToTheBorder holdingItsElements(List<OnTheWay> entries) {
-        return new WayToTheBorder(entries, ElementsOnTheWay.of(onTheWay, border).held());
-    }
-
-    /** Whether {@code entry} and everything inside it reads each element through one name, and
-     *  through no other than this way holds it by. */
-    boolean holdsTheElementsOf(OnTheWay entry) {
-        return ElementsOnTheWay.namedIn(entry).ofOneValueEachBeside(
-                ElementsOnTheWay.of(onTheWay, border).held());
+    public ElementsOnTheWay ofOneElementEach() {
+        return ElementsOnTheWay.of(onTheWay, border);
     }
 
     /** Whether each element anything on this way reads, inside a condition as much as beside one,
@@ -147,44 +133,11 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
     }
 
     /**
-     * {@code base} narrowed by what of the {@link OnTheWay.TakenIn} entries a region can say, in
-     * the order they are written.
-     *
-     * <p>Three things hold of what comes back, and the first two are {@link SearchRegion}'s own:
-     *
-     * <pre>what reaches the border ⊆ this ⊆ what the declarations leave</pre>
-     *
-     * <p>A {@link OnTheWay.Declined} entry never narrows it — it is the record that something on the
-     * way is not represented in what comes back. Nor does a {@link OnTheWay.Settled} one, which asks
-     * nothing of a row or is a way none takes ({@link #neverComesOut}).
-     *
-     * <p>And what a {@link OnTheWay.TakenIn} entry asks is what a composer builds a row to meet;
-     * the region carries the part of it a region can say, which is settled where the entry is made
-     * rather than hoped for here. A relation is that whole; that some element meets something is
-     * the container holding one; that every element does is nothing a region says, since a
-     * container holding none meets it and a region reads a term inside the elements as one that is
-     * there. Nor is the region narrower for each relation: a constraint the rules already hold is
-     * taken in again and leaves it where it was. What holds is the one thing a reader of an account
-     * acts on — that the region a search runs over admits every row that meets what was taken in.
-     */
-    public SearchRegion narrowing(SearchRegion base) {
-        List<RowDemand.OnARemainder> remainders = new ArrayList<>();
-        for (OnTheWay each : ofOneElementEach()) {
-            if (each instanceof OnTheWay.TakenIn(var _, RowDemand.OnARemainder remainder, var _,
-                    var _)) {
-                remainders.add(remainder);
-            }
-        }
-        return withTheYearsLeftBy(base.narrowingsKept().through(base, takenIntoTheRegion(),
-                TakenConstraint::narrowing), remainders);
-    }
-
-    /**
-     * {@code region}, narrowed by what a way takes into it ({@link #takenIntoTheRegion}), with the
-     * days of each date held to the years {@code remainders} leave it ({@link #withTheYearsItLeaves}):
-     * what a region is narrowed by that is no constraint a region takes in, and which every reader
-     * that narrows a region by a way's statements again takes in after them, as {@link #narrowing}
-     * does.
+     * {@code region}, narrowed by what a way takes into it
+     * ({@link ElementsOnTheWay#takenIntoTheRegion}), with the days of each date held to the years
+     * {@code remainders} leave it ({@link #withTheYearsItLeaves}): what a region is narrowed by
+     * that is no constraint a region takes in, and which every reader that narrows a region by a
+     * way's statements again takes in after them, as {@link ElementsOnTheWay#narrowing} does.
      */
     static SearchRegion withTheYearsLeftBy(SearchRegion region,
                                            List<RowDemand.OnARemainder> remainders) {
@@ -259,19 +212,6 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
      *  the class goes no further than a few cycles of the calendar, and says some may be left
      *  where the class repeats in more than that. */
     private static final BigInteger MOST_DIVISOR_A_YEAR_IS_HELD_BY = BigInteger.valueOf(400);
-
-    /**
-     * What {@link #narrowing} takes into a region, in the order it takes it in: the region a way
-     * leaves is the base with each of these taken in, and the years the remainders of the way
-     * leave a date ({@link #withTheYearsLeftBy}), and nothing else.
-     */
-    public List<TakenConstraint> takenIntoTheRegion() {
-        List<TakenConstraint> out = new ArrayList<>();
-        for (OnTheWay each : ofOneElementEach()) {
-            out.addAll(takenInBy(each));
-        }
-        return List.copyOf(out);
-    }
 
     /**
      * Whether no input takes this way, proved: the walk a composer reads ({@link #along}), with the
@@ -464,7 +404,7 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
     }
 
     /** {@code region} with what the one entry {@code each} says of a row taken in
-     *  ({@link #narrowing}). */
+     *  ({@link ElementsOnTheWay#narrowing}). */
     private static SearchRegion narrowedBy(SearchRegion region, OnTheWay each) {
         for (TakenConstraint taken : takenInBy(each)) {
             region = taken.narrowing(region);
@@ -472,8 +412,9 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
         return region;
     }
 
-    /** What the one entry {@code each} takes into a region, in order ({@link #narrowing}). */
-    private static List<TakenConstraint> takenInBy(OnTheWay each) {
+    /** What the one entry {@code each} takes into a region, in order
+     *  ({@link ElementsOnTheWay#narrowing}). */
+    static List<TakenConstraint> takenInBy(OnTheWay each) {
         // What a narrowing says on the position's own order, which a region can carry: the
         // cases it leaves out are values no row past it holds.
         if (each instanceof OnTheWay.Narrowed narrowed) {
@@ -514,70 +455,12 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
     }
 
     /**
-     * What has to be true of the parameters for a row to reach the border, off the narrowings the
-     * way took in.
-     *
-     * <p>The other half of what a region is. A region says which numbers a position may hold and has
-     * no word for which case a value turned out to be, so a fork on the way lands here — and a
-     * composer holding both is holding the whole of what this reading could state.
-     *
-     * <p>Or nothing, where two narrowings on the way cannot hold together. That is a way no row
-     * takes, which is a fact about the model and not something to compose against: read as an
-     * absence of requirements, a row would be composed for a border down a path nothing reaches.
-     */
-    public Requirements.Merge requirements() {
-        Requirements out = Requirements.NONE;
-        for (OnTheWay each : ofOneElementEach()) {
-            if (each instanceof OnTheWay.Narrowed narrowed) {
-                Requirements.Merge both = out.merge(narrowed.requirements());
-                if (!(both instanceof Requirements.Merge.Merged merged)) {
-                    return both;
-                }
-                out = merged.requirements();
-            }
-        }
-        return new Requirements.Merge.Merged(out);
-    }
-
-    /**
-     * Which value each {@code Bool} position the way read is asked to hold, off the truths it took
-     * in — the third of what a row has to be, beside {@link #narrowing} and {@link #requirements}.
-     *
-     * <p>Or the position asked for both, which is a way no row takes for the reason two narrowings
-     * no position holds together are: whichever condition said which, no value is both.
-     */
-    public TruthsAsked.Merge truths() {
-        List<RowDemand.ATruth> asked = new ArrayList<>();
-        for (OnTheWay each : ofOneElementEach()) {
-            if (each instanceof OnTheWay.TakenIn(var _, RowDemand.ATruth truth, var _, var _)) {
-                asked.add(truth);
-            }
-        }
-        return TruthsAsked.of(asked);
-    }
-
-    /**
-     * What the way asks of a row, each where it was taken in. Only some of them narrow a region
-     * built from this: what every element meets leaves it as it is, since a container holding none
-     * meets it.
-     */
-    public List<OnTheWay.TakenIn> takenIn() {
-        List<OnTheWay.TakenIn> out = new ArrayList<>();
-        for (OnTheWay each : ofOneElementEach()) {
-            if (each instanceof OnTheWay.TakenIn taken) {
-                out.add(taken);
-            }
-        }
-        return List.copyOf(out);
-    }
-
-    /**
      * The first condition on the way that no row brings out the way the walk went, or empty where
      * every one of them can be.
      *
      * <p>A fact about the model, as two narrowings no position can hold together are
-     * ({@link #requirements()}): a border down such a way is one nothing reaches, and a row
-     * composed for it would be one for a way no input takes.
+     * ({@link ElementsOnTheWay#requirements}): a border down such a way is one nothing reaches, and
+     * a row composed for it would be one for a way no input takes.
      */
     public Optional<OnTheWay.Settled> neverComesOut() {
         for (OnTheWay each : onTheWay) {
@@ -586,40 +469,6 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
             }
         }
         return Optional.empty();
-    }
-
-    /** The ones this reading could state in neither vocabulary, which is what a search composing
-     *  against both of them still does not represent — inside an alternative as much as beside
-     *  one. */
-    public List<OnTheWay.Declined> declined() {
-        List<OnTheWay.Declined> out = new ArrayList<>();
-        for (OnTheWay each : stated()) {
-            if (each instanceof OnTheWay.Declined left) {
-                out.add(left);
-            }
-        }
-        return List.copyOf(out);
-    }
-
-    /**
-     * Every condition the way states, in the order it states them: a condition of several ways,
-     * and after it what each of its alternatives states, in the order they are kept.
-     *
-     * <p>The one walk of the way's conditions that goes inside an alternative, so that a reader
-     * placing something on the way and a reader asking what it declined go inside it alike. Placed
-     * by the conditions on top alone, two conditions inside one alternative and inside another
-     * would be at no place of the way, and what came of them in whatever order it was put
-     * together in.
-     *
-     * <p>As a composer is handed them ({@link #ofOneElementEach}). One inside an alternative is
-     * held against the elements the way itself holds, whichever alternative is taken; what else
-     * is declined along the alternatives chosen together is said by the way they make.
-     */
-    public List<OnTheWay> stated() {
-        ElementsOnTheWay elements = ElementsOnTheWay.of(onTheWay, border);
-        List<OnTheWay> out = new ArrayList<>();
-        OnTheWay.eachOnce(elements.entries(), each -> out.add(elements.asHeld(each)));
-        return List.copyOf(out);
     }
 
     /**
@@ -724,7 +573,8 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
     /** {@link #along}, walked. */
     private OneOfEach.Walked<OnTheWay, Reachability> walkedAlong() {
         // A way with no count on it is walked as it always was, with the walk's own figures.
-        if (stated().stream().noneMatch(OnTheWay.Counted.class::isInstance)) {
+        if (ofOneElementEach().stated().stream()
+                .noneMatch(OnTheWay.Counted.class::isInstance)) {
             return walked(onTheWay, ASKED_OF_A_ROW);
         }
         return CountedWays.walkedWithCounts(onTheWay, ASKED_OF_A_ROW, WayToTheBorder::walked);

@@ -211,7 +211,8 @@ final class ConstructionStopAssessment {
         List<ConstructionAsk.Requirement.Is> gotPast = gotPast(before.get().onEveryRun(), asks,
                 ask, read);
         Pullback.Once<NumericDomain<NumericTerm>> relations =
-                new Pullback.Once<>(() -> relationsOf(reach.way().takenIn()));
+                new Pullback.Once<>(() -> relationsOf(
+                        reach.way().ofOneElementEach().takenIn()));
         Optional<WhatAConstructionAsks> told = ask.toldOf(is -> toTheComparison.test(is.read())
                 || (is.exact() != null && (gotPast.stream()
                         .anyMatch(past -> past.exact().implies(is.exact()))
@@ -374,7 +375,8 @@ final class ConstructionStopAssessment {
                 return new Before(ask, List.of());
             }
             List<TakenConstraint.Affine> only = new ArrayList<>();
-            for (OnTheWay entry : way.holdingItsElements(itsWay).ofOneElementEach()) {
+            for (OnTheWay entry : way.ofOneElementEach().heldBy(itsWay).ofOneElementEach()
+                    .entries()) {
                 if (way.onTheWay().contains(entry)) {
                     continue;
                 }
@@ -428,7 +430,7 @@ final class ConstructionStopAssessment {
             return new Found.None(WhyAConstructionStopIsNotShown.A_CONDITION_NOT_READ);
         }
         List<TakenConstraint.Affine> taken = new ArrayList<>();
-        for (OnTheWay entry : way.ofOneElementEach()) {
+        for (OnTheWay entry : way.ofOneElementEach().entries()) {
             if (entry instanceof OnTheWay.TakenIn(var _,
                     RowDemand.Relational(TakenConstraint.Affine affine), var _, var _)) {
                 taken.add(affine);

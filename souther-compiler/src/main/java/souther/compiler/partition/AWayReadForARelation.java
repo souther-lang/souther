@@ -131,7 +131,7 @@ final class AWayReadForARelation {
     static ReadAgain of(Reachability.Ways.Whole whole, Set<TermPath> read,
                         Declarations declarations) {
         // What it reads is put together by position, which says one value only where one name does.
-        if (!whole.from().way().declined().isEmpty()
+        if (!whole.from().way().ofOneElementEach().declined().isEmpty()
                 || !whole.from().way().readsEachElementByOneName()) {
             return new ReadAgain(Optional.empty(), Set.of());
         }

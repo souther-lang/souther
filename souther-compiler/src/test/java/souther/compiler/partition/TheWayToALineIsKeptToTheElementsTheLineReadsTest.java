@@ -88,7 +88,8 @@ class TheWayToALineIsKeptToTheElementsTheLineReadsTest {
      * reads {@code readsTheElements} and the case put {@code put} on the way.
      */
     private static List<OnTheWay> wayToTheLine(ElementsNamed readsTheElements, List<OnTheWay> put) {
-        return madeFor(readsTheElements, put).byLine().get(lineOfTheCase()).ofOneElementEach();
+        return madeFor(readsTheElements, put).byLine().get(lineOfTheCase()).ofOneElementEach()
+                .entries();
     }
 
     private static ReachingCuts.ALine lineOfTheCase() {

@@ -9941,7 +9941,8 @@ public final class Generator {
      * container holds some, and where nothing the rules leave an element meets them, the container
      * is composed holding none instead. Held to the bound with no way round it, a container the
      * rules leave nothing to hold would be read as one the way leaves no value — which is the
-     * reading the way's own region refuses for the same reason ({@link WayToTheBorder#narrowing}).
+     * reading the way's own region refuses for the same reason
+     * ({@link ElementsOnTheWay#narrowing}).
      *
      * <p><b>Why not a value.</b> Written as a value every element is, the condition is one more
      * number at a location a total, a count or the item already writes, and two numbers of one

@@ -546,7 +546,7 @@ public final class InteractionCells {
         }
         List<Axis> measured = axes.axes();
         Cell cell = Cell.anything(measured);
-        for (OnTheWay each : way.ofOneElementEach()) {
+        for (OnTheWay each : way.ofOneElementEach().entries()) {
             if (!(each instanceof OnTheWay.Narrowed narrowed) || !narrowed.crossings().isEmpty()) {
                 continue;
             }

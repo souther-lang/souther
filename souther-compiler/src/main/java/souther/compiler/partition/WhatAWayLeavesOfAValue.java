@@ -80,7 +80,7 @@ final class WhatAWayLeavesOfAValue {
             return Reachability.of(way, by.read().quantities().region())
                     instanceof Reachability.Reaching reaching
                     ? Optional.of(new WhatAWayLeavesOfAValue(by.read(), reaching.region(),
-                            way.takenIn()))
+                            way.ofOneElementEach().takenIn()))
                     : Optional.empty();
         }
     }

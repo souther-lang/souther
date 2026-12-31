@@ -555,7 +555,8 @@ public final class AnAnswerComposed {
         SearchRegion region = subject.quantities().region();
         List<Taken> cuts = new ArrayList<>();
         for (Taken each : ofStatements) {
-            region = new WayToTheBorder(List.of(each.cut())).narrowing(region);
+            region = new WayToTheBorder(List.of(each.cut())).ofOneElementEach()
+                    .narrowing(region);
             cuts.add(each);
         }
         for (AnswerDemand each : demands) {

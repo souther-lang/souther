@@ -169,12 +169,13 @@ class AWayHoldsOneElementOfAContainerTest {
     void whatIsChosenOfAConditionIsHeldByTheNameTheWayHoldsItBy() {
         OnTheWay several = eitherOf(1, List.of(truth(1, PAID, B), truth(1, OPEN)),
                 List.of(truth(1, OPEN)));
-        WayToTheBorder way = new WayToTheBorder(List.of(several, truth(0, PAID, A)));
+        ElementsOnTheWay way =
+                new WayToTheBorder(List.of(several, truth(0, PAID, A))).ofOneElementEach();
 
-        assertSame(several, way.ofOneElementEach().getFirst());
+        assertSame(several, way.entries().getFirst());
         assertEquals(List.of(declined(1), truth(1, OPEN), truth(0, PAID, A)),
-                way.holdingItsElements(List.of(truth(1, PAID, B), truth(1, OPEN),
-                        truth(0, PAID, A))).ofOneElementEach());
+                way.heldBy(List.of(truth(1, PAID, B), truth(1, OPEN), truth(0, PAID, A)))
+                        .ofOneElementEach().entries());
     }
 
     private static List<OnTheWay> handedOn(List<OnTheWay> way, ElementsNamed border) {

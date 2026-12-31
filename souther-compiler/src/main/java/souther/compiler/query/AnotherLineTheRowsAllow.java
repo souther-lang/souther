@@ -1427,7 +1427,7 @@ public sealed interface AnotherLineTheRowsAllow {
         }
 
         boolean stillArrives(Map<NumericTerm, Place> from, Map<NumericTerm, Place> at) {
-            for (OnTheWay each : way.ofOneElementEach()) {
+            for (OnTheWay each : way.ofOneElementEach().entries()) {
                 switch (each) {
                     // Nothing here turned it into something a row can be held against, so nothing
                     // here can say whether the input still passes it.

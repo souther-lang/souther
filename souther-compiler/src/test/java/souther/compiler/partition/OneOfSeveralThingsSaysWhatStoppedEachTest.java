@@ -67,7 +67,7 @@ class OneOfSeveralThingsSaysWhatStoppedEachTest {
                         Condition.of(analysis.core(), reads,
                         rules.symbols(), rules.newtypes(), new ConditionNumbering(module, behavior,
                                 ConditionOccurrence.Reading.DIVIDING)),
-                                holding).entries()).declined().stream()
+                                holding).entries()).ofOneElementEach().declined().stream()
                 .flatMap(each -> each.whys().stream())
                 .toList();
     }

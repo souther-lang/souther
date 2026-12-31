@@ -94,7 +94,8 @@ public record HeldOutcome(List<RowDemand> demands, List<OnTheWay.Narrowed> cases
         for (Map.Entry<OnTheWay, Set<Integer>> each : chosen.entrySet()) {
             for (int alternative : each.getValue()) {
                 for (OnTheWay one : new WayToTheBorder(each.getKey().alternatives()
-                        .get(alternative), way.border()).choosing(chosen).ofOneElementEach()) {
+                        .get(alternative), way.border()).choosing(chosen).ofOneElementEach()
+                        .entries()) {
                     if (one instanceof OnTheWay.TakenIn || one instanceof OnTheWay.Narrowed) {
                         out.add(one);
                     }

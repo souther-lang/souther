@@ -443,7 +443,7 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
         }
         List<OnTheWay> joined = new ArrayList<>(first.onTheWay());
         joined.addAll(second.onTheWay());
-        WayToTheBorder both = new WayToTheBorder(joined);
+        ElementsOnTheWay both = new WayToTheBorder(joined).ofOneElementEach();
         TermPath twice = switch (both.requirements()) {
             case Requirements.Merge.Conflict conflict -> conflict.at();
             case Requirements.Merge.Merged _ ->

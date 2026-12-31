@@ -83,7 +83,8 @@ class AConditionRecordedAsTakenInIsOneTheRegionRepresentsTest {
                     taken.demand(), "and not a relation a region carries");
             assertEquals(holding, both.same());
             SearchRegion before = regionOf("recordsAreEqual");
-            assertSame(before, new WayToTheBorder(List.of(taken)).narrowing(before),
+            assertSame(before,
+                    new WayToTheBorder(List.of(taken)).ofOneElementEach().narrowing(before),
                     "and the region is left where it was");
         }
     }
@@ -166,7 +167,7 @@ class AConditionRecordedAsTakenInIsOneTheRegionRepresentsTest {
                         difference("recordsAreEqual", "a", "b"), Rel.EQ)), NamedElements.NONE)));
 
         assertThrows(IllegalStateException.class,
-                () -> forged.narrowing(regionOf("recordsAreEqual")),
+                () -> forged.ofOneElementEach().narrowing(regionOf("recordsAreEqual")),
                 "a constraint recorded as taken in and refused by the region is this compiler"
                         + " holding two readings of it");
     }

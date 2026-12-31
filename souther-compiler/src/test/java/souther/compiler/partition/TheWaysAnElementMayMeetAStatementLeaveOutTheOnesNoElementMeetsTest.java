@@ -53,10 +53,11 @@ class TheWaysAnElementMayMeetAStatementLeaveOutTheOnesNoElementMeetsTest {
         String body = "List.any(x -> " + String.join(" && ", parts) + ", xs)";
         for (DecisionReading.Ruled each
                 : DecisionReadings.of(THE_INPUT.replace("BODY", body), "f").found()) {
-            assertTrue(each.states().declined().stream().noneMatch(declined -> declined.whys()
-                            .contains(WhyNotTaken.pastTheWaysRead())),
+            assertTrue(each.states().ofOneElementEach().declined().stream()
+                            .noneMatch(declined -> declined.whys()
+                                    .contains(WhyNotTaken.pastTheWaysRead())),
                     () -> "the closed ways are left out, and the walk is not stopped: "
-                            + each.states().declined());
+                            + each.states().ofOneElementEach().declined());
         }
         Compilation compilation = compiled(body);
         String module = compilation.modules().getFirst();
@@ -80,8 +81,8 @@ class TheWaysAnElementMayMeetAStatementLeaveOutTheOnesNoElementMeetsTest {
 
         boolean said = false;
         for (DecisionReading.Ruled each : DecisionReadings.of(source, "f").found()) {
-            said |= each.states().declined().stream().anyMatch(declined -> declined.whys()
-                    .contains(WhyNotTaken.pastTheWaysRead()));
+            said |= each.states().ofOneElementEach().declined().stream()
+                    .anyMatch(declined -> declined.whys().contains(WhyNotTaken.pastTheWaysRead()));
         }
         assertTrue(said, "the ways past the figure are said to be where this compiler stopped");
 

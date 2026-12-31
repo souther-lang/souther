@@ -124,7 +124,7 @@ public record CompositionAccount(List<ReachabilityGap> onTheWay,
      * walk and nothing a reader can find in the source.
      *
      * <p>By what each gap is about, in the order the reading states it: the conditions on the way,
-     * those inside an alternative among them ({@link WayToTheBorder#stated()}), then what the way
+     * those inside an alternative among them ({@link ElementsOnTheWay#stated()}), then what the way
      * asks of an answer, then what it could not state of one. By what it is about
      * and not by where a report sends a reader for it, which is one place for every call of a
      * helper and would leave the gaps of two calls in the order they were put together in.
@@ -141,7 +141,7 @@ public record CompositionAccount(List<ReachabilityGap> onTheWay,
      * @param demands what the way asks of the answers, and what it could not state of them
      */
     public CompositionAccount inTheOrderOf(WayToTheBorder way, AnswersDemanded demands) {
-        List<OnTheWay> conditions = way.stated();
+        List<OnTheWay> conditions = way.ofOneElementEach().stated();
         List<ReachabilityGap> input = new ArrayList<>(onTheWay);
         input.sort(Comparator.comparingInt((ReachabilityGap gap) ->
                         placeIn(conditions, aboutOf(gap)))
@@ -344,7 +344,7 @@ public record CompositionAccount(List<ReachabilityGap> onTheWay,
      */
     public List<ConditionGap> reconciledWith(WayToTheBorder way) {
         List<ConditionGap> out = new ArrayList<>();
-        for (OnTheWay.Declined each : way.declined()) {
+        for (OnTheWay.Declined each : way.ofOneElementEach().declined()) {
             if (!takenUpByAnAnswer.contains(each.condition())) {
                 out.add(new ConditionGap.OfTheInput(new ReachabilityGap.Unstated(each)));
             }

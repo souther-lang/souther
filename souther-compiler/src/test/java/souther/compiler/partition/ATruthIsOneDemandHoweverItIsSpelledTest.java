@@ -104,7 +104,7 @@ class ATruthIsOneDemandHoweverItIsSpelledTest {
     void aTruthLeavesTheRegionWhereItWas() {
         SearchRegion before = reading("bare").quantities().region();
         WayToTheBorder way = new WayToTheBorder(List.of(stated("bare", true)));
-        assertSame(before, way.narrowing(before));
+        assertSame(before, way.ofOneElementEach().narrowing(before));
     }
 
     /**

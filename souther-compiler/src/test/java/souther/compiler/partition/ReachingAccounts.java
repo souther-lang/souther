@@ -38,7 +38,7 @@ final class ReachingAccounts {
                 WayToTheBorder account = reaching.byLine()
                         .get(new ReachingCuts.ALine(stated, Optional.empty()));
                 if (account != null && !account.onTheWay().isEmpty()) {
-                    ways.add(account.ofOneElementEach());
+                    ways.add(account.ofOneElementEach().entries());
                 }
             });
         }
