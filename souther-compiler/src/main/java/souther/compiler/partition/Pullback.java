@@ -84,6 +84,7 @@ import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.InputTruth;
 import souther.compiler.inputs.MadeFrom;
+import souther.compiler.inputs.NameMet;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.OnePerElement;
 import souther.compiler.inputs.ReadMeaning;
@@ -13009,7 +13010,8 @@ final class Pullback {
         }
         for (int i = 0; i < then.size(); i++) {
             if (!then.get(i).value().equals(now.get(i).value())
-                    || !then.get(i).at().sameButForWhatIsHanded(now.get(i).at())) {
+                    || !then.get(i).at().butForWhatIsHanded()
+                            .equals(now.get(i).at().butForWhatIsHanded())) {
                 return false;
             }
         }
@@ -13054,7 +13056,8 @@ final class Pullback {
             return false;
         }
         for (int i = 0; i < then.size(); i++) {
-            if (!then.get(i).reads().sameButForWhatIsHanded(now.get(i).reads())
+            if (!then.get(i).reads().butForWhatIsHanded()
+                            .equals(now.get(i).reads().butForWhatIsHanded())
                     || !then.get(i).keptWhere().equals(now.get(i).keptWhere())) {
                 return false;
             }
@@ -15280,9 +15283,10 @@ final class Pullback {
      */
     private Denotation writtenOutside(Denotation date) {
         Denotation datum = date;
-        Set<BindingId> met = new HashSet<>();
+        Set<NameMet> met = new HashSet<>();
         while (Core.withoutStanding(datum.value()) instanceof Core.Read name
-                && met.add(name.binding()) && datum.at().givenTo(name) instanceof Denotation given) {
+                && met.add(datum.at().met(name.binding()))
+                && datum.at().givenTo(name) instanceof Denotation given) {
             datum = given;
         }
         return datum;
@@ -16070,18 +16074,27 @@ final class Pullback {
                     theStatementStands(number.statement(), number.remainder(), at, fixed,
                             number.at());
             case RemainderOfAShiftedValue.Read.AgainstAValue<InputReads> value ->
-                    onEachStretch(value, at, fixed);
+                    onEachStretch(value, at, fixed, reads);
         };
     }
 
     /**
      * A comparison of a moved remainder against another value, as the stretch of the place's
      * remainder a run is on and the comparison there: the place's remainder moved by a number,
-     * against the value. One stretch or the other.
+     * against the value. One stretch or the other — or null where the remainder is not written
+     * beside the value ({@link InputReads#writtenHere}).
+     *
+     * @param reads where the comparison is read, and so the value
      */
     private Derivation onEachStretch(RemainderOfAShiftedValue.Read.AgainstAValue<InputReads> value,
-                                     Denotation at, boolean fixed) {
-        Core.PreservedCall remainder = value.remainder();
+                                     Denotation at, boolean fixed, InputReads reads) {
+        // A position's own remainder is of a position, and a position is a parameter's.
+        Denotation beside = reads.writtenHere(new Denotation(value.remainder(), value.at()),
+                read.domain().parameters().getFirst().binding().owner());
+        if (beside == null) {
+            return null;
+        }
+        Core remainder = beside.value();
         Derivation out = null;
         for (RemainderOfAShiftedValue.Stretch stretch : value.stretches()) {
             Core by = new Core.Int(stretch.by().longValue(), Type.INT, remainder.pos());
@@ -16092,10 +16105,10 @@ final class Pullback {
                     : new Core.Binary(BinOp.ADD, remainder, by, Core.BinaryReading.AS_THEY_STAND,
                             ConstructOccurrence.unwritten(), Type.INT, remainder.pos());
             Derivation here = new Derivation.Joined(ConditionJoin.BOTH,
-                    theStatementStands(stretch.within(), remainder, at, fixed, value.at()),
+                    theStatementStands(stretch.within(), remainder, at, fixed, beside.at()),
                     restated(new StatedComparison(ComparisonClaim.stating(value.written()),
                             moved, value.other(), Core.BinaryReading.AS_THEY_STAND), at, fixed,
-                            value.at()));
+                            beside.at()));
             out = out == null ? here : new Derivation.Joined(ConditionJoin.EITHER, out, here);
         }
         return out;
@@ -16216,9 +16229,9 @@ final class Pullback {
      * as any of them at once — a closure's parameter where its applications are not each read —
      * itself or through the names it was given.
      */
-    private boolean readOnceForEveryValue(Core e, InputReads at, Set<BindingId> met) {
+    private boolean readOnceForEveryValue(Core e, InputReads at, Set<NameMet> met) {
         if (Core.withoutStanding(e) instanceof Core.Read name) {
-            if (!met.add(name.binding())) {
+            if (!met.add(at.met(name.binding()))) {
                 return false;
             }
             return switch (at.meaningOf(name, read.rules().symbols(), read.rules().newtypes())) {
@@ -16233,8 +16246,8 @@ final class Pullback {
         // its parameters is no reading of a value of the container. What it reads of the names
         // outside it is.
         if (Core.withoutStanding(e) instanceof Core.Block block) {
-            Set<BindingId> own = new HashSet<>(met);
-            block.params().forEach(each -> own.add(each.binding()));
+            Set<NameMet> own = new HashSet<>(met);
+            block.params().forEach(each -> own.add(at.met(each.binding())));
             return readOnceForEveryValue(block.body(), at, own);
         }
         boolean[] found = {false};
@@ -16464,8 +16477,8 @@ final class Pullback {
         if (division == null) {
             return null;
         }
-        Core.PreservedCall unmoved = division.unmoved(sides());
-        if (unmoved != null && isAPositionsOwnRemainder(unmoved, division.at())) {
+        RemainderOfAShiftedValue.OfADivision<InputReads> unmoved = division.unmoved(sides());
+        if (unmoved != null && isAPositionsOwnRemainder(unmoved.call(), unmoved.at())) {
             return null;
         }
         LinearForm<NumericTerm> form = AffineReading.formOf(division.dividend(), division.at(),
@@ -17879,11 +17892,11 @@ final class Pullback {
             // `w` under `let d = l.discount` chooses between `l.discount` and `w`.
             @Override
             public ValueStanding.ReadThrough<InputReads> standing(Core e, InputReads at) {
-                Set<BindingId> met = new HashSet<>();
+                Set<NameMet> met = new HashSet<>();
                 Denotation stands = at.standing(e, read.rules().symbols(),
                         read.rules().newtypes());
                 while (Core.withoutStanding(stands.value()) instanceof Core.Read name
-                        && met.add(name.binding())
+                        && met.add(stands.at().met(name.binding()))
                         && stands.at().givenTo(name) instanceof Denotation given) {
                     stands = given.at().standing(given.value(), read.rules().symbols(),
                             read.rules().newtypes());

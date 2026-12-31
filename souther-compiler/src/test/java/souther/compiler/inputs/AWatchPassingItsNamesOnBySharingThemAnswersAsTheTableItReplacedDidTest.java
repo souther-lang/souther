@@ -2,7 +2,6 @@ package souther.compiler.inputs;
 
 import org.junit.jupiter.api.Test;
 
-import souther.compiler.check.ElementBindings;
 import souther.compiler.core.Core;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.types.BindingId;
@@ -184,8 +183,7 @@ class AWatchPassingItsNamesOnBySharingThemAnswersAsTheTableItReplacedDidTest {
         int untold = 0;
         for (int trial = 0; trial < 500; trial++) {
             List<Env> pool = new ArrayList<>();
-            Env root = new Env(new BindingEnvironment(Map.of(), ElementBindings.NONE,
-                    ValueDefinitions.NONE, false), null, null, Map.of());
+            Env root = new Env(NothingBound.yet(), null, null, Map.of());
             pool.add(root);
             for (int i = random.nextInt(8) + 1; i > 0; i--) {
                 pool.add(someEnv(pool).handing(NAMES.get(random.nextInt(NAMES.size())),

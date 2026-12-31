@@ -96,7 +96,7 @@ public final class WrittenOutElements {
 
     /** The same, inside a walk that has already met the names {@code met}. */
     static Walked of(Denotation container, Symbols symbols, DeclarationNewtypes newtypes,
-                     Set<BindingId> met) {
+                     Set<NameMet> met) {
         return from(ElementsWrittenOut.of(new ElementsWrittenOut.Stood<>(container.value(),
                 container.at()), new Names(symbols, newtypes, met)));
     }
@@ -179,7 +179,7 @@ public final class WrittenOutElements {
      * How the walk reads names here: followed by this reading ({@link InputReads#standing}), stopping
      * at the names {@code met} already, and handed to a step's parameter as an application hands one.
      */
-    private record Names(Symbols symbols, DeclarationNewtypes newtypes, Set<BindingId> met,
+    private record Names(Symbols symbols, DeclarationNewtypes newtypes, Set<NameMet> met,
                          InputReads.NamesFollowed followed)
             implements ElementsWrittenOut.Reading<InputReads> {
 
@@ -189,7 +189,7 @@ public final class WrittenOutElements {
             Objects.requireNonNull(met, "having met some names, or none");
         }
 
-        Names(Symbols symbols, DeclarationNewtypes newtypes, Set<BindingId> met) {
+        Names(Symbols symbols, DeclarationNewtypes newtypes, Set<NameMet> met) {
             this(symbols, newtypes, met, InputReads.NamesFollowed.EVERY_ONE);
         }
 

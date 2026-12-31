@@ -2,7 +2,6 @@ package souther.compiler.inputs;
 
 import org.junit.jupiter.api.Test;
 
-import souther.compiler.check.ElementBindings;
 import souther.compiler.core.Core;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.types.BindingId;
@@ -10,7 +9,6 @@ import souther.compiler.types.BindingOwner;
 import souther.compiler.types.Type;
 
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -35,8 +33,7 @@ class AWatchedReadingAsksOnlyWhatItCanPlaceOfWhatWasHandedTest {
     private static final BindingId OTHER = new BindingId(OWNER, 1);
 
     private static BindingEnvironment nothingHanded() {
-        return new BindingEnvironment(Map.of(), ElementBindings.NONE,
-                ValueDefinitions.NONE, false);
+        return NothingBound.yet();
     }
 
     private static Core written(long value) {

@@ -132,7 +132,7 @@ final class InputPath {
     /** {@link BindingTrail#through} the name {@code binding}, met in {@code reads}. */
     private PathResolution through(BindingId binding, InputReads reads,
                                    Supplier<PathResolution> answer) {
-        return trail.through(binding, reads.entered(), answer);
+        return trail.through(reads.met(binding), answer);
     }
 
     /**

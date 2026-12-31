@@ -6,6 +6,7 @@ import souther.compiler.check.ScopeStep;
 import souther.compiler.core.Core;
 import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.InputReads;
+import souther.compiler.inputs.NameMet;
 import souther.compiler.inputs.ReadMeaning;
 import souther.compiler.meaning.Quantity;
 import souther.compiler.types.BindingId;
@@ -128,11 +129,11 @@ final class DataOrigins {
      *
      * <p>{@code onPath} is the bindings this is inside of, which is what a cycle is.
      */
-    private Set<Location> writtenAt(Core leaf, InputReads at, Set<BindingId> onPath) {
+    private Set<Location> writtenAt(Core leaf, InputReads at, Set<NameMet> onPath) {
         return switch (Core.withoutStanding(leaf)) {
             case Core.FieldAccess field -> originsOf(field, at, onPath);
             case Core.FieldProjection projection -> originsOf(projection, at, onPath);
-            case Core.Read name -> onPath.contains(name.binding()) ? Set.of()
+            case Core.Read name -> onPath.contains(at.met(name.binding())) ? Set.of()
                     : !at.containersTheElementCameFrom(name).isEmpty()
                             ? originsOf(name, at, onPath)
                             : writtenAtWhatNameWasGiven(name, at, onPath);
@@ -141,15 +142,15 @@ final class DataOrigins {
     }
 
     private Set<Location> writtenAtWhatNameWasGiven(Core.Read name, InputReads at,
-                                                    Set<BindingId> onPath) {
+                                                    Set<NameMet> onPath) {
         return at.meaningOf(name, read.rules().symbols(), read.rules().newtypes())
                 instanceof ReadMeaning.Through through
                 ? writtenAt(through.denotes().value(), through.denotes().at(),
-                        with(onPath, name.binding()))
+                        with(onPath, at.met(name.binding())))
                 : Set.of();
     }
 
-    private Set<Location> originsOf(Core value, InputReads at, Set<BindingId> onPath) {
+    private Set<Location> originsOf(Core value, InputReads at, Set<NameMet> onPath) {
         return switch (Core.withoutStanding(value)) {
             case Core.Read name -> ofAName(name, at, onPath);
             case Core.FieldAccess field -> deeper(originsOf(field.target(), at, onPath),
@@ -179,7 +180,7 @@ final class DataOrigins {
      * places of the others say only some of what it may be; the name it was given is then where the
      * data is.
      */
-    private Set<Location> answeredBy(Core node, InputReads at, Set<BindingId> onPath) {
+    private Set<Location> answeredBy(Core node, InputReads at, Set<NameMet> onPath) {
         List<Set<Location>> answers = new ArrayList<>();
         ScopeStep.forEachChild(node, (child, step) -> {
             if (step instanceof ScopeStep.Chosen || step instanceof ScopeStep.Let) {
@@ -197,19 +198,20 @@ final class DataOrigins {
         return Collections.unmodifiableSet(out);
     }
 
-    /** {@code path} and {@code binding}: a walk that goes on from here has met it, and the walks
+    /** {@code path} and {@code name}: a walk that goes on from here has met it, and the walks
      *  beside this one have not. */
-    private static Set<BindingId> with(Set<BindingId> path, BindingId binding) {
-        Set<BindingId> out = new HashSet<>(path);
-        out.add(binding);
+    private static Set<NameMet> with(Set<NameMet> path, NameMet name) {
+        Set<NameMet> out = new HashSet<>(path);
+        out.add(name);
         return out;
     }
 
-    private Set<Location> ofAName(Core.Read name, InputReads at, Set<BindingId> before) {
-        if (before.contains(name.binding())) {
+    private Set<Location> ofAName(Core.Read name, InputReads at, Set<NameMet> before) {
+        NameMet met = at.met(name.binding());
+        if (before.contains(met)) {
             return Set.of(root(name));
         }
-        Set<BindingId> onPath = with(before, name.binding());
+        Set<NameMet> onPath = with(before, met);
         // What a walk handed an element is the container the element came out of, and the step
         // into it: whichever table the fold ran over is the table, and the element's own field is
         // the column.

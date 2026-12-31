@@ -36,40 +36,23 @@ import java.util.function.Supplier;
  */
 final class BindingTrail {
 
-    /** A binding, of the body as {@code entered} says it was: one body entered by two calls binds
-     *  its names once for each. */
-    private record Met(BindingId binding, Object entered) {
+    private final Set<NameMet> active = new HashSet<>();
 
-        @Override
-        public boolean equals(Object other) {
-            return other instanceof Met that && entered == that.entered
-                    && binding.equals(that.binding);
-        }
-
-        @Override
-        public int hashCode() {
-            return 31 * binding.hashCode() + System.identityHashCode(entered);
-        }
-    }
-
-    private final Set<Met> active = new HashSet<>();
-
-    /** {@link #through(BindingId, Object, Supplier)}, for a walk that stays in one body. */
+    /** {@link #through(NameMet, Supplier)}, for a walk that stays in one body and in the one table
+     *  of what it binds, where a name is one binding. */
     <T> T through(BindingId binding, Supplier<T> answer) {
-        return through(binding, null, answer);
+        return through(new NameMet(binding, null), answer);
     }
 
     /**
-     * {@code answer}, worked out with {@code binding} on the way, in the body as {@code entered}
-     * says it was ({@link BindingEnvironment#entered}).
+     * {@code answer}, worked out with the name {@code met} on the way.
      *
      * <p>Wrapped around the step rather than checked before it, so that leaving is not something a
      * caller can forget on the way out of an arm.
      */
-    <T> T through(BindingId binding, Object entered, Supplier<T> answer) {
-        Met met = new Met(binding, entered);
+    <T> T through(NameMet met, Supplier<T> answer) {
         if (!active.add(met)) {
-            throw new ReadThroughItself(binding);
+            throw new ReadThroughItself(met);
         }
         try {
             return answer.get();
@@ -83,7 +66,7 @@ final class BindingTrail {
 
         private static final long serialVersionUID = 1L;
 
-        ReadThroughItself(BindingId binding) {
+        ReadThroughItself(NameMet binding) {
             super("the value of " + binding + " is read through " + binding);
         }
     }

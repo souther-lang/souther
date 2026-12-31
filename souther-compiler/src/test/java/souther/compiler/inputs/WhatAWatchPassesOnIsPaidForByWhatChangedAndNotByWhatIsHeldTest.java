@@ -2,7 +2,6 @@ package souther.compiler.inputs;
 
 import org.junit.jupiter.api.Test;
 
-import souther.compiler.check.ElementBindings;
 import souther.compiler.core.Core;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.types.BindingId;
@@ -13,7 +12,6 @@ import souther.test.Growth;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.SequencedMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -37,8 +35,7 @@ class WhatAWatchPassesOnIsPaidForByWhatChangedAndNotByWhatIsHeldTest {
     private static final BindingId SPARE = new BindingId(OWNER, 2);
 
     private static BindingEnvironment nothingHanded() {
-        return new BindingEnvironment(Map.of(), ElementBindings.NONE,
-                ValueDefinitions.NONE, false);
+        return NothingBound.yet();
     }
 
     private static Core written(long value) {

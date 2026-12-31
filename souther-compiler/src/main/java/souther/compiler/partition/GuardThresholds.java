@@ -7,7 +7,6 @@ import souther.compiler.collect.LatelyAsked;
 import souther.compiler.check.SeededWalk;
 import souther.compiler.inputs.Denotation;
 import souther.compiler.types.ApplicationsReadOn;
-import souther.compiler.types.BindingId;
 import souther.compiler.check.Carrier;
 import souther.compiler.check.Choice;
 import souther.compiler.check.DeclarationAccess;
@@ -30,6 +29,7 @@ import souther.compiler.inputs.InputDomain;
 import souther.compiler.inputs.InputNumber;
 import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.InputReads;
+import souther.compiler.inputs.NameMet;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.MadeFrom;
 import souther.compiler.inputs.Quantities;
@@ -940,7 +940,7 @@ public final class GuardThresholds {
      * seed, anywhere in it or in what the names in it stand for.
      */
     private static boolean worksOutByACallOrAWalk(Core e, InputReads reads, InputReading read,
-                                                  Set<BindingId> followed) {
+                                                  Set<NameMet> followed) {
         Core node = Core.withoutStanding(e);
         if (AnOperationApplied.of(node) instanceof AnOperationApplied applied
                 && applied.operation() instanceof ValueName.Behavior behavior
@@ -958,7 +958,7 @@ public final class GuardThresholds {
         // What a name stands for, once for each name: a name met again stands for what it stood
         // for the first time, and following it again is the same walk over the same definition.
         if (node instanceof Core.Read name) {
-            if (name.binding() == null || !followed.add(name.binding())) {
+            if (name.binding() == null || !followed.add(reads.met(name.binding()))) {
                 return false;
             }
             Denotation stands = reads.standing(node, read.symbols(), read.newtypes());
@@ -981,7 +981,7 @@ public final class GuardThresholds {
      * the runs.
      */
     private static boolean readsAnAnswer(Core e, InputReads reads, InputReading read,
-                                         Set<BindingId> followed) {
+                                         Set<NameMet> followed) {
         Core node = Core.withoutStanding(e);
         if (AnOperationApplied.of(node) instanceof AnOperationApplied applied
                 && applied.operation() instanceof ValueName.Behavior behavior
@@ -992,7 +992,7 @@ public final class GuardThresholds {
             return false;
         }
         if (node instanceof Core.Read name) {
-            if (name.binding() == null || !followed.add(name.binding())) {
+            if (name.binding() == null || !followed.add(reads.met(name.binding()))) {
                 return false;
             }
             Denotation stands = reads.standing(node, read.symbols(), read.newtypes());

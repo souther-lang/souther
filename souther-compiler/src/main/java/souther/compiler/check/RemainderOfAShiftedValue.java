@@ -4,6 +4,7 @@ import souther.compiler.core.Core;
 import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.Rel;
 import souther.compiler.types.BinOp;
+import souther.compiler.types.Type;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -47,7 +48,7 @@ public final class RemainderOfAShiftedValue {
     /**
      * What a comparison states of the remainder of the place a value is moved from.
      *
-     * @param <E> the environment the call is read in
+     * @param <E> the environment the remainder is read in
      */
     public sealed interface Read<E> {
 
@@ -57,7 +58,7 @@ public final class RemainderOfAShiftedValue {
         /** The call as it is written, over the moved value: the one a run works out. */
         Core.PreservedCall moved();
 
-        /** Where the call was applied, which is where its arguments are read. */
+        /** Where {@link #remainder} is read, which is where the place is. */
         E at();
 
         /**
@@ -81,8 +82,8 @@ public final class RemainderOfAShiftedValue {
          * the place's moved by a number, and the comparison is of that against the value.
          *
          * @param written how the moved remainder stands to {@code other}
-         * @param other   the other side, read where the call is, which is where the comparison
-         *                stands
+         * @param other   the other side, read where the comparison is and not where the remainder
+         *                is
          * @param stretches the stretches, each with what the moved remainder is on it
          */
         record AgainstAValue<E>(Core.PreservedCall remainder, Core.PreservedCall moved, E at,
@@ -130,12 +131,7 @@ public final class RemainderOfAShiftedValue {
     /**
      * What {@code comparison}, read in {@code at}, states of the remainder of the place one of its
      * sides is the remainder of a moved value of — or null where neither side is such a remainder,
-     * the divisor is no number above nought, or the other side is a value read somewhere else than
-     * the call.
-     *
-     * <p>A value on the other side is read with the call in one comparison, so where a name read
-     * the call through to where it was given, the two are read together only where that is where
-     * the comparison stands.
+     * or the divisor is no number above nought.
      */
     public static <E> Read<E> read(StatedComparison comparison, E at,
                                    TheSignOfAnOrder.Sides<E> sides) {
@@ -144,28 +140,26 @@ public final class RemainderOfAShiftedValue {
             if (found == null) {
                 continue;
             }
-            Moved moved = Moved.of(found.division().dividend(), found.at(), sides);
-            if (moved == null) {
+            Moved<E> moved = Moved.of(found.division().dividend(), found.at(), sides);
+            OfADivision<E> unmoved = moved == null ? null : found.division().over(moved);
+            if (unmoved == null) {
                 continue;
             }
-            Core.PreservedCall remainder = found.division().over(moved.place());
             List<Stretch> stretches = stretchesOf(found.divisor(), moved);
             if (found.against() == null) {
                 // The moving is written into the comparison as a number, so it has to be one the
                 // language writes.
-                return found.at().equals(at) && stretches.stream()
-                        .allMatch(each -> each.by().bitLength() < Long.SIZE)
-                        ? new Read.AgainstAValue<>(remainder, found.division().call(),
-                                found.at(), found.written(),
-                                found.other(), stretches)
+                return stretches.stream().allMatch(each -> each.by().bitLength() < Long.SIZE)
+                        ? new Read.AgainstAValue<>(unmoved.call(), found.division().call(),
+                                unmoved.at(), found.written(), found.other(), stretches)
                         : null;
             }
             ConstantComparison statement = statementOf(found.written(), found.against(), stretches);
             if (statement == null) {
                 return null;
             }
-            return new Read.AgainstANumber<>(remainder, found.division().call(), found.at(),
-                    statement);
+            return new Read.AgainstANumber<>(unmoved.call(), found.division().call(),
+                    unmoved.at(), statement);
         }
         return null;
     }
@@ -177,7 +171,7 @@ public final class RemainderOfAShiftedValue {
      * and a divisor more above it. The one account of the stretches: a comparison against a number
      * is read over them ({@link #statementOf}) and a comparison against a value is written on them.
      */
-    static List<Stretch> stretchesOf(BigInteger divisor, Moved moved) {
+    static List<Stretch> stretchesOf(BigInteger divisor, Moved<?> moved) {
         BigInteger most = divisor.subtract(BigInteger.ONE);
         BigInteger by = moved.by().mod(divisor);
         List<Stretch> out = new ArrayList<>();
@@ -223,23 +217,35 @@ public final class RemainderOfAShiftedValue {
 
         /**
          * The same division of the place the dividend is moved from by a number — or null where the
-         * dividend is no place moved by a number.
+         * dividend is no place moved by a number, or the divisor is no number the language writes.
          *
          * <p>Whether a comparison of this remainder is one of that remainder over a stretch
          * ({@link RemainderOfAShiftedValue#read}) is the caller's: it turns on whether the place's
          * remainder is a number of the place, which is no question of the arithmetic here.
          */
-        public Core.PreservedCall unmoved(TheSignOfAnOrder.Sides<E> sides) {
-            Moved moved = Moved.of(dividend(), at, sides);
-            return moved == null ? null : over(moved.place());
+        public OfADivision<E> unmoved(TheSignOfAnOrder.Sides<E> sides) {
+            Moved<E> moved = Moved.of(dividend(), at, sides);
+            return moved == null ? null : over(moved);
         }
 
-        /** The same call with {@code dividend} in place of its own. */
-        Core.PreservedCall over(Core dividend) {
+        /**
+         * The same division of the place {@code moved} is moved from, read where the place is.
+         *
+         * <p>The divisor is written as the number it is. The place may be read where the names the
+         * divisor was written in are not, and a number is the same wherever it is read.
+         */
+        private OfADivision<E> over(Moved<E> moved) {
+            if (divisor.bitLength() >= Long.SIZE) {
+                return null;
+            }
+            int divides = DefaultBoundOperationFacts.get()
+                    .divisorOfAFloorRemainder(call.operation()).orElseThrow();
             List<Core> args = new ArrayList<>(call.args());
-            args.set(0, dividend);
-            return new Core.PreservedCall(call.declared(), args, call.place(), call.settled(),
-                    call.type(), call.pos());
+            args.set(0, moved.place());
+            args.set(divides, new Core.Int(divisor.longValue(), Type.INT,
+                    call.args().get(divides).pos()));
+            return new OfADivision<>(new Core.PreservedCall(call.declared(), args, call.place(),
+                    call.settled(), call.type(), call.pos()), moved.at(), divisor);
         }
     }
 
@@ -392,15 +398,16 @@ public final class RemainderOfAShiftedValue {
      * place where {@code negated}.
      *
      * @param place the expression that is no further sum or difference with a written number
+     * @param at    where the place is read, the names it was reached through having been followed
      */
-    record Moved(Core place, BigInteger by, boolean negated) {
+    record Moved<E>(Core place, E at, BigInteger by, boolean negated) {
 
         /**
          * The place {@code value} is moved from, peeled one sum or difference at a time and kept as
          * one number moved the one way or the other — or null where {@code value} is no moved place
          * at all, which is a place or something this does not take apart.
          */
-        static <E> Moved of(Core value, E at, TheSignOfAnOrder.Sides<E> sides) {
+        static <E> Moved<E> of(Core value, E at, TheSignOfAnOrder.Sides<E> sides) {
             Core place = value;
             BigInteger by = BigInteger.ZERO;
             boolean negated = false;
@@ -408,16 +415,16 @@ public final class RemainderOfAShiftedValue {
             E here = at;
             while (true) {
                 ValueStanding.ReadThrough<E> through = sides.standing(place, here);
-                here = through.at();
                 SumOrDifference arithmetic = SumOrDifference.of(through.value());
                 if (arithmetic == null) {
                     break;
                 }
-                BigInteger left = wholeOn(sides, arithmetic.left(), here);
-                BigInteger right = wholeOn(sides, arithmetic.right(), here);
+                BigInteger left = wholeOn(sides, arithmetic.left(), through.at());
+                BigInteger right = wholeOn(sides, arithmetic.right(), through.at());
                 if (left != null == (right != null)) {
                     break;
                 }
+                here = through.at();
                 BigInteger sign = negated ? BigInteger.ONE.negate() : BigInteger.ONE;
                 if (!arithmetic.subtracts()) {
                     by = by.add(sign.multiply(left != null ? left : right));
@@ -432,7 +439,7 @@ public final class RemainderOfAShiftedValue {
                 }
                 peeled = true;
             }
-            return peeled ? new Moved(place, by, negated) : null;
+            return peeled ? new Moved<>(place, here, by, negated) : null;
         }
     }
 

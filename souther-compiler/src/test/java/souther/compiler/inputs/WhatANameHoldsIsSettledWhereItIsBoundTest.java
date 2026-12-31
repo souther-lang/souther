@@ -16,14 +16,17 @@ import souther.compiler.types.BindingOwner;
 import souther.compiler.types.ConstructOccurrence;
 import souther.compiler.types.Type;
 
-import java.time.Duration;
+import java.util.AbstractList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * What a name holds is a value and the names it was bound under, whatever is bound after it; which
@@ -127,29 +130,147 @@ class WhatANameHoldsIsSettledWhereItIsBoundTest {
                 held(X, bound.and(binder(SPARE), read(K))).at());
     }
 
-    /** Built apart, one name at a time, each reading the one before it twice: as many ways to the
-     *  first as double with each name, and one comparison for each name. */
+    /** A parameter handed what the same parameter was handed before: the second one met is not the
+     *  first come round, and is read through to what the first was handed. */
     @Test
-    void readingsBoundAlikeAreEqualHoweverManyWaysLeadToWhatTheyShare() {
-        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
-            InputReads one = chained(40, N);
-            InputReads other = chained(40, N);
+    void aParameterHandedWhatItWasHandedBeforeIsReadThroughBoth() {
+        Core value = sum(read(N), read(K));
+        InputReads first = top().handing(X, new Denotation(value, top()), NEWTYPES);
+        InputReads second = top().handing(X, new Denotation(read(X), first), NEWTYPES);
 
-            assertEquals(one, other);
-            assertEquals(one.hashCode(), other.hashCode());
-            assertNotEquals(one, chained(40, K));
-            Core choice = sum(read(N), read(K));
-            assertNotEquals(one, other.taking(choice, new Denotation(read(K), top()), 2));
-        });
+        assertEquals(value, second.denotes(read(X), SYMBOLS, NEWTYPES).value());
     }
 
-    private static InputReads chained(int length, BindingId first) {
+    /** Every way a name comes to be something, after every other: nothing the earlier one said is
+     *  left beside what the later says. */
+    @Test
+    void aNameBoundAgainIsWhatTheLaterBindingAloneMakesIt() {
+        InputReads elsewhere = top();
+        List<UnaryOperator<BindingEnvironment>> ways = List.of(
+                names -> names.binding(X, WhatANameIs.standingAt(TermPath.of("n"))),
+                names -> names.binding(X, WhatANameIs.of(new Denotation(read(K), elsewhere),
+                        WhatANameIs.How.GIVEN_BY_THE_BODY)),
+                names -> names.binding(X, WhatANameIs.of(new Denotation(read(N), elsewhere),
+                        WhatANameIs.How.HANDED_OVER)),
+                names -> names.binding(X, WhatANameIs.NOTHING_SAID),
+                names -> names.handing(X, new Core.Int(1, Type.INT, POS)));
+
+        for (UnaryOperator<BindingEnvironment> before : ways) {
+            for (UnaryOperator<BindingEnvironment> later : ways) {
+                BindingEnvironment alone = later.apply(NothingBound.yet());
+                BindingEnvironment again = later.apply(before.apply(NothingBound.yet()));
+
+                assertEquals(alone.holdingOf(X), again.holdingOf(X));
+                assertEquals(alone.roleOf(X), again.roleOf(X));
+            }
+        }
+    }
+
+    /**
+     * What readings are but for what was handed, compared in every order and with what they share
+     * shared: whether two are the same is decided by what the two hold, so it is what it is for two
+     * made apart that nothing was compared with, and two that are each the same as a third are the
+     * same.
+     */
+    @Test
+    void beingTheSameButForWhatIsHandedIsOneRelationInWhateverOrderItIsAsked() {
+        Supplier<BindingEnvironment> begun = () -> givenX(handed(NothingBound.yet(), 1));
+        List<UnaryOperator<BindingEnvironment>> made = List.of(
+                names -> names,
+                names -> handed(names, 2),
+                _ -> givenX(handed(NothingBound.yet(), 2)),
+                names -> handed(names, 1));
+        int size = made.size();
+        boolean[][] same = new boolean[size][size];
+        for (int i = 0; i < size; i++) {
+            for (int j = 0; j < size; j++) {
+                same[i][j] = made.get(i).apply(begun.get()).butForWhatIsHanded()
+                        .equals(made.get(j).apply(begun.get()).butForWhatIsHanded());
+            }
+        }
+        for (int first = 0; first < size * size; first++) {
+            BindingEnvironment shared = begun.get();
+            List<BindingEnvironment> kept = made.stream().map(each -> each.apply(shared)).toList();
+            for (int n = 0; n < size * size; n++) {
+                int pair = (first + n) % (size * size);
+                assertEquals(same[pair / size][pair % size],
+                        kept.get(pair / size).butForWhatIsHanded()
+                                .equals(kept.get(pair % size).butForWhatIsHanded()));
+            }
+        }
+        for (int i = 0; i < size; i++) {
+            assertTrue(same[i][i]);
+            for (int j = 0; j < size; j++) {
+                assertEquals(same[i][j], same[j][i]);
+                for (int k = 0; k < size; k++) {
+                    assertTrue(!same[i][j] || !same[j][k] || same[i][k]);
+                }
+            }
+        }
+        assertTrue(same[0][2], "the name is given the same, on applications handing other values");
+    }
+
+    private static BindingEnvironment handed(BindingEnvironment names, long value) {
+        return names.handing(X, new Core.Int(value, Type.INT, POS));
+    }
+
+    private static BindingEnvironment givenX(BindingEnvironment names) {
+        return names.binding(Y, WhatANameIs.of(new Denotation(read(X), names.reading()),
+                WhatANameIs.How.GIVEN_BY_THE_BODY));
+    }
+
+    /** Built apart, each name reading the one before it: what the last holds is reached along as
+     *  many ways as double with each name, and each name is held against the other's once. */
+    @Test
+    void readingsBoundAlikeAreEqualAndEachNameIsComparedOnce() {
+        int names = 8;
+        int[] compared = {0};
+
+        assertEquals(chained(names, N, compared), chained(names, N, compared));
+        assertEquals(names, compared[0]);
+        assertNotEquals(chained(names, N, compared), chained(names, K, compared));
+    }
+
+    private static InputReads chained(int length, BindingId first, int[] compared) {
         InputReads reads = top().and(binder(new BindingId(OWNER, 10)), read(first));
         for (int i = 1; i <= length; i++) {
-            Core before = read(new BindingId(OWNER, 9 + i));
-            reads = reads.handing(new BindingId(OWNER, 10 + i),
-                    new Denotation(sum(before, before), reads), NEWTYPES);
+            Core before = new Core.ListLit(new Counted(read(new BindingId(OWNER, 9 + i)), compared),
+                    Type.list(Type.INT), POS);
+            reads = reads.and(binder(new BindingId(OWNER, 10 + i)), before);
         }
         return reads;
+    }
+
+    /** One value, counting how often it is held against another. */
+    private static final class Counted extends AbstractList<Core> {
+
+        private final Core only;
+        private final int[] compared;
+
+        Counted(Core only, int[] compared) {
+            this.only = only;
+            this.compared = compared;
+        }
+
+        @Override
+        public Core get(int index) {
+            return Objects.checkIndex(index, 1) == 0 ? only : null;
+        }
+
+        @Override
+        public int size() {
+            return 1;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            compared[0]++;
+            return super.equals(other);
+        }
+
+        @Override
+        public int hashCode() {
+            return super.hashCode();
+        }
     }
 }

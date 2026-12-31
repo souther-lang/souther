@@ -127,8 +127,8 @@ final class SharedReads<C, E, M, R> {
     private record Alike(int inputs, int key) {}
 
     /**
-     * The readings kept at a node, by what the reading was handed
-     * ({@link InputReads#hashButForWhatIsHanded}) and then by {@link Alike}, each list in the order
+     * The readings kept at a node, by the number of what the reading was made in but for what was
+     * handed ({@link InputReads#butForWhatIsHanded}) and then by {@link Alike}, each list in the order
      * the readings were kept. A reading is taken from the first in the list its numbers name that
      * the comparisons call the same, which is the first of all that they do: the others stand in
      * lists the comparisons would have turned away at their numbers.
@@ -178,7 +178,8 @@ final class SharedReads<C, E, M, R> {
         if (atNode == null) {
             return null;
         }
-        Map<Alike, List<Held<C, M, R>>> handedAlike = atNode.get(reads.hashButForWhatIsHanded());
+        InputReads.ButForWhatIsHanded readIn = reads.butForWhatIsHanded();
+        Map<Alike, List<Held<C, M, R>>> handedAlike = atNode.get(readIn.hashCode());
         if (handedAlike == null) {
             return null;
         }
@@ -193,7 +194,7 @@ final class SharedReads<C, E, M, R> {
             // nodes, and what is left at its number is nearly always the one it is asked of.
             if (scene.sameInputs(one.inputs(), now, one.askedAggregates(), one.consulted())
                     && elements.agrees(one.footprint()) && reads.handsAsAsked(one.asked())
-                    && reads.sameButForWhatIsHanded(one.at())
+                    && readIn.equals(one.at().butForWhatIsHanded())
                     && Objects.equals(one.key(), key)) {
                 return new Found<>(one.result(), one.footprint(), one.met(), one.asked(), reads,
                         one.consulted());
@@ -247,7 +248,7 @@ final class SharedReads<C, E, M, R> {
                 && scene.metCount() >= metFrom && scene.sameGuards(guards, scene.guards())
                 && complete.test(result)) {
             held.computeIfAbsent(node, _ -> new HashMap<>())
-                    .computeIfAbsent(reads.hashButForWhatIsHanded(), _ -> new HashMap<>())
+                    .computeIfAbsent(reads.butForWhatIsHanded().hashCode(), _ -> new HashMap<>())
                     .computeIfAbsent(new Alike(scene.requiredInputsHash(inputs),
                             Objects.hashCode(key)), _ -> new ArrayList<>())
                     .add(new Held<>(reads, read.asked(), footprint, inputs,
