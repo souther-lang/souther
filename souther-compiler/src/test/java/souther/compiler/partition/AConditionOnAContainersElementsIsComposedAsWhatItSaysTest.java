@@ -199,11 +199,11 @@ class AConditionOnAContainersElementsIsComposedAsWhatItSaysTest {
                 inputs.declared(rules()), ElementBindings.of(analysis, rules().newtypes()),
                 inputs.dependencies());
         InputReading reading = inputs.reading(rules());
-        List<OnTheWay> stated = ReachingCuts.stating(Condition.of(analysis.core(), reads,
+        List<OnTheWay> stated = new ConditionMeanings(reading).stating(
+                        Condition.of(analysis.core(), reads,
                         rules().symbols(), rules().newtypes(),
                         new ConditionNumbering(module(), behavior,
-                                ConditionOccurrence.Reading.DIVIDING)),
-                reading, true).entries();
+                                ConditionOccurrence.Reading.DIVIDING)), true).entries();
         assertEquals(1, stated.size(), () -> "one condition: " + stated);
         return stated;
     }

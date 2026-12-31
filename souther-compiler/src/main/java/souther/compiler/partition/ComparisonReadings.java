@@ -41,7 +41,6 @@ import souther.compiler.meaning.WhereAnApplicationIsMade;
 import souther.compiler.meaning.WhyUnread;
 import souther.compiler.meaning.WrittenLines;
 import souther.compiler.types.ValueName;
-import souther.compiler.semantics.ConditionJoin;
 import souther.compiler.semantics.HowAClosureIsApplied;
 import souther.compiler.semantics.OperationLaw;
 
@@ -533,7 +532,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
      * <p>{@code calledAt} is the call of the behavior's body a helper's body is read at, and the
      * way to it: empty everywhere else.
      */
-    private record Body(String behavior, InputReading read,
+    private record Body(String behavior, ConditionMeanings states,
                         Arrivals answering, Templates templates,
                         List<OutcomeMet> outcomes, List<ForkDecided> decided, StatedHere stated,
                                 CallContext context, Core root,
@@ -544,10 +543,15 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                         WhereARunMayStop constructions, Core whole, Core within,
                         Optional<WayIn> calledAt, Optional<AtAConstruct> metOnly) {
 
+        /** The reading of the input the conditions are read against. */
+        InputReading read() {
+            return states.read();
+        }
+
         /** The same reading, in the body of a recursive helper read at {@code at}, a call of it:
          *  its own tree, and the copy that call makes of each construct in it. */
         Body inside(Core helperBody, CallContext called, InputReads reads, WayIn at) {
-            return new Body(behavior, read, Arrivals.inTheTree(helperBody), templates, outcomes,
+            return new Body(behavior, states, Arrivals.inTheTree(helperBody), templates, outcomes,
                     decided, stated, called, helperBody, reads, armsNamed,
                     dependencies, oneApplication, witnesses, ways, constructions, whole,
                     helperBody, Optional.of(at), metOnly);
@@ -562,11 +566,11 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         }
 
         Symbols symbols() {
-            return read.symbols();
+            return read().symbols();
         }
 
         DeclarationNewtypes newtypes() {
-            return read.newtypes();
+            return read().newtypes();
         }
     }
 
@@ -707,12 +711,13 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         trees.addAll(analysis.templatesAfterTheirBuilders());
         Arrivals answering = Arrivals.inTheTrees(trees, analysis.templates()::bodyOf);
         StatedHere stated = new StatedHere(behavior, answering);
+        ConditionMeanings states = new ConditionMeanings(read);
         ArmsNamed.Gathered armsNamed = new ArmsNamed.Gathered();
         ForkDependencies.Gathered dependencies = new ForkDependencies.Gathered();
         WithinOneApplication.Gathered oneApplication = new WithinOneApplication.Gathered();
         WaysToNodes ways = new WaysToNodes();
         WhereARunMayStop constructions = new WhereARunMayStop();
-        walk(body, new Body(behavior, read, answering,
+        walk(body, new Body(behavior, states, answering,
                         templates, outcomes, decided, stated,
                         CallContext.OF_THE_BODY, body, reads, armsNamed, dependencies,
                         oneApplication, witnesses, ways, constructions, body, body,
@@ -730,7 +735,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
             if (entry != null) {
                 // No root a way is read from: what stood on the way to a template is every build's
                 // way joined, which no walk down the template says.
-                walk(template, new Body(behavior, read, answering,
+                walk(template, new Body(behavior, states, answering,
                         templates, outcomes, decided, stated,
                         CallContext.OF_THE_BODY, null, null, armsNamed, dependencies,
                         oneApplication, witnesses, ways, constructions, body, template,
@@ -1870,7 +1875,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                                 : applying.taking(both.left(), runsWhenLeftIs, in.read()), flow,
                         (readsNothing || applying.saysWhatStandsInIt()) ? assumed
                                 : taking(Condition.of(both.left(), reads, symbols, in.newtypes(),
-                                        numbering), runsWhenLeftIs, in.read(), assumed, numbering),
+                                        numbering), runsWhenLeftIs, in.states(), assumed, numbering),
                         live, out, forks, numbering);
             }
             // Where only where each construct stands is asked, the condition is walked for the
@@ -1902,13 +1907,11 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                         Condition.of(iff.cond(), reads, symbols, in.newtypes(), numbering);
                 // What the condition coming out each way says, once: what each arm is entered
                 // under, and what a run seen down it is known to have done.
-                List<OnTheWay> holding = numbering.said(
-                        ReachingCuts.stating(condition, in.read(), true));
+                List<OnTheWay> holding = numbering.said(in.states().stating(condition, true));
                 List<OnTheWay> failing = numbering.said(
-                        ReachingCuts.stating(condition, in.read(), false));
+                        in.states().stating(condition, false));
                 if (live) {
-                    outcomesIn(condition, assumed, holding, failing, in.read(), in.outcomes(),
-                            in.context(), numbering);
+                    outcomesIn(condition, assumed, in, numbering);
                     if (iff.occurrence() != null) {
                         in.decided().add(new ForkDecided(in.context().of(iff.occurrence()),
                                 assumed, holding, failing));
@@ -2348,40 +2351,19 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         return found[0];
     }
 
-    /**
-     * Every truth and comparison {@code condition} asks, each with what stood on the way to it:
-     * what stood before the condition, and for a part after a connective, what the parts before it
-     * coming out the way that runs it say.
-     *
-     * <p>{@code holding} and {@code failing} are what {@code condition} coming out each way says,
-     * where the walk has already read that, and null where it has not: a fork's condition whole
-     * is read once for its arms, and a condition that is one truth or one comparison is not read
-     * a second time for itself.
-     */
-    private static void outcomesIn(Condition condition, List<OnTheWay> assumed,
-                                   List<OnTheWay> holding, List<OnTheWay> failing,
-                                   InputReading read, List<OutcomeMet> out, CallContext context,
+    /** Every truth and comparison {@code condition} asks, each with what stood on the way to it
+     *  ({@link HowConditionsAreReached}), {@code assumed} standing on the way to all of them. */
+    private static void outcomesIn(Condition condition, List<OnTheWay> assumed, Body in,
                                    ConditionNumbering numbering) {
-        switch (condition) {
+        for (HowConditionsAreReached.Reached each : HowConditionsAreReached.inside(condition,
+                assumed, in.states(), numbering)) {
+            Condition.OfOneConstruct one = each.condition();
             // Beside the way as statements of the elements the condition reads, as a line is.
-            case Condition.OfOneConstruct one -> out.add(new OutcomeMet(one,
-                    ElementsOnTheWay.keptToOneElementEach(assumed,
-                            one.elementsNamed(read.rules().newtypes())),
-                    holding != null ? holding
-                            : ReachingCuts.stating(condition, read, true).entries(),
-                    failing != null ? failing
-                            : ReachingCuts.stating(condition, read, false).entries(),
-                    context));
-            // The right part runs where the left leaves the answer open, which under a conjunction
-            // is the left holding and under a disjunction the left failing.
-            case Condition.Joined joined -> {
-                outcomesIn(joined.left(), assumed, null, null, read, out, context,
-                        numbering);
-                boolean leftHolding = joined.how().under(true) == ConditionJoin.BOTH;
-                outcomesIn(joined.right(),
-                        taking(joined.left(), leftHolding, read, assumed, numbering),
-                        null, null, read, out, context, numbering);
-            }
+            in.outcomes().add(new OutcomeMet(one,
+                    ElementsOnTheWay.keptToOneElementEach(each.onTheWay(),
+                            one.elementsNamed(in.newtypes())),
+                    in.states().stating(one, true).entries(),
+                    in.states().stating(one, false).entries(), in.context()));
         }
     }
 
@@ -2410,17 +2392,14 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
      * What stands past {@code node} coming out {@code holding}: what stood before it, and what that
      * says.
      *
-     * <p>Asked of {@link ReachingCuts#stating}, which is the same rule that says what reaching an
+     * <p>Asked of {@link ConditionMeanings#stating}, which is the same rule that says what reaching an
      * arm of a fork establishes. Both are "this subtree came out this way, so what follows", and
      * written apart they would agree by having been derived alike — until one of them learned to
      * read a shape of condition the other did not.
      */
-    static List<OnTheWay> taking(Condition condition, boolean holding,
-                                         souther.compiler.inputs.InputReading read,
-                                         List<OnTheWay> assumed,
-                                         ConditionNumbering numbering) {
-        return past(assumed, numbering.said(
-                ReachingCuts.stating(condition, read, holding)));
+    static List<OnTheWay> taking(Condition condition, boolean holding, ConditionMeanings states,
+                                 List<OnTheWay> assumed, ConditionNumbering numbering) {
+        return past(assumed, numbering.said(states.stating(condition, holding)));
     }
 
     /** What stood before, and then what was {@code stated} past it. */

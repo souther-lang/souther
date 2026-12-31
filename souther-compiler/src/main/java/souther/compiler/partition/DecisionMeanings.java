@@ -1,5 +1,6 @@
 package souther.compiler.partition;
 
+import souther.compiler.collect.EachNodeOnce;
 import souther.compiler.core.Core;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.inputs.CasesLeft;
@@ -17,8 +18,11 @@ import souther.compiler.meaning.WhyUnread;
 import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.Rel;
+import souther.compiler.semantics.ConditionJoin;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -71,7 +75,8 @@ record DecisionMeanings(ConditionMeanings states, DecisionSubjects subjects,
     }
 
     /**
-     * What {@code condition} coming out {@code held} decides, one entry per condition consulted.
+     * What {@code condition} coming out {@code held} decides, one entry per condition consulted,
+     * once however many of the joined ones hold it.
      *
      * <p>The connective is walked here for the reason {@link DemandReading#stated} walks it: a
      * joined condition coming out the way that gives both halves is both halves having come out
@@ -85,17 +90,34 @@ record DecisionMeanings(ConditionMeanings states, DecisionSubjects subjects,
      * source settles {@code held}, which is no column.
      */
     List<Read> deciding(Condition condition, boolean held) {
-        if (condition instanceof Condition.Joined joined
-                && joined.how().under(held) == souther.compiler.semantics.ConditionJoin.BOTH) {
-            List<Read> left = deciding(joined.left(), held);
-            List<Read> right = deciding(joined.right(), held);
-            if (left == null || right == null) {
+        List<Condition> consulted = new ArrayList<>();
+        EachNodeOnce.visit(List.of(condition), Collections.newSetFromMap(new IdentityHashMap<>()),
+                each -> bothOf(each, held) ? each.inside() : List.of(), each -> {
+                    if (!bothOf(each, held)) {
+                        consulted.add(each);
+                    }
+                });
+        List<Read> out = new ArrayList<>();
+        for (Condition each : consulted) {
+            List<Read> decided = decidingOne(each, held);
+            if (decided == null) {
                 return null;
             }
-            List<Read> out = new ArrayList<>(left);
-            out.addAll(right);
-            return List.copyOf(out);
+            out.addAll(decided);
         }
+        return List.copyOf(out);
+    }
+
+    /** Whether {@code condition} coming out {@code held} is both of two others having come out
+     *  so. */
+    private static boolean bothOf(Condition condition, boolean held) {
+        return condition instanceof Condition.Joined joined
+                && joined.how().under(held) == ConditionJoin.BOTH;
+    }
+
+    /** What {@code condition}, consulted whole, decides coming out {@code held}, or null where no
+     *  row brings it out so. */
+    private List<Read> decidingOne(Condition condition, boolean held) {
         ReachingCuts.Stating said = states.stating(condition, held);
         List<OnTheWay> stated = said.entries();
         // What the source settles is no distinction the body draws: coming out this way for every

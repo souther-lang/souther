@@ -498,8 +498,12 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
      * them failed and names neither, and narrowing on either would exclude rows that arrive. So it
      * is declined whole, at the condition rather than at an operand — neither operand is what could
      * not be carried.
+     *
+     * @param asked what each condition asked coming out this way, for every condition of the
+     *              reading this is one of ({@link ConditionMeanings#stating})
      */
-    static Stating stating(Condition node, InputReading read, boolean holding) {
+    static Stating stating(Condition node, InputReading read, boolean holding,
+                           EachNodeOnce<Condition, List<DemandReading.Stated>> asked) {
         // What the condition asks is {@link DemandReading}'s, connectives and all, and each thing
         // it asks is put on the way at the condition of the shape that asked it. A truth stays
         // the truth it is: what a report names and where a run through it is seen are the
@@ -508,7 +512,8 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
         // be carried.
         List<OnTheWay> entries = new ArrayList<>();
         SaidOnTheWay.Filing by = new SaidOnTheWay.Filing();
-        for (DemandReading.Stated each : DemandReading.stated(node, read, holding)) {
+        for (DemandReading.Stated each : DemandReading.stated(node, read, holding,
+                asked)) {
             entries.add(onTheWay(each.where().occurrence(), each.where().anchor(), each.read(),
                     read, each.readOff(), by, Optional.empty(),
                     NamedElements.of(each.where().occurrence(), each.named())));

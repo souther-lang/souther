@@ -3,10 +3,12 @@ package souther.compiler.partition;
 import souther.compiler.check.DeclarationNewtypes;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.Symbols;
+import souther.compiler.collect.EachNodeOnce;
 import souther.compiler.core.Core;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.inputs.CasesLeft;
 import souther.compiler.inputs.InputDomain;
+import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.InputReads;
 
 import souther.compiler.meaning.Proposition;
@@ -29,10 +31,43 @@ import java.util.Set;
  * way, a column of a decision table and a line drawn on the same comparison would be free to
  * disagree.
  *
- * @param read the reading of this behavior's input: where its positions are, what the rules leave
- *             the numbers at them, and the declarations both were read against
+ * <p>And a condition is asked once for each way it comes out. What it states is settled by the
+ * condition, the way, and the reading held here, and a condition is one however many hold it
+ * ({@link Condition#of}), so whoever asks after it is told what the first to ask was. A condition
+ * asked for itself and for what holds it is asked once.
  */
-record ConditionMeanings(souther.compiler.inputs.InputReading read) {
+final class ConditionMeanings {
+
+    private final InputReading read;
+    private final StatedOnASide holding;
+    private final StatedOnASide failing;
+
+    /** What each condition states coming out one way: what it asks, and that as it stands on a
+     *  way. */
+    private record StatedOnASide(EachNodeOnce<Condition, List<DemandReading.Stated>> asked,
+                                 EachNodeOnce<Condition, ReachingCuts.Stating> stating) {
+
+        StatedOnASide() {
+            this(new EachNodeOnce<>(), new EachNodeOnce<>());
+        }
+    }
+
+    /**
+     * What the conditions of one body state, none asked yet.
+     *
+     * @param read the reading of this behavior's input: where its positions are, what the rules
+     *             leave the numbers at them, and the declarations both were read against
+     */
+    ConditionMeanings(InputReading read) {
+        this.read = read;
+        this.holding = new StatedOnASide();
+        this.failing = new StatedOnASide();
+    }
+
+    /** The reading of this behavior's input. */
+    InputReading read() {
+        return read;
+    }
 
     /** Where this behavior's positions are and what stands at each of them. */
     InputDomain inputs() {
@@ -58,7 +93,9 @@ record ConditionMeanings(souther.compiler.inputs.InputReading read) {
     /** What {@code condition} coming out {@code held} states, and where it states nothing, that —
      *  with which copies of the model's code each thing it states was read off. */
     ReachingCuts.Stating stating(Condition condition, boolean held) {
-        return ReachingCuts.stating(condition, read, held);
+        StatedOnASide side = held ? holding : failing;
+        return side.stating().of(condition,
+                each -> ReachingCuts.stating(each, read, held, side.asked()));
     }
 
     /** What holds exactly where {@code stated} does not, the one denial of it every reader of

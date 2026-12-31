@@ -11,6 +11,7 @@ import souther.compiler.semantics.ConditionJoin;
 import souther.compiler.types.ConstructOccurrence;
 import souther.compiler.types.ModelOccurrence;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -99,6 +100,13 @@ sealed interface Condition {
         };
     }
 
+    /** The conditions this is made of, in the one list it holds them in, in the order they are
+     *  evaluated; none for one that is not two of them joined. */
+    default List<List<Condition>> inside() {
+        return this instanceof Joined joined ? List.of(List.of(joined.left(), joined.right()))
+                : List.of();
+    }
+
     /**
      * Two conditions put together, and what the connective makes of them.
      *
@@ -110,8 +118,15 @@ sealed interface Condition {
      *              what the whole states is read off it once, as any truth is
      */
     record Joined(ConditionOccurrence occurrence, ConditionReportAnchor anchor, ConditionJoin how,
-                  Condition left, Condition right, Core value, InputReads reads)
-            implements Condition {}
+                  Condition left, Condition right, Core.Binary value, InputReads reads)
+            implements Condition {
+
+        /** Which way {@code left} comes out where {@code right} is evaluated: what the operator
+         *  says of a run, and not worked out from what the two together state. */
+        boolean rightRunsWhenLeftIs() {
+            return value.op().rightRunsWhenLeftIs();
+        }
+    }
 
     /**
      * A condition that is one construct a run comes out of — a comparison or a truth — and not

@@ -132,9 +132,10 @@ class WhatAWalkTakesInHoldsOfEveryRowItLetsThroughTest {
                 ValueDefinitions.of(checked.analysisBodies().get(behavior), rules.newtypes()),
                 inputs.dependencies());
         InputReading read = inputs.reading(rules);
-        return ReachingCuts.stating(Condition.of(body, reads, rules.symbols(), rules.newtypes(),
+        return new ConditionMeanings(read).stating(
+                        Condition.of(body, reads, rules.symbols(), rules.newtypes(),
                 new ConditionNumbering(module, behavior, ConditionOccurrence.Reading.DIVIDING)),
-                read, holding).entries();
+                holding).entries();
     }
 
     /** Whether {@code cut} holds where {@code x} and {@code y} stand at these values. */

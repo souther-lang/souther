@@ -740,34 +740,24 @@ final class DemandReading {
      * gave it; and this is the one place what a conjunction asks is composed, so a way on to a
      * border and a predicate asked of each element read one connective one way.
      *
+     * @param done what each condition asked coming out this way. A condition is one however often
+     *             it is read ({@link Condition#of}), so a name used on both sides of a connective
+     *             is the one condition held twice, and it asks what it asks once
      */
-    static List<Stated> stated(Condition condition, InputReading read, boolean holding) {
-        return stated(condition, read, holding, new IdentityHashMap<>());
+    static List<Stated> stated(Condition condition, InputReading read, boolean holding,
+                               EachNodeOnce<Condition, List<Stated>> done) {
+        return done.ofPartsFirst(condition, Condition::inside,
+                each -> statedOfItsParts(each, read, holding, done));
     }
 
-    /**
-     * The same, with what each condition asked kept in {@code done}: a condition is one however
-     * often it is read ({@link Condition#of}), so a name used on both sides of a connective is the
-     * one condition held twice, and it asks what it asks once.
-     */
-    private static List<Stated> stated(Condition condition, InputReading read, boolean holding,
-                                       Map<Condition, List<Stated>> done) {
-        List<Stated> already = done.get(condition);
-        if (already != null) {
-            return already;
-        }
-        List<Stated> made = statedAfresh(condition, read, holding, done);
-        done.put(condition, made);
-        return made;
-    }
-
-    private static List<Stated> statedAfresh(Condition condition, InputReading read,
-                                             boolean holding,
-                                             Map<Condition, List<Stated>> done) {
+    /** What {@code condition} asks, with what the conditions inside it asked in {@code done}. */
+    private static List<Stated> statedOfItsParts(Condition condition, InputReading read,
+                                                 boolean holding,
+                                                 EachNodeOnce<Condition, List<Stated>> done) {
         return switch (condition) {
             case Condition.Joined joined -> {
-                List<Stated> left = stated(joined.left(), read, holding, done);
-                List<Stated> right = stated(joined.right(), read, holding, done);
+                List<Stated> left = done.known(joined.left());
+                List<Stated> right = done.known(joined.right());
                 if (joined.how().under(holding) == ConditionJoin.BOTH) {
                     yield List.copyOf(both(left, right));
                 }

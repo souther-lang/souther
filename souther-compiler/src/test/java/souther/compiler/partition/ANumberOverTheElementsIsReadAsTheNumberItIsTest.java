@@ -538,10 +538,10 @@ class ANumberOverTheElementsIsReadAsTheNumberItIsTest {
         InputReads reads = InputReads.ofParametersWhereCallsStand(inputs.parameterReads(),
                 reading.declared(), ElementBindings.of(analysis, rules().newtypes()),
                 inputs.dependencies());
-        return ReachingCuts.stating(Condition.of(analysis.core(), reads, rules().symbols(),
+        return new ConditionMeanings(reading).stating(
+                        Condition.of(analysis.core(), reads, rules().symbols(),
                         rules().newtypes(), new ConditionNumbering(module(), behavior,
-                                ConditionOccurrence.Reading.DIVIDING)),
-                reading, true).entries();
+                                ConditionOccurrence.Reading.DIVIDING)), true).entries();
     }
 
     private static final Compilation COMPILATION = ACompiledModel.compiles(measured());
