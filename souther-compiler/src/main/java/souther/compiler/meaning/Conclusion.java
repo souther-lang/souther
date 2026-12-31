@@ -93,9 +93,6 @@ public final class Conclusion {
          *  twice wherever it is held. */
         private final StatementReading<Long> parts =
                 StatementReading.over((stated, again) -> partsAt(this, stated, again));
-        /** Where the numbers a statement over the ways is owed start, by what it is written out
-         *  from, so that the statement met again here is owed the same ones. */
-        private final Map<Spelling, Long> reserved = new HashMap<>();
         /** The figure parts are counted up to, and held at one past. */
         private final long mostParts;
         /** Each statement handed on to a reader of positions, as it is handed on
@@ -103,7 +100,8 @@ public final class Conclusion {
          *  on again. */
         private final Map<Proposition, Proposition> handedOn = new IdentityHashMap<>();
         /** The number of each part nothing read, by the stop it is the part of ({@link AtAStep},
-         *  {@link OfTwoElements}). */
+         *  {@link OfTwoElements}), and the first of those of the ways of a total, by the step the
+         *  ways are of ({@link InTheWaysOfAStep}). */
         private final Map<Object, Integer> numbers = new HashMap<>();
         private int unread;
 
@@ -152,6 +150,28 @@ public final class Conclusion {
         @Override
         public int hashCode() {
             return Objects.hash(System.identityHashCode(step), carried, stopped);
+        }
+    }
+
+    /**
+     * The stops at the ways of a total, each the truth of one place in the tree the ways are: a
+     * way, or a decision that joins two. Of a number each, counted from the first by where the
+     * place comes in the tree, so that which stop is which turns on nothing the cases come to and
+     * not on when they are written out. Told by the step and what is carried, as a stop at a step
+     * is ({@link AtAStep}).
+     */
+    private record InTheWaysOfAStep(Derivation.WaysWrittenWhenAsked step,
+                                    Map<Supposition, Optional<Boolean>> carried) {
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof InTheWaysOfAStep that && step == that.step
+                    && carried.equals(that.carried);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(System.identityHashCode(step), carried);
         }
     }
 
@@ -466,20 +486,12 @@ public final class Conclusion {
         Map<Integer, Proposition> conditions = new HashMap<>();
         ways.conditions().forEach((truth, condition) -> conditions.put(truth, of(condition)));
         Proposition reading = of(ways.reading());
-        long owed = numbersOwed(cases);
-        numbered();
-        Spelling spelled = new Proposition.WaysToWrite(kept, conditions, reading, ways.forms(),
-                ways.sum(), ways.count(), ways.counted(), ways.fixed(), shared.where, 0, owed)
-                .spelled();
-        Long first = shared.reserved.get(spelled);
-        if (first == null) {
-            first = (long) shared.unread;
-            shared.unread += (int) owed;
-            shared.reserved.put(spelled, first);
-        }
+        // A tree whose every decision joins two has one fewer of them than it has ways.
+        long places = 2 * cases - 1;
+        int first = numberOf(new InTheWaysOfAStep(ways, carriedHere()), places);
         return new Proposition.OfTheWays(new Proposition.WaysToWrite(kept, conditions, reading,
                 ways.forms(), ways.sum(), ways.count(), ways.counted(), ways.fixed(), shared.where,
-                first, owed), true);
+                first), true);
     }
 
     /** How many ways a statement over {@code kept} is written out over, or one past the most it
@@ -495,41 +507,13 @@ public final class Conclusion {
     }
 
     /**
-     * How many numbers the cases of {@code cases} ways are written out with at the most. A part
-     * nothing read is made at a way, where a number of it cannot be held, or at a step that joins
-     * two ways, where it comes to more parts than a step is concluded with; never twice at one.
-     * The steps are a tree whose every step joins two, so there is one fewer of them than there
-     * are ways.
-     */
-    private static long numbersOwed(long cases) {
-        return 2 * cases - 1;
-    }
-
-    /**
      * The cases of a statement over the ways, written out from what it is held as: every way,
-     * decided in turn, with the totals it makes given to the reading.
+     * decided in turn, with the totals it makes given to the reading. Counted as each step of
+     * them is, as a step of a derivation is concluded.
      *
-     * <p>Each part nothing read the cases come to is numbered from where the statement was
-     * concluded to be owed them, so the cases are the same however often and by whoever they are
-     * written out, and none of them is numbered as a part that is concluded beside the statement.
-     * Counted as each step of them is, as a step of a derivation is concluded.
-     */
-    static Proposition writtenOutOver(Proposition.WaysToWrite ways) {
-        Conclusion at = new Conclusion(ways.where());
-        at.shared.unread = (int) ways.firstNumber();
-        KeptWays kept = ways.kept();
-        Proposition written = writtenOutBy(at, ways, kept);
-        if (at.shared.unread > ways.firstNumber() + ways.numbersOwed()) {
-            throw new IllegalStateException("the cases of ways were written out with more numbers"
-                    + " than they were owed: " + (at.shared.unread - ways.firstNumber()) + " of "
-                    + ways.numbersOwed());
-        }
-        return written;
-    }
-
-    /**
-     * The cases, or the one part nothing read they are given up as where a step of them past the
-     * figure is needed to say what they come to.
+     * <p>A part nothing read is numbered by the place in the tree it was made at
+     * ({@link InTheWaysOfAStep}), so the cases are the same however often and by whoever they are
+     * written out.
      *
      * <p>A step past the figure stands as a part nothing read while it is joined on, so that a
      * step above it that does not need it — one whose condition decides against it — is joined as
@@ -537,50 +521,54 @@ public final class Conclusion {
      * for each step past the figure that is still needed would be told of once for each: the
      * step above a given-up one is small again, so the cases would hold as many of them as there
      * are such steps. Where one is still there when the cases are joined, the cases are given up
-     * as that one part.
+     * as one part, made where the whole of them is joined.
      */
-    private static Proposition writtenOutBy(Conclusion at, Proposition.WaysToWrite ways,
-                                            KeptWays kept) {
+    static Proposition writtenOutOver(Proposition.WaysToWrite ways) {
+        Conclusion counting = new Conclusion(ways.where());
+        KeptWays kept = ways.kept();
         Set<Integer> givenUp = new HashSet<>();
-        Proposition[] first = new Proposition[1];
+        Derivation.Stopped pastTheParts =
+                new Derivation.Stopped(new WhyUnread.MorePartsThanAreConcluded(), false);
+        // Each place is come to once, whatever stops there, the joining of the whole last.
+        int[] place = {ways.firstNumber() - 1};
         Proposition written = kept.made(new KeptWays.Making<Proposition>() {
             @Override
             public Proposition split(int truth, Proposition where, Proposition otherwise) {
+                place[0]++;
                 Proposition joined = Derivation.IfThenElse.joined(
                         ways.conditions().get(truth), where, otherwise);
-                if (!at.pastTheParts(joined)) {
+                if (!counting.pastTheParts(joined)) {
                     return joined;
                 }
-                Proposition.Unread past = at.unread(new Derivation.Stopped(
-                        new WhyUnread.MorePartsThanAreConcluded(), false));
-                givenUp.add(past.ordinal());
-                if (first[0] == null) {
-                    first[0] = past;
-                }
-                return past;
+                givenUp.add(place[0]);
+                return partNothingRead(ways.where(), place[0], pastTheParts);
             }
 
             @Override
             public Proposition leaf(Boolean[] decided) {
-                return Derivation.WithTheTotalsOfAWay.stated(at, ways.reading(),
-                        ways.sum(), kept.thereOf(ways.forms(), decided), ways.count(),
+                place[0]++;
+                return Derivation.WithTheTotalsOfAWay.stated(
+                        stopped -> partNothingRead(ways.where(), place[0], stopped),
+                        ways.reading(), ways.sum(), kept.thereOf(ways.forms(), decided),
+                        ways.count(),
                         kept.countThere(ways.forms().size(), ways.counted(), decided),
                         ways.fixed());
             }
         }, kept.undecided());
-        return givenUp.isEmpty() || !stands(written, givenUp) ? written : first[0];
+        return stands(written, givenUp)
+                ? partNothingRead(ways.where(), place[0], pastTheParts) : written;
     }
 
     /** Whether a part nothing read numbered as one of {@code numbers} stands in {@code stated}. */
     private static boolean stands(Proposition stated, Set<Integer> numbers) {
-        return StatementReading.<Boolean>over((each, again) ->
+        return !numbers.isEmpty() && StatementReading.<Boolean>over((each, again) ->
                 each instanceof Proposition.Unread unread
                         ? numbers.contains(unread.ordinal()) : each.anyPart(again)).read(stated);
     }
 
-    /** A part nothing read, for a number of a way that cannot be held. */
-    Proposition numberNotHeld(UnheldNumber why, boolean fixed) {
-        return unread(new Derivation.Stopped(new WhyUnread.ANumberNotHeld(why), fixed));
+    /** Stopped for a number of a way that cannot be held. */
+    static Derivation.Stopped numberNotHeld(UnheldNumber why, boolean fixed) {
+        return new Derivation.Stopped(new WhyUnread.ANumberNotHeld(why), fixed);
     }
 
     /**
@@ -752,26 +740,42 @@ public final class Conclusion {
         return unread(new Derivation.Stopped(new WhyUnread.WhichElementARunStopsAt(), false));
     }
 
-    /** The step being concluded, as a part nothing read for the reason {@code stopped} has — or,
-     *  where the cases of ways are written out and no step is, a part of its own. */
+    /** The step being concluded, as a part nothing read for the reason {@code stopped} has. */
     Proposition.Unread unread(Derivation.Stopped stopped) {
-        Met at = shared.concluding.peek();
-        if (at == null) {
-            return unread(new Object(), stopped);
-        }
-        Map<Supposition, Optional<Boolean>> carried = new HashMap<>(supposedOf(at.asked));
+        return unread(new AtAStep(shared.concluding.element().step, carriedHere(), stopped),
+                stopped);
+    }
+
+    /** How the carried values the step being concluded has asked for are supposed here. Not
+     *  whether its lines are drawn: a stop is the same for the rows and for the lines. */
+    private Map<Supposition, Optional<Boolean>> carriedHere() {
+        Map<Supposition, Optional<Boolean>> carried =
+                new HashMap<>(supposedOf(shared.concluding.element().asked));
         carried.remove(LinesAreDrawn.LINES_ARE_DRAWN);
-        return unread(new AtAStep(at.step, carried, stopped), stopped);
+        return Collections.unmodifiableMap(carried);
+    }
+
+    /** The part nothing read that {@code stop} is. */
+    private Proposition.Unread unread(Object stop, Derivation.Stopped stopped) {
+        return partNothingRead(shared.where, numberOf(stop, 1), stopped);
     }
 
     /**
-     * The part nothing read that {@code stop} is, which is of one number however often and in
-     * whatever order what stopped there is concluded: numbered where it is first met.
+     * The first of the {@code many} numbers {@code stop} is owed, the same ones however often and
+     * in whatever order what stopped there is concluded: given where it is first met.
      */
-    private Proposition.Unread unread(Object stop, Derivation.Stopped stopped) {
+    private int numberOf(Object stop, long many) {
         numbered();
-        int number = shared.numbers.computeIfAbsent(stop, _ -> shared.unread++);
-        return new Proposition.Unread(shared.where, number, stopped.why(), stopped.fixed(), true,
+        return shared.numbers.computeIfAbsent(stop, _ -> {
+            int first = shared.unread;
+            shared.unread += (int) many;
+            return first;
+        });
+    }
+
+    private static Proposition.Unread partNothingRead(Optional<ModelOccurrence> where, int number,
+                                                      Derivation.Stopped stopped) {
+        return new Proposition.Unread(where, number, stopped.why(), stopped.fixed(), true,
                 stopped.couldBe());
     }
 

@@ -51,6 +51,7 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 
@@ -717,23 +718,26 @@ public sealed interface Derivation {
 
         @Override
         public Proposition conclusion(Conclusion numbering) {
-            return stated(numbering, numbering.of(reading), sum, there, count, kept, fixed);
+            return stated(numbering::unread, numbering.of(reading), sum, there, count, kept,
+                    fixed);
         }
 
         /**
          * What {@code reading} states of a way that keeps the elements whose forms are
          * {@code there}, {@code kept} of those the count is over: each total given as the way
-         * makes it, or a part nothing read where a number of the way cannot be held.
+         * makes it, or the part nothing read {@code stops} makes of it where a number of the way
+         * cannot be held.
          */
-        static Proposition stated(Conclusion numbering, Proposition reading,
-                                  Quantity.TheKeptTotal sum, List<LinearForm<Quantity>> there,
+        static Proposition stated(Function<Stopped, Proposition.Unread> stops,
+                                  Proposition reading, Quantity.TheKeptTotal sum,
+                                  List<LinearForm<Quantity>> there,
                                   Optional<Quantity.TheKeptTotal> count, long kept,
                                   boolean fixed) {
             LinearForm<Quantity> total;
             switch (FormsReadApart.sum(there)) {
                 case ExactAnswer.Held<LinearForm<Quantity>>(var held) -> total = held;
                 case ExactAnswer.Unheld<LinearForm<Quantity>>(var why) -> {
-                    return numbering.numberNotHeld(why, fixed);
+                    return stops.apply(Conclusion.numberNotHeld(why, fixed));
                 }
             }
             Map<Quantity, LinearForm<Quantity>> totals = new HashMap<>();
@@ -742,7 +746,7 @@ public sealed interface Derivation {
             return switch (GivenTotals.in(reading, totals)) {
                 case ExactAnswer.Held<Proposition>(var given) -> given;
                 case ExactAnswer.Unheld<Proposition>(var why) ->
-                        numbering.numberNotHeld(why, false);
+                        stops.apply(Conclusion.numberNotHeld(why, false));
             };
         }
 

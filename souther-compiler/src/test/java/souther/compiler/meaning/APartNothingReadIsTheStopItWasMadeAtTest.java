@@ -13,7 +13,9 @@ import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +23,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -128,8 +131,43 @@ class APartNothingReadIsTheStopItWasMadeAtTest {
         assertEquals(asked, numbersNotHeld(at.drawingLines(ways).of(ways)));
     }
 
+    /** Ways too many to be written out where they are concluded have their stops where the few
+     *  have them: the same for the rows and for the lines, and others for ways made apart. */
+    @Test
+    void theTotalsOfManyWaysThatNoNumberHoldsAreThePartsOfTheWaysTheyAreOf() {
+        Conclusion at = new Conclusion(Optional.empty());
+        Derivation ways = sevenKeptApart();
+        List<Integer> rows = numbersNotHeld(at.of(ways));
+        List<Integer> lines = numbersNotHeld(at.drawingLines(ways).of(ways));
+        assertFalse(lines.isEmpty());
+        assertTrue(rows.containsAll(lines), () -> lines + " of " + rows);
+        assertTrue(Collections.disjoint(rows, numbersNotHeld(at.of(sevenKeptApart()))));
+    }
+
+    /** Seven elements each kept by a truth of its own, the first told apart for the rows and for
+     *  the lines, whose total no number holds where the first is kept beside another. */
+    private static Derivation sevenKeptApart() {
+        List<List<KeptWays.Keep>> keptBy = new ArrayList<>();
+        Map<Integer, Derivation> conditions = new HashMap<>();
+        List<LinearForm<Quantity>> forms = new ArrayList<>();
+        for (int i = 0; i < 7; i++) {
+            keptBy.add(List.of(new KeptWays.Keep(i, true)));
+            conditions.put(i, i == 0 ? LINES_HOLD_AND_NOTHING_READ_THE_ROWS
+                    : new Derivation.ATruthOfASubject(
+                            new DecisionSubject.AnInput(TermPath.of("t" + i)), true));
+            forms.add(LinearForm.constant(
+                    i == 0 ? ExactRatio.tenTo(1_000_000_000L) : ExactRatio.ONE));
+        }
+        return new Derivation.WaysWrittenWhenAsked(new KeptWays(keptBy, 7), conditions,
+                new Derivation.WrittenOut(true), forms, new Quantity.TheKeptTotal(1, false),
+                Optional.empty(), 0, Map.of(), false);
+    }
+
     /** Which parts of {@code stated} nothing read because a number is not held. */
     private static List<Integer> numbersNotHeld(Proposition stated) {
+        if (stated instanceof Proposition.OfTheWays ways) {
+            return numbersNotHeld(ways.written());
+        }
         return stated instanceof Proposition.Unread unread
                 ? unread.why() instanceof WhyUnread.ANumberNotHeld ? List.of(unread.ordinal())
                         : List.of()
