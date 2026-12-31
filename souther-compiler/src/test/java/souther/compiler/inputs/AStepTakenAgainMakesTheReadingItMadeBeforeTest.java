@@ -45,13 +45,4 @@ class AStepTakenAgainMakesTheReadingItMadeBeforeTest {
         assertNotSame(TOP.and(X, one), TOP.and(X, another));
         assertEquals(TOP.and(X, one), TOP.and(X, another));
     }
-
-    /** A walk that follows the names alone, as a walk after where a value stands does, meets the
-     *  reading inside the binding on its names. */
-    @Test
-    void theNamesEnteredAloneAreTheNamesOfTheReadingEntered() {
-        Core one = new Core.Int(1, Type.INT, POS);
-
-        assertSame(TOP.and(X, one).names(), TOP.names().inside(X, one));
-    }
 }

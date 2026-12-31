@@ -29,10 +29,12 @@ import java.util.function.Supplier;
  * ({@link InputPath}) is the other; the first is written in terms of the second, and both are
  * written in terms of what is here.
  *
- * <p><b>Facts and never an answer.</b> A reading held here would be reachable from the reading built
- * on it, and the two would call each other: what a name means is worked out by asking which position
- * it reaches, so a walk after a position that could ask what a name means would be asking a question
- * whose answer it is. Kept to facts, that is not something a caller can write.
+ * <p><b>What a name was given is held with where it was given.</b> A binding is a value and the
+ * reading the binding was made in ({@link Denotation}), which nothing bound after it is in. So what
+ * a name stands for is settled when it is bound: a reader that comes to it from further in, or
+ * through another call, comes to the same value in the same names, and has no names of its own to
+ * supply. The readings held are ones made before this environment, and each holds only ones made
+ * before it, so following names from one to the next comes to an end.
  *
  * <p><b>And the facts themselves do not come back.</b> Which of them wins where a binding is more
  * than one of them, and what an edge between two bindings' elements licenses, are decisions with one
@@ -51,25 +53,12 @@ import java.util.function.Supplier;
  */
 final class BindingEnvironment {
 
-    /**
-     * How many bindings are kept beside the table before they are written into a new one.
-     *
-     * <p>Going inside a binding is done once for every {@code let} between a walk's start and the
-     * name it asks about, so the cost of one is the cost of a chain of them squared. A table copied
-     * at each is what that square is made of; a few kept apart and searched newest first are what
-     * keeps a lookup as short as the number kept, and the table is copied once for that many.
-     */
-    private static final int KEPT_APART = 16;
-
-    /** One binding made on the way here, over the ones made before it. */
-    private record Layer(BindingId binding, Core value, Layer older, int depth) {}
-
     private final Map<BindingId, TermPath> roots;
     /** What one application of a closure handed a parameter: one of the values written out, which
      *  names nothing, so it is read the same wherever it is read. */
     private final Handed handed;
-    private final Map<BindingId, Core> table;
-    private final Layer newest;
+    /** What every other name bound on the way here holds, and where it was bound. */
+    private final Bindings bound;
     private final ElementBindings elements;
     /** What the values built here are defined as, and where a definition is read: whichever tree
      *  this is of, the definitions are in the one an analysis reads. */
@@ -85,7 +74,6 @@ final class BindingEnvironment {
     /** The place inside what a dependency answered each such name is the value at, for a name
      *  given the entry a lookup in a map filed from an answer's list picked out. */
     private final Map<BindingId, InputReads.AnAnswerAt> answered;
-    private volatile Map<BindingId, Core> boundAsATable;
     /** {@link #hashCode}, worked out the first time it is asked: nothing here changes, and what
      *  it is worked out from is every value bound, which a reader asking it of one environment
      *  many times would otherwise walk each time. Nought where it has not been. */
@@ -103,15 +91,6 @@ final class BindingEnvironment {
      * hash out again would walk every tree the body holds once per name followed.
      */
     private final HeldHash heldHash;
-    /** The environments made from this one by a step a walk takes again. No part of what this
-     *  environment is. */
-    private final StepsFrom<BindingEnvironment> steps = new StepsFrom<>();
-
-    /** The steps from one environment to another a walk takes again ({@link StepsFrom}). */
-    private enum Step {
-        /** Inside what a binder binds ({@link #inside}). */
-        INSIDE
-    }
 
     /** The hash of what a body holds, worked out the first time an environment holding it is
      *  asked for one, and not before: most environments are never asked. */
@@ -554,11 +533,22 @@ final class BindingEnvironment {
         return began.agreesOn(names, handed);
     }
 
-    /** Whether {@code that} is this but for what was handed. */
+    /**
+     * Whether {@code that} is this but for what was handed.
+     *
+     * <p>A value bound since the last of it was handed is read with the same values handed as is
+     * read here, so where that is so of both, its reading may differ in them as well. One bound
+     * before a value was handed is read without it: what it reads is no answer of this environment,
+     * and has to be the same.
+     */
     boolean sameButForWhatIsHanded(BindingEnvironment that) {
         return this == that || (callsStand == that.callsStand
                 && roots.equals(that.roots)
-                && bound().equals(that.bound())
+                && bound.alike(that.bound, (mine, theirs) -> {
+                    boolean handedAsHere = mine.isHandedWhat(this);
+                    return handedAsHere == theirs.isHandedWhat(that) && (handedAsHere
+                            ? mine.sameButForWhatIsHanded(theirs) : mine.equals(theirs));
+                })
                 && selected.equals(that.selected)
                 && opened.equals(that.opened)
                 && answered.equals(that.answered)
@@ -566,25 +556,32 @@ final class BindingEnvironment {
                 && (values == that.values || values.equals(that.values)));
     }
 
+    /** Whether the values handed here are the very ones handed to {@code that}: none was handed on
+     *  the way from the one to the other. */
+    boolean isHandedWhat(BindingEnvironment that) {
+        return handed == that.handed;
+    }
+
     /** {@link #hashCode} but for what was handed. */
     int hashButForWhatIsHanded() {
         int h = hashWithoutWhatWasHanded;
         if (h == 0) {
-            h = Objects.hash(roots, bound().keySet(), heldHash.get(), callsStand,
+            h = Objects.hash(roots, bound.each().keySet(), heldHash.get(), callsStand,
                     selected.keySet(), opened.keySet(), answered.keySet());
             hashWithoutWhatWasHanded = h;
         }
         return h;
     }
 
-    BindingEnvironment(Map<BindingId, TermPath> roots, Map<BindingId, Core> bound,
-                       ElementBindings elements, ValueDefinitions values, boolean callsStand) {
-        this(Map.copyOf(roots), Handed.NONE, Map.copyOf(bound), null, elements, values,
+    /** What is known where nothing has been bound yet but the names standing at {@code roots}. */
+    BindingEnvironment(Map<BindingId, TermPath> roots, ElementBindings elements,
+                       ValueDefinitions values, boolean callsStand) {
+        this(Map.copyOf(roots), Handed.NONE, Bindings.NONE, elements, values,
                 new HeldHash(elements, values), callsStand, Map.of(), Map.of(), Map.of());
     }
 
     private BindingEnvironment(Map<BindingId, TermPath> roots, Handed handed,
-                               Map<BindingId, Core> table, Layer newest, ElementBindings elements,
+                               Bindings bound, ElementBindings elements,
                                ValueDefinitions values, HeldHash heldHash, boolean callsStand,
                                Map<BindingId, InputReads.EntryLookedUp> selected,
                                Map<BindingId, InputReads.ArmOpened> opened,
@@ -594,8 +591,7 @@ final class BindingEnvironment {
         this.answered = answered;
         this.roots = roots;
         this.handed = handed;
-        this.table = table;
-        this.newest = newest;
+        this.bound = bound;
         this.elements = elements;
         this.values = Objects.requireNonNull(values,
                 "a reading says what the values it meets are defined as, if none");
@@ -613,73 +609,31 @@ final class BindingEnvironment {
         return elements.order();
     }
 
-    /** What {@code binding} is bound to on the way here, the nearest binding winning. */
-    private Core boundTo(BindingId binding) {
-        Core.IfConstructed attempt = attemptThatBuilt(binding);
-        return attempt != null ? attempt.construct() : heldFor(binding);
-    }
-
-    /** What is held for {@code binding}: its value, or the attempt that built it. */
-    private Core heldFor(BindingId binding) {
-        for (Layer layer = newest; layer != null; layer = layer.older()) {
-            if (layer.binding().equals(binding)) {
-                return layer.value();
-            }
-        }
-        return table.get(binding);
-    }
-
     /**
-     * The attempt that built what {@code binding} names, where it names what an
-     * {@code if ... as} built and stands only where the building succeeded, or null. What a
-     * run works out to give it its value is what the attempt worked out, and the attempt ends
-     * no run of its own: a value it refused takes the other arm. Only the name the attempt
-     * writes: a name given the whole {@code if ... as} is given whichever arm it answers.
+     * The construction {@code binding} names, where it names what an {@code if ... as} built and
+     * stands only where the building succeeded, or null. What a run works out to give it its value
+     * is what the attempt worked out, and the attempt ends no run of its own: a value it refused
+     * takes the other arm. Only the name the attempt writes: a name given the whole
+     * {@code if ... as} is given whichever arm it answers.
      */
-    Core.IfConstructed attemptThatBuilt(BindingId binding) {
-        return Core.withoutStanding(heldFor(binding)) instanceof Core.IfConstructed attempt
-                && attempt.binder() != null && binding.equals(attempt.binder().binding())
-                ? attempt : null;
+    Denotation builtFor(BindingId binding) {
+        return bound.of(binding) instanceof Bindings.Bound(var as, var how)
+                && how == Bindings.How.BUILT_BY_AN_ATTEMPT ? as : null;
     }
 
     /**
      * Whether {@code construct} is what an attempt bound on the way here built, read where the
-     * name the attempt writes stands for it ({@link #attemptThatBuilt}): the attempt makes it,
-     * and a value it refuses takes the other arm rather than ending the run.
+     * name the attempt writes stands for it ({@link #builtFor}): the attempt makes it, and a value
+     * it refuses takes the other arm rather than ending the run.
      */
     boolean builtByAnAttempt(Core.Construct construct) {
-        for (Map.Entry<BindingId, Core> each : bound().entrySet()) {
-            if (Core.withoutStanding(each.getValue()) instanceof Core.IfConstructed attempt
-                    && attempt.construct() == construct
-                    && attemptThatBuilt(each.getKey()) == attempt) {
+        for (Bindings.Bound each : bound.each().values()) {
+            if (each.how() == Bindings.How.BUILT_BY_AN_ATTEMPT
+                    && each.as().value() == construct) {
                 return true;
             }
         }
         return false;
-    }
-
-    /** Everything bound on the way here as one table, made when it is asked for. */
-    private Map<BindingId, Core> bound() {
-        Map<BindingId, Core> made = boundAsATable;
-        if (made == null) {
-            made = newest == null ? table : written(table, newest);
-            boundAsATable = made;
-        }
-        return made;
-    }
-
-    /**
-     * {@code table} with the bindings of {@code newest} and the layers older than it written into
-     * it, the nearest binding of a name winning. Sized for every binding it will hold, and
-     * handed out unmodifiable: every environment made from this one shares it.
-     */
-    private static Map<BindingId, Core> written(Map<BindingId, Core> table, Layer newest) {
-        Map<BindingId, Core> wider = HashMap.newHashMap(table.size() + newest.depth());
-        for (Layer layer = newest; layer != null; layer = layer.older()) {
-            wider.putIfAbsent(layer.binding(), layer.value());
-        }
-        table.forEach(wider::putIfAbsent);
-        return Collections.unmodifiableMap(wider);
     }
 
     /**
@@ -701,7 +655,7 @@ final class BindingEnvironment {
         // application the name is that one value.
         Core given = handedTo(binding);
         if (given != null) {
-            return new BindingRole.Alias(given);
+            return new BindingRole.WrittenOut(given);
         }
         List<HeldIn> containers = elements.containersOf(binding);
         if (containers.size() == 1) {
@@ -710,18 +664,34 @@ final class BindingEnvironment {
         if (containers.size() > 1) {
             return new BindingRole.ElementOfSeveral(containers);
         }
-        Core value = boundTo(binding);
-        return value == null ? new BindingRole.Unknown() : new BindingRole.Alias(value);
+        return switch (bound.of(binding)) {
+            case null -> new BindingRole.Unknown();
+            case Bindings.Bound(var as, var how) -> switch (how) {
+                case GIVEN_BY_THE_BODY, BUILT_BY_AN_ATTEMPT -> new BindingRole.Alias(as);
+                case HANDED_OVER -> new BindingRole.HandedOver(as);
+            };
+        };
     }
 
     /**
-     * What the body gave {@code binding}, where that is all it is: no parameter, nothing an
-     * application handed it, and no element of a container — or null where it is any of those or
-     * was given nothing.
+     * What {@code binding} holds, however it was bound, whatever else it is: a closure's parameter
+     * handed a value is that value on the application a reading is on, and is an element of the
+     * container the closure is applied over as well. Null where nothing bound it on the way here.
      */
-    Core given(BindingId binding) {
-        return handedTo(binding) == null
-                && roleOf(binding) instanceof BindingRole.Alias(Core value) ? value : null;
+    Denotation boundTo(BindingId binding) {
+        return bound.of(binding) instanceof Bindings.Bound(var as, var _) ? as : null;
+    }
+
+    /** What {@code binding} was handed on the way here ({@link BindingRole.HandedOver}), whatever
+     *  else it is, or null. */
+    Denotation handedOverTo(BindingId binding) {
+        return bound.of(binding) instanceof Bindings.Bound(var as, var how)
+                && how == Bindings.How.HANDED_OVER ? as : null;
+    }
+
+    /** Whether any name was handed a value on the way here ({@link #handedOverTo}). */
+    boolean handsAnyOver() {
+        return bound.anyHandedOver();
     }
 
     /**
@@ -730,8 +700,9 @@ final class BindingEnvironment {
      * element stands at a place inside the element, and is that element's: the position says the
      * place, and what it was given says whose.
      */
-    Core givenWhereItStands(BindingId binding) {
-        return roots.containsKey(binding) ? boundTo(binding) : null;
+    Denotation givenWhereItStands(BindingId binding) {
+        return roots.containsKey(binding) && handedOverTo(binding) == null ? boundTo(binding)
+                : null;
     }
 
     /** What the operations applying the closure {@code binding} is a parameter of hand it, each
@@ -780,22 +751,18 @@ final class BindingEnvironment {
     }
 
     /**
-     * What {@code binding} was bound to, wherever in the body it was bound, or null where nothing
-     * bound it.
+     * What the body binds {@code binding} to, wherever it does, or null where it binds it nowhere.
      *
      * <p>Beside {@link #roleOf} and not one of the facts it orders. That one answers what a name
      * means where it is read, and the way to a name is the way this walk came; this answers where a
      * container's elements are, and a container built by one operation and handed to the next is
      * bound beside the closure that reads it rather than above it — so the way to it is not the way
-     * here. Read for that one question ({@link InputPath}) and for no other: given to a reader after
-     * what a name means, it would answer with a binding the reader never passed.
+     * here. Read for that one question ({@link InputPath}), where nothing bound the name on the way
+     * here, and for no other: given to a reader after what a name means, it would answer with a
+     * binding the reader never passed.
      */
-    Core heldAnywhereBy(BindingId binding) {
-        // What is bound on the way here first, and what the body bound anywhere after it. No
-        // binding holds nothing — this environment refuses a null value — so what is not here is
-        // absent rather than bound to nothing, and one lookup says so.
-        Core here = boundTo(binding);
-        return here != null ? here : elements.boundTo(binding);
+    Core boundAnywhereInTheBody(BindingId binding) {
+        return elements.boundTo(binding);
     }
 
     /**
@@ -821,32 +788,33 @@ final class BindingEnvironment {
         return callsStand;
     }
 
-    /** The same, inside what {@code binder} binds. */
-    BindingEnvironment inside(Core.Binder binder, Core value) {
-        if (binder == null || binder.binding() == null || value == null) {
-            return this;
+    /**
+     * The same, with {@code binding} holding {@code value} the way {@code how} says.
+     *
+     * <p>What the name is given is held as it was written: a build of a value is read as its
+     * definition, in the reading a definition is read in, by the one place that says what a name
+     * stands for ({@link InputReads#meaningOf}).
+     *
+     * <p>A name handed a value stands at no position, whatever it was on an earlier way into the
+     * body it is a parameter of. One the body gave a value may stand at a position as well, which
+     * is where the value stands.
+     */
+    BindingEnvironment binding(BindingId binding, Denotation value, Bindings.How how) {
+        Map<BindingId, TermPath> standing = roots;
+        if (how == Bindings.How.HANDED_OVER && roots.containsKey(binding)) {
+            Map<BindingId, TermPath> fewer = new LinkedHashMap<>(roots);
+            fewer.remove(binding);
+            standing = Map.copyOf(fewer);
         }
-        return steps.madeBy(Step.INSIDE, binder, value, () -> {
-            // The nearest binding wins, which is what being inside it means. What the name is
-            // given is held as it was written: a build of a value is read as its definition, in
-            // the reading a definition is read in, by the one place that says what a name stands
-            // for (InputReads#meaningOf) — and not swapped for the definition here, where the
-            // reading it would be read in is this one.
-            int depth = newest == null ? 1 : newest.depth() + 1;
-            Layer inner = new Layer(binder.binding(), Core.withoutStanding(value), newest, depth);
-            if (depth <= KEPT_APART) {
-                return new BindingEnvironment(roots, handed, table, inner, elements, values,
-                        heldHash, callsStand, selected, opened, answered);
-            }
-            return new BindingEnvironment(roots, handed, written(table, inner), null, elements,
-                    values, heldHash, callsStand, selected, opened, answered);
-        });
+        return new BindingEnvironment(standing, handed,
+                bound.with(binding, new Bindings.Bound(value, how)), elements, values, heldHash,
+                callsStand, selected, opened, answered);
     }
 
     /** The same, over a tree that keeps the language's operations standing as calls, which the
      *  body of what a call names is, as the call reads it. */
     BindingEnvironment overStandingCalls() {
-        return new BindingEnvironment(roots, handed, table, newest, elements, values, heldHash,
+        return new BindingEnvironment(roots, handed, bound, elements, values, heldHash,
                 true, selected, opened, answered);
     }
 
@@ -855,7 +823,7 @@ final class BindingEnvironment {
     BindingEnvironment holdingAnElement(BindingId binding, HeldIn held) {
         ElementBindings wider = elements.and(new ElementBindings(Map.of(binding, List.of(held)),
                 Map.of(), ElementProvenance.NONE, Map.of()));
-        return new BindingEnvironment(roots, handed, table, newest, wider, values,
+        return new BindingEnvironment(roots, handed, bound, wider, values,
                 new HeldHash(wider, values), callsStand, selected, opened, answered);
     }
 
@@ -863,7 +831,7 @@ final class BindingEnvironment {
     BindingEnvironment naming(BindingId binding, TermPath path) {
         Map<BindingId, TermPath> wider = new LinkedHashMap<>(roots);
         wider.put(binding, path);
-        return new BindingEnvironment(Map.copyOf(wider), handed, table, newest, elements, values,
+        return new BindingEnvironment(Map.copyOf(wider), handed, bound, elements, values,
                 heldHash, callsStand, selected, opened, answered);
     }
 
@@ -872,7 +840,7 @@ final class BindingEnvironment {
     BindingEnvironment namingAPlaceInAnAnswer(BindingId binding, InputReads.AnAnswerAt place) {
         Map<BindingId, InputReads.AnAnswerAt> wider = new LinkedHashMap<>(answered);
         wider.put(binding, place);
-        return new BindingEnvironment(roots, handed, table, newest, elements, values, heldHash,
+        return new BindingEnvironment(roots, handed, bound, elements, values, heldHash,
                 callsStand, selected, opened, Map.copyOf(wider));
     }
 
@@ -889,7 +857,7 @@ final class BindingEnvironment {
     BindingEnvironment selecting(BindingId binding, InputReads.EntryLookedUp entry) {
         Map<BindingId, InputReads.EntryLookedUp> wider = new LinkedHashMap<>(selected);
         wider.put(binding, entry);
-        return new BindingEnvironment(roots, handed, table, newest, elements, values, heldHash,
+        return new BindingEnvironment(roots, handed, bound, elements, values, heldHash,
                 callsStand, Map.copyOf(wider), opened, answered);
     }
 
@@ -902,7 +870,7 @@ final class BindingEnvironment {
     BindingEnvironment opening(BindingId binding, InputReads.ArmOpened lookup) {
         Map<BindingId, InputReads.ArmOpened> wider = new LinkedHashMap<>(opened);
         wider.put(binding, lookup);
-        return new BindingEnvironment(roots, handed, table, newest, elements, values, heldHash,
+        return new BindingEnvironment(roots, handed, bound, elements, values, heldHash,
                 callsStand, selected, Map.copyOf(wider), answered);
     }
 
@@ -916,7 +884,7 @@ final class BindingEnvironment {
      * the values a container was written with, naming no binding of its own.
      */
     BindingEnvironment handing(BindingId binding, Core value) {
-        return new BindingEnvironment(roots, handed.with(binding, value), table, newest, elements,
+        return new BindingEnvironment(roots, handed.with(binding, value), bound, elements,
                 values, heldHash, callsStand, selected, opened, answered);
     }
 
@@ -928,8 +896,13 @@ final class BindingEnvironment {
     BindingEnvironment entering(ElementBindings called) {
         ElementBindings joined = elements.and(called);
         ValueDefinitions defined = values.and(called);
-        return new BindingEnvironment(roots, handed, table, newest, joined, defined,
+        return new BindingEnvironment(roots, handed, bound.inABodyEntered(), joined, defined,
                 new HeldHash(joined, defined), callsStand, selected, opened, answered);
+    }
+
+    /** Which entering of a body the names here are of ({@link Bindings#entered}). */
+    Object entered() {
+        return bound.entered();
     }
 
     /** The parameters as positions, which is what a name in a tree stands for. */
@@ -946,23 +919,22 @@ final class BindingEnvironment {
                         && callsStand == that.callsStand
                         && roots.equals(that.roots)
                         && handed.equals(that.handed)
-                        && bound().equals(that.bound())
+                        && bound.alike(that.bound, InputReads::equals)
                         && selected.equals(that.selected)
                         && opened.equals(that.opened)
                         && answered.equals(that.answered)
-                        && elements.equals(that.elements)
-                        && values.equals(that.values));
+                        && (elements == that.elements || elements.equals(that.elements))
+                        && (values == that.values || values.equals(that.values)));
     }
 
     /**
      * Of what {@link #equals} compares, the parts that are cheap to hash.
      *
-     * <p>What is bound is hashed by which names are bound and not by what they were given: a value
-     * is a tree, and an environment made at every name a reading follows would walk every tree
-     * bound on the way at each. Two environments binding the same names to different values are
-     * still told apart, by {@link #equals}. What the body holds is the hash worked out once, where
-     * it was first held ({@link #heldHash}), and what was handed is hashed by the values too, each
-     * worked out once as it was handed ({@link Handed}).
+     * <p>What is bound is hashed as {@link Bindings#hashOfWhatIsBound} says: two environments the
+     * body gave the same names different values in are told apart by {@link #equals}. What the body
+     * holds is the hash worked out once, where it was first held ({@link #heldHash}), and what was
+     * handed is hashed by the values too, each worked out once as it was handed
+     * ({@link Handed}).
      */
     @Override
     public int hashCode() {
@@ -971,7 +943,7 @@ final class BindingEnvironment {
             // What was handed, whose hash was worked out as each value was handed, and the names
             // of what was selected, as of what was bound: what each of those is picked out by is
             // a tree, and equality reads it where a hash would walk it for every environment made.
-            h = Objects.hash(roots, handed, bound().keySet(), heldHash.get(), callsStand,
+            h = Objects.hash(roots, handed, bound.hashOfWhatIsBound(), heldHash.get(), callsStand,
                     selected.keySet(), opened.keySet(), answered.keySet());
             hash = h;
         }
@@ -982,7 +954,7 @@ final class BindingEnvironment {
     public String toString() {
         Watch.compared();
         return "BindingEnvironment[roots=" + roots + ", handed=" + handed + ", bound="
-                + bound()
+                + bound
                 + ", elements=" + elements + ", callsStand=" + callsStand
                 + ", selected=" + selected + ", opened=" + opened.keySet() + "]";
     }

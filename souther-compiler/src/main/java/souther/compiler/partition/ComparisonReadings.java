@@ -2238,7 +2238,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         Proposition onward = WhereAnApplicationIsMade.alongOneOf(goesOn);
         return new Recursion(recursion.body().body(), walk.some().body(), called, step,
                 new ClosureApplications.Each(List.of(new ClosureApplications.Application(step,
-                        WhereAnApplicationIsMade.nothingAsked(), Map.of(),
+                        WhereAnApplicationIsMade.nothingAsked(), WalksCarryingIn.NONE,
                         metOn.madeWhere(made.stated()).stoppingIn(list, onward.denied()),
                         List.of(), List.of(), ClosureApplications.MadeOnEvery.NOT_SHOWN,
                         List.of(), Optional.empty()))));

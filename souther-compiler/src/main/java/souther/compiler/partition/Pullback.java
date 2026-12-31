@@ -14682,8 +14682,7 @@ final class Pullback {
                 }
                 List<Derivation> each = new ArrayList<>();
                 for (Denotation value : values) {
-                    each.add(again.apply(on -> on.handing(name.binding(), value,
-                            read.rules().newtypes())));
+                    each.add(again.apply(on -> on.settling(name.binding(), value)));
                 }
                 yield new Derivation.OnEachValueWrittenOut(each);
             }

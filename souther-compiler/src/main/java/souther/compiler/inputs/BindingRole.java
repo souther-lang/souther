@@ -84,23 +84,49 @@ sealed interface BindingRole {
     }
 
     /**
-     * The binding was given {@code value} on the way to where it is read.
+     * The body gave the binding {@code bound} on the way to where it is read: the value, and where
+     * the binding was made.
      *
      * <p>The value bound on the way here and not the one the body bound anywhere. What a binding
      * holds is also recorded over the whole body, which is what a walk after a container's elements
-     * reaches for ({@link BindingEnvironment#heldAnywhereBy}); that is a different question, asked
-     * where the way to a container does not run through the way to here, and answering this one with
-     * it would give a name the meaning of a binding the reader never passed.
+     * reaches for ({@link BindingEnvironment#boundAnywhereInTheBody}); that is a different question,
+     * asked where the way to a container does not run through the way to here, and answering this one
+     * with it would give a name the meaning of a binding the reader never passed.
      *
-     * <p>The expression alone. What it comes to is read in the environment the reader is holding,
-     * and an environment that answered with a value already paired to a reading would be reachable
-     * from the reading built on it — after which what a name means could be asked of the answer to
-     * what a name means.
+     * <p>Paired with the reading the binding was made in, which holds none of what was bound after:
+     * following a name goes to a reading made before the one it was read in, so it comes to an end.
      */
-    record Alias(Core value) implements BindingRole {
+    record Alias(Denotation bound) implements BindingRole {
 
         public Alias {
-            Objects.requireNonNull(value, "a name was given something");
+            Objects.requireNonNull(bound, "a name was given something");
+        }
+    }
+
+    /**
+     * The binding was handed {@code bound}: by a call, to a parameter of the body it entered, by an
+     * application of a closure, or by an arm opening what holds it.
+     *
+     * <p>Read as what the body gave a name is, and told from it: a reader asking what the body gave
+     * a name, or which name an expression is another name for, is asking about the one and not the
+     * other.
+     */
+    record HandedOver(Denotation bound) implements BindingRole {
+
+        public HandedOver {
+            Objects.requireNonNull(bound, "a name was handed something");
+        }
+    }
+
+    /**
+     * An application of a closure handed the binding {@code value}, one of the values a container
+     * was written with, which reads no name: it is the same value wherever it is read, so there is
+     * no reading it has to be read in.
+     */
+    record WrittenOut(Core value) implements BindingRole {
+
+        public WrittenOut {
+            Objects.requireNonNull(value, "a name was handed something");
         }
     }
 

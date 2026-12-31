@@ -19,7 +19,6 @@ import souther.compiler.core.Evaluated;
 import souther.compiler.inputs.ABoundThatKeepsEveryRunGoing;
 import souther.compiler.inputs.AConstructionStopNotShown;
 import souther.compiler.inputs.Denotation;
-import souther.compiler.types.BindingId;
 import souther.compiler.inputs.ElementsMet;
 import souther.compiler.inputs.EveryRunStops;
 import souther.compiler.inputs.InputReading;
@@ -457,9 +456,11 @@ final class StopsOfABody {
             }
             // Which application of the run this is. One that is none of them is read with
             // nothing before it known, and what comes before it is not read.
-            int at = history == null ? -1 : placeAmong(history, one);
-            InputReads reads = at < 0 ? one.reads()
-                    : handedAsOnTheRun(one.reads(), history, at, namesOnTheRun, closure);
+            int place = namesOnTheRun == null ? -1 : placeAmong(history, one);
+            InputReads placed = place < 0 ? null
+                    : handedAsOnTheRun(one, place, namesOnTheRun, closure);
+            int at = placed == null ? -1 : place;
+            InputReads reads = placed == null ? one.reads() : placed;
             BeforeAStep before = at < 0 ? null
                     : beforeOnTheApplication(reach, first, closure, step, reads,
                             namesOnTheRun.subList(0, at));
@@ -499,33 +500,34 @@ final class StopsOfABody {
     /**
      * The names each application of {@code history} is made in on a run: its own, with what a
      * walk from a seed carries into it — the seed into the first, and into each after it what the
-     * one before it answered, {@code closure}'s body in that one's names.
+     * one before it answered, {@code closure}'s body in that one's names. Null where one of them is
+     * not told to be made the same way on what is carried into it.
      */
     private List<InputReads> namesOfEachApplication(
             List<ClosureApplications.Application> history, Core.Block closure) {
         List<InputReads> out = new ArrayList<>();
         for (int at = 0; at < history.size(); at++) {
-            out.add(handedAsOnTheRun(history.get(at).reads(), history, at, out, closure));
+            InputReads names = handedAsOnTheRun(history.get(at), at, out, closure);
+            if (names == null) {
+                return null;
+            }
+            out.add(names);
         }
         return out;
     }
 
     /**
-     * {@code reads} with what a walk from a seed carries into the {@code at}-th application of
-     * {@code history}: the seed where it is the first, and otherwise what the one before it
-     * answered, read in {@code namesOnTheRun}'s names for that one.
+     * The names {@code one}, the {@code at}-th application of a run, is read in with what a walk
+     * from a seed carries into it: the seed where it is the first, and otherwise what the one
+     * before it answered, read in {@code namesOnTheRun}'s names for that one. Null where it is not
+     * told to be read the same way on what is carried ({@link WalksCarryingIn#readCarrying}).
      */
-    private InputReads handedAsOnTheRun(InputReads reads,
-                                        List<ClosureApplications.Application> history, int at,
+    private InputReads handedAsOnTheRun(ClosureApplications.Application one, int at,
                                         List<InputReads> namesOnTheRun, Core.Block closure) {
-        InputReads out = reads;
-        for (Map.Entry<BindingId, Denotation> seed
-                : history.getFirst().carriedIntoTheFirst().entrySet()) {
-            out = out.handing(seed.getKey(), at == 0 ? seed.getValue()
-                    : new Denotation(closure.body(), namesOnTheRun.get(at - 1)),
-                    read.rules().newtypes());
-        }
-        return out;
+        return one.carriedIn().isEmpty() ? one.reads()
+                : one.carriedIn().readCarrying(seed -> at == 0 ? seed
+                        : new Denotation(closure.body(), namesOnTheRun.get(at - 1)),
+                        read.rules().newtypes());
     }
 
     /** Where {@code one} stands among the applications of {@code history}, by its place among

@@ -2,6 +2,8 @@ package souther.compiler.inputs;
 
 import souther.compiler.core.Core;
 
+import java.util.Objects;
+
 /**
  * A value a name stands for, and what that value is read in.
  *
@@ -16,15 +18,21 @@ import souther.compiler.core.Core;
  * the environment would be the pairing holding for one value and not for several — which is the
  * distinction being made by how many there happen to be.
  *
- * <p>Today the two environments cannot be told apart and a caller hands back the one it was given.
- * What makes that one fact rather than a coincidence repeated at each caller is that it is carried
- * here.
+ * <p>What was bound after the name is not in what the value is read in, and what was taken of the
+ * choices on the way to the read is ({@link ChoicesTaken}): the first cannot answer for the value,
+ * and the second holds of whatever is read under it.
  */
 public record Denotation(Core value, InputReads at) {
 
     public Denotation {
-        java.util.Objects.requireNonNull(value, "a name stands for a value");
-        java.util.Objects.requireNonNull(at, "and the value is read in something");
+        Objects.requireNonNull(value, "a name stands for a value");
+        Objects.requireNonNull(at, "and the value is read in something");
+    }
+
+    /** The same value in the same names, with {@code choices} for what is taken there. */
+    Denotation on(ChoicesTaken choices) {
+        InputReads there = at.on(choices);
+        return there == at ? this : new Denotation(value, there);
     }
 
     /** Asked wherever the names a value is read in are a key, so it does not walk the value. */

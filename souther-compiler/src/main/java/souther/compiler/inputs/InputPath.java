@@ -68,10 +68,10 @@ import java.util.function.UnaryOperator;
  * happens to leave is not a reason to stop, and stopping there left every claim inside an expanded
  * helper about a position nothing here could name.
  *
- * <p>What is known of the names comes in as answers and nothing else ({@link BindingEnvironment}).
- * How many names there are is not a fact about how far a value's provenance runs — a name bound in
- * an arm is read under bindings written elsewhere — and a reading of what a name means is built on
- * this one rather than beside it, so neither is something a walk here can reach for.
+ * <p>What is known of the names comes in as answers and nothing else ({@link BindingRole}). A name
+ * that holds a value comes with the reading the value is read in, so a step to what a name holds
+ * goes on there and not in the reading the name was met in: each step is handed the reading it is
+ * taken in, and the walk keeps none of its own to fall behind.
  *
  * <p>Nothing about the reading of an input reaches this and nothing here reaches it: what a position
  * can hold is read from the declarations ({@link InputDomain}), and this only says which position an
@@ -81,22 +81,18 @@ final class InputPath {
 
     private final DeclarationNewtypes newtypes;
     private final ElementQuestion asked;
-    /** The reading this walk is asked on: what it takes a node as ({@link InputReads#taking}), and
-     *  the reading inside an arm a choice has ({@link InputReads#insideArm}). Put in place of
-     *  while an arm, or a value given, is read ({@link #under}). */
-    private InputReads reads;
     private final BindingTrail trail = new BindingTrail();
-    /** What each name came to under {@link ElementQuestion#WHAT_IT_IS_MADE_OF}, so that a chain of
-     *  names each made of the one before twice is followed as often as it is long and not as often
-     *  as it has ways through. Shared with the walks that read a value where it was given. */
-    private Map<BindingId, PathResolution> followed = new HashMap<>();
+    /** What each value a name holds came to under {@link ElementQuestion#WHAT_IT_IS_MADE_OF}, so
+     *  that a chain of names each made of the one before twice is followed as often as it is long
+     *  and not as often as it has ways through. */
+    private final Map<Followed, PathResolution> followed = new HashMap<>();
     /** Whether a position a part of a value stands at is where the value came from: so while the
      *  origin of what no reader of positions follows is being found, and not in an expression a
      *  rule is written about ({@link #partOf}). */
     private boolean aPositionIsAnOrigin;
     /** Whether the walk has met the payload of a call, as the answer being built goes through it
-     *  ({@link #throughAPayload}). Shared with the walks that read a value where it was given. */
-    private boolean[] cameThroughAPayload = new boolean[1];
+     *  ({@link #throughAPayload}). */
+    private boolean cameThroughAPayload;
     /** The direction a walk after the order must come out walking ({@link TraversalDirection});
      *  the other questions say nothing of it. */
     private final TraversalDirection arrivingAs;
@@ -105,62 +101,38 @@ final class InputPath {
      *  list the other way round, and put back as the walk comes out of it. */
     private TraversalDirection walking = TraversalDirection.FORWARD;
 
-    private InputPath(DeclarationNewtypes newtypes, ElementQuestion asked,
-                      InputReads reads) {
-        this(newtypes, asked, reads, TraversalDirection.FORWARD);
+    private InputPath(DeclarationNewtypes newtypes, ElementQuestion asked) {
+        this(newtypes, asked, TraversalDirection.FORWARD);
     }
 
     private InputPath(DeclarationNewtypes newtypes, ElementQuestion asked,
-                      InputReads reads, TraversalDirection arrivingAs) {
+                      TraversalDirection arrivingAs) {
         this.newtypes = newtypes;
         this.asked = asked;
-        this.reads = reads;
         this.arrivingAs = arrivingAs;
     }
 
     /**
-     * {@code e} where the reading takes it as another value: that value, read where it was given,
-     * by a walk asking the same question there — or null where it is not taken. A node taken is
-     * the value on that reading wherever it is reached from, so the container a choice answered on
-     * the arm a reading is on is the container an element handed from it is in.
+     * {@code e} where the reading takes it as another value: that value, read where it was given —
+     * or null where it is not taken. A node taken is the value on that reading wherever it is
+     * reached from, so the container a choice answered on the arm a reading is on is the container
+     * an element handed from it is in.
+     *
+     * @param wanted what of what the value holds is asked after, or null where the value itself is
      */
-    private PathResolution whereTaken(Core e, Wanted wanted) {
+    private PathResolution whereTaken(Core e, Wanted wanted, InputReads reads) {
         Denotation as = reads.taken(e);
         if (as == null || Core.withoutStanding(as.value()) == Core.withoutStanding(e)) {
             return null;
         }
-        return readWhereGiven(as, wanted);
+        return wanted == null ? named(as.value(), as.at())
+                : heldAt(as.value(), wanted, as.at());
     }
 
-    /**
-     * {@code given} read on the reading it was given on, by a walk asking the same question there:
-     * where it stands, or where what it holds does when {@code wanted} says so.
-     */
-    private PathResolution readWhereGiven(Denotation given, Wanted wanted) {
-        InputPath there = new InputPath(newtypes, asked, given.at(), arrivingAs);
-        there.walking = walking;
-        there.followed = followed;
-        there.aPositionIsAnOrigin = aPositionIsAnOrigin;
-        there.cameThroughAPayload = cameThroughAPayload;
-        return wanted == null ? there.named(given.value(), given.at().names())
-                : there.heldAt(given.value(), wanted, given.at().names());
-    }
-
-    /**
-     * What the reading was given for the name {@code name}, followed through the names it was given
-     * under, or null where it was given nothing.
-     *
-     * <p>A name an arm bound to a value worked out, or a parameter a call handed one, stands for
-     * that value and at no position of its own ({@link InputReads#handedOver}). The role of the name
-     * says nothing then, and what it stands for is what a walk after where a value stands or came
-     * from has to follow, the way it follows a node the reading takes as another value.
-     */
-    private Denotation givenTo(Core.Read name) {
-        if (!reads.hasGiven()) {
-            return null;
-        }
-        Denotation handed = reads.handedOver(name);
-        return Core.withoutStanding(handed.value()) == Core.withoutStanding(name) ? null : handed;
+    /** {@link BindingTrail#through} the name {@code binding}, met in {@code reads}. */
+    private PathResolution through(BindingId binding, InputReads reads,
+                                   Supplier<PathResolution> answer) {
+        return trail.through(binding, reads.entered(), answer);
     }
 
     /**
@@ -182,9 +154,8 @@ final class InputPath {
      * only the outermost name would leave every claim inside an expanded helper about a position
      * nothing here can name.
      */
-    static PathResolution of(Core e, BindingEnvironment names, DeclarationNewtypes newtypes,
-                             InputReads reads) {
-        return new InputPath(newtypes, ElementQuestion.NAMED_POSITION, reads).named(e, names);
+    static PathResolution of(Core e, InputReads reads, DeclarationNewtypes newtypes) {
+        return new InputPath(newtypes, ElementQuestion.NAMED_POSITION).named(e, reads);
     }
 
     /**
@@ -202,10 +173,8 @@ final class InputPath {
      * nothing at all — which reads as a model with no rule there rather than a rule this could not
      * follow.
      */
-    static PathResolution cameFrom(Core e, BindingEnvironment names,
-                                   DeclarationNewtypes newtypes,
-                                   InputReads reads) {
-        return new InputPath(newtypes, ElementQuestion.VALUE_ORIGIN, reads).named(e, names);
+    static PathResolution cameFrom(Core e, InputReads reads, DeclarationNewtypes newtypes) {
+        return new InputPath(newtypes, ElementQuestion.VALUE_ORIGIN).named(e, reads);
     }
 
     /**
@@ -218,9 +187,8 @@ final class InputPath {
      * positions is read off the numbers it is made of and is about the places they say, and this
      * would say more places than that rule is about.
      */
-    static PathResolution madeOf(Core e, BindingEnvironment names, DeclarationNewtypes newtypes,
-                                 InputReads reads) {
-        return new InputPath(newtypes, ElementQuestion.WHAT_IT_IS_MADE_OF, reads).named(e, names);
+    static PathResolution madeOf(Core e, InputReads reads, DeclarationNewtypes newtypes) {
+        return new InputPath(newtypes, ElementQuestion.WHAT_IT_IS_MADE_OF).named(e, reads);
     }
 
     /**
@@ -232,13 +200,12 @@ final class InputPath {
      * handed to the next names no position of its own, and the elements are the same elements.
      * Handed the elements of several, it stands where each of them does, as a read of it does.
      */
-    static PathResolution elementAt(BindingId binding, BindingEnvironment names,
-                                    DeclarationNewtypes newtypes,
-                                    InputReads reads) {
-        InputPath walk = new InputPath(newtypes, ElementQuestion.NAMED_POSITION, reads);
-        return names.roleOf(binding) instanceof BindingRole.ElementOfSeveral(var containers)
-                ? walk.oneOfTheElementsOf(binding, containers, names)
-                : walk.elementOf(binding, names);
+    static PathResolution elementAt(BindingId binding, InputReads reads,
+                                    DeclarationNewtypes newtypes) {
+        InputPath walk = new InputPath(newtypes, ElementQuestion.NAMED_POSITION);
+        return reads.roleOf(binding) instanceof BindingRole.ElementOfSeveral(var containers)
+                ? walk.oneOfTheElementsOf(binding, containers, reads)
+                : walk.elementOf(binding, reads);
     }
 
     /**
@@ -255,19 +222,17 @@ final class InputPath {
      *
      * @return the position of the elements of {@code e}
      */
-    static PathResolution everyElementOf(Core e, BindingEnvironment names,
-                                         DeclarationNewtypes newtypes,
-                                         InputReads reads) {
-        return new InputPath(newtypes, ElementQuestion.EVERY_OCCURRENCE, reads)
-                .heldAt(e, new Wanted.APart(HeldIn.Part.ELEMENT), names).heldAt();
+    static PathResolution everyElementOf(Core e, InputReads reads,
+                                         DeclarationNewtypes newtypes) {
+        return new InputPath(newtypes, ElementQuestion.EVERY_OCCURRENCE)
+                .heldAt(e, new Wanted.APart(HeldIn.Part.ELEMENT), reads).heldAt();
     }
 
     /** The same, of the elements handed to {@code binding}. */
-    static PathResolution everyElementAt(BindingId binding, BindingEnvironment names,
-                                         DeclarationNewtypes newtypes,
-                                         InputReads reads) {
-        return new InputPath(newtypes, ElementQuestion.EVERY_OCCURRENCE, reads)
-                .elementOf(binding, names).heldAt();
+    static PathResolution everyElementAt(BindingId binding, InputReads reads,
+                                         DeclarationNewtypes newtypes) {
+        return new InputPath(newtypes, ElementQuestion.EVERY_OCCURRENCE)
+                .elementOf(binding, reads).heldAt();
     }
 
     /**
@@ -281,18 +246,16 @@ final class InputPath {
      * and the walk stops at it.
      */
     static PathResolution inTheOrderAt(BindingId binding, TraversalDirection direction,
-                                       BindingEnvironment names, DeclarationNewtypes newtypes,
-                                       InputReads reads) {
-        return new InputPath(newtypes, ElementQuestion.IN_THE_ORDER_WRITTEN, reads, direction)
-                .elementOf(binding, names).heldAt();
+                                       InputReads reads, DeclarationNewtypes newtypes) {
+        return new InputPath(newtypes, ElementQuestion.IN_THE_ORDER_WRITTEN, direction)
+                .elementOf(binding, reads).heldAt();
     }
 
     /** The same, of the elements {@code e} holds rather than those handed to a binding. */
     static PathResolution inTheOrderOf(Core e, TraversalDirection direction,
-                                       BindingEnvironment names, DeclarationNewtypes newtypes,
-                                       InputReads reads) {
-        return new InputPath(newtypes, ElementQuestion.IN_THE_ORDER_WRITTEN, reads, direction)
-                .heldAt(e, new Wanted.APart(HeldIn.Part.ELEMENT), names).heldAt();
+                                       InputReads reads, DeclarationNewtypes newtypes) {
+        return new InputPath(newtypes, ElementQuestion.IN_THE_ORDER_WRITTEN, direction)
+                .heldAt(e, new Wanted.APart(HeldIn.Part.ELEMENT), reads).heldAt();
     }
 
     /** Whether the question in hand wants every occurrence of a position, each once. */
@@ -314,11 +277,11 @@ final class InputPath {
      * where it names nothing: the answers of its parts, which come together as the places a value
      * made of them came from.
      */
-    private PathResolution named(Core e, BindingEnvironment names) {
-        PathResolution named = nameOf(e, names);
+    private PathResolution named(Core e, InputReads reads) {
+        PathResolution named = nameOf(e, reads);
         return asked == ElementQuestion.WHAT_IT_IS_MADE_OF
                 && named instanceof PathResolution.NotAPosition && !addsNothingOfItsParts(e)
-                ? madeOfTheParts(e, names) : named;
+                ? madeOfTheParts(e, reads) : named;
     }
 
     /**
@@ -342,7 +305,7 @@ final class InputPath {
      * What decides an arm, and what a {@code let} binds, reach the answer through the names the
      * arm or the body reads, which that step makes.
      */
-    private PathResolution madeOfTheParts(Core e, BindingEnvironment names) {
+    private PathResolution madeOfTheParts(Core e, InputReads reads) {
         Core bare = Core.withoutStanding(e);
         boolean decidesOrBinds = bare instanceof Core.If || bare instanceof Core.Match
                 || bare instanceof Core.IfConstructed || bare instanceof Core.LetIn;
@@ -351,8 +314,7 @@ final class InputPath {
             if (decidesOrBinds && step instanceof ScopeStep.Same) {
                 return;
             }
-            InputReads inside = reads.insideStep(names, step, newtypes);
-            parts.add(under(inside, () -> partOf(part, inside.names())));
+            parts.add(partOf(part, reads.insideStep(step, newtypes)));
         });
         return PathResolution.madeOf(parts);
     }
@@ -361,9 +323,9 @@ final class InputPath {
      * What a part of a value came from, where it is not at a position: what reads the positions of
      * the input follows a part that is, and says the places a rule about it is about.
      */
-    private PathResolution partOf(Core part, BindingEnvironment names) {
-        return !aPositionIsAnOrigin && of(part, names, newtypes, reads) instanceof PathResolution.At
-                ? new PathResolution.NotAPosition() : named(part, names);
+    private PathResolution partOf(Core part, InputReads reads) {
+        return !aPositionIsAnOrigin && of(part, reads, newtypes) instanceof PathResolution.At
+                ? new PathResolution.NotAPosition() : named(part, reads);
     }
 
     /** Where what an index picked of a list that is no position came from: the list's own, a
@@ -372,7 +334,7 @@ final class InputPath {
         boolean before = aPositionIsAnOrigin;
         aPositionIsAnOrigin = true;
         try {
-            return throughAPayload(readWhereGiven(picked.list(), null));
+            return throughAPayload(named(picked.list().value(), picked.list().at()));
         } finally {
             aPositionIsAnOrigin = before;
         }
@@ -386,7 +348,7 @@ final class InputPath {
      * element, and has fields the element has none of.
      */
     private PathResolution throughAPayload(PathResolution answered) {
-        cameThroughAPayload[0] = true;
+        cameThroughAPayload = true;
         return answered;
     }
 
@@ -395,32 +357,55 @@ final class InputPath {
      * answered where the walk met a payload on the way to it ({@link #throughAPayload}).
      */
     private PathResolution deeperUnlessItCameThroughAPayload(Core target,
-                                                             BindingEnvironment names,
+                                                             InputReads reads,
                                                              UnaryOperator<TermPath> step) {
-        boolean outer = cameThroughAPayload[0];
-        cameThroughAPayload[0] = false;
-        PathResolution answered = named(target, names);
-        boolean met = cameThroughAPayload[0];
-        cameThroughAPayload[0] = outer || met;
+        boolean outer = cameThroughAPayload;
+        cameThroughAPayload = false;
+        PathResolution answered = named(target, reads);
+        boolean met = cameThroughAPayload;
+        cameThroughAPayload = outer || met;
         return met ? answered : answered.deeper(step);
     }
 
-    /** What following the name {@code binding} comes to, which is asked once per walk where the
-     *  question follows what a value is made of: a name is read as often as it is used there. */
-    private PathResolution followedOnce(BindingId binding, Supplier<PathResolution> follow) {
+    /**
+     * That the name {@code name} holds {@code bound}. The name alone does not say which value was
+     * followed: a parameter holds another on each call of its body.
+     */
+    private record Followed(BindingId name, Denotation bound) {
+
+        /** Without the value, which is a tree: values one name holds in one reading are few. */
+        @Override
+        public int hashCode() {
+            return 31 * name.hashCode() + bound.at().hashCode();
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Followed that && name.equals(that.name)
+                    && bound.equals(that.bound);
+        }
+    }
+
+    /** What following {@code bound}, which the name {@code name} holds where {@code reads} meets
+     *  it, comes to. Asked once per walk where the question follows what a value is made of: a name
+     *  is read as often as it is used there. */
+    private PathResolution followedTo(BindingId name, Denotation bound, InputReads reads) {
+        Supplier<PathResolution> follow =
+                () -> through(name, reads, () -> named(bound.value(), bound.at()));
         if (asked != ElementQuestion.WHAT_IT_IS_MADE_OF || aPositionIsAnOrigin) {
             return follow.get();
         }
-        PathResolution done = followed.get(binding);
+        Followed asFollowed = new Followed(name, bound);
+        PathResolution done = followed.get(asFollowed);
         if (done == null) {
             done = follow.get();
-            followed.put(binding, done);
+            followed.put(asFollowed, done);
         }
         return done;
     }
 
-    private PathResolution nameOf(Core e, BindingEnvironment names) {
-        PathResolution where = whereTaken(e, null);
+    private PathResolution nameOf(Core e, InputReads reads) {
+        PathResolution where = whereTaken(e, null, reads);
         if (where != null) {
             return where;
         }
@@ -428,46 +413,46 @@ final class InputPath {
             // A name an arm opened a lookup's answer under, where nothing else says what it is,
             // holds one of the map's values, and came from wherever those did.
             case Core.Read r when asksWhereItCameFrom()
-                    && names.openedBy(r.binding()) instanceof InputReads.LookupOpened opened
-                    && names.roleOf(r.binding()) instanceof BindingRole.Unknown
+                    && reads.lookupOpenedBy(r.binding()) instanceof InputReads.LookupOpened opened
+                    && reads.roleOf(r.binding()) instanceof BindingRole.Unknown
                     && AnOperationApplied.of(opened.lookup()) instanceof AnOperationApplied looked
                     && looked.args().size() == 2 -> throughAPayload(
-                    heldAt(looked.args().get(1), new Wanted.APart(HeldIn.Part.ELEMENT), names));
+                    heldAt(looked.args().get(1), new Wanted.APart(HeldIn.Part.ELEMENT), reads));
             // The payload of a call that answers an element of a container is one of that
             // container's elements, and came from wherever they did.
             case Core.Read r when asksWhereItCameFrom()
-                    && names.openedBy(r.binding()) instanceof InputReads.ElementOpened opened
+                    && reads.elementOpenedBy(r.binding()) instanceof InputReads.ElementOpened opened
                     && AnOperationApplied.of(opened.call().value()) instanceof AnOperationApplied answered
                     && DefaultBoundOperationFacts.get().answersAnElementOf(answered.operation())
                             instanceof DeclaredArgument container
                     && answered.argument(container) != null -> throughAPayload(
                     heldAt(answered.argument(container), new Wanted.APart(HeldIn.Part.ELEMENT),
-                            names));
+                            opened.call().at()));
             // An element an index picked of a list that is no position of the input came from that
             // list. Of a list that is one, it is the element there, which the rows measure.
             case Core.Read r when asked == ElementQuestion.WHAT_IT_IS_MADE_OF
                     && reads.pickedAtAnIndex(r) instanceof InputReads.PickedAtAnIndex picked
-                    && !(reads.pathOf(picked.list().value(), newtypes)
+                    && !(picked.list().at().pathOf(picked.list().value(), newtypes)
                             instanceof ValuesAt.At) -> originOfWhatWasPicked(picked);
             // What the name is, asked once, and the step that answers is the answer. An element is
             // answered by the container it came from even where that container is at no position:
             // the value a rewrite left under such a name is what the walk before it made of an
             // element, and reaching a position through it would put a line at a place whose values
             // are not the ones a rule about the name is about.
-            case Core.Read r -> switch (names.roleOf(r.binding())) {
+            case Core.Read r -> switch (reads.roleOf(r.binding())) {
                 case BindingRole.Root(var stands) -> new PathResolution.At(stands);
-                case BindingRole.Element _ -> elementOf(r.binding(), names);
+                case BindingRole.Element _ -> elementOf(r.binding(), reads);
                 // An element of more than one container is at one of their places and which is not
                 // settled. Answered with the first, a rule under this name would be filed at a
                 // container it says nothing about; answered with none, it would read as a name that
                 // holds nothing of the input, and a rule the author wrote about their input would
                 // leave the measurement without a word.
                 case BindingRole.ElementOfSeveral(var containers) ->
-                        oneOfTheElementsOf(r.binding(), containers, names);
-                case BindingRole.Alias(var held) -> followedOnce(r.binding(),
-                        () -> trail.through(r.binding(), () -> named(held, names)));
-                case BindingRole.Unknown _ -> givenTo(r) instanceof Denotation given
-                        ? readWhereGiven(given, null) : new PathResolution.NotAPosition();
+                        oneOfTheElementsOf(r.binding(), containers, reads);
+                case BindingRole.Alias(var bound) -> followedTo(r.binding(), bound, reads);
+                case BindingRole.HandedOver(var bound) -> followedTo(r.binding(), bound, reads);
+                case BindingRole.WrittenOut(var value) -> named(value, reads);
+                case BindingRole.Unknown _ -> new PathResolution.NotAPosition();
             };
             // A projection out of a construction is the value that field was given, and it is that
             // value's position that is asked for. The construction and the projection cancel: what
@@ -475,7 +460,7 @@ final class InputPath {
             // is the same value under another name. Asked as a path of the construction instead, the
             // answer is that a value built here is at no position — which is true of the
             // construction and is not what the projection above it reads.
-            case Core.FieldAccess fa when introducing(fa.target(), names,
+            case Core.FieldAccess fa when introducing(fa.target(), reads,
                     (construct, at) -> named(given(construct, fa), at))
                     instanceof PathResolution reduced -> reduced;
             // A field of what the target stands at, at every place the target stands. Where the
@@ -485,8 +470,8 @@ final class InputPath {
             // what it came from: a record made of each element of a list is no element, and has
             // fields the element has none of. So what a field of it was made of is what it was.
             case Core.FieldAccess fa when asked == ElementQuestion.WHAT_IT_IS_MADE_OF ->
-                    named(fa.target(), names);
-            case Core.FieldAccess fa -> deeperUnlessItCameThroughAPayload(fa.target(), names,
+                    named(fa.target(), reads);
+            case Core.FieldAccess fa -> deeperUnlessItCameThroughAPayload(fa.target(), reads,
                     // Asked of {@link Location}, which owns the rule, from the answer this walk was
                     // handed. Whether a name wears one value was settled when the module was
                     // indexed, so a path through a field does not turn on what the declaration
@@ -494,27 +479,27 @@ final class InputPath {
                     Location.isStep(fa.target().type(), fa.field(), newtypes)
                             ? base -> base.then(fa.field()) : base -> base);
             // The two rules above a name at a time, from the base.
-            case Core.FieldProjection p -> namedAlong(p.base(), p.steps().inOrder(), 0, names);
+            case Core.FieldProjection p -> namedAlong(p.base(), p.steps().inOrder(), 0, reads);
             // A newtype made of one value is that value wearing a name, so it stands where the value
             // does: the other way round from reading its `value`, which is no step either. Read as
             // no position, `Slug(draft.title)` handed to a dependency asked it about nothing a row
             // writes, where `draft.title` asked it about a position.
             case Core.Construct construct when newtypes.of(construct.typeName().key())
                     && construct.values().size() == 1 ->
-                    named(construct.values().getFirst().value(), names);
+                    named(construct.values().getFirst().value(), reads);
             // What an expression that binds a name comes to is what its body comes to, under that
             // name. Whether the name may stand for the position its value names is not asked here
             // and is not a question about this shape: it is asked where the name is read, of what
             // the name is.
-            case Core.LetIn let -> named(let.body(), names.inside(let.binder(), let.value()));
+            case Core.LetIn let -> named(let.body(), reads.and(let.binder(), let.value()));
             // A value standing as a wider type is at the place it is at.
-            case Core.Widen w -> named(w.value(), names);
+            case Core.Widen w -> named(w.value(), reads);
             // A call kept standing names no location. Where the walk is over a tree that keeps them
             // that is the answer, and where it is not, its presence says this walk was handed a
             // representation it does not read — said rather than answered with "no path", which
             // would be the same answer a number gives.
             case Core.PreservedCall p -> {
-                if (!names.callsStand()) {
+                if (!reads.callsStand()) {
                     throw p.unexpectedIn("an input position");
                 }
                 yield new PathResolution.NotAPosition();
@@ -540,7 +525,7 @@ final class InputPath {
             // is a field, what a container holds, a key and a case ({@link TermPath.Step}). Where
             // the tuple is an entry of a map a walk was handed, its places are that map's key and
             // value, and that is the container's to say.
-            case Core.TupleGet get -> placeOf(get, names);
+            case Core.TupleGet get -> placeOf(get, reads);
             // A closure is a value the language hands an operation, and what it answers about an
             // element is read where the operation stood ({@link ElementProjection}).
             case Core.Block _ -> new PathResolution.NotAPosition();
@@ -560,7 +545,7 @@ final class InputPath {
      * stand for nothing.
      */
     private interface OfAConstruction {
-        PathResolution of(Core.Construct construct, BindingEnvironment names);
+        PathResolution of(Core.Construct construct, InputReads reads);
     }
 
     /**
@@ -585,26 +570,26 @@ final class InputPath {
      * <p>Descending from a construction to the value it gave a field needs nothing of its own: that
      * stays inside one expression, which is the kind of step nothing has to bound.
      */
-    private PathResolution introducing(Core e, BindingEnvironment names, OfAConstruction found) {
+    private PathResolution introducing(Core e, InputReads reads, OfAConstruction found) {
         return switch (Core.withoutStanding(e)) {
-            case Core.Construct construct -> found.of(construct, names);
-            case Core.Read r when standsFor(r, names) instanceof Denotation stands ->
-                    trail.through(r.binding(), () -> under(stands.at(),
-                            () -> introducing(stands.value(), stands.at().names(), found)));
+            case Core.Construct construct -> found.of(construct, reads);
+            case Core.Read r when standsFor(r, reads) instanceof Denotation stands ->
+                    through(r.binding(), reads,
+                            () -> introducing(stands.value(), stands.at(), found));
             case Core.LetIn let ->
-                    introducing(let.body(), names.inside(let.binder(), let.value()), found);
+                    introducing(let.body(), reads.and(let.binder(), let.value()), found);
             // A value chosen between constructions is read in each case, and the answers come
             // together the way those of any choice do.
-            case Core.If iff when asksAcrossCases() -> acrossCases(armsOf(iff, names),
-                    arm -> introducing(arm.body(), arm.names(), found));
-            case Core.Match match when asksAcrossCases() -> acrossCases(armsOf(match, names),
-                    arm -> introducing(arm.body(), arm.names(), found));
+            case Core.If iff when asksAcrossCases() -> acrossCases(armsOf(iff, reads),
+                    arm -> introducing(arm.body(), arm.reads(), found));
+            case Core.Match match when asksAcrossCases() -> acrossCases(armsOf(match, reads),
+                    arm -> introducing(arm.body(), arm.reads(), found));
             // A projection of a construction whose field was given another construction, which is
             // what a value built out of values written where they stand looks like.
-            case Core.FieldAccess fa -> introducing(fa.target(), names,
+            case Core.FieldAccess fa -> introducing(fa.target(), reads,
                     (construct, at) -> introducing(given(construct, fa), at, found));
             case Core.FieldProjection p ->
-                    introducingAlong(p.base(), p.steps().inOrder(), 0, names, found);
+                    introducingAlong(p.base(), p.steps().inOrder(), 0, reads, found);
             case null, default -> null;
         };
     }
@@ -640,8 +625,8 @@ final class InputPath {
      * stack.
      */
     private PathResolution namedAlong(Core from, List<Core.FieldProjection.Step> steps, int next,
-                                      BindingEnvironment names) {
-        PathResolution reduced = introducing(from, names, (construct, at) -> {
+                                      InputReads reads) {
+        PathResolution reduced = introducing(from, reads, (construct, at) -> {
             Core given = given(construct, steps.get(next).field());
             return next + 1 == steps.size() ? named(given, at)
                     : namedAlong(given, steps, next + 1, at);
@@ -649,11 +634,11 @@ final class InputPath {
         if (reduced != null) {
             return reduced;
         }
-        boolean outer = cameThroughAPayload[0];
-        cameThroughAPayload[0] = false;
-        PathResolution at = named(from, names);
-        boolean metAPayload = cameThroughAPayload[0];
-        cameThroughAPayload[0] = outer || metAPayload;
+        boolean outer = cameThroughAPayload;
+        cameThroughAPayload = false;
+        PathResolution at = named(from, reads);
+        boolean metAPayload = cameThroughAPayload;
+        cameThroughAPayload = outer || metAPayload;
         // What a value was made of is where it came from, and a field of it is no field of that
         // ({@link #nameOf} says so of one field); nor is one of what came through a payload.
         if (asked == ElementQuestion.WHAT_IT_IS_MADE_OF || metAPayload) {
@@ -675,8 +660,8 @@ final class InputPath {
      * is not one written in this tree.
      */
     private PathResolution heldAlong(Core from, List<Core.FieldProjection.Step> steps, int next,
-                                     Wanted wanted, BindingEnvironment names) {
-        return introducing(from, names, (construct, at) -> {
+                                     Wanted wanted, InputReads reads) {
+        return introducing(from, reads, (construct, at) -> {
             Core written = given(construct, steps.get(next).field());
             return next + 1 == steps.size() ? heldAt(written, wanted, at)
                     : heldAlong(written, steps, next + 1, wanted, at);
@@ -686,12 +671,12 @@ final class InputPath {
     /** What {@code found} makes of the construction the value {@code steps} from {@code next} on
      *  read off {@code from} stands for, each name cancelling against a construction in turn. */
     private PathResolution introducingAlong(Core from, List<Core.FieldProjection.Step> steps,
-                                            int next, BindingEnvironment names,
+                                            int next, InputReads reads,
                                             OfAConstruction found) {
         if (next == steps.size()) {
-            return introducing(from, names, found);
+            return introducing(from, reads, found);
         }
-        return introducing(from, names, (construct, at) -> introducingAlong(
+        return introducing(from, reads, (construct, at) -> introducingAlong(
                 given(construct, steps.get(next).field()), steps, next + 1, at, found));
     }
 
@@ -706,19 +691,19 @@ final class InputPath {
      * run whatever the second does.
      */
     private PathResolution oneOfTheElementsOf(BindingId binding, List<HeldIn> containers,
-                                              BindingEnvironment names) {
+                                              InputReads reads) {
         List<PathResolution> each = new ArrayList<>();
         for (HeldIn held : containers) {
-            each.add(at(binding, held, names));
+            each.add(at(binding, held, reads));
         }
         return PathResolution.anyOf(each);
     }
 
-    private PathResolution elementOf(BindingId binding, BindingEnvironment names) {
-        if (!(names.roleOf(binding) instanceof BindingRole.Element(var held))) {
+    private PathResolution elementOf(BindingId binding, InputReads reads) {
+        if (!(reads.roleOf(binding) instanceof BindingRole.Element(var held))) {
             return new PathResolution.NotAPosition();
         }
-        return at(binding, held, names);
+        return at(binding, held, reads);
     }
 
     /**
@@ -728,9 +713,9 @@ final class InputPath {
      * answered, or something this does not read — so neither does anything it holds. Where a reading
      * of provenance goes on from there is not this walk's.
      */
-    private PathResolution at(BindingId binding, HeldIn held, BindingEnvironment names) {
-        return trail.through(binding,
-                () -> heldAt(held.container(), new Wanted.APart(held.part()), names));
+    private PathResolution at(BindingId binding, HeldIn held, InputReads reads) {
+        return through(binding, reads,
+                () -> heldAt(held.container(), new Wanted.APart(held.part()), reads));
     }
 
     /**
@@ -742,50 +727,29 @@ final class InputPath {
      * list of a map's entries, the first place of each is a key of that map and the second the value
      * filed under it. Any other pair says nothing about where its places stand.
      */
-    private PathResolution placeOf(Core.TupleGet get, BindingEnvironment names) {
-        PathResolution written = inComponent(get.tuple(), get.index(), names, this::named);
-        return written != null ? written : placeOfAnElementsPair(get, names);
+    private PathResolution placeOf(Core.TupleGet get, InputReads reads) {
+        PathResolution written = inComponent(get.tuple(), get.index(), reads, this::named);
+        return written != null ? written : placeOfAnElementsPair(get, reads);
     }
 
     /** An arm of a choice: what it answers, and the reading inside it. */
-    private record Arm(Core body, InputReads reads) {
-
-        /** The names in force inside the arm. */
-        BindingEnvironment names() {
-            return reads.names();
-        }
-    }
+    private record Arm(Core body, InputReads reads) {}
 
     /**
-     * What {@code read} makes of what it reads, on the reading {@code inside}: inside an arm, or
-     * where a value was given.
-     *
-     * <p>The reading is the walk's to put back, so that the binding trail the walk keeps stays one
-     * across the arms and the values given, as a walk into any other expression's children does.
-     */
-    private <T> T under(InputReads inside, Supplier<T> read) {
-        InputReads outside = reads;
-        reads = inside;
-        try {
-            return read.get();
-        } finally {
-            reads = outside;
-        }
-    }
-
-    /**
-     * What the name {@code name} stands for, with the reading it stands in: the value an alias is,
-     * in the names it is read under here, or the value the reading was given for it, in the reading
-     * it was given on. Null where it stands for neither.
+     * What the name {@code name} holds, with the reading that is read in, or null where it is a
+     * name for something else: a position, an element, or nothing known here.
      *
      * <p>The one place a reduction that goes through a name asks what the name stands for, so that
      * a way for a name to stand for a value is learned by every one of them together.
      */
-    private Denotation standsFor(Core.Read name, BindingEnvironment names) {
-        if (names.roleOf(name.binding()) instanceof BindingRole.Alias(var held)) {
-            return new Denotation(held, reads.withNames(names));
-        }
-        return givenTo(name);
+    private static Denotation standsFor(Core.Read name, InputReads reads) {
+        return switch (reads.roleOf(name.binding())) {
+            case BindingRole.Alias(var bound) -> bound;
+            case BindingRole.HandedOver(var bound) -> bound;
+            case BindingRole.WrittenOut(var value) -> new Denotation(value, reads);
+            case BindingRole.Root _, BindingRole.Element _, BindingRole.ElementOfSeveral _,
+                 BindingRole.Unknown _ -> null;
+        };
     }
 
     /**
@@ -797,12 +761,11 @@ final class InputPath {
      * says it does, and a walk that read the arm without it would take the name for no position
      * and the rule about it for one nobody wrote. A condition binds nothing.
      */
-    private List<Arm> armsOf(Core e, BindingEnvironment names) {
+    private List<Arm> armsOf(Core e, InputReads reads) {
         return switch (Core.withoutStanding(e)) {
-            case Core.If iff -> List.of(new Arm(iff.then(), reads.withNames(names)),
-                    new Arm(iff.els(), reads.withNames(names)));
+            case Core.If iff -> List.of(new Arm(iff.then(), reads), new Arm(iff.els(), reads));
             case Core.Match match -> match.cases().stream()
-                    .map(arm -> new Arm(arm.body(), reads.insideArm(names,
+                    .map(arm -> new Arm(arm.body(), reads.insideArm(
                             new Choice.Decides.ACase(arm, match.scrutinee()), newtypes)))
                     .toList();
             default -> null;
@@ -839,16 +802,16 @@ final class InputPath {
      * Asked only once no pair written in this tree stands behind them, which {@link #inComponent}
      * has followed to the end, so it is not asked again at each name.
      */
-    private PathResolution placeOfAnElementsPair(Core.TupleGet get, BindingEnvironment names) {
+    private PathResolution placeOfAnElementsPair(Core.TupleGet get, InputReads reads) {
         if (!(Core.withoutStanding(get.tuple()) instanceof Core.Read r)) {
             return new PathResolution.NotAPosition();
         }
-        if (names.roleOf(r.binding()) instanceof BindingRole.Alias(var value)) {
-            return trail.through(r.binding(),
-                    () -> placeOfAnElementsPair(new Core.TupleGet(value, get.index(), get.arity(),
-                            get.type(), get.pos()), names));
+        if (standsFor(r, reads) instanceof Denotation stands) {
+            return through(r.binding(), reads,
+                    () -> placeOfAnElementsPair(new Core.TupleGet(stands.value(), get.index(),
+                            get.arity(), get.type(), get.pos()), stands.at()));
         }
-        return placeOfTheElement(r.binding(), get.index(), names);
+        return placeOfTheElement(r.binding(), get.index(), reads);
     }
 
     /**
@@ -857,24 +820,24 @@ final class InputPath {
      * several. A name that is no element's names no place of one.
      */
     private PathResolution placeOfTheElement(BindingId binding, int index,
-                                             BindingEnvironment names) {
+                                             InputReads reads) {
         Wanted place = new Wanted.APlaceOfAnElement(index);
-        return switch (names.roleOf(binding)) {
+        return switch (reads.roleOf(binding)) {
             case BindingRole.Element(var held) -> held.part() != HeldIn.Part.ELEMENT
                     ? new PathResolution.NotAPosition()
-                    : trail.through(binding, () -> heldAt(held.container(), place, names));
+                    : through(binding, reads, () -> heldAt(held.container(), place, reads));
             case BindingRole.ElementOfSeveral(var held) -> {
                 List<PathResolution> each = new ArrayList<>();
                 for (HeldIn one : held) {
                     if (one.part() == HeldIn.Part.ELEMENT) {
-                        each.add(trail.through(binding,
-                                () -> heldAt(one.container(), place, names)));
+                        each.add(through(binding, reads,
+                                () -> heldAt(one.container(), place, reads)));
                     }
                 }
                 yield PathResolution.anyOf(each);
             }
-            case BindingRole.Alias _, BindingRole.Root _, BindingRole.Unknown _ ->
-                    new PathResolution.NotAPosition();
+            case BindingRole.Alias _, BindingRole.HandedOver _, BindingRole.WrittenOut _,
+                 BindingRole.Root _, BindingRole.Unknown _ -> new PathResolution.NotAPosition();
         };
     }
 
@@ -884,13 +847,12 @@ final class InputPath {
     /** Where each place of the pair an element handed to {@code binding} is stands, as a read of
      *  that place does ({@link #placeOfTheElement}): a place stands at a position only as a place
      *  of a map's entry, and there are as many as an entry has. */
-    static List<PathResolution> placesOfTheElementAt(BindingId binding, BindingEnvironment names,
-                                                     DeclarationNewtypes newtypes,
-                                                     InputReads reads) {
-        InputPath walk = new InputPath(newtypes, ElementQuestion.NAMED_POSITION, reads);
+    static List<PathResolution> placesOfTheElementAt(BindingId binding, InputReads reads,
+                                                     DeclarationNewtypes newtypes) {
+        InputPath walk = new InputPath(newtypes, ElementQuestion.NAMED_POSITION);
         List<PathResolution> out = new ArrayList<>();
         for (int index = 0; index < PLACES_OF_AN_ENTRY; index++) {
-            out.add(walk.placeOfTheElement(binding, index, names));
+            out.add(walk.placeOfTheElement(binding, index, reads));
         }
         return out;
     }
@@ -926,14 +888,14 @@ final class InputPath {
      * at a position whose values are not the ones the rule is about, which an author cannot tell
      * from a line their model states.
      */
-    private PathResolution heldAt(Core e, Wanted wanted, BindingEnvironment names) {
-        PathResolution where = whereTaken(e, wanted);
+    private PathResolution heldAt(Core e, Wanted wanted, InputReads reads) {
+        PathResolution where = whereTaken(e, wanted, reads);
         if (where != null) {
             return where;
         }
         // And where the expression names no position, what it holds may still be at one, so the
         // ways an operation's answer holds it are tried beside it.
-        return switch (named(e, names)) {
+        return switch (named(e, reads)) {
             // A container at a position holds its parts under it. What an input's container holds
             // is never a pair, since a pair has no form a boundary writes, so a place of one names
             // nothing there.
@@ -949,7 +911,7 @@ final class InputPath {
             };
             // Each is a way to the same place, and neither is asked unless the other came back
             // without it, so whichever reached a position is the answer.
-            case PathResolution.NotAPosition _ -> through(e, wanted, names);
+            case PathResolution.NotAPosition _ -> through(e, wanted, reads);
             // A container standing at one of several places holds its parts at each of them. Read
             // further for one of them, what it holds would come back at a single place while the
             // container stands at more.
@@ -971,7 +933,7 @@ final class InputPath {
      * map it lists are three facts about an operation, and each kind of thing wanted is followed by
      * the one that is about it.
      */
-    private PathResolution through(Core standing, Wanted wanted, BindingEnvironment names) {
+    private PathResolution through(Core standing, Wanted wanted, InputReads reads) {
         // Which elements a value holds does not turn on the type it stands as.
         Core e = Core.withoutStanding(standing);
         if (e instanceof Core.Read r) {
@@ -981,13 +943,13 @@ final class InputPath {
                 case Wanted.APart(var part) -> part;
                 case Wanted.APlaceOfAnElement _ -> HeldIn.Part.ELEMENT;
             };
-            return switch (names.stepFrom(r.binding(), asked, edge)) {
+            return switch (reads.stepFrom(r.binding(), asked, edge)) {
                 // Through a binding an expansion wrote, where the operation it removed answered the
                 // part asked about as it was given. The operation is gone from this tree, so what
                 // says so was written where it still stood.
-                case ElementStep.Through(var same) -> trail.through(r.binding(),
+                case ElementStep.Through(var same) -> through(r.binding(), reads,
                         () -> heldAt(new Core.Read(r.name(), same, r.type(), r.pos()), wanted,
-                                names));
+                                reads));
                 // The question this walk is asking does not cross what was written here, which is
                 // an answer and not a road not taken. What the binding holds is what the walk on
                 // the other side of that edge made, so reading it is the crossing said another way.
@@ -996,19 +958,16 @@ final class InputPath {
                 // all there is. Looked up over the whole body and not down the path to here: a
                 // container built by one operation and handed to the next is bound beside the
                 // closure that reads it rather than above it.
-                case ElementStep.NoEdge _ -> {
-                    Core held = names.heldAnywhereBy(r.binding());
-                    yield held != null
-                            ? trail.through(r.binding(), () -> heldAt(held, wanted, names))
-                            : givenTo(r) instanceof Denotation given
-                                    ? readWhereGiven(given, wanted)
-                                    : new PathResolution.NotAPosition();
-                }
+                case ElementStep.NoEdge _ -> reads.heldAnywhereBy(r.binding())
+                        instanceof Denotation held
+                        ? through(r.binding(), reads,
+                                () -> heldAt(held.value(), wanted, held.at()))
+                        : new PathResolution.NotAPosition();
             };
         }
         // A place of a pair written in this tree holds what the value written there holds.
         if (e instanceof Core.TupleGet get) {
-            PathResolution written = inComponent(get.tuple(), get.index(), names,
+            PathResolution written = inComponent(get.tuple(), get.index(), reads,
                     (value, at) -> heldAt(value, wanted, at));
             if (written != null) {
                 return written;
@@ -1016,10 +975,10 @@ final class InputPath {
         }
         // A field of a record written in this tree holds what the record was given for it.
         PathResolution given = switch (e) {
-            case Core.FieldAccess fa -> introducing(fa.target(), names,
+            case Core.FieldAccess fa -> introducing(fa.target(), reads,
                     (construct, at) -> heldAt(given(construct, fa), wanted, at));
             case Core.FieldProjection p -> heldAlong(p.base(), p.steps().inOrder(), 0, wanted,
-                    names);
+                    reads);
             default -> null;
         };
         if (given != null) {
@@ -1028,11 +987,11 @@ final class InputPath {
         // What a binding's body answers is read with the binding in scope, as a body a call was
         // expanded into binds its parameters around what it answers.
         if (e instanceof Core.LetIn let) {
-            return heldAt(let.body(), wanted, names.inside(let.binder(), let.value()));
+            return heldAt(let.body(), wanted, reads.and(let.binder(), let.value()));
         }
         // A container chosen by cases holds, on each run, what the one the case taken answers
         // holds. How the cases come together is the question's.
-        List<Arm> arms = armsOf(e, names);
+        List<Arm> arms = armsOf(e, reads);
         if (arms != null) {
             List<PathResolution> each = new ArrayList<>();
             for (Arm arm : arms) {
@@ -1041,7 +1000,7 @@ final class InputPath {
                 boolean holdsNone = Core.withoutStanding(arm.body()) instanceof Core.ListLit written
                         && written.elements().isEmpty();
                 if (!holdsNone || asksEveryOccurrence()) {
-                    each.add(under(arm.reads(), () -> heldAt(arm.body(), wanted, arm.names())));
+                    each.add(heldAt(arm.body(), wanted, arm.reads()));
                 }
             }
             return alongEachCase(each);
@@ -1050,7 +1009,7 @@ final class InputPath {
         // to turn it round, and of none other: a walk after the order stops at every other one,
         // even one answering each element as it is.
         if (asked == ElementQuestion.IN_THE_ORDER_WRITTEN) {
-            return throughAnOperationTurningTheOrderRound(e, wanted, names);
+            return throughAnOperationTurningTheOrderRound(e, wanted, reads);
         }
         // Or through an operation that answers what it was given, in either of the two shapes a
         // representation gives an application: the call a name reached where the operation has been
@@ -1072,24 +1031,24 @@ final class InputPath {
             }
         }
         if (asksWhereItCameFrom()) {
-            PathResolution walked = throughAWalkFromASeed(e, names);
+            PathResolution walked = throughAWalkFromASeed(e, reads);
             if (walked != null) {
                 return walked;
             }
         }
         Crossing crossing = crossing(operation, wanted);
         if (crossing == null) {
-            crossing = throughAnIdentityMap(operation, args, wanted, names);
+            crossing = throughAnIdentityMap(operation, args, wanted, reads);
         }
         if (crossing == null) {
-            PathResolution flattened = throughAFlattening(operation, args, wanted, names);
+            PathResolution flattened = throughAFlattening(operation, args, wanted, reads);
             return flattened != null ? flattened : new PathResolution.NotAPosition();
         }
         // The call may be the runnable tree's and not a kept one, so its argument count is checked
         // here rather than by a kept call's own constructor.
         int argument = CallArguments.positionOf(crossing.argument(), operation);
         return argument < 0 || argument >= args.size() ? new PathResolution.NotAPosition()
-                : heldAt(args.get(argument), crossing.wanted(), names);
+                : heldAt(args.get(argument), crossing.wanted(), reads);
     }
 
     /**
@@ -1098,7 +1057,7 @@ final class InputPath {
      * the other way round. Not a position where it is any other expression.
      */
     private PathResolution throughAnOperationTurningTheOrderRound(Core standing, Wanted wanted,
-                                                                  BindingEnvironment names) {
+                                                                  InputReads reads) {
         ValueName operation;
         List<Core> args;
         switch (Core.withoutStanding(standing)) {
@@ -1121,7 +1080,7 @@ final class InputPath {
         TraversalDirection outside = walking;
         walking = walking.reversed();
         try {
-            return heldAt(args.get(reversed), wanted, names);
+            return heldAt(args.get(reversed), wanted, reads);
         } finally {
             walking = outside;
         }
@@ -1138,13 +1097,13 @@ final class InputPath {
      * where what is wanted is no element of the answer.
      */
     private Crossing throughAnIdentityMap(ValueName operation, List<Core> args, Wanted wanted,
-                                          BindingEnvironment names) {
+                                          InputReads reads) {
         boolean ofAnElement = switch (wanted) {
             case Wanted.APart(HeldIn.Part part) -> part == HeldIn.Part.ELEMENT;
             case Wanted.APlaceOfAnElement _ -> true;
         };
         DeclaredArgument same = ofAnElement ? AnIdentityMap.of(operation, args,
-                InputPath::blockStanding, names.heldByTheBody(), newtypes) : null;
+                InputPath::blockStanding, reads.heldByTheBody(), newtypes) : null;
         return same == null ? null : new Crossing(same, wanted);
     }
 
@@ -1161,7 +1120,7 @@ final class InputPath {
      * with the container's containers and one more.
      */
     private PathResolution throughAFlattening(ValueName operation, List<Core> args, Wanted wanted,
-                                              BindingEnvironment names) {
+                                              InputReads reads) {
         if (!(wanted instanceof Wanted.APart(HeldIn.Part part)) || part != HeldIn.Part.ELEMENT) {
             return null;
         }
@@ -1179,15 +1138,15 @@ final class InputPath {
             return null;
         }
         ElementProjection answered = ElementProjection.read(closure.body(),
-                closure.params().getFirst().binding(), names.heldByTheBody(), newtypes);
+                closure.params().getFirst().binding(), reads.heldByTheBody(), newtypes);
         if (answered == null) {
             // A list the closure made of some of the elements of one inside the element, or of
             // them in another order, holds elements standing where those do, as far as this
             // walk's question crosses the operation that made it.
-            PathResolution inside = heldAt(closure.body(), wanted, names);
+            PathResolution inside = heldAt(closure.body(), wanted, reads);
             return inside instanceof PathResolution.NotAPosition ? null : inside;
         }
-        PathResolution within = heldAt(args.get(at), wanted, names);
+        PathResolution within = heldAt(args.get(at), wanted, reads);
         return within instanceof PathResolution.NotAPosition ? null
                 : within.deeper(base -> answered.from(base).element());
     }
@@ -1208,15 +1167,15 @@ final class InputPath {
      * ({@link PathResolution.MadeOf}), and from the elements alone where the seed holds nothing
      * that stands at a position, as it does where the seed reads no name.
      */
-    private PathResolution throughAWalkFromASeed(Core e, BindingEnvironment names) {
+    private PathResolution throughAWalkFromASeed(Core e, InputReads reads) {
         SeededWalk walk = SeededWalk.enteredHoweverFar(e, InputPath::blockStanding);
         if (walk == null) {
             return null;
         }
         Wanted elements = new Wanted.APart(HeldIn.Part.ELEMENT);
-        PathResolution from = heldAt(walk.container(), elements, names);
+        PathResolution from = heldAt(walk.container(), elements, reads);
         PathResolution came = WhatABodyReads.anyBinding(walk.seed())
-                ? PathResolution.madeOf(List.of(heldAt(walk.seed(), elements, names), from))
+                ? PathResolution.madeOf(List.of(heldAt(walk.seed(), elements, reads), from))
                 : from;
         return came instanceof PathResolution.NotAPosition ? null : came;
     }
@@ -1228,7 +1187,7 @@ final class InputPath {
      * expression above it is not.
      */
     private interface OfAValue {
-        PathResolution of(Core value, BindingEnvironment names);
+        PathResolution of(Core value, InputReads reads);
     }
 
     /**
@@ -1245,21 +1204,21 @@ final class InputPath {
      * <p>The reader runs inside the walk, under every binding on the way to the value, for the
      * reason {@link #introducing} gives.
      */
-    private PathResolution inComponent(Core tuple, int index, BindingEnvironment names,
+    private PathResolution inComponent(Core tuple, int index, InputReads reads,
                                        OfAValue read) {
         return switch (Core.withoutStanding(tuple)) {
             case Core.Tuple pair -> index < pair.elements().size()
-                    ? read.of(pair.elements().get(index), names) : null;
-            case Core.Read r when standsFor(r, names) instanceof Denotation stands ->
-                    trail.through(r.binding(), () -> under(stands.at(),
-                            () -> inComponent(stands.value(), index, stands.at().names(), read)));
+                    ? read.of(pair.elements().get(index), reads) : null;
+            case Core.Read r when standsFor(r, reads) instanceof Denotation stands ->
+                    through(r.binding(), reads,
+                            () -> inComponent(stands.value(), index, stands.at(), read));
             case Core.LetIn let -> inComponent(let.body(), index,
-                    names.inside(let.binder(), let.value()), read);
-            case Core.If iff when asksAcrossCases() -> acrossCases(armsOf(iff, names),
-                    arm -> inComponent(arm.body(), index, arm.names(), read));
-            case Core.Match match when asksAcrossCases() -> acrossCases(armsOf(match, names),
-                    arm -> inComponent(arm.body(), index, arm.names(), read));
-            case Core.TupleGet inner -> inComponent(inner.tuple(), inner.index(), names,
+                    reads.and(let.binder(), let.value()), read);
+            case Core.If iff when asksAcrossCases() -> acrossCases(armsOf(iff, reads),
+                    arm -> inComponent(arm.body(), index, arm.reads(), read));
+            case Core.Match match when asksAcrossCases() -> acrossCases(armsOf(match, reads),
+                    arm -> inComponent(arm.body(), index, arm.reads(), read));
+            case Core.TupleGet inner -> inComponent(inner.tuple(), inner.index(), reads,
                     (value, at) -> inComponent(value, index, at, read));
             case null, default -> null;
         };
@@ -1276,7 +1235,7 @@ final class InputPath {
     private PathResolution acrossCases(List<Arm> arms, Function<Arm, PathResolution> each) {
         List<PathResolution> answers = new ArrayList<>();
         for (Arm one : arms) {
-            PathResolution answer = under(one.reads(), () -> each.apply(one));
+            PathResolution answer = each.apply(one);
             if (answer == null) {
                 return null;
             }
@@ -1424,11 +1383,11 @@ final class InputPath {
      * list one step beneath, and what the step answered of each of that list's elements — or null
      * where the list was made by nothing this question crosses.
      *
-     * @param from     the list beneath
+     * @param from     the list beneath, and what it is read in
      * @param answered what the list holds for each element of {@code from}, where the question asks
      *                 it ({@link ElementQuestion#ONE_PER_ELEMENT}); null where it does not
      */
-    record Beneath(Core from, OnePerElement.Answered answered) {}
+    record Beneath(Denotation from, OnePerElement.Answered answered) {}
 
     /**
      * Whether a walk asking {@code question} goes on with the list {@code asked}, which following
@@ -1478,7 +1437,7 @@ final class InputPath {
      *
      * @param blockOf the block a closure argument stands for, where the call stands
      */
-    static Beneath oneStepBeneath(Core list, ElementQuestion question, BindingEnvironment names,
+    static Beneath oneStepBeneath(Core list, ElementQuestion question, InputReads reads,
                                   DeclarationNewtypes newtypes,
                                   Function<Core, Core.Block> blockOf) {
         boolean asksWhatEachIs = switch (question) {
@@ -1496,9 +1455,9 @@ final class InputPath {
         }
         Core e = Core.withoutStanding(list);
         if (e instanceof Core.Read r) {
-            return switch (names.stepFrom(r.binding(), question, HeldIn.Part.ELEMENT)) {
-                case ElementStep.Through(var same) -> new Beneath(
-                        new Core.Read(r.name(), same, r.type(), r.pos()), asTheyAre);
+            return switch (reads.stepFrom(r.binding(), question, HeldIn.Part.ELEMENT)) {
+                case ElementStep.Through(var same) -> new Beneath(new Denotation(
+                        new Core.Read(r.name(), same, r.type(), r.pos()), reads), asTheyAre);
                 // What was made from the elements, or some of them, is not them each once.
                 case ElementStep.Refused _ -> null;
                 // Where nothing says where the elements came from, what the binding holds is all
@@ -1506,7 +1465,7 @@ final class InputPath {
                 // container built by one operation and handed to the next is bound beside the
                 // closure that reads it rather than above it.
                 case ElementStep.NoEdge _ -> {
-                    Core held = names.heldAnywhereBy(r.binding());
+                    Denotation held = reads.heldAnywhereBy(r.binding());
                     yield held == null ? null : new Beneath(held, asTheyAre);
                 }
             };
@@ -1531,7 +1490,7 @@ final class InputPath {
         // listed so as well.
         int listed = DefaultBoundOperationFacts.positionOfTheArgumentListedOnce(operation);
         if (listed >= 0 && listed < args.size()) {
-            return new Beneath(args.get(listed), asTheyAre);
+            return new Beneath(new Denotation(args.get(listed), reads), asTheyAre);
         }
         BuiltFrom<DeclaredArgument> built =
                 DefaultBoundOperationFacts.get().buildsItsResultFrom(operation);
@@ -1541,7 +1500,7 @@ final class InputPath {
         int permuted = built.permutesTheElementsOf() == null ? -1
                 : CallArguments.positionOf(built.permutesTheElementsOf(), operation);
         if (permuted >= 0 && permuted < args.size()) {
-            return new Beneath(args.get(permuted), asTheyAre);
+            return new Beneath(new Denotation(args.get(permuted), reads), asTheyAre);
         }
         int mapped = built.mapsEachElementOf() == null ? -1
                 : CallArguments.positionOf(built.mapsEachElementOf(), operation);
@@ -1551,11 +1510,12 @@ final class InputPath {
                 || closure.params().getFirst().binding() == null) {
             return null;
         }
+        Denotation from = new Denotation(args.get(mapped), reads);
         if (!asksWhatEachIs) {
-            return new Beneath(args.get(mapped), null);
+            return new Beneath(from, null);
         }
         OnePerElement.Answered answered = OnePerElement.Answered.of(closure.body(),
-                closure.params().getFirst().binding(), names.heldByTheBody(), newtypes);
-        return answered == null ? null : new Beneath(args.get(mapped), answered);
+                closure.params().getFirst().binding(), reads.heldByTheBody(), newtypes);
+        return answered == null ? null : new Beneath(from, answered);
     }
 }

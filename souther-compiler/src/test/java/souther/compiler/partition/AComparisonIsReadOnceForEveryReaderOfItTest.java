@@ -60,4 +60,38 @@ class AComparisonIsReadOnceForEveryReaderOfItTest {
         }
         assertEquals(2, gone[0], "a comparison, and an emptiness check read as one");
     }
+
+    /**
+     * And however many calls it is reached through, each of them made on the arms already taken:
+     * each {@code both} hands the one before it to two parameters, and what is read under the one
+     * call and the other is the same comparison in the same names.
+     */
+    @Test
+    void theRulesAreGoneThroughOnceHoweverManyCallsLeadToTheComparison() {
+        assertEquals(comparisonsReadUnderCalls(1), comparisonsReadUnderCalls(3));
+    }
+
+    private static long comparisonsReadUnderCalls(int calls) {
+        StringBuilder body = new StringBuilder("    let a0 = n > 0\n");
+        for (int at = 1; at <= calls; at++) {
+            body.append("    let a%1$d = both(a%2$d) || denied(a%2$d)\n".formatted(at, at - 1));
+        }
+        String source = """
+                module w1
+                let denied (x: Bool): Bool = if x then false else true
+                let both (x: Bool): Bool = x && denied(x)
+                behavior m : (n: Int) -> Bool
+                let m (n) = {
+                %s    if a%d then true else false
+                }
+                """.formatted(body, calls);
+        long[] gone = {0};
+        Pullback.COMPARISONS_READ = gone;
+        try {
+            ACompiledModel.measured(source, Adequacy.Asked.reportOnly(Adequacy.Level.ALL));
+        } finally {
+            Pullback.COMPARISONS_READ = null;
+        }
+        return gone[0];
+    }
 }

@@ -648,18 +648,16 @@ class AProjectionIsReadAsTheAccessesItStandsForTest {
                 Reading.EACH_SUBEXPRESSION, ASKS_EACH);
         row(out, c + "inputs/InputUses$Walk", "fieldOf", "(" + core + ")" + core,
                 Reading.NAMES, READS_THE_NAMES);
-        row(out, c + "inputs/InputPath", "introducing", "(" + core + "L" + c
-                + "inputs/BindingEnvironment;L" + c + "inputs/InputPath$OfAConstruction;)L" + c
-                + "inputs/PathResolution;", Reading.NAMES, READS_THE_NAMES);
-        row(out, c + "inputs/InputPath", "nameOf", "(" + core + "L" + c
-                + "inputs/BindingEnvironment;)L" + c + "inputs/PathResolution;",
+        row(out, c + "inputs/InputPath", "introducing", "(" + core + reads + "L" + c
+                + "inputs/InputPath$OfAConstruction;)L" + c + "inputs/PathResolution;",
                 Reading.NAMES, READS_THE_NAMES);
-        row(out, c + "inputs/InputPath", "madeOfTheParts", "(" + core + "L" + c
-                + "inputs/BindingEnvironment;)L" + c + "inputs/PathResolution;",
-                Reading.STRUCTURE, ASKS_EACH_PART);
-        row(out, c + "inputs/InputPath", "through", "(" + core + "L" + c
-                + "inputs/InputPath$Wanted;L" + c + "inputs/BindingEnvironment;)L" + c
+        row(out, c + "inputs/InputPath", "nameOf", "(" + core + reads + ")L" + c
                 + "inputs/PathResolution;", Reading.NAMES, READS_THE_NAMES);
+        row(out, c + "inputs/InputPath", "madeOfTheParts", "(" + core + reads + ")L" + c
+                + "inputs/PathResolution;", Reading.STRUCTURE, ASKS_EACH_PART);
+        row(out, c + "inputs/InputPath", "through", "(" + core + "L" + c
+                + "inputs/InputPath$Wanted;" + reads + ")L" + c + "inputs/PathResolution;",
+                Reading.NAMES, READS_THE_NAMES);
         row(out, c + "partition/AffineReading$1", "readsThrough",
                 "(L" + CORE + "$FieldAccess;" + reads + ")Z", Reading.ONE_ACCESS, ONE);
         row(out, c + "partition/ComparisonReadings", "walk", "(" + core + "L" + c

@@ -234,6 +234,13 @@ public sealed interface ReadMeaning {
             }
         }
 
+        /** The same, its value and what it was kept by read with {@code choices} taken. */
+        Occurrence on(ChoicesTaken choices) {
+            return new Occurrence(value.on(choices),
+                    keptWhere.stream().map(each -> each.on(choices)).toList(),
+                    answered, within, written);
+        }
+
         /** The {@code written}th element of its container, which nothing keeps out. */
         public static Occurrence always(Denotation value, int written) {
             return new Occurrence(value, List.of(), OptionalInt.empty(), List.of(), written);
@@ -269,6 +276,15 @@ public sealed interface ReadMeaning {
                 public AnArm {
                     Objects.requireNonNull(fork, "an arm is an arm of some fork");
                 }
+            }
+
+            /** The same, what was asked read with {@code choices} taken. */
+            private Kept on(ChoicesTaken choices) {
+                return switch (this) {
+                    case ATruth(var truth, var holds, var application) ->
+                            new ATruth(truth.on(choices), holds, application);
+                    case AnArm(var fork, var part) -> new AnArm(fork.on(choices), part);
+                };
             }
         }
     }

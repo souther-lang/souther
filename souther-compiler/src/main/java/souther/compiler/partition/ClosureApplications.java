@@ -23,10 +23,7 @@ import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -181,9 +178,8 @@ sealed interface ClosureApplications {
      * @param reads             the names in force at it, with the value it was handed in place of
      *                          the parameter
      * @param reached           what has to hold for a run to make it
-     * @param carriedIntoTheFirst what each walk from a seed this is inside carries into its first
-     *                          step — its seed — by the binding the step takes it on
-     *                          ({@link #taking})
+     * @param carriedIn         the walks from a seed this is inside, with what each carries into
+     *                          its first step and the way down from there ({@link #taking})
      * @param metOn             which elements of the containers of the input it is made on, where
      *                          it is one application standing for every element of one: an
      *                          operation that stops at an answer makes it on an element only where
@@ -208,7 +204,7 @@ sealed interface ClosureApplications {
      *                          which is where the containers hold that value
      */
     record Application(InputReads reads, Proposition reached,
-                       Map<BindingId, Denotation> carriedIntoTheFirst, ElementsMetOn metOn,
+                       WalksCarryingIn carriedIn, ElementsMetOn metOn,
                        List<MadeBy> madeBy, List<Integer> places, MadeOnEvery madeOnEvery,
                        List<Handed> handed, Optional<Proposition> held) {
 
@@ -218,23 +214,22 @@ sealed interface ClosureApplications {
             Objects.requireNonNull(held, "and is of one value or of every element");
             Objects.requireNonNull(metOn, "and on some elements");
             Objects.requireNonNull(madeOnEvery, "and on every one of some, or of none shown");
-            carriedIntoTheFirst = Collections.unmodifiableMap(
-                    new LinkedHashMap<>(carriedIntoTheFirst));
+            Objects.requireNonNull(carriedIn, "and inside some walks from a seed, or none");
             madeBy = List.copyOf(madeBy);
             places = List.copyOf(places);
             handed = List.copyOf(handed);
         }
 
-        /** The same application, read in {@code names}. */
-        Application readIn(InputReads names) {
-            return new Application(names, reached, carriedIntoTheFirst, metOn, madeBy, places,
-                    madeOnEvery, handed, held);
+        /** The same application, a step further down. */
+        Application down(UnaryOperator<InputReads> step) {
+            return new Application(step.apply(reads), reached, carriedIn.down(step), metOn, madeBy,
+                    places, madeOnEvery, handed, held);
         }
 
         /** The same application, made and held only past {@code stated}. */
         Application madePast(Proposition stated) {
             return new Application(reads, WhereAnApplicationIsMade.past(reached, stated),
-                    carriedIntoTheFirst, metOn, madeBy, places, madeOnEvery, handed,
+                    carriedIn, metOn, madeBy, places, madeOnEvery, handed,
                     held.map(it -> WhereAnApplicationIsMade.past(it, stated)));
         }
 
@@ -245,24 +240,25 @@ sealed interface ClosureApplications {
          * of one application and not shown of this one.
          */
         Application heldPast(Proposition stated) {
-            return new Application(reads, reached, carriedIntoTheFirst, metOn, madeBy, places,
+            return new Application(reads, reached, carriedIn, metOn, madeBy, places,
                     madeOnEvery, handed, held.map(it -> WhereAnApplicationIsMade.past(it, stated)));
         }
 
-        /** The same application, carrying {@code carried} into the first step of each walk. */
-        Application carrying(Map<BindingId, Denotation> carried) {
-            return new Application(reads, reached, carried, metOn, madeBy, places, madeOnEvery,
-                    handed, held);
+        /** The same application, of the step of a walk that takes what it carries on
+         *  {@code accumulator} and starts from {@code seed}. */
+        Application carrying(BindingId accumulator, Denotation seed) {
+            return new Application(reads, reached, carriedIn.carrying(accumulator, seed, reads),
+                    metOn, madeBy, places, madeOnEvery, handed, held);
         }
 
         /** The same application, past a fork ({@link MadeOnEvery#forked}). */
         Application forked() {
-            return new Application(reads, reached, carriedIntoTheFirst, metOn, madeBy, places,
+            return new Application(reads, reached, carriedIn, metOn, madeBy, places,
                     madeOnEvery.forked(), handed, held);
         }
 
         /**
-         * An application made inside this one: read in {@code names}, made under {@code where}
+         * An application made inside this one: read past {@code entered}, made under {@code where}
          * on {@code on}, carrying what this one carries, and made by the calls this one is and
          * by {@code by}, where a call some source wrote made it — and made on every element of
          * {@code everyOf}, where it is one application standing for every element of that
@@ -275,7 +271,8 @@ sealed interface ClosureApplications {
          * <p>Which call made an application is carried here and handed on only by these, so
          * nothing a reading reads it in passing ({@code WhatExplainsACountIsReadOnlyWhereItIsTold}).
          */
-        Application inside(InputReads names, Proposition where, ElementsMetOn on,
+        Application inside(UnaryOperator<InputReads> entered, InputReads names,
+                           Proposition where, ElementsMetOn on,
                            Optional<MadeBy> by, OptionalInt place, Optional<TermPath> everyOf,
                            List<Denotation> values, Proposition held,
                            Optional<Proposition> apart) {
@@ -285,7 +282,7 @@ sealed interface ClosureApplications {
             place.ifPresent(placesDeeper::add);
             List<Handed> handedDeeper = new ArrayList<>(handed);
             values.forEach(value -> handedDeeper.add(new Handed(value, held)));
-            return new Application(names, where, carriedIntoTheFirst, on, deeper, placesDeeper,
+            return new Application(names, where, carriedIn.down(entered), on, deeper, placesDeeper,
                     madeOnEvery.inside(everyOf), handedDeeper, apart);
         }
 
@@ -433,7 +430,7 @@ sealed interface ClosureApplications {
         return switch (this) {
             case Outside(var metOn, var made) -> applied(block, step,
                     List.of(new Application(reads, WhereAnApplicationIsMade.nothingAsked(),
-                            Map.of(), metOn, List.of(), List.of(), made, List.of(),
+                            WalksCarryingIn.NONE, metOn, List.of(), List.of(), made, List.of(),
                             Optional.empty())),
                     read, true, saysWhereEachIsMade);
             case Each(var outer) -> applied(block, step, outer, read, false, saysWhereEachIsMade);
@@ -512,7 +509,9 @@ sealed interface ClosureApplications {
                                 values.add(written);
                             }
                         }
-                        out.add(around.inside(names, reached.get(at), around.metOn(),
+                        out.add(around.inside(
+                                from -> onApplication(ordinal, each.size(), block, from, read),
+                                names, reached.get(at), around.metOn(),
                                 madeBy.map(call -> new MadeBy(asWritten(call, symbols), ordinal)),
                                 OptionalInt.of(ordinal), Optional.empty(), values, held.get(at), Optional.of(stopsShort
                                         ? reached.get(at) : held.get(at))));
@@ -526,8 +525,10 @@ sealed interface ClosureApplications {
                     Optional<WhereAClosureIsApplied> where =
                             WhereAClosureIsApplied.of(appliedOver, read);
                     asked |= where.isPresent();
-                    InputReads entered = around.reads().entering(step, symbols, newtypes);
-                    out.add(around.inside(entered,
+                    UnaryOperator<InputReads> into =
+                            from -> from.entering(step, symbols, newtypes);
+                    InputReads entered = into.apply(around.reads());
+                    out.add(around.inside(into, entered,
                             where.map(some -> WhereAnApplicationIsMade.past(around.reached(),
                                     some.holdingSomething())).orElse(around.reached()),
                             saysWhereEachIsMade ? metOn(block, containers, around, entered, read)
@@ -686,6 +687,15 @@ sealed interface ClosureApplications {
                 && each.stream().allMatch(ClosureApplications::madeWhateverTheRow);
     }
 
+    /** The names the {@code ordinal}-th of {@code of} applications of {@code block} is made in from
+     *  {@code from}, or null where as many are not made there. */
+    private static InputReads onApplication(int ordinal, int of, Core.Block block, InputReads from,
+                                            InputReading read) {
+        return Pullback.applicationsOf(block, from, read)
+                instanceof InputReads.Applications.Each(var each, var _) && each.size() == of
+                ? each.get(ordinal).reads() : null;
+    }
+
     /**
      * Whether these are one application, made whatever the row is ({@link #madeWhateverTheRow}):
      * a body they stand in runs once on a run that gets to the place, nested ones taken together
@@ -792,14 +802,11 @@ sealed interface ClosureApplications {
      *  read with every walk around it carrying its seed. */
     private static boolean pastOnTheFirstStep(Core condition, boolean holding, Application one,
                                               InputReading read) {
-        if (one.carriedIntoTheFirst().isEmpty()) {
+        if (one.carriedIn().isEmpty()) {
             return false;
         }
-        InputReads first = one.reads();
-        for (Map.Entry<BindingId, Denotation> seed : one.carriedIntoTheFirst().entrySet()) {
-            first = first.handing(seed.getKey(), seed.getValue(), read.newtypes());
-        }
-        return Pullback.ofATruth(condition, first, read).proposition()
+        InputReads first = one.carriedIn().readCarrying(seed -> seed, read.newtypes());
+        return first != null && Pullback.ofATruth(condition, first, read).proposition()
                 instanceof Proposition.Always(boolean holds) && holds == holding;
     }
 
@@ -811,11 +818,8 @@ sealed interface ClosureApplications {
         if (!(this instanceof Each(var each))) {
             return this;
         }
-        return new Each(each.stream().map(one -> {
-            Map<BindingId, Denotation> carried = new LinkedHashMap<>(one.carriedIntoTheFirst());
-            carried.put(accumulator.binding(), seed);
-            return one.carrying(carried);
-        }).toList());
+        return new Each(each.stream().map(one -> one.carrying(accumulator.binding(), seed))
+                .toList());
     }
 
     /**
@@ -866,8 +870,7 @@ sealed interface ClosureApplications {
         List<Application> entering = each.stream()
                 .filter(one -> mayEnter(one, decidedBy, symbols, newtypes))
                 .map(one -> {
-                    Application in = one.readIn(one.reads().choosing(decidedBy, symbols,
-                            newtypes));
+                    Application in = one.down(from -> from.choosing(decidedBy, symbols, newtypes));
                     return (entered == null ? in : in.madePast(entered.apply(one.reads())))
                             .forked();
                 })
@@ -896,7 +899,7 @@ sealed interface ClosureApplications {
     private ClosureApplications moved(UnaryOperator<InputReads> step) {
         return switch (this) {
             case Each(var each) -> new Each(each.stream()
-                    .map(one -> one.readIn(step.apply(one.reads())))
+                    .map(one -> one.down(step))
                     .toList());
             case Outside _, NotSaid _, None _ -> this;
         };

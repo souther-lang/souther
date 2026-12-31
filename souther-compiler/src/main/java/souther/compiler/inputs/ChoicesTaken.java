@@ -1,0 +1,237 @@
+package souther.compiler.inputs;
+
+import souther.compiler.core.Core;
+import souther.compiler.numeric.LinearForm;
+import souther.compiler.types.BindingId;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * What a reading takes choices as on the way it is on, and how many readings of one condition that
+ * makes it one of.
+ *
+ * <p>Apart from the names a reading holds, because the two change for different reasons. What a name
+ * stands for is settled where it was bound, and nothing bound after it answers for it; what a choice
+ * is taken as holds of whatever is read under it, wherever that was bound. So a value is read in the
+ * names it was bound under and with the choices of the reading it is reached from, and neither has to
+ * be worked out of the other.
+ *
+ * <p>A value, compared by which nodes it takes and what it takes them as. What a node is taken as is
+ * held in the names it stands in and with no choice of its own: the choices in force where it is met
+ * are this whole value, so a chain of them holds each once.
+ */
+final class ChoicesTaken {
+
+    /** No choice taken, on the one reading a condition has then. */
+    static final ChoicesTaken NONE = new ChoicesTaken(1, null, Map.of(), Map.of());
+
+    /**
+     * What a node is taken as: another value, or a number of the arguments the node, a call, was
+     * given.
+     */
+    sealed interface TakenAs {
+
+        /** Another value, in the names it stands in. */
+        record AValue(Denotation value) implements TakenAs {
+
+            public AValue {
+                value = value.on(NONE);
+            }
+        }
+
+        /** A form of the values the call the node is was given, read where the call stands. */
+        record AFormOfItsArguments(LinearForm<Core> form) implements TakenAs {}
+    }
+
+    /**
+     * That {@code node} is taken as {@code as}, over what {@code older} says: a choice as the answer
+     * of the arm the reading is on, a call of an operation defined by cases as what the case the
+     * reading is on answers.
+     *
+     * <p>The node, and not one equal to it. A value is one value however often it is read, so two
+     * reads of the node are taken alike; two written alike are two values, each taken its own way.
+     *
+     * @param hash of this and everything older, worked out as it is made: a chain is asked for it
+     *             wherever a reading is a key
+     */
+    private record Taken(Core node, TakenAs as, Taken older, int hash) {
+
+        Taken(Core node, TakenAs as, Taken older) {
+            this(node, as, older, 31 * (31 * System.identityHashCode(node) + as.hashCode())
+                    + (older == null ? 0 : older.hash()));
+        }
+
+        /** Whether {@code one} and {@code other} take the same nodes as the same, newest first. */
+        static boolean alike(Taken one, Taken other) {
+            Taken mine = one;
+            Taken theirs = other;
+            while (mine != theirs) {
+                if (mine == null || theirs == null || mine.hash != theirs.hash
+                        || mine.node != theirs.node || !mine.as.equals(theirs.as)) {
+                    return false;
+                }
+                mine = mine.older;
+                theirs = theirs.older;
+            }
+            return true;
+        }
+    }
+
+    private final long readings;
+    private final Taken taken;
+    private final Map<BindingId, Long> widths;
+    private final Map<BindingId, Denotation> settled;
+    /** These without what they say of a name, by the name, made as each is asked for: one value
+     *  read twice is read under the one set of choices. */
+    private final Map<BindingId, ChoicesTaken> leavingOpen;
+    private ChoicesTaken untaken;
+
+    /**
+     * @param readings how many readings of one condition reading it here is one of: the product of
+     *                 how many values each closure on the way down is applied to, and how many arms
+     *                 each choice taken on the way down has
+     * @param taken    what each node is taken as, the latest first; null where none is
+     * @param widths   for each parameter a closure on the way down was applied through, how many
+     *                 values it is handed: the applications of closures are among {@code readings}
+     *                 as the product of these, the rest being the arms of choices taken
+     * @param settled  for each name that may hold one of several values where it is bound, the one
+     *                 of them it is read as ({@link #settling}), with no choice of its own
+     */
+    private ChoicesTaken(long readings, Taken taken, Map<BindingId, Long> widths,
+                         Map<BindingId, Denotation> settled) {
+        this.readings = readings;
+        this.taken = taken;
+        this.widths = Map.copyOf(widths);
+        this.settled = Map.copyOf(settled);
+        this.leavingOpen = settled.isEmpty() ? Map.of() : new ConcurrentHashMap<>();
+        long applications = applicationsNotThrough(Set.of());
+        if (readings % applications != 0) {
+            throw new IllegalStateException("the applications of closures are among the"
+                    + " readings a reading is one of, and so a factor of them: "
+                    + applications + " of " + readings);
+        }
+    }
+
+    long readings() {
+        return readings;
+    }
+
+    /** What {@code e} is taken as, or null where it is not taken. */
+    TakenAs of(Core e) {
+        if (taken == null) {
+            return null;
+        }
+        Core node = Core.withoutStanding(e);
+        for (Taken at = taken; at != null; at = at.older()) {
+            if (at.node() == node) {
+                return at.as();
+            }
+        }
+        return null;
+    }
+
+    /** These, and {@code node} taken as {@code as}, on one of {@code arms} readings for each these
+     *  are on. */
+    ChoicesTaken taking(Core node, TakenAs as, int arms) {
+        return new ChoicesTaken(readings * arms, new Taken(Core.withoutStanding(node), as, taken),
+                widths, settled);
+    }
+
+    /**
+     * These, and {@code binding} read as {@code value}, one of the values it may hold.
+     *
+     * <p>Which of them it is, is the reader's to say and not the binding's: where the name is bound
+     * it may hold any of them, and a name bound to it before the reader said which holds the same
+     * one. So it goes with the arms taken, and reaches every name whatever it was bound after.
+     */
+    ChoicesTaken settling(BindingId binding, Denotation value) {
+        Map<BindingId, Denotation> wider = new HashMap<>(settled);
+        wider.put(binding, value.on(NONE));
+        return new ChoicesTaken(readings, taken, widths, wider);
+    }
+
+    /**
+     * What {@code binding} is read as, or null where these do not say.
+     *
+     * <p>Read with these and without what they say of {@code binding}: the value was there for the
+     * name to hold before the name was read as it, so the name in it is not this one.
+     */
+    Denotation settled(BindingId binding) {
+        Denotation value = settled.get(binding);
+        if (value == null) {
+            return null;
+        }
+        return value.on(leavingOpen.computeIfAbsent(binding, name -> {
+            Map<BindingId, Denotation> others = new HashMap<>(settled);
+            others.remove(name);
+            return new ChoicesTaken(readings, taken, widths, others);
+        }));
+    }
+
+    /** Whether some name is read as one of the values it may hold. */
+    boolean settlesAny() {
+        return !settled.isEmpty();
+    }
+
+    /** These, with no node taken as anything. */
+    ChoicesTaken untaken() {
+        if (taken == null) {
+            return this;
+        }
+        if (untaken == null) {
+            untaken = new ChoicesTaken(readings, null, widths, settled);
+        }
+        return untaken;
+    }
+
+    /** These, on one of {@code readings} readings, the ones beyond these being applications of a
+     *  closure handed as many values through each parameter as {@code through} says. */
+    ChoicesTaken onEachApplication(long readings, Map<BindingId, Long> through) {
+        Map<BindingId, Long> wider = new HashMap<>(widths);
+        through.forEach((binding, width) -> wider.merge(binding, width, (a, b) -> a * b));
+        return new ChoicesTaken(readings, taken, wider, settled);
+    }
+
+    /** How many of the readings are the applications of closures through parameters other than
+     *  {@code turnedOn}. */
+    long applicationsNotThrough(Set<BindingId> turnedOn) {
+        long product = 1;
+        for (Map.Entry<BindingId, Long> each : widths.entrySet()) {
+            if (each.getValue() < 1) {
+                throw new IllegalStateException("a parameter is handed some value: " + each);
+            }
+            if (!turnedOn.contains(each.getKey())) {
+                product *= each.getValue();
+            }
+        }
+        return product;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        return this == other || (other instanceof ChoicesTaken that && readings == that.readings
+                && widths.equals(that.widths) && Taken.alike(taken, that.taken)
+                && settled.equals(that.settled));
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(readings, taken == null ? 0 : taken.hash(), widths, settled);
+    }
+
+    @Override
+    public String toString() {
+        List<Core> nodes = new ArrayList<>();
+        for (Taken at = taken; at != null; at = at.older()) {
+            nodes.add(at.node());
+        }
+        return "ChoicesTaken[readings=" + readings + ", taken=" + nodes + ", settled="
+                + settled.keySet() + "]";
+    }
+}

@@ -35,7 +35,7 @@ class AWatchedReadingAsksOnlyWhatItCanPlaceOfWhatWasHandedTest {
     private static final BindingId OTHER = new BindingId(OWNER, 1);
 
     private static BindingEnvironment nothingHanded() {
-        return new BindingEnvironment(Map.of(), Map.of(), ElementBindings.NONE,
+        return new BindingEnvironment(Map.of(), ElementBindings.NONE,
                 ValueDefinitions.NONE, false);
     }
 

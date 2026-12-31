@@ -52,7 +52,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.Set;
 
 /**
@@ -123,21 +122,30 @@ public final class InputReads {
     private final DeclaredInput declared;
     private final souther.compiler.carrier.Membership<ValueName.Behavior> dependencies;
     private final Applied applied;
+    /** Which choices are taken here. Not in the names: what a name stands for is settled where it
+     *  is bound, and is read with the choices of whoever reads it ({@link #readHere}). */
+    private final ChoicesTaken choices;
+    /** This reading with no choice taken: itself where none is. */
+    private final InputReads bare;
     /** {@link #hashCode}, worked out the first time it is asked: nothing here changes, and what it
      *  is worked out from holds every value bound on the way here. Nought where it has not been. */
     private int hash;
+    /** Which readings this was found equal to ({@link #equals}). */
+    private final KnownAlike equalTo = new KnownAlike();
+    /** Which readings this was found the same as but for what was handed
+     *  ({@link #sameButForWhatIsHanded}). */
+    private final KnownAlike sameButHanded = new KnownAlike();
     /** The readings made from this one by a step a walk takes again. No part of what this reading
      *  is. */
     private final StepsFrom<InputReads> steps = new StepsFrom<>();
 
-    /** The steps from one reading to another a walk takes again ({@link StepsFrom}). */
+    /** The steps from one reading to another a walk takes again ({@link StepsFrom}), each taken
+     *  from a reading with no choice taken. */
     private enum Step {
         /** Inside what a binder binds ({@link #and}). */
         INSIDE,
-        /** Standing in other names ({@link #withNames}). */
-        IN_THE_NAMES,
-        /** Taking what another reading takes ({@link #carryingWhatIsTaken(Denotation)}). */
-        TAKING_WHAT_IS_TAKEN
+        /** With some choices taken ({@link #on}). */
+        ON_CHOICES
     }
     /** Where each node {@link #pathOf} was asked of stands here, under the declarations
      *  {@link #pathsUnder}; null until it is first asked. No part of what this reading is. */
@@ -159,233 +167,35 @@ public final class InputReads {
     private Map<BindingId, ElementsNamed> namedThrough;
 
     /**
-     * The applications of closures, the arms of choices and the calls a reading here is on.
+     * What the applications of closures a reading here is on made of the names, beside what each
+     * name holds.
      *
      * @param handed   the names an application handed one of the values written out, on the way
      *                 here ({@link #handing})
-     * @param readings how many readings of one condition reading it here is one of: the product of
-     *                 how many values each closure on the way down is applied to, and how many arms
-     *                 each choice taken on the way down has ({@link #taking})
-     * @param taken    what each value taken as another on the way down stands for, the latest
-     *                 first; null where none was
-     * @param given    what a name was handed that stands at no position and reads bindings of its
-     *                 own, read where it was handed: a parameter of a body a call entered on the
-     *                 way down ({@link #calledWith}), and one an application handed a value written
-     *                 out ({@link #handing})
      * @param picked   the element of a list at an index written down that a name an arm opening
      *                 the lookup bound stands for ({@link WhatItHolds.AtAnIndex})
-     * @param widths  for each parameter a closure on the way down was applied through, how many
-     *                 values it is handed: the applications of closures are among
-     *                 {@code readings} as the product of these, the rest being the arms of
-     *                 choices taken
      * @param turnsOn  for each name given a value, the names an application handed one of the
      *                 values written out that the value reads, as it was given ({@link
      *                 #standingFor}): a name may stand at a position, which says nothing of which
      *                 application chose it
      */
-    private record Applied(Set<BindingId> handed, long readings, Taken taken,
-                           Map<BindingId, Denotation> given,
-                           Map<BindingId, PickedAtAnIndex> picked,
-                           Map<BindingId, Long> widths,
+    private record Applied(Set<BindingId> handed, Map<BindingId, PickedAtAnIndex> picked,
                            Map<BindingId, Set<BindingId>> turnsOn) {
 
-        static final Applied NONE = new Applied(Set.of(), 1, null, Map.of(), Map.of(), Map.of(),
-                Map.of());
+        static final Applied NONE = new Applied(Set.of(), Map.of(), Map.of());
 
         Applied {
             handed = Set.copyOf(handed);
-            given = Map.copyOf(given);
             picked = Map.copyOf(picked);
-            widths = Map.copyOf(widths);
             turnsOn = Map.copyOf(turnsOn);
-            long applications = applicationsOf(widths.values());
-            if (readings % applications != 0) {
-                throw new IllegalStateException("the applications of closures are among the"
-                        + " readings a reading is one of, and so a factor of them: "
-                        + applications + " of " + readings);
-            }
         }
 
-        private static long applicationsOf(Iterable<Long> widths) {
-            long product = 1;
-            for (long each : widths) {
-                if (each < 1) {
-                    throw new IllegalStateException("a parameter is handed some value: " + each);
-                }
-                product *= each;
-            }
-            return product;
-        }
-
-        /**
-         * How many of {@code readings} are the applications of closures through parameters other
-         * than {@code turnedOn}.
-         */
-        long applicationsNotThrough(Set<BindingId> turnedOn) {
-            long product = 1;
-            for (Map.Entry<BindingId, Long> each : widths.entrySet()) {
-                if (!turnedOn.contains(each.getKey())) {
-                    product *= each.getValue();
-                }
-            }
-            return product;
-        }
-
-        /**
-         * The same, as one of {@code readings} readings, the applications of closures among them
-         * being those {@code widths} says, with {@code taken} for what was taken.
-         */
-        Applied as(long readings, Map<BindingId, Long> widths, Taken taken) {
-            return new Applied(handed, readings, taken, given, picked, widths, turnsOn);
-        }
-    }
-
-    /**
-     * What a reading takes a node as: another value, or a number of the arguments the node, a call,
-     * was given.
-     */
-    private sealed interface TakenAs {
-
-        /** Another value, read where it stands. */
-        record AValue(Denotation value) implements TakenAs {}
-
-        /** A form of the values the call the node is was given, read where the call stands. */
-        record AFormOfItsArguments(LinearForm<Core> form) implements TakenAs {}
-    }
-
-    /**
-     * That a reading here takes {@code node} as {@code as}, and what {@code older} says before it:
-     * a choice as the answer of the arm the reading is on, a call of an operation defined by cases
-     * as what the case the reading is on answers.
-     *
-     * <p>The node, and not one equal to it. A value is one value however often it is read, so two
-     * reads of the node are taken alike; two written alike are two values, each taken its own way.
-     *
-     * <p>Its hash is worked out once and kept, and so is the hash of what the node is taken as. A
-     * reading is a key wherever a walk asks whether it has been somewhere, and a reading is made
-     * at every step of a walk over the same chain of takings: worked out again, each would walk
-     * the whole chain, and each value a node is taken as is a tree.
-     */
-    private static final class Taken {
-
-        private final Core node;
-        private final TakenAs as;
-        private final Taken older;
-        /** {@code as.hashCode()}, nought where it has not been worked out. A copy of this taking
-         *  over another chain holds the same {@code as} and starts from what this one knows. */
-        private int asHash;
-        /** {@link #hashCode}, nought where it has not been worked out. */
-        private int hash;
-        /** The last other chain this one was found equal to, null where none was: kept so the
-         *  same pair is not compared down its length again ({@link #equals}). Every field equality
-         *  reads is final, so a chain found equal stays so. */
-        private Taken sameAs;
-
-        Taken(Core node, TakenAs as, Taken older) {
-            this(node, as, 0, older);
-        }
-
-        private Taken(Core node, TakenAs as, int asHash, Taken older) {
-            this.node = node;
-            this.as = as;
-            this.asHash = asHash;
-            this.older = older;
-        }
-
-        /** What {@code e} is taken as, or null where it is not taken. */
-        TakenAs of(Core e) {
-            for (Taken at = this; at != null; at = at.older) {
-                if (at.node == e) {
-                    return at.as;
-                }
-            }
-            return null;
-        }
-
-        /**
-         * {@code more}, newest first, over this.
-         *
-         * <p>Without what of this {@code more} takes as well. {@link #of} reads the newest first, so
-         * a node {@code more} takes is answered from {@code more} wherever it stands below; kept, it
-         * would be one taking more for every value carried from a reading that was on it already,
-         * and a chain carried down a run of choices would double at each of them.
-         */
-        Taken under(Taken more) {
-            if (more == null) {
-                return this;
-            }
-            // A value carried from a reading this one went on from holds this one's older takings
-            // as they are, so most of the time there is nothing of this to keep.
-            for (Taken at = more; at != null; at = at.older) {
-                if (at == this) {
-                    return more;
-                }
-            }
-            Set<Core> newer = Collections.newSetFromMap(new IdentityHashMap<>());
-            for (Taken at = more; at != null; at = at.older) {
-                newer.add(at.node);
-            }
-            return more.over(without(newer));
-        }
-
-        /** This, with what takes one of {@code nodes} left out; null where nothing is left. */
-        private Taken without(Set<Core> nodes) {
-            Taken older = this.older == null ? null : this.older.without(nodes);
-            if (nodes.contains(node)) {
-                return older;
-            }
-            return older == this.older ? this : new Taken(node, as, asHash, older);
-        }
-
-        /** This, newest first, over {@code base}. */
-        private Taken over(Taken base) {
-            return base == null ? this
-                    : new Taken(node, as, asHash, older == null ? base : older.over(base));
-        }
-
-        private int asHash() {
-            int h = asHash;
-            if (h == 0) {
-                h = as.hashCode();
-                asHash = h;
-            }
-            return h;
-        }
-
-        @Override
-        public boolean equals(Object other) {
-            if (this == other) {
-                return true;
-            }
-            if (!(other instanceof Taken that) || node != that.node) {
-                return false;
-            }
-            // Two whose hashes are known and differ hold different values somewhere down the chain.
-            if (hash != 0 && that.hash != 0 && hash != that.hash) {
-                return false;
-            }
-            // The chain below first, and the pair kept once it is found the same: what a node is
-            // taken as is a value read where the chain below already stood, so comparing it comes
-            // to the same pair of chains again. Asked afresh there, a chain of two copies costs
-            // twice as much for each taking in it.
-            if (sameAs == that) {
-                return true;
-            }
-            if (Objects.equals(older, that.older) && as.equals(that.as)) {
-                sameAs = that;
-                return true;
-            }
-            return false;
-        }
-
-        @Override
-        public int hashCode() {
-            int h = hash;
-            if (h == 0) {
-                h = Objects.hash(System.identityHashCode(node), asHash(), older);
-                hash = h;
-            }
-            return h;
+        /** The same, on an application that handed {@code binding} one of the values written
+         *  out. */
+        Applied handing(BindingId binding) {
+            Set<BindingId> wider = new HashSet<>(handed);
+            wider.add(binding);
+            return new Applied(wider, picked, turnsOn);
         }
     }
 
@@ -424,19 +234,34 @@ public final class InputReads {
 
     /** Whether {@code that} holds what this does, but for the values handed on the way to it. */
     public boolean sameButForWhatIsHanded(InputReads that) {
-        return this == that || (alternatives.equals(that.alternatives)
-                && declared.equals(that.declared)
-                && dependencies.equals(that.dependencies)
-                && applied.equals(that.applied)
-                && names.sameButForWhatIsHanded(that.names));
+        if (this == that || sameButHanded.to(that.sameButHanded)) {
+            return true;
+        }
+        boolean same = choices.equals(that.choices) && (this != bare || that != that.bare
+                ? bare.sameButForWhatIsHanded(that.bare)
+                : alternatives.equals(that.alternatives)
+                        && declared.equals(that.declared)
+                        && dependencies.equals(that.dependencies)
+                        && applied.equals(that.applied)
+                        && names.sameButForWhatIsHanded(that.names));
+        if (same) {
+            sameButHanded.foundTo(that.sameButHanded);
+        }
+        return same;
+    }
+
+    /** Whether the values handed on the way here are the very ones handed on the way to
+     *  {@code names} ({@link BindingEnvironment#isHandedWhat}). */
+    boolean isHandedWhat(BindingEnvironment names) {
+        return this.names.isHandedWhat(names);
     }
 
     /** A hash that two readings which are the same but for what was handed share. */
     public int hashButForWhatIsHanded() {
-        return Objects.hash(names.hashButForWhatIsHanded(), applied.readings(), applied.widths(),
-                applied.handed(), applied.taken());
+        return Objects.hash(names.hashButForWhatIsHanded(), choices, applied.handed());
     }
 
+    /** With no choice taken. */
     private InputReads(BindingEnvironment names,
                        Map<BindingId, List<ReadMeaning.Occurrence>> alternatives,
                        DeclaredInput declared,
@@ -449,6 +274,55 @@ public final class InputReads {
                 "a body says which calls a row stands in for, if none");
         this.applied = Objects.requireNonNull(applied,
                 "a reading is on some applications, if none");
+        this.choices = ChoicesTaken.NONE;
+        this.bare = this;
+    }
+
+    /** {@code bare} with {@code choices} taken, which are some. */
+    private InputReads(InputReads bare, ChoicesTaken choices) {
+        this.names = bare.names;
+        this.alternatives = bare.alternatives;
+        this.declared = bare.declared;
+        this.dependencies = bare.dependencies;
+        this.applied = bare.applied;
+        this.choices = choices;
+        this.bare = bare;
+    }
+
+    /**
+     * This reading with {@code choices} taken in place of the ones here.
+     *
+     * <p>What makes a reading of the choices alone the one way to come by a reading with some: the
+     * names, and everything else a reading holds, are held with none.
+     */
+    InputReads on(ChoicesTaken choices) {
+        if (choices.equals(this.choices)) {
+            return this;
+        }
+        return choices.equals(ChoicesTaken.NONE) ? bare
+                : bare.steps.madeBy(Step.ON_CHOICES, choices, null,
+                        () -> new InputReads(bare, choices));
+    }
+
+    /** {@code held}, a value something here holds, read with the choices taken here. */
+    private Denotation readHere(Denotation held) {
+        return held.on(choices);
+    }
+
+    /** This reading with {@code names} for its names. */
+    private InputReads with(BindingEnvironment names) {
+        return with(names, alternatives, applied);
+    }
+
+    /** This reading with {@code applied} for what its applications made of the names. */
+    private InputReads with(Applied applied) {
+        return with(names, alternatives, applied);
+    }
+
+    private InputReads with(BindingEnvironment names,
+                            Map<BindingId, List<ReadMeaning.Occurrence>> alternatives,
+                            Applied applied) {
+        return new InputReads(names, alternatives, declared, dependencies, applied).on(choices);
     }
 
     /**
@@ -478,8 +352,7 @@ public final class InputReads {
             ValueDefinitions values,
             souther.compiler.carrier.Membership<ValueName.Behavior> dependencies) {
         return new InputReads(new BindingEnvironment(BindingEnvironment.rooted(parameters),
-                Map.of(), elements, values, false), Map.of(), declared, dependencies,
-                Applied.NONE);
+                elements, values, false), Map.of(), declared, dependencies, Applied.NONE);
     }
 
     /**
@@ -502,7 +375,7 @@ public final class InputReads {
             Map<BindingId, String> parameters, DeclaredInput declared, ElementBindings elements,
             souther.compiler.carrier.Membership<ValueName.Behavior> dependencies) {
         return new InputReads(new BindingEnvironment(BindingEnvironment.rooted(parameters),
-                Map.of(), elements, ValueDefinitions.readWith(elements), true), Map.of(),
+                elements, ValueDefinitions.readWith(elements), true), Map.of(),
                 declared, dependencies, Applied.NONE);
     }
 
@@ -529,7 +402,7 @@ public final class InputReads {
      * definitions of the values they name in turn.
      */
     static InputReads insideADefinition(ValueDefinitions values, ElementBindings definedWith) {
-        return new InputReads(new BindingEnvironment(Map.of(), Map.of(), definedWith, values,
+        return new InputReads(new BindingEnvironment(Map.of(), definedWith, values,
                 true), Map.of(), DeclaredInput.NONE, souther.compiler.carrier.Membership.none(),
                 Applied.NONE);
     }
@@ -543,7 +416,7 @@ public final class InputReads {
      */
     public static InputReads ofWhatIsDeclared(Map<BindingId, String> roots,
                                               DeclaredInput declared) {
-        return new InputReads(new BindingEnvironment(BindingEnvironment.rooted(roots), Map.of(),
+        return new InputReads(new BindingEnvironment(BindingEnvironment.rooted(roots),
                 ElementBindings.NONE, ValueDefinitions.NONE, true), Map.of(), declared,
                 souther.compiler.carrier.Membership.none(), Applied.NONE);
     }
@@ -563,7 +436,7 @@ public final class InputReads {
      */
     public static InputReads ofADeclaredClause(Map<BindingId, TermPath> roots,
                                                DeclaredInput declared) {
-        return new InputReads(new BindingEnvironment(roots, Map.of(),
+        return new InputReads(new BindingEnvironment(roots,
                 ElementBindings.NONE, ValueDefinitions.NONE, true), Map.of(), declared,
                 souther.compiler.carrier.Membership.none(), Applied.NONE);
     }
@@ -572,15 +445,23 @@ public final class InputReads {
      * An environment written out rather than read off a body.
      *
      * <p>For holding this reading to what it does over environments no source produces. A binding
-     * that holds a value and is also what an operation handed an element on, or a run of names that
-     * comes round to itself, are states of the environment rather than of a model, and what this
-     * reading does with one is a rule it keeps whatever a body can be written to say.
+     * that holds a value and is also what an operation handed an element on, or an element whose
+     * container is read off the element, are states of the environment rather than of a model, and
+     * what this reading does with one is a rule it keeps whatever a body can be written to say.
+     *
+     * @param bound what each name was given, every one bound before any of the others is
      */
     static InputReads written(Map<BindingId, TermPath> roots, Map<BindingId, Core> bound,
                               ElementBindings elements) {
-        return new InputReads(new BindingEnvironment(roots, bound, elements,
+        InputReads before = new InputReads(new BindingEnvironment(roots, elements,
                 ValueDefinitions.NONE, false), Map.of(),
                 DeclaredInput.NONE, souther.compiler.carrier.Membership.none(), Applied.NONE);
+        BindingEnvironment names = before.names;
+        for (Map.Entry<BindingId, Core> each : bound.entrySet()) {
+            names = names.binding(each.getKey(), new Denotation(each.getValue(), before),
+                    Bindings.How.GIVEN_BY_THE_BODY);
+        }
+        return before.with(names);
     }
 
     /**
@@ -599,6 +480,27 @@ public final class InputReads {
     }
 
     /**
+     * The same, reading {@code binding} as {@code value}, one of the values the names here say it
+     * may hold ({@link ReadMeaning.OneOf}).
+     *
+     * <p>For a reader that reads on each of the values from wherever it stands, which may be after
+     * other names were given this one: they hold the same value it does. An application that hands
+     * the name its value is where the name is bound, and is entered by {@link #handing}.
+     */
+    public InputReads settling(BindingId binding, Denotation value) {
+        return on(choices.settling(binding, value));
+    }
+
+    /** What {@code binding} is read as here ({@link #settling}), where the names here leave open
+     *  which of several values it holds — or null where it is not said or they do not. */
+    private Denotation settledAs(BindingId binding) {
+        return choices.settlesAny() && names.handedOverTo(binding) == null
+                && (alternatives.containsKey(binding)
+                        || names.roleOf(binding) instanceof BindingRole.Element)
+                ? choices.settled(binding) : null;
+    }
+
+    /**
      * A name for an element of the container {@code held} names, in this reading: the parameter
      * of a closure an operation applies to the elements of a container is one, and a statement a
      * law makes of some element of a container is read of the name as one a closure makes is.
@@ -608,8 +510,7 @@ public final class InputReads {
      */
     public ElementNamed holdingAnElement(BindingOwner owner, HeldIn held) {
         BindingId name = new BindingId(owner, 0);
-        return new ElementNamed(new InputReads(names.holdingAnElement(name, held), alternatives,
-                declared, dependencies, applied), name);
+        return new ElementNamed(with(names.holdingAnElement(name, held)), name);
     }
 
     /** This reading with a name for an element in it, and the name. */
@@ -624,24 +525,13 @@ public final class InputReads {
     private InputReads handedAs(BindingId binding, Denotation value, DeclarationNewtypes newtypes) {
         Map<BindingId, List<ReadMeaning.Occurrence>> narrower = new LinkedHashMap<>(alternatives);
         narrower.remove(binding);
-        Set<BindingId> handed = new HashSet<>(applied.handed());
-        handed.add(binding);
-        if (value.at().pathOf(value.value(), newtypes) instanceof ValuesAt.At(TermPath at)) {
-            return new InputReads(names.naming(binding, at), narrower, declared, dependencies,
-                    new Applied(handed, applied.readings(), applied.taken(), applied.given(),
-                            applied.picked(), applied.widths(), applied.turnsOn()));
-        }
-        if (!WhatABodyReads.freeIn(value.value()).isEmpty()) {
-            Map<BindingId, Denotation> given = new LinkedHashMap<>(applied.given());
-            given.put(binding, value);
-            return new InputReads(names, narrower, declared, dependencies, new Applied(handed,
-                    applied.readings(), applied.taken(), given, applied.picked(),
-                    applied.widths(), applied.turnsOn()));
-        }
-        return new InputReads(names.handing(binding, value.value()), narrower, declared,
-                dependencies, new Applied(handed, applied.readings(), applied.taken(),
-                        applied.given(), applied.picked(), applied.widths(),
-                        applied.turnsOn()));
+        BindingEnvironment handed =
+                value.at().pathOf(value.value(), newtypes) instanceof ValuesAt.At(TermPath at)
+                        ? names.naming(binding, at)
+                        : WhatABodyReads.freeIn(value.value()).isEmpty()
+                                ? names.handing(binding, value.value())
+                                : names.binding(binding, value, Bindings.How.HANDED_OVER);
+        return with(handed, narrower, applied.handing(binding));
     }
 
     /**
@@ -653,13 +543,13 @@ public final class InputReads {
      * application.
      */
     public boolean isOnAnApplication() {
-        return !applied.handed().isEmpty();
+        return !applied.handed().isEmpty() || choices.settlesAny();
     }
 
     /** Whether an application this reading is on handed {@code binding} one of the values a
-     *  container was written with ({@link #handing}). */
+     *  container was written with ({@link #handing}, {@link #settling}). */
     public boolean hands(BindingId binding) {
-        return applied.handed().contains(binding);
+        return applied.handed().contains(binding) || settledAs(binding) != null;
     }
 
     /**
@@ -672,7 +562,7 @@ public final class InputReads {
      * different applications alike.
      */
     public boolean turnsOnAnApplication(Core name) {
-        if (applied.handed().isEmpty()) {
+        if (!isOnAnApplication()) {
             return false;
         }
         Set<BindingId> turnedOn = new HashSet<>();
@@ -687,7 +577,7 @@ public final class InputReads {
      */
     private void applicationsRead(Core e, Set<BindingId> met, Set<BindingId> into) {
         if (e instanceof Core.Read read) {
-            if (applied.handed().contains(read.binding())) {
+            if (hands(read.binding())) {
                 into.add(read.binding());
             }
             if (met.add(read.binding())) {
@@ -708,9 +598,8 @@ public final class InputReads {
         Set<BindingId> turnsOn = applied.turnsOn().get(read.binding());
         if (turnsOn != null) {
             into.addAll(turnsOn);
-        } else if (names.roleOf(read.binding()) instanceof BindingRole.Alias(var value)
-                && value != read) {
-            applicationsRead(value, met, into);
+        } else if (oneNameOn(read.binding()) instanceof Denotation bound) {
+            bound.at().applicationsRead(bound.value(), met, into);
         }
     }
 
@@ -741,7 +630,8 @@ public final class InputReads {
                 case BindingRole.Element(var held) -> out.add(held.applied());
                 case BindingRole.ElementOfSeveral(var held) ->
                         held.forEach(each -> out.add(each.applied()));
-                case BindingRole.Root _, BindingRole.Alias _, BindingRole.Unknown _ -> { }
+                case BindingRole.Root _, BindingRole.Alias _, BindingRole.HandedOver _,
+                     BindingRole.WrittenOut _, BindingRole.Unknown _ -> { }
             }
         }
         return List.copyOf(out);
@@ -783,8 +673,9 @@ public final class InputReads {
     }
 
     /**
-     * What the body gave {@code name}, read here, where that is all the name is — or null where it
-     * is a parameter, what an application handed, an element, or was given nothing.
+     * What the body gave {@code name}, read where it did, where that is all the name is — or null
+     * where it is a parameter, what an application or a call handed, an element, or was given
+     * nothing.
      *
      * <p>Beside {@link #standing}, which stops at a name standing at a position of the input: that
      * is where it stands, and it is also a name for what it was given. {@code let d = l.discount}
@@ -792,8 +683,53 @@ public final class InputReads {
      * which the position alone does not say.
      */
     public Denotation givenTo(Core.Read name) {
-        Core value = names.given(name.binding());
-        return value == null ? null : new Denotation(value, this);
+        return roleOf(name.binding()) instanceof BindingRole.Alias(var bound) ? bound : null;
+    }
+
+    /** What {@code binding} is here ({@link BindingEnvironment#roleOf}), what it holds read with
+     *  the choices taken here. */
+    BindingRole roleOf(BindingId binding) {
+        Denotation settled = settledAs(binding);
+        if (settled != null) {
+            return new BindingRole.HandedOver(settled);
+        }
+        return switch (names.roleOf(binding)) {
+            case BindingRole.Alias(var bound) -> new BindingRole.Alias(readHere(bound));
+            case BindingRole.HandedOver(var bound) -> new BindingRole.HandedOver(readHere(bound));
+            case BindingRole other -> other;
+        };
+    }
+
+    /**
+     * What {@code binding} holds: what it was bound to on the way here, read where it was, and
+     * where nothing bound it on the way what the body binds it to anywhere, read here — or null
+     * where neither is known. For a walk after a container's elements and for nothing else
+     * ({@link BindingEnvironment#boundAnywhereInTheBody}).
+     */
+    Denotation heldAnywhereBy(BindingId binding) {
+        Denotation here = names.boundTo(binding);
+        if (here != null) {
+            return readHere(here);
+        }
+        Core anywhere = names.boundAnywhereInTheBody(binding);
+        return anywhere == null ? null : new Denotation(anywhere, this);
+    }
+
+    /** What a walk asking {@code question} about {@code part} of what {@code binding} holds may do
+     *  there ({@link BindingEnvironment#stepFrom}). */
+    ElementStep stepFrom(BindingId binding, ElementQuestion question, HeldIn.Part part) {
+        return names.stepFrom(binding, question, part);
+    }
+
+    /** Whether operations of the language are left standing here
+     *  ({@link BindingEnvironment#callsStand}). */
+    boolean callsStand() {
+        return names.callsStand();
+    }
+
+    /** Which entering of a body the names here are of ({@link BindingEnvironment#entered}). */
+    Object entered() {
+        return names.entered();
     }
 
     /** Every use of the closure {@code param} is a parameter of, or null where no operation
@@ -859,7 +795,7 @@ public final class InputReads {
         List<Core.Binder> handed = new ArrayList<>();
         List<List<ReadMeaning.Occurrence>> occurrencesOf = new ArrayList<>();
         HowAClosureIsApplied how = HowAClosureIsApplied.TO_EVERY_ELEMENT;
-        long readings = applied.readings();
+        long readings = choices.readings();
         for (int at = 0; at < block.params().size(); at++) {
             Core.Binder param = block.params().get(at);
             if (param == null || param.binding() == null) {
@@ -913,19 +849,19 @@ public final class InputReads {
             }
             applications = wider;
         }
-        long counted = readings;
         Map<BindingId, Long> through = new HashMap<>();
         for (int at = 0; at < handed.size(); at++) {
             through.put(handed.get(at).binding(), (long) occurrencesOf.get(at).size());
         }
+        ChoicesTaken onEach = choices.onEachApplication(readings, through);
         List<Optional<AnApplicationOfACall>> which = handed.size() == 1
                 && how == HowAClosureIsApplied.TO_EVERY_ELEMENT
                 ? counted(block, occurrencesOf.getFirst()) : null;
         List<Applications.Made> each = new ArrayList<>();
         for (int at = 0; at < applications.size(); at++) {
             Applications.Made one = applications.get(at);
-            each.add(new Applications.Made(one.reads().readAsApplication(counted, through),
-                    one.keptWhere(), which == null ? Optional.empty() : which.get(at)));
+            each.add(new Applications.Made(one.reads().on(onEach), one.keptWhere(),
+                    which == null ? Optional.empty() : which.get(at)));
         }
         // An operation applying its closure to one element at most picks it out by something else
         // it was handed, and one applying it to some of them says not which; and applications made
@@ -1017,18 +953,7 @@ public final class InputReads {
      * operation hands the elements of a field to is a name standing for no element of anything.
      */
     public InputReads forADeclaredRule(ElementBindings elements) {
-        return new InputReads(names.entering(elements).overStandingCalls(), alternatives,
-                declared, dependencies, applied);
-    }
-
-    /** The same, as one of {@code readings} readings of one condition, the readings beyond the
-     *  ones already made being the applications of a closure. */
-    private InputReads readAsApplication(long readings, Map<BindingId, Long> through) {
-        Map<BindingId, Long> widths = new HashMap<>(applied.widths());
-        through.forEach((binding, width) -> widths.merge(binding, width, (a, b) -> a * b));
-        return new InputReads(names, alternatives, declared, dependencies,
-                new Applied(applied.handed(), readings, applied.taken(), applied.given(),
-                        applied.picked(), widths, applied.turnsOn()));
+        return with(names.entering(elements).overStandingCalls());
     }
 
     /**
@@ -1053,7 +978,7 @@ public final class InputReads {
         for (Denotation each : values) {
             each.at().applicationsRead(each.value(), new HashSet<>(), turnedOn);
         }
-        return applied.readings() / applied.applicationsNotThrough(turnedOn);
+        return choices.readings() / choices.applicationsNotThrough(turnedOn);
     }
 
     /**
@@ -1068,7 +993,7 @@ public final class InputReads {
      * access, as an argument.
      */
     public InputReads taking(Core node, Denotation as, int readings) {
-        return taking(node, new TakenAs.AValue(as), readings);
+        return on(choices.taking(node, new ChoicesTaken.TakenAs.AValue(as), readings));
     }
 
     /**
@@ -1076,7 +1001,8 @@ public final class InputReads {
      * the definition an operation is written in, answering arithmetic over them.
      */
     public InputReads takingAForm(Core node, LinearForm<Core> form, int readings) {
-        return taking(node, new TakenAs.AFormOfItsArguments(form), readings);
+        return on(choices.taking(node, new ChoicesTaken.TakenAs.AFormOfItsArguments(form),
+                readings));
     }
 
     /**
@@ -1086,15 +1012,7 @@ public final class InputReads {
      * all of them and asked once.
      */
     public InputReads untaken() {
-        return applied.taken() == null ? this
-                : new InputReads(names, alternatives, declared, dependencies,
-                        applied.as(applied.readings(), applied.widths(), null));
-    }
-
-    private InputReads taking(Core node, TakenAs as, int readings) {
-        return new InputReads(names, alternatives, declared, dependencies,
-                applied.as(applied.readings() * readings, applied.widths(),
-                        new Taken(Core.withoutStanding(node), as, applied.taken())));
+        return on(choices.untaken());
     }
 
     /**
@@ -1108,9 +1026,7 @@ public final class InputReads {
         if (defined != null) {
             return defined;
         }
-        return applied.taken() == null
-                || !(applied.taken().of(Core.withoutStanding(e)) instanceof TakenAs.AValue(var as))
-                ? null : carryingWhatIsTaken(as);
+        return choices.of(e) instanceof ChoicesTaken.TakenAs.AValue(var as) ? readHere(as) : null;
     }
 
     /**
@@ -1118,9 +1034,8 @@ public final class InputReads {
      * ({@link #takingAForm}), or null where it is not taken as one.
      */
     public LinearForm<Core> takenAsAForm(Core e) {
-        return applied.taken() == null
-                || !(applied.taken().of(Core.withoutStanding(e))
-                        instanceof TakenAs.AFormOfItsArguments(var form)) ? null : form;
+        return choices.of(e) instanceof ChoicesTaken.TakenAs.AFormOfItsArguments(var form)
+                ? form : null;
     }
 
     /**
@@ -1134,25 +1049,23 @@ public final class InputReads {
 
     /** Whether {@code e} is taken as anything on the reading here, a value or a form. */
     public boolean isTaken(Core e) {
-        return applied.taken() != null && applied.taken().of(Core.withoutStanding(e)) != null;
+        return choices.of(e) != null;
     }
 
     /**
-     * What a name given {@code value} where {@code writtenAt} reads stands for, and what it is read
-     * in.
+     * What a name given {@code held} stands for, and what it is read in.
      *
-     * <p>The value as written, read there — except a build of a value, which stands for what the
-     * value is defined as, read where a definition is read ({@link ValueDefinitions#reading}). A
+     * <p>The value as written, read where it was given — except a build of a value, which stands for
+     * what the value is defined as, read where a definition is read ({@link ValueDefinitions#reading}). A
      * definition names nothing of the place that builds it, so read in that place it would be read
      * under names it has nothing to do with, and in the tree that runs, in a representation that is
      * not its own. Which builds are builds is {@link ValueDefinitions#definitionOf}'s answer, and
      * every way a name is given a value comes through here, so a value is read alike however its name
      * was given it.
-     *
      */
-    private static Denotation denoting(Core value, InputReads writtenAt) {
-        Denotation defined = definedAs(value, writtenAt);
-        return defined != null ? defined : new Denotation(value, writtenAt);
+    private static Denotation denoting(Denotation held) {
+        Denotation defined = definedAs(held.value(), held.at());
+        return defined != null ? defined : held;
     }
 
     /** What the build {@code value} written where {@code writtenAt} reads is defined as, read where
@@ -1161,50 +1074,6 @@ public final class InputReads {
         ValueDefinitions values = writtenAt.names.values();
         Core definition = values.definitionOf(value);
         return definition == null ? null : new Denotation(definition, values.reading());
-    }
-
-    /**
-     * {@code value}, read where it was given, with what this reading takes as another value taken so
-     * there as well.
-     *
-     * <p>What a name was given is read in the reading it was given in, which knows nothing of what
-     * was taken after; a value taken is the one value it was taken as wherever it is reached from,
-     * so what this reading took goes with the value.
-     */
-    private Denotation carryingWhatIsTaken(Denotation value) {
-        if (applied.taken() == null) {
-            return value;
-        }
-        InputReads at = value.at();
-        Taken taken = at.applied.taken() == null ? applied.taken()
-                : at.applied.taken().under(applied.taken());
-        // Carried already: the reading it stands in holds what this one took, and as many
-        // readings. A reading made again would be one more value to hash wherever it is a key.
-        if (taken == at.applied.taken() && applied.readings() == at.applied.readings()
-                && applied.widths().equals(at.applied.widths())) {
-            return value;
-        }
-        return new Denotation(value.value(), at.steps.madeBy(Step.TAKING_WHAT_IS_TAKEN, applied,
-                null, () -> new InputReads(at.names, at.alternatives, at.declared, at.dependencies,
-                        at.applied.as(applied.readings(), applied.widths(), taken))));
-    }
-
-    /** The same, of an occurrence: its value and each thing it was kept by. */
-    private ReadMeaning.Occurrence carryingWhatIsTaken(ReadMeaning.Occurrence occurrence) {
-        return new ReadMeaning.Occurrence(carryingWhatIsTaken(occurrence.value()),
-                occurrence.keptWhere().stream().map(this::carryingWhatIsTaken).toList(),
-                occurrence.answered(), occurrence.within(), occurrence.written());
-    }
-
-    private ReadMeaning.Occurrence.Kept carryingWhatIsTaken(ReadMeaning.Occurrence.Kept kept) {
-        return switch (kept) {
-            case ReadMeaning.Occurrence.Kept.ATruth(Denotation truth, boolean holds,
-                                                    OptionalInt application) ->
-                    new ReadMeaning.Occurrence.Kept.ATruth(carryingWhatIsTaken(truth), holds,
-                            application);
-            case ReadMeaning.Occurrence.Kept.AnArm(Denotation fork, int part) ->
-                    new ReadMeaning.Occurrence.Kept.AnArm(carryingWhatIsTaken(fork), part);
-        };
     }
 
     /**
@@ -1257,10 +1126,7 @@ public final class InputReads {
             inside = inside.naming(each.getKey(), each.getValue());
         }
         InputReads reading = new InputReads(inside, alternatives, declared,
-                souther.compiler.carrier.Membership.none(),
-                new Applied(applied.handed(), applied.readings(), applied.taken(),
-                        applied.given(), applied.picked(), applied.widths(),
-                        applied.turnsOn()));
+                souther.compiler.carrier.Membership.none(), applied).on(choices);
         for (int i = 0; i < args.size(); i++) {
             Core.Binder parameter = body.parameters().get(i);
             if (parameter == null || parameter.binding() == null) {
@@ -1376,7 +1242,7 @@ public final class InputReads {
      * body that has none.
      */
     public boolean mayHoldAnAnswer() {
-        return !dependencies.isEmpty() || !applied.given().isEmpty();
+        return !dependencies.isEmpty() || names.handsAnyOver();
     }
 
     /**
@@ -1419,7 +1285,7 @@ public final class InputReads {
             // at the element of that list, under the places the answer is.
             if (under instanceof Core.Read name && name.binding() != null
                     && reads.names.placeInAnAnswer(name.binding()) instanceof AnAnswerAt place) {
-                return place.inside(steps);
+                return place.on(reads.choices).inside(steps);
             }
             if (under instanceof Core.Read name
                     && reads.meaningOf(name, symbols, newtypes) instanceof ReadMeaning.Through through) {
@@ -1648,6 +1514,11 @@ public final class InputReads {
             steps = List.copyOf(steps);
         }
 
+        /** The same answer, its arguments read with {@code choices} taken. */
+        private AnAnswerAt on(ChoicesTaken choices) {
+            return new AnAnswerAt(evaluation, arguments, at.on(choices), steps);
+        }
+
         /** The same answer, at the place {@code further} leads to from this one. */
         public AnAnswerAt inside(List<TermPath.Step> further) {
             List<TermPath.Step> all = new ArrayList<>(steps);
@@ -1704,9 +1575,8 @@ public final class InputReads {
                 ? standing(scrutinee, symbols, newtypes).value() : written;
         return AnOperationApplied.of(lookup) instanceof AnOperationApplied looked
                 && looked.lookup() != null
-                ? new InputReads(inside.names.opening(arm.binder().binding(),
-                        new LookupOpened(lookup, new EnteredArm(arm.binder().binding()))),
-                        inside.alternatives, inside.declared, inside.dependencies, inside.applied)
+                ? inside.with(inside.names.opening(arm.binder().binding(),
+                        new LookupOpened(lookup, new EnteredArm(arm.binder().binding()))))
                 : inside;
     }
 
@@ -1787,7 +1657,8 @@ public final class InputReads {
     /** The element the name {@code binding} is the payload of, where an arm bound it to what a
      *  call answering one holds — or null where it is no such name. */
     public ElementOpened elementOpenedBy(BindingId binding) {
-        return names.openedBy(binding) instanceof ElementOpened element ? element : null;
+        return names.openedBy(binding) instanceof ElementOpened(var call, var entered)
+                ? new ElementOpened(readHere(call), entered) : null;
     }
 
     /** {@link #insideArmOn}, without the lookup the name under the arm is found by. */
@@ -1814,10 +1685,7 @@ public final class InputReads {
             // payload of is said beside the name the pattern gives it.
             if (held instanceof WhatItHolds.AnElementOf(Denotation call)) {
                 InputReads narrowed = narrowedByThePattern(scrutinee, arm, symbols, newtypes);
-                BindingId binding = arm.binder().binding();
-                return new InputReads(narrowed.names.opening(binding,
-                        new ElementOpened(call, new EnteredArm(binding))), narrowed.alternatives,
-                        narrowed.declared, narrowed.dependencies, narrowed.applied);
+                return narrowed.openingAnElement(arm.binder().binding(), call);
             }
             InputReads holding = holdingWhatItHolds(held, arm.binder(), newtypes);
             if (holding != null) {
@@ -1825,6 +1693,12 @@ public final class InputReads {
             }
         }
         return narrowedByThePattern(scrutinee, arm, symbols, newtypes);
+    }
+
+    /** This reading, with {@code name} the payload of what {@code call} answers. */
+    private InputReads openingAnElement(BindingId name, Denotation call) {
+        return with(names.opening(name,
+                new ElementOpened(call.on(ChoicesTaken.NONE), new EnteredArm(name))));
     }
 
     /** {@link #narrowedInsideArmOn}, where what the arm's name is is what its pattern narrows the
@@ -1875,9 +1749,8 @@ public final class InputReads {
         // that stands for a place no row reaches — which the reading refuses when it is asked.
         // And the name is the value matched, read as that case: whose element it is, where the
         // value is one's, is the scrutinee's ({@link BindingEnvironment#givenWhereItStands}).
-        return new InputReads(names.inside(arm.binder(), scrutinee)
-                .naming(arm.binder().binding(), narrowed), alternatives, declared, dependencies,
-                applied);
+        return with(and(arm.binder(), scrutinee).names
+                .naming(arm.binder().binding(), narrowed));
     }
 
     /**
@@ -2193,23 +2066,19 @@ public final class InputReads {
      */
     private InputReads holding(BindingId name, WhatItHolds held, DeclarationNewtypes newtypes) {
         return switch (held) {
-            case WhatItHolds.AnEntry(EntryLookedUp entry) -> new InputReads(
-                    names.naming(name, entry.element()).selecting(name, entry), alternatives,
-                    declared, dependencies, applied)
-                    .turningOn(name, List.of(new Denotation(entry.lookup(), this)));
-            case WhatItHolds.AtAPosition(TermPath at) -> new InputReads(names.naming(name, at),
-                    alternatives, declared, dependencies, applied);
-            case WhatItHolds.AnEntryOfAnAnswer(AnAnswerAt place) -> new InputReads(
-                    names.namingAPlaceInAnAnswer(name, place), alternatives, declared, dependencies,
-                    applied).turningOn(name, place.arguments().stream()
-                            .map(each -> new Denotation(each, place.at())).toList());
+            case WhatItHolds.AnEntry(EntryLookedUp entry) ->
+                    with(names.naming(name, entry.element()).selecting(name, entry))
+                            .turningOn(name, List.of(new Denotation(entry.lookup(), this)));
+            case WhatItHolds.AtAPosition(TermPath at) -> with(names.naming(name, at));
+            case WhatItHolds.AnEntryOfAnAnswer(AnAnswerAt place) ->
+                    with(names.namingAPlaceInAnAnswer(name, place.on(ChoicesTaken.NONE)))
+                            .turningOn(name, place.arguments().stream()
+                                    .map(each -> new Denotation(each, place.at())).toList());
             case WhatItHolds.MadeByAClosure(Denotation answered, var _) ->
                     standingFor(name, answered, newtypes);
             case WhatItHolds.AnElement(Denotation element) -> standingFor(name, element, newtypes);
             case WhatItHolds.AtAnIndex(PickedAtAnIndex element) -> picking(name, element);
-            case WhatItHolds.AnElementOf(Denotation call) -> new InputReads(
-                    names.opening(name, new ElementOpened(call, new EnteredArm(name))),
-                    alternatives, declared, dependencies, applied);
+            case WhatItHolds.AnElementOf(Denotation call) -> openingAnElement(name, call);
             case WhatItHolds.Unsaid _ -> this;
         };
     }
@@ -2227,10 +2096,8 @@ public final class InputReads {
      *  well as for whatever else it stands for. */
     private InputReads picking(BindingId name, PickedAtAnIndex element) {
         Map<BindingId, PickedAtAnIndex> picked = new LinkedHashMap<>(applied.picked());
-        picked.put(name, element);
-        return new InputReads(names, alternatives, declared, dependencies,
-                new Applied(applied.handed(), applied.readings(), applied.taken(),
-                        applied.given(), picked, applied.widths(), applied.turnsOn()));
+        picked.put(name, element.on(ChoicesTaken.NONE));
+        return with(new Applied(applied.handed(), picked, applied.turnsOn()));
     }
 
     /**
@@ -2249,6 +2116,11 @@ public final class InputReads {
         /** The element an arm opening a lookup of {@code list} at {@code index} bound. */
         public PickedAtAnIndex(Denotation list, long index) {
             this(list, index, false);
+        }
+
+        /** The same, the list read with {@code choices} taken. */
+        private PickedAtAnIndex on(ChoicesTaken choices) {
+            return new PickedAtAnIndex(list.on(choices), index, handedByAnApplication);
         }
     }
 
@@ -2270,7 +2142,8 @@ public final class InputReads {
      */
     public PickedAtAnIndex pickedAtAnIndex(Core e) {
         return Core.withoutStanding(e) instanceof Core.Read read
-                ? applied.picked().get(read.binding()) : null;
+                && applied.picked().get(read.binding()) instanceof PickedAtAnIndex picked
+                ? picked.on(choices) : null;
     }
 
     /**
@@ -2297,15 +2170,9 @@ public final class InputReads {
      */
     private InputReads standingFor(BindingId name, Denotation value,
                                    DeclarationNewtypes newtypes) {
-        if (value.at().pathOf(value.value(), newtypes) instanceof ValuesAt.At(TermPath at)) {
-            return new InputReads(names.naming(name, at), alternatives, declared, dependencies,
-                    applied).turningOn(name, List.of(value));
-        }
-        Map<BindingId, Denotation> given = new LinkedHashMap<>(applied.given());
-        given.put(name, value);
-        return new InputReads(names, alternatives, declared, dependencies,
-                new Applied(applied.handed(), applied.readings(), applied.taken(), given,
-                        applied.picked(), applied.widths(), applied.turnsOn()))
+        return with(value.at().pathOf(value.value(), newtypes) instanceof ValuesAt.At(TermPath at)
+                ? names.naming(name, at)
+                : names.binding(name, value, Bindings.How.HANDED_OVER))
                 .turningOn(name, List.of(value));
     }
 
@@ -2320,7 +2187,7 @@ public final class InputReads {
     private InputReads turningOn(BindingId name, List<Denotation> values) {
         Set<BindingId> reads = new HashSet<>();
         for (Denotation each : values) {
-            if (!each.at().applied.handed().isEmpty()) {
+            if (each.at().isOnAnApplication()) {
                 each.at().applicationsRead(each.value(), new HashSet<>(), reads);
             }
         }
@@ -2333,9 +2200,7 @@ public final class InputReads {
             both.addAll(now);
             return Set.copyOf(both);
         });
-        return new InputReads(names, alternatives, declared, dependencies,
-                new Applied(applied.handed(), applied.readings(), applied.taken(), applied.given(),
-                        applied.picked(), applied.widths(), turnsOn));
+        return with(new Applied(applied.handed(), applied.picked(), turnsOn));
     }
 
     /**
@@ -2577,7 +2442,10 @@ public final class InputReads {
                 .toList());
     }
 
-    private void stoodForIn(Core e, DeclarationNewtypes newtypes, Set<BindingId> followed,
+    /** A name met in a reading: one name holds another value where another call binds it. */
+    private record NameMet(BindingId name, InputReads at) {}
+
+    private void stoodForIn(Core e, DeclarationNewtypes newtypes, Set<NameMet> followed,
                             Set<ElementStood> into) {
         // A name bound inside the expression is a different value on each application of what
         // binds it, as a closure's parameter is on each element it is handed, and so no one
@@ -2589,9 +2457,9 @@ public final class InputReads {
 
     /** The elements {@code name} is a name for, through the names and values it was only
      *  given. */
-    private void stoodBy(BindingId name, DeclarationNewtypes newtypes, Set<BindingId> followed,
+    private void stoodBy(BindingId name, DeclarationNewtypes newtypes, Set<NameMet> followed,
                          Set<ElementStood> into) {
-        if (!followed.add(name)) {
+        if (!followed.add(new NameMet(name, this))) {
             return;
         }
         // The entry a lookup picked out of a map filed from an answer's list is an element of that
@@ -2603,7 +2471,7 @@ public final class InputReads {
                     entry.steps().subList(0, entry.steps().size() - 1)), HeldIn.Part.ELEMENT));
             return;
         }
-        switch (names.roleOf(name)) {
+        switch (roleOf(name)) {
             // Filed at the element its own position is in, asked as every read through it is
             // asked where it stands ({@link #elementAt}): an operation that hands the container's
             // elements on, in another order or some of them, hands the same elements, and a read
@@ -2628,20 +2496,17 @@ public final class InputReads {
                 ElementStood stood = stoodAt(name, path);
                 if (stood != null) {
                     into.add(stood);
-                } else if (names.givenWhereItStands(name) instanceof Core given) {
-                    stoodForIn(given, newtypes, followed, into);
+                } else if (names.givenWhereItStands(name) instanceof Denotation given) {
+                    readHere(given).at().stoodForIn(given.value(), newtypes, followed, into);
                 }
             }
             // A name only given another is that one, so that the same element met under two names
             // is not two; a name given a value reads what the value reads.
-            case BindingRole.Alias(Core given) -> {
-                if (Core.withoutStanding(given) instanceof Core.Read root) {
-                    stoodBy(root.binding(), newtypes, followed, into);
-                } else {
-                    stoodForIn(given, newtypes, followed, into);
-                }
-            }
-            case BindingRole.Unknown _ -> { }
+            case BindingRole.Alias(var given) ->
+                    given.at().stoodForIn(given.value(), newtypes, followed, into);
+            // Which element a parameter handed a value is of is not said of the parameter, and a
+            // value reading no name is of none.
+            case BindingRole.HandedOver _, BindingRole.WrittenOut _, BindingRole.Unknown _ -> { }
         }
     }
 
@@ -2661,7 +2526,7 @@ public final class InputReads {
             return true;
         }
         boolean placed = false;
-        for (PathResolution place : InputPath.placesOfTheElementAt(name, names, newtypes, this)) {
+        for (PathResolution place : InputPath.placesOfTheElementAt(name, this, newtypes)) {
             if (place.heldAt() instanceof PathResolution.At(TermPath at)) {
                 filedAt(name, at, into);
                 placed = true;
@@ -2705,8 +2570,7 @@ public final class InputReads {
      */
     public TermPath keyOfTheElement(Core.Block key, TermPath element,
                                     DeclarationNewtypes newtypes) {
-        InputReads handed = new InputReads(names.naming(key.params().getFirst().binding(),
-                element), alternatives, declared, dependencies, applied);
+        InputReads handed = with(names.naming(key.params().getFirst().binding(), element));
         return handed.forkedOn(key.body(), newtypes) instanceof ValuesAt.At(TermPath at)
                 ? at : null;
     }
@@ -2770,8 +2634,9 @@ public final class InputReads {
             return this;
         }
         Map<BindingId, List<ReadMeaning.Occurrence>> wider = new LinkedHashMap<>(alternatives);
-        wider.put(arm.binder().binding(), left);
-        return new InputReads(names, wider, declared, dependencies, applied);
+        wider.put(arm.binder().binding(),
+                left.stream().map(each -> each.on(ChoicesTaken.NONE)).toList());
+        return with(names, wider, applied);
     }
 
     /**
@@ -2936,7 +2801,7 @@ public final class InputReads {
                     insideArmOn(scrutinee, arm, symbols, newtypes);
             // The invariant held, so the name the attempt writes stands for what was built.
             case Choice.Decides.ItWasBuilt(Core.IfConstructed attempt) ->
-                    and(attempt.binder(), attempt);
+                    insideWhatWasBuilt(attempt);
             // A departure is taken where nothing was built, so it has nothing to enter.
             case Choice.Decides.ItDeparted _ -> this;
             // An operation defined by cases answers a value the call was already given. It
@@ -2946,45 +2811,44 @@ public final class InputReads {
     }
 
     /**
-     * This reading inside the arm {@code decidedBy} took, for a walk that stands in the names
-     * {@code at} and not in the ones here.
+     * This reading inside the arm of {@code attempt} taken where what it builds was built, the name
+     * it writes standing for the construction.
      *
-     * <p>A query for where a value came from crosses bindings on the way to a choice, and reads the
-     * choice's arms in those. An arm that binds a name opens it on top of them ({@link #choosing}),
-     * which is the one place that says what such a name stands for. The whole reading is handed
-     * back and not the names of it: what the arm adds is not all in the names, and a walk that took
-     * only them would lose the rest the first time a reader of it asked.
-     *
-     * <p>The reading at {@code at} itself where the declarations of this input carry no symbols to
-     * read an arm under.
+     * <p>The construction is read where the name is bound, which is where it is known to have been
+     * built: a value it refuses takes the other arm, so what a reader coming to it through the name
+     * finds is a construction that ends no run ({@link #builtByAnAttempt}).
      */
-    InputReads insideArm(BindingEnvironment at, Choice.Decides decidedBy,
-                         DeclarationNewtypes newtypes) {
-        InputReads there = withNames(at);
+    private InputReads insideWhatWasBuilt(Core.IfConstructed attempt) {
+        BindingId name = attempt.binder() == null ? null : attempt.binder().binding();
+        if (name == null) {
+            return this;
+        }
+        return bare.steps.madeBy(Step.INSIDE, attempt.binder(), attempt, () -> {
+            InputReads built = bare.with(names.binding(name,
+                    new Denotation(attempt.construct(), bare),
+                    Bindings.How.BUILT_BY_AN_ATTEMPT));
+            return bare.with(names.binding(name, new Denotation(attempt.construct(), built),
+                    Bindings.How.BUILT_BY_AN_ATTEMPT));
+        }).on(choices);
+    }
+
+    /**
+     * This reading inside the arm {@code decidedBy} took ({@link #choosing}), or this one itself
+     * where the declarations of this input carry no symbols to read an arm under.
+     */
+    InputReads insideArm(Choice.Decides decidedBy, DeclarationNewtypes newtypes) {
         Symbols symbols = declared.symbols();
-        return symbols == null ? there : there.choosing(decidedBy, symbols, newtypes);
+        return symbols == null ? this : choosing(decidedBy, symbols, newtypes);
     }
 
     /**
      * The reading a child is read in, {@code step} being the way from its parent into it
-     * ({@link ScopeStep#forEachChild}), in the names {@code at}: the reading at {@code at} itself
-     * where the declarations of this input carry no symbols to enter a step under.
+     * ({@link ScopeStep#forEachChild}), or this one itself where the declarations of this input
+     * carry no symbols to enter a step under.
      */
-    InputReads insideStep(BindingEnvironment at, ScopeStep step, DeclarationNewtypes newtypes) {
-        InputReads there = withNames(at);
+    InputReads insideStep(ScopeStep step, DeclarationNewtypes newtypes) {
         Symbols symbols = declared.symbols();
-        return symbols == null ? there : there.entering(step, symbols, newtypes);
-    }
-
-    /** Whether a name was given a value on the way to this reading ({@link #handedOver}). */
-    boolean hasGiven() {
-        return !applied.given().isEmpty();
-    }
-
-    /** This reading, standing in the names {@code at}. */
-    InputReads withNames(BindingEnvironment at) {
-        return at == names ? this : steps.madeBy(Step.IN_THE_NAMES, at, null,
-                () -> new InputReads(at, alternatives, declared, dependencies, applied));
+        return symbols == null ? this : entering(step, symbols, newtypes);
     }
 
     /**
@@ -3030,13 +2894,19 @@ public final class InputReads {
         return out;
     }
 
-    /** The same, inside what {@code binder} binds. */
+    /**
+     * The same, inside what {@code binder} binds: its name holds {@code value}, read here.
+     *
+     * <p>Here with no choice taken, so that the reading inside is one for every reading that takes
+     * other choices of the same names, and the names are what it is made of.
+     */
     public InputReads and(Core.Binder binder, Core value) {
-        return steps.madeBy(Step.INSIDE, binder, value, () -> {
-            BindingEnvironment inside = names.inside(binder, value);
-            return inside == names ? this
-                    : new InputReads(inside, alternatives, declared, dependencies, applied);
-        });
+        if (binder == null || binder.binding() == null || value == null) {
+            return this;
+        }
+        return bare.steps.madeBy(Step.INSIDE, binder, value, () -> bare.with(names.binding(
+                binder.binding(), new Denotation(Core.withoutStanding(value), bare),
+                Bindings.How.GIVEN_BY_THE_BODY))).on(choices);
     }
 
     /**
@@ -3055,11 +2925,11 @@ public final class InputReads {
             paths = new IdentityHashMap<>();
             pathsUnder = newtypes;
         } else if (pathsUnder != newtypes) {
-            return placed(InputPath.of(e, names, newtypes, this).heldAt());
+            return placed(InputPath.of(e, this, newtypes).heldAt());
         }
-        ValuesAt held =paths.get(e);
+        ValuesAt held = paths.get(e);
         if (held == null) {
-            held = placed(InputPath.of(e, names, newtypes, this).heldAt());
+            held = placed(InputPath.of(e, this, newtypes).heldAt());
             paths.put(e, held);
         }
         return held;
@@ -3088,11 +2958,6 @@ public final class InputReads {
         };
     }
 
-    /** What a name means here, for a walk that goes on in this reading ({@link InputPath}). */
-    BindingEnvironment names() {
-        return names;
-    }
-
     /**
      * What a fork on {@code e} reads: where it stands, with what the arms above already left it.
      *
@@ -3102,7 +2967,7 @@ public final class InputReads {
      * the position afresh ({@link DeclaredInput#taking}).
      */
     public ValuesAt forkedOn(Core e, DeclarationNewtypes newtypes) {
-        return placed(InputPath.of(e, names, newtypes, this));
+        return placed(InputPath.of(e, this, newtypes));
     }
 
     /** Where in the element handed to {@code binding} the value a walk answered stands, or null
@@ -3220,13 +3085,13 @@ public final class InputReads {
                 continue;
             }
             InputPath.Beneath step = InputPath.oneStepBeneath(standing.value(),
-                    ElementQuestion.ONE_PER_ELEMENT, where.names(), newtypes,
+                    ElementQuestion.ONE_PER_ELEMENT, where, newtypes,
                     closure -> blockOf(where, closure, symbols, newtypes));
             if (step != null) {
                 sought = after(sought, step.answered());
                 madeNewBeneath |= !keptBy.isEmpty() && !step.answered().at().fields().isEmpty();
-                asked = step.from();
-                standing = where.standing(asked, symbols, newtypes);
+                asked = step.from().value();
+                standing = step.from().at().standing(asked, symbols, newtypes);
                 continue;
             }
             // What a statement kept some by is about the elements of the lists the flattening put
@@ -4104,27 +3969,26 @@ public final class InputReads {
         if (flattening == null) {
             return null;
         }
-        InputReads where = standing.at();
         TermPath outer = flattening.outer();
         BindingId element = flattening.element();
-        Core answer = flattening.closure().body();
-        ElementProjection listAt = ElementProjection.read(answer, element, where.heldByTheBody(),
-                newtypes);
+        Denotation answer = new Denotation(flattening.closure().body(), standing.at());
+        ElementProjection listAt = placeOfAnElement(answer, element, newtypes);
         List<ReadOff> sought = new ArrayList<>(reads);
         // A list is read down to a place of the element a step at a time. Each step goes to a part
         // of what the answer stands as, and a name followed there to what it was bound to, so the
         // walk stays inside one finite tree; a node come round to again is one already answered.
         Set<Core> met = Collections.newSetFromMap(new IdentityHashMap<>());
         while (listAt == null) {
-            if (!met.add(answer)) {
+            if (!met.add(answer.value())) {
                 return null;
             }
-            Denotation here = where.standing(answer, symbols, newtypes);
+            InputReads where = answer.at();
+            Denotation here = where.standing(answer.value(), symbols, newtypes);
             Core beneathKept = keeping == null ? null : keeping.apply(here.value());
             if (beneathKept != null) {
                 keptBy.add(here);
-                answer = beneathKept;
-                listAt = ElementProjection.read(answer, element, where.heldByTheBody(), newtypes);
+                answer = new Denotation(beneathKept, here.at());
+                listAt = placeOfAnElement(answer, element, newtypes);
                 continue;
             }
             MapStep mapped = throughAMap(here, sought, symbols, newtypes);
@@ -4133,12 +3997,12 @@ public final class InputReads {
                     return null;
                 }
                 sought = mapped.reads();
-                answer = mapped.from();
-                listAt = ElementProjection.read(answer, element, where.heldByTheBody(), newtypes);
+                answer = new Denotation(mapped.from(), here.at());
+                listAt = placeOfAnElement(answer, element, newtypes);
                 continue;
             }
-            InputPath.Beneath step = InputPath.oneStepBeneath(answer,
-                    ElementQuestion.ONE_PER_ELEMENT, where.names(), newtypes,
+            InputPath.Beneath step = InputPath.oneStepBeneath(answer.value(),
+                    ElementQuestion.ONE_PER_ELEMENT, where, newtypes,
                     each -> blockOf(where, each, symbols, newtypes));
             if (step == null
                     || (ofTheListsThemselves && !step.answered().at().fields().isEmpty())) {
@@ -4146,7 +4010,7 @@ public final class InputReads {
             }
             sought = after(sought, step.answered());
             answer = step.from();
-            listAt = ElementProjection.read(answer, element, where.heldByTheBody(), newtypes);
+            listAt = placeOfAnElement(answer, element, newtypes);
         }
         TermPath elementsOfTheLists = listAt.from(outer).element();
         List<TermPath> holdingTheElements = outer.containersHoldingIt();
@@ -4155,6 +4019,14 @@ public final class InputReads {
                 && Occurrences.AcrossContainers.inAListInsideAnElementOf(container,
                         elementsOfTheLists)
                 ? new Flattened(container, placedIn(sought, elementsOfTheLists)) : null;
+    }
+
+    /** Where in the element {@code element} names {@code answer} stands, or null where it is no
+     *  place of it ({@link ElementProjection#read}). */
+    private static ElementProjection placeOfAnElement(Denotation answer, BindingId element,
+                                                      DeclarationNewtypes newtypes) {
+        return ElementProjection.read(answer.value(), element, answer.at().heldByTheBody(),
+                newtypes);
     }
 
     /** What {@link #flattenedKeysAt} found: the container whose elements hold the lists, and
@@ -4205,13 +4077,13 @@ public final class InputReads {
             }
             InputReads where = at.at();
             InputPath.Beneath step = InputPath.oneStepBeneath(at.value(),
-                    ElementQuestion.SAME_EMPTINESS, where.names(), newtypes,
+                    ElementQuestion.SAME_EMPTINESS, where, newtypes,
                     closure -> blockOf(where, closure, symbols, newtypes));
             if (step == null) {
                 return new ValuesHeld.NotAPosition();
             }
-            asked = step.from();
-            at = where.standing(asked, symbols, newtypes);
+            asked = step.from().value();
+            at = step.from().at().standing(asked, symbols, newtypes);
         }
     }
 
@@ -4232,12 +4104,12 @@ public final class InputReads {
             }
             InputReads where = at.at();
             InputPath.Beneath step = InputPath.oneStepBeneath(at.value(),
-                    ElementQuestion.SAME_EMPTINESS, where.names(), newtypes,
+                    ElementQuestion.SAME_EMPTINESS, where, newtypes,
                     closure -> blockOf(where, closure, symbols, newtypes));
             if (step == null) {
                 return at;
             }
-            at = where.standing(step.from(), symbols, newtypes);
+            at = step.from().at().standing(step.from().value(), symbols, newtypes);
         }
     }
 
@@ -4321,11 +4193,34 @@ public final class InputReads {
      * that is a value the name was given, in the order it does.
      */
     public Denotation boundValue(BindingId binding) {
-        if (applied.given().containsKey(binding) || alternatives.containsKey(binding)) {
+        if (names.handedOverTo(binding) != null || settledAs(binding) != null
+                || alternatives.containsKey(binding)) {
             return null;
         }
-        return names.roleOf(binding) instanceof BindingRole.Alias(Core value)
-                ? denoting(value, this) : null;
+        return switch (roleOf(binding)) {
+            case BindingRole.Alias(var bound) -> denoting(bound);
+            case BindingRole.WrittenOut(var value) -> denoting(new Denotation(value, this));
+            case BindingRole.HandedOver _, BindingRole.Root _, BindingRole.Element _,
+                 BindingRole.ElementOfSeveral _, BindingRole.Unknown _ -> null;
+        };
+    }
+
+    /**
+     * What {@code binding} was handed or the body gave it, read where it was, and nothing of what
+     * that is a name for — or null where it is neither. What it was handed first: a parameter of a
+     * closure handed a value is that value here, and an element of a container besides.
+     */
+    private Denotation oneNameOn(BindingId binding) {
+        Denotation handed = handedHere(binding);
+        return handed != null ? handed
+                : roleOf(binding) instanceof BindingRole.Alias(var bound) ? bound : null;
+    }
+
+    /** What {@code binding} was handed on the way here or is read as here ({@link #settling}),
+     *  whatever else it is, or null. */
+    private Denotation handedHere(BindingId binding) {
+        Denotation handed = names.handedOverTo(binding);
+        return handed != null ? readHere(handed) : settledAs(binding);
     }
 
     /**
@@ -4336,21 +4231,10 @@ public final class InputReads {
     public BindingId namedBy(BindingId binding) {
         BindingId at = binding;
         InputReads reads = this;
-        Set<BindingId> met = new HashSet<>();
-        while (met.add(at)) {
-            Core handed;
-            if (reads.applied.given().get(at) instanceof Denotation given) {
-                handed = Core.withoutStanding(given.value());
-                reads = given.at();
-            } else if (reads.names.roleOf(at) instanceof BindingRole.Alias(var value)) {
-                handed = Core.withoutStanding(value);
-            } else {
-                break;
-            }
-            if (!(handed instanceof Core.Read next)) {
-                break;
-            }
+        while (reads.oneNameOn(at) instanceof Denotation held
+                && Core.withoutStanding(held.value()) instanceof Core.Read next) {
             at = next.binding();
+            reads = held.at();
         }
         return at;
     }
@@ -4367,18 +4251,15 @@ public final class InputReads {
     public Denotation handedOver(Core e) {
         Core at = Core.withoutStanding(e);
         InputReads reads = this;
-        Set<BindingId> met = new HashSet<>();
-        while (at instanceof Core.Read read && met.add(read.binding())) {
-            if (reads.applied.given().get(read.binding()) instanceof Denotation given) {
-                at = Core.withoutStanding(given.value());
-                reads = given.at();
-            } else if (reads.names.roleOf(read.binding()) instanceof BindingRole.Alias(var value)) {
-                at = Core.withoutStanding(value);
-            } else {
-                break;
-            }
+        while (at instanceof Core.Read read
+                && reads.oneNameOn(read.binding()) instanceof Denotation held) {
+            at = Core.withoutStanding(held.value());
+            reads = held.at();
         }
-        return new Denotation(at, reads);
+        // An application's value reads no name, so it is read here as anywhere.
+        return new Denotation(at instanceof Core.Read read
+                && reads.roleOf(read.binding()) instanceof BindingRole.WrittenOut(var value)
+                ? Core.withoutStanding(value) : at, reads);
     }
 
     /**
@@ -4593,20 +4474,16 @@ public final class InputReads {
             case ValuesAt.MayStandAt _ -> { }
         }
         // What a call handed a parameter of the body it entered, read where the call stands.
-        Denotation given = applied.given().get(read.binding());
+        Denotation given = handedHere(read.binding());
         if (given != null) {
-            // What this reading took goes with a value read where it was given, and not into a
-            // definition, which is read where nothing taken on the way here is.
-            Denotation defined = definedAs(given.value(), given.at());
-            return new ReadMeaning.Through(defined != null ? defined
-                    : carryingWhatIsTaken(given));
+            return new ReadMeaning.Through(denoting(given));
         }
         List<ReadMeaning.Occurrence> narrowed = alternatives.get(read.binding());
         if (narrowed != null) {
-            return new ReadMeaning.OneOf(narrowed.stream().map(this::carryingWhatIsTaken)
+            return new ReadMeaning.OneOf(narrowed.stream().map(each -> each.on(choices))
                     .toList());
         }
-        return switch (names.roleOf(read.binding())) {
+        return switch (roleOf(read.binding())) {
             // What a container written out holds is the occurrences that walk writes out
             // ({@link WrittenOutElements}), and what a walk answering one value per element of a
             // container it cannot write out holds is that walk's answer on one of them. A map's
@@ -4638,16 +4515,11 @@ public final class InputReads {
             // would stand for a value out of a container the run it is on never walked; answered
             // with what all of them were, it would stand for a set no run puts there.
             case BindingRole.ElementOfSeveral _ -> new ReadMeaning.Element();
-            // Read in this environment. Bindings are added on the way down and each tells itself
-            // from every other, so what was bound after this name does not answer for what it holds
-            // — which is why the environment at the binder and the one at the read cannot be told
-            // apart yet. Said once here rather than by each reader, so the day they can be, one
-            // place changes.
-            //
-            // A name bound to the very read being answered is a name this knows nothing about: the
-            // value would be the question, and a reader handed it would ask it again.
-            case BindingRole.Alias(var value) -> value == read ? new ReadMeaning.Unknown()
-                    : new ReadMeaning.Through(denoting(value, this));
+            // Read where it was bound, which is in none of what was bound after it.
+            case BindingRole.Alias(var bound) -> new ReadMeaning.Through(denoting(bound));
+            case BindingRole.HandedOver(var bound) -> new ReadMeaning.Through(denoting(bound));
+            case BindingRole.WrittenOut(var value) ->
+                    new ReadMeaning.Through(denoting(new Denotation(value, this)));
             case BindingRole.Unknown _ -> new ReadMeaning.Unknown();
             // A parameter is the position it is the name of. The walk above reaches it by the same
             // fact, so nothing gets here — and what would be said if anything did is what is said
@@ -4940,11 +4812,11 @@ public final class InputReads {
         if (!(Core.withoutStanding(e) instanceof Core.Read read)) {
             return List.of();
         }
-        Core.IfConstructed attempt = read.binding() == null ? null
-                : names.attemptThatBuilt(read.binding());
-        if (attempt != null) {
-            return attempt.construct().values().stream()
-                    .map(field -> new Denotation(field.value(), this)).toList();
+        if (read.binding() != null && names.builtFor(read.binding()) instanceof Denotation built
+                && Core.withoutStanding(built.value()) instanceof Core.Construct construct) {
+            InputReads where = readHere(built).at();
+            return construct.values().stream()
+                    .map(field -> new Denotation(field.value(), where)).toList();
         }
         return switch (ValueStanding.named(read, this,
                 new Followed(symbols, newtypes, new HashSet<>()))) {
@@ -5144,13 +5016,13 @@ public final class InputReads {
     /** Where an element handed to {@code binding} stands ({@link InputPath#elementAt}), at a
      *  position and never at a narrowing of one to several cases ({@link PathResolution#heldAt}). */
     public ValuesAt elementAt(BindingId binding, DeclarationNewtypes newtypes) {
-        return placed(InputPath.elementAt(binding, names, newtypes, this).heldAt());
+        return placed(InputPath.elementAt(binding, this, newtypes).heldAt());
     }
 
     /** Where the elements {@code e} holds stand, where it holds every occurrence of that position
      *  and each as often ({@link InputPath#everyElementOf}). */
     public ValuesHeld everyElementOf(Core e, DeclarationNewtypes newtypes) {
-        return valuesHeld(InputPath.everyElementOf(e, names, newtypes, this));
+        return valuesHeld(InputPath.everyElementOf(e, this, newtypes));
     }
 
     /**
@@ -5173,32 +5045,32 @@ public final class InputReads {
 
     /** The same, of the elements handed to {@code binding} ({@link InputPath#everyElementAt}). */
     public ValuesHeld everyElementAt(BindingId binding, DeclarationNewtypes newtypes) {
-        return valuesHeld(InputPath.everyElementAt(binding, names, newtypes, this));
+        return valuesHeld(InputPath.everyElementAt(binding, this, newtypes));
     }
 
     /** The same, where the elements handed to {@code binding} are also handed in {@code direction}
      *  ({@link InputPath#inTheOrderAt}). */
     public ValuesHeld inTheOrderAt(BindingId binding, TraversalDirection direction,
                                    DeclarationNewtypes newtypes) {
-        return valuesHeld(InputPath.inTheOrderAt(binding, direction, names, newtypes, this));
+        return valuesHeld(InputPath.inTheOrderAt(binding, direction, this, newtypes));
     }
 
     /** The same, of the elements {@code e} holds ({@link InputPath#inTheOrderOf}). */
     public ValuesHeld inTheOrderOf(Core e, TraversalDirection direction,
                                    DeclarationNewtypes newtypes) {
-        return valuesHeld(InputPath.inTheOrderOf(e, direction, names, newtypes, this));
+        return valuesHeld(InputPath.inTheOrderOf(e, direction, this, newtypes));
     }
 
     /** Where {@code e}'s value came from. Not where it is: a value made from a position is not that
      *  position ({@link InputPath#cameFrom}). */
     public MadeFrom cameFrom(Core e, DeclarationNewtypes newtypes) {
-        return madeFrom(InputPath.cameFrom(e, names, newtypes, this).heldAt());
+        return madeFrom(InputPath.cameFrom(e, this, newtypes).heldAt());
     }
 
     /** Where {@code e}'s value came from, followed through everything it is made of
      *  ({@link InputPath#madeOf}). */
     public MadeFrom madeOf(Core e, DeclarationNewtypes newtypes) {
-        return madeFrom(InputPath.madeOf(e, names, newtypes, this).heldAt());
+        return madeFrom(InputPath.madeOf(e, this, newtypes).heldAt());
     }
 
     /** The answer of a walk after where a value came from, as that and nothing a position allows. */
@@ -5218,22 +5090,41 @@ public final class InputReads {
      * the environment its binding was made in, and the two are carried together ({@link Denotation}).
      * Told apart by which copy a caller had, one value read in two equal environments would be two
      * values wherever a reader compares what it was answered.
+     *
+     * <p>A reading holds the readings its names were bound in, so what two of them share is reached
+     * along many ways. Two found equal are known to be from then on ({@link KnownAlike}), and are
+     * not gone into again along any other.
      */
     @Override
     public boolean equals(Object other) {
-        return this == other
-                || (other instanceof InputReads that && names.equals(that.names)
-                        && alternatives.equals(that.alternatives)
-                        && declared.equals(that.declared)
-                        && dependencies.equals(that.dependencies)
-                        && applied.equals(that.applied));
+        if (this == other) {
+            return true;
+        }
+        if (!(other instanceof InputReads that)) {
+            return false;
+        }
+        if (equalTo.to(that.equalTo)) {
+            return true;
+        }
+        boolean equal = choices.equals(that.choices) && hashCode() == that.hashCode()
+                && (this != bare || that != that.bare ? bare.equals(that.bare)
+                        : names.equals(that.names)
+                                && alternatives.equals(that.alternatives)
+                                && declared.equals(that.declared)
+                                && dependencies.equals(that.dependencies)
+                                && applied.equals(that.applied));
+        if (equal) {
+            equalTo.foundTo(that.equalTo);
+        }
+        return equal;
     }
 
     @Override
     public int hashCode() {
         int h = hash;
         if (h == 0) {
-            h = Objects.hash(names, alternatives, declared, dependencies, applied);
+            h = this == bare ? Objects.hash(names, alternatives, declared, dependencies, applied)
+                    : 31 * bare.hashCode() + choices.hashCode();
             hash = h;
         }
         return h;
