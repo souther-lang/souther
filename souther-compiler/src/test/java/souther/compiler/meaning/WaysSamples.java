@@ -33,7 +33,13 @@ public final class WaysSamples {
                 new KeptWays(List.of(List.of(new KeptWays.Keep(0, true))), 1),
                 Map.of(0, condition), atLeastOne,
                 List.of(LinearForm.constant(ExactRatio.ONE)), sum,
-                Optional.empty(), 0, false, Optional.empty(), 0);
+                Optional.empty(), 0, false, Optional.empty(), 1, givenUp());
+    }
+
+    /** What the ways come to where their cases are too many. */
+    static Proposition.Unread givenUp() {
+        return new Proposition.Unread(Optional.empty(), 0,
+                new WhyUnread.MorePartsThanAreConcluded(), false, true);
     }
 
     /** The statement over the ways {@link #ofOneTruth} holds. */

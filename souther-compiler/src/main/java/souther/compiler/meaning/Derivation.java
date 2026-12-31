@@ -51,7 +51,7 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiConsumer;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 
@@ -718,8 +718,8 @@ public sealed interface Derivation {
 
         @Override
         public Proposition conclusion(Conclusion numbering) {
-            return stated(numbering::unread, numbering.of(reading), sum, there, count, kept,
-                    fixed);
+            return stated(numbering::numberNotHeldHere, numbering.of(reading), sum, there, count,
+                    kept, fixed);
         }
 
         /**
@@ -728,7 +728,7 @@ public sealed interface Derivation {
          * makes it, or the part nothing read {@code stops} makes of it where a number of the way
          * cannot be held.
          */
-        static Proposition stated(Function<Stopped, Proposition.Unread> stops,
+        static Proposition stated(BiFunction<UnheldNumber, Boolean, Proposition.Unread> stops,
                                   Proposition reading, Quantity.TheKeptTotal sum,
                                   List<LinearForm<Quantity>> there,
                                   Optional<Quantity.TheKeptTotal> count, long kept,
@@ -737,7 +737,7 @@ public sealed interface Derivation {
             switch (FormsReadApart.sum(there)) {
                 case ExactAnswer.Held<LinearForm<Quantity>>(var held) -> total = held;
                 case ExactAnswer.Unheld<LinearForm<Quantity>>(var why) -> {
-                    return stops.apply(Conclusion.numberNotHeld(why, fixed));
+                    return stops.apply(why, fixed);
                 }
             }
             Map<Quantity, LinearForm<Quantity>> totals = new HashMap<>();
@@ -746,7 +746,7 @@ public sealed interface Derivation {
             return switch (GivenTotals.in(reading, totals)) {
                 case ExactAnswer.Held<Proposition>(var given) -> given;
                 case ExactAnswer.Unheld<Proposition>(var why) ->
-                        stops.apply(Conclusion.numberNotHeld(why, false));
+                        stops.apply(why, false);
             };
         }
 

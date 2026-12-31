@@ -1147,7 +1147,7 @@ public sealed interface Proposition {
      * elements, what each truth that decides a way states, the comparison read over the totals,
      * and the elements the totals are taken over. Written out by {@link Conclusion#writtenOutOver},
      * which numbers the parts nothing read the cases come to from {@code firstNumber} on, each by
-     * the place in the ways it was made at.
+     * the way it was made at.
      *
      * <p>Only what the cases follow from, so that it is a value: alike where it is spelled alike,
      * and the same cases come of it however often they are written out.
@@ -1164,6 +1164,7 @@ public sealed interface Proposition {
         private final boolean fixed;
         private final Optional<ModelOccurrence> where;
         private final int firstNumber;
+        private final Unread pastTheParts;
         private final Spelling spelled;
 
         /**
@@ -1178,13 +1179,14 @@ public sealed interface Proposition {
          * @param counted     how many elements the count is over, which follow those of the total
          * @param fixed       whether a number that cannot be held is the same whatever the input
          * @param where       the construct of the model the condition is, where it is known
-         * @param firstNumber the number a part nothing read at the first place of the ways has
+         * @param firstNumber the first number of a part nothing read at the first way
+         * @param pastTheParts what the cases are given up as where they come to too many parts
          */
         public WaysToWrite(KeptWays kept, Map<Integer, Proposition> conditions,
                            Proposition reading, List<LinearForm<Quantity>> forms,
                            Quantity.TheKeptTotal sum, Optional<Quantity.TheKeptTotal> count,
                            int counted, boolean fixed, Optional<ModelOccurrence> where,
-                           int firstNumber) {
+                           int firstNumber, Unread pastTheParts) {
             this.kept = Objects.requireNonNull(kept, "the ways are of some elements");
             this.conditions = Map.copyOf(conditions);
             this.reading = Objects.requireNonNull(reading, "the ways are given their totals");
@@ -1195,6 +1197,7 @@ public sealed interface Proposition {
             this.fixed = fixed;
             this.where = Objects.requireNonNull(where, "the condition is somewhere or not known");
             this.firstNumber = firstNumber;
+            this.pastTheParts = Objects.requireNonNull(pastTheParts, "the ways may be given up");
             this.spelled = spell();
         }
 
@@ -1238,6 +1241,10 @@ public sealed interface Proposition {
             return firstNumber;
         }
 
+        Unread pastTheParts() {
+            return pastTheParts;
+        }
+
         /** What these are made of, which tells them from others. */
         Spelling spelled() {
             return spelled;
@@ -1254,7 +1261,8 @@ public sealed interface Proposition {
                 pieces.add(condition.spelling());
             });
             pieces.add(Spelling.of("|" + forms + "|" + sum + "|" + count + "|" + counted + "|"
-                    + fixed + "|" + where + "|" + firstNumber));
+                    + fixed + "|" + where + "|" + firstNumber + "|"));
+            pieces.add(pastTheParts.spelling());
             return Spelling.joined(pieces);
         }
 

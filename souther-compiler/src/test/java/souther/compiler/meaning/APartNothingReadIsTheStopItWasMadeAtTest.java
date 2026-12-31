@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -131,34 +133,69 @@ class APartNothingReadIsTheStopItWasMadeAtTest {
         assertEquals(asked, numbersNotHeld(at.drawingLines(ways).of(ways)));
     }
 
-    /** Ways too many to be written out where they are concluded have their stops where the few
-     *  have them: the same for the rows and for the lines, and others for ways made apart. */
+    private static final ACarriedValue CARRIED = ACarriedValue.made();
+
+    /** What tells the lines from the rows: something of its own, something supposed under it, and
+     *  something whoever concludes it supposes, which the lines ask and the rows do not. */
+    private static final List<Derivation> TELLING_LINES_FROM_ROWS = List.of(
+            LINES_HOLD_AND_NOTHING_READ_THE_ROWS,
+            new Derivation.LinesWithoutRows(new Derivation.Supposing(
+                    new Derivation.WhatAWalkCarried(CARRIED), CARRIED, true), ONE),
+            new Derivation.LinesWithoutRows(new Derivation.WhatAWalkCarried(CARRIED), ONE));
+
+    /** What decides which way is taken, and what a reader asks of it, is no part of which total
+     *  no number holds: few ways, written out as steps, and many, held to be written out. */
     @Test
-    void theTotalsOfManyWaysThatNoNumberHoldsAreThePartsOfTheWaysTheyAreOf() {
-        Conclusion at = new Conclusion(Optional.empty());
-        Derivation ways = sevenKeptApart();
-        List<Integer> rows = numbersNotHeld(at.of(ways));
-        List<Integer> lines = numbersNotHeld(at.drawingLines(ways).of(ways));
-        assertFalse(lines.isEmpty());
-        assertTrue(rows.containsAll(lines), () -> lines + " of " + rows);
-        assertTrue(Collections.disjoint(rows, numbersNotHeld(at.of(sevenKeptApart()))));
+    void aTotalNoNumberHoldsIsThePartOfItsWayWhateverDecidesTheWay() {
+        for (int elements : new int[] {2, 7}) {
+            for (Derivation first : TELLING_LINES_FROM_ROWS) {
+                Conclusion at = new Conclusion(Optional.empty());
+                Derivation ways = keptApart(elements, first);
+                for (Conclusion each : List.of(at, at.supposing(CARRIED, true))) {
+                    List<Integer> rows = numbersNotHeld(each.of(ways));
+                    List<Integer> lines = numbersNotHeld(each.drawingLines(ways).of(ways));
+                    assertFalse(lines.isEmpty());
+                    assertTrue(rows.containsAll(lines), () -> lines + " of " + rows);
+                }
+                assertTrue(Collections.disjoint(numbersNotHeld(at.of(ways)),
+                        numbersNotHeld(at.of(keptApart(elements, first)))));
+            }
+        }
     }
 
-    /** Seven elements each kept by a truth of its own, the first told apart for the rows and for
-     *  the lines, whose total no number holds where the first is kept beside another. */
-    private static Derivation sevenKeptApart() {
+    /** What a step is given up as is one part for the rows and for the lines, and another for each
+     *  way of supposing what the step can turn on, whichever of the two is what turns on it. */
+    @Test
+    void aStepGivenUpIsThePartOfTheStepUnderWhatItCanTurnOn() {
+        Conclusion at = new Conclusion(Optional.empty());
+        Derivation ways = keptApart(7, TELLING_LINES_FROM_ROWS.getLast());
+        Set<Proposition> parts = new HashSet<>();
+        for (Conclusion each : List.of(at, at.supposing(CARRIED, true),
+                at.supposing(CARRIED, false))) {
+            Proposition rows = givenUpAs(each.of(ways));
+            assertEquals(rows, givenUpAs(each.drawingLines(ways).of(ways)));
+            assertTrue(parts.add(rows), rows::spelledOut);
+        }
+    }
+
+    private static Proposition givenUpAs(Proposition stated) {
+        return assertInstanceOf(Proposition.OfTheWays.class, stated).ways().pastTheParts();
+    }
+
+    /** Elements each kept by a truth of its own, the first by {@code first}, whose total no number
+     *  holds where the first is kept beside another. */
+    private static Derivation keptApart(int elements, Derivation first) {
         List<List<KeptWays.Keep>> keptBy = new ArrayList<>();
         Map<Integer, Derivation> conditions = new HashMap<>();
         List<LinearForm<Quantity>> forms = new ArrayList<>();
-        for (int i = 0; i < 7; i++) {
+        for (int i = 0; i < elements; i++) {
             keptBy.add(List.of(new KeptWays.Keep(i, true)));
-            conditions.put(i, i == 0 ? LINES_HOLD_AND_NOTHING_READ_THE_ROWS
-                    : new Derivation.ATruthOfASubject(
-                            new DecisionSubject.AnInput(TermPath.of("t" + i)), true));
+            conditions.put(i, i == 0 ? first : new Derivation.ATruthOfASubject(
+                    new DecisionSubject.AnInput(TermPath.of("t" + i)), true));
             forms.add(LinearForm.constant(
                     i == 0 ? ExactRatio.tenTo(1_000_000_000L) : ExactRatio.ONE));
         }
-        return new Derivation.WaysWrittenWhenAsked(new KeptWays(keptBy, 7), conditions,
+        return new Derivation.WaysWrittenWhenAsked(new KeptWays(keptBy, elements), conditions,
                 new Derivation.WrittenOut(true), forms, new Quantity.TheKeptTotal(1, false),
                 Optional.empty(), 0, Map.of(), false);
     }
