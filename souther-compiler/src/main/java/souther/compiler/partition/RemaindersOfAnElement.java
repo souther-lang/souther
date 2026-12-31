@@ -1,6 +1,7 @@
 package souther.compiler.partition;
 
 import souther.compiler.collect.SharingMap;
+import souther.compiler.collect.Stacked;
 import souther.compiler.meaning.OnOneElement;
 import souther.compiler.meaning.Proposition;
 import souther.compiler.meaning.Quantity;
@@ -77,9 +78,9 @@ final class RemaindersOfAnElement {
      *                the class, and may at one of fewer elements
      */
     private record Said(Congruences members, List<OnTheWay.TakenIn> holding,
-                        List<OnTheWay.TakenIn> waiting) {
+                        Stacked<OnTheWay.TakenIn> waiting) {
 
-        static final Said NOTHING = new Said(null, List.of(), List.of());
+        static final Said NOTHING = new Said(null, List.of(), Stacked.empty());
     }
 
     /** A statement put at the members of a class of an element. */
@@ -128,7 +129,7 @@ final class RemaindersOfAnElement {
         Congruences members = before.members();
         List<OnTheWay.TakenIn> holding = before.holding();
         List<OnTheWay.TakenIn> asked = List.of(stated);
-        List<OnTheWay.TakenIn> waiting = new ArrayList<>(before.waiting());
+        Stacked<OnTheWay.TakenIn> waiting = before.waiting();
         if (classOf((Proposition.Compared) run.statement(), element.binding())
                 instanceof Congruences one) {
             holding = and(holding, stated);
@@ -139,8 +140,8 @@ final class RemaindersOfAnElement {
             if (members.equals(before.members())) {
                 return new Taken.Held(this, Map.of());
             }
-            asked = before.waiting();
-            waiting.clear();
+            asked = waiting.inOrder();
+            waiting = Stacked.empty();
         }
         Map<OnTheWay.TakenIn, RowDemand.OnARemainder> follows = new LinkedHashMap<>();
         for (OnTheWay.TakenIn each : asked) {
@@ -151,11 +152,11 @@ final class RemaindersOfAnElement {
                 follows.put(each, new RowDemand.OnARemainder(left.get().remainder(),
                         left.get().leaves(), and(holding, each)));
             } else {
-                waiting.add(each);
+                waiting = waiting.then(each);
             }
         }
         return new Taken.Held(new RemaindersOfAnElement(said.with(element,
-                new Said(members, holding, Collections.unmodifiableList(waiting)))),
+                new Said(members, holding, waiting))),
                 Collections.unmodifiableMap(follows));
     }
 
@@ -165,32 +166,19 @@ final class RemaindersOfAnElement {
         return Collections.unmodifiableList(out);
     }
 
-    /**
-     * What the conditions on top of one way come to.
-     *
-     * @param follows  what follows from each statement, in the order it came to follow
-     * @param closedBy the statements no element meets all of, which leave nothing to follow, or
-     *                 none
-     */
-    record Along(Map<OnTheWay, RowDemand.OnARemainder> follows,
-                 List<OnTheWay.TakenIn> closedBy) {}
-
-    /** What {@code entries}, the conditions on top of a way, come to. */
-    static Along along(List<OnTheWay> entries) {
+    /** What follows from each of {@code entries}, the conditions on top of a way, in the order it
+     *  came to follow: nothing where no element meets them all, and no row takes the way. */
+    static Map<OnTheWay, RowDemand.OnARemainder> along(List<OnTheWay> entries) {
         RemaindersOfAnElement all = NONE;
         Map<OnTheWay, RowDemand.OnARemainder> follows = new LinkedHashMap<>();
         for (OnTheWay each : entries) {
-            switch (all.taking(each)) {
-                case Taken.NoElementLeft(var statements) -> {
-                    return new Along(Map.of(), statements);
-                }
-                case Taken.Held(var with, var now) -> {
-                    all = with;
-                    follows.putAll(now);
-                }
+            if (!(all.taking(each) instanceof Taken.Held(var with, var now))) {
+                return Map.of();
             }
+            all = with;
+            follows.putAll(now);
         }
-        return new Along(Collections.unmodifiableMap(follows), List.of());
+        return Collections.unmodifiableMap(follows);
     }
 
     /**
@@ -199,7 +187,7 @@ final class RemaindersOfAnElement {
      * themselves where nothing does, or where no element meets them all and no row takes the way.
      */
     static List<OnTheWay> withWhatFollows(List<OnTheWay> entries) {
-        return beside(entries, along(entries).follows());
+        return beside(entries, along(entries));
     }
 
     /** {@code entries} with what {@code follows} from each put beside it. */

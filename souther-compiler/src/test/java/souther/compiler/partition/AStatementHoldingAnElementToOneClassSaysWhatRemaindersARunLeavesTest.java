@@ -160,6 +160,19 @@ class AStatementHoldingAnElementToOneClassSaysWhatRemaindersARunLeavesTest {
         assertOpen(way(shared, inputLeaves(7, 6)));
     }
 
+    /** A way no row takes takes nothing from what the other leaves, whatever closes it: no element
+     *  in two classes, or a day at 6 round 7 held at 1. */
+    @Test
+    void aWayNoRowTakesLeavesWhatTheOthersSay() {
+        List<OnTheWay> taken = elements(0, List.of(turn(N, 5), sunday(N, 7)));
+        for (List<OnTheWay> never : List.of(elements(1, List.of(turn(N, 5), turn(N, 4))),
+                List.of(turn(N, 5), sunday(OTHER, 7), turn(OTHER, 5), inputLeaves(7, 1)))) {
+            assertClosed(way(eitherWay(taken, never), inputLeaves(7, 1)));
+            assertClosed(way(eitherWay(never, taken), inputLeaves(7, 1)));
+            assertOpen(way(eitherWay(never, taken), inputLeaves(7, 6)));
+        }
+    }
+
     /** What follows is stated by the statements of the element it follows from, and not by the
      *  same one made of another element. */
     @Test
