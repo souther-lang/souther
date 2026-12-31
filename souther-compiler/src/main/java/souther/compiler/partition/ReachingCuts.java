@@ -1071,13 +1071,15 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
     /** These conditions, with the rule stated at {@code states} reached under {@code assumed}. */
     static final class Collected {
 
-        private final Map<ALine, WayToTheBorder> byLine = new LinkedHashMap<>();
+        // Every way there is to a line, and every reading of a part: what they share is asked of
+        // all of them at once, when no more come ({@link WhatEveryWayStates}).
+        private final Map<ALine, List<WayToTheBorder>> byLine = new LinkedHashMap<>();
         private final Map<ALine, SaidOnTheWay> saidByLine = new LinkedHashMap<>();
         private final Map<ModelOccurrence, List<ConditionOnTheWay>> byOutcome =
                 new LinkedHashMap<>();
         private final Map<ModelOccurrence, List<ConditionOnTheWay>> byFork =
                 new LinkedHashMap<>();
-        private final Map<AnAtomOfACase, WhatAnAtomSays> byAtom = new LinkedHashMap<>();
+        private final Map<AnAtomOfACase, List<WhatAnAtomSays>> byAtom = new LinkedHashMap<>();
 
         /**
          * What {@code atom}, a part of where a line of the comparison stated at {@code states}
@@ -1085,12 +1087,11 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
          *
          * <p>What every copy asks, where several read it: a row at the line comes through one of
          * them, so what the part asks of it is what all of them ask, kept as the way to a line is
-         * ({@link WhatTwoWaysShare}).
+         * ({@link WhatEveryWayStates}).
          */
         void asks(ModelOccurrence states, Proposition atom, WhatAnAtomSays says) {
-            byAtom.merge(new AnAtomOfACase(states, atom), says, (one, other) ->
-                    new WhatAnAtomSays(WhatTwoWaysShare.of(one.holding(), other.holding()),
-                            WhatTwoWaysShare.of(one.failing(), other.failing())));
+            byAtom.computeIfAbsent(new AnAtomOfACase(states, atom), _ -> new ArrayList<>())
+                    .add(says);
         }
 
         /**
@@ -1153,33 +1154,44 @@ public record ReachingCuts(Lookup<ALine, WayToTheBorder> byLine,
             // reaches the rule through any of them, so what a row owes is what every way here
             // states — kept by neither alone, which would owe a row the conditions of a copy it
             // does not go through.
-            byLine.merge(new ALine(states, Optional.empty()),
-                    new WayToTheBorder(assumed, readsTheElements), Collected::commonTo);
+            byLine.computeIfAbsent(new ALine(states, Optional.empty()), _ -> new ArrayList<>())
+                    .add(new WayToTheBorder(assumed, readsTheElements));
             whereEachDecides.forEach((part, decides) -> {
                 List<OnTheWay> way = new ArrayList<>(assumed);
                 way.addAll(decides.entries());
-                byLine.merge(new ALine(states, Optional.of(part)),
-                        new WayToTheBorder(way, readsTheElements), Collected::commonTo);
+                byLine.computeIfAbsent(new ALine(states, Optional.of(part)),
+                        _ -> new ArrayList<>()).add(new WayToTheBorder(way, readsTheElements));
                 saidByLine.merge(new ALine(states, Optional.of(part)), said.and(decides.by()),
                         SaidOnTheWay::and);
             });
         }
 
-        /** What a row owes whichever of two ways it reaches one line by, held as a statement of
-         *  every element the line is read of by either. */
-        private static WayToTheBorder commonTo(WayToTheBorder one, WayToTheBorder other) {
-            return new WayToTheBorder(WhatTwoWaysShare.of(one.onTheWay(), other.onTheWay()),
-                    one.border().and(other.border()));
+        /** What a row owes whichever of {@code ways} it reaches one line by, held as a statement of
+         *  every element the line is read of by any. */
+        private static WayToTheBorder sharedBy(List<WayToTheBorder> ways) {
+            return ways.size() == 1 ? ways.getFirst() : new WayToTheBorder(
+                    WhatEveryWayStates.of(ways.stream().map(WayToTheBorder::onTheWay).toList()),
+                    ways.stream().map(WayToTheBorder::border).reduce(ElementsNamed::and)
+                            .orElseThrow());
+        }
+
+        /** What every copy of one part of a case asks, each way it comes out. */
+        private static WhatAnAtomSays askedByAll(List<WhatAnAtomSays> copies) {
+            return copies.size() == 1 ? copies.getFirst() : new WhatAnAtomSays(
+                    WhatEveryWayStates.of(copies.stream().map(WhatAnAtomSays::holding).toList()),
+                    WhatEveryWayStates.of(copies.stream().map(WhatAnAtomSays::failing).toList()));
         }
 
         ReachingCuts made() {
-            return new ReachingCuts(Lookup.built(put -> byLine.forEach(put::put)),
+            return new ReachingCuts(Lookup.built(put -> byLine.forEach((line, ways) ->
+                            put.put(line, sharedBy(ways)))),
                     Lookup.built(put -> saidByLine.forEach(put::put)),
                     Lookup.built(put -> byOutcome.forEach((at, copies) ->
                             put.put(at, List.copyOf(copies)))),
                     Lookup.built(put -> byFork.forEach((at, copies) ->
                             put.put(at, List.copyOf(copies)))),
-                    Lookup.built(put -> byAtom.forEach(put::put)));
+                    Lookup.built(put -> byAtom.forEach((atom, copies) ->
+                            put.put(atom, askedByAll(copies)))));
         }
     }
 }

@@ -45,7 +45,7 @@ public record NamedElements(ConditionOccurrence condition, ElementsNamed element
     static NamedElements of(ConditionOccurrence condition, ElementsNamed elements,
                             RowDemand demand) {
         return of(condition, elements).of(RemaindersOfAnElement.readsOf(demand)
-                .map(element -> new OneValue.OfARun(new OneValue.Met(condition), element))
+                .map(element -> new OneValue.OfARun(condition, element))
                 .orElse(null));
     }
 

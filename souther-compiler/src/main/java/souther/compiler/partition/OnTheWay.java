@@ -216,24 +216,16 @@ public sealed interface OnTheWay {
                     && named.of(null).equals(that.named.of(null));
         }
 
-        /** This, of {@code element}. */
-        TakenIn of(OneValue.OfARun element) {
-            return new TakenIn(anchor, demand, named.of(element));
-        }
-
         /** What this states, whichever element of a run it is of. */
         TakenIn ofNoOneElement() {
-            return named.ofARun() == null ? this : of(null);
+            return named.ofARun() == null ? this : new TakenIn(anchor, demand, named.of(null));
         }
 
-        /** Whether {@code follows} is a remainder that follows from this, among others said of the
-         *  same element ({@link RowDemand.OnARemainder#from}): or from what this says on one of
-         *  the ways it was put together from. */
+        /** Whether {@code follows} is a remainder that follows from this, of the element this is
+         *  of ({@link RowDemand.OnARemainder#from}). */
         boolean isStatedFor(OnTheWay follows) {
-            return named.ofARun() != null && follows instanceof TakenIn(var _,
-                    RowDemand.OnARemainder remainder, var _, var _)
-                    && remainder.from().stream().anyMatch(each ->
-                            each.named.ofARun().isOnSomeWay(named.ofARun()) && statesAs(each));
+            return follows instanceof TakenIn(var _, RowDemand.OnARemainder remainder, var _,
+                    var _) && remainder.from().contains(this);
         }
 
         /**

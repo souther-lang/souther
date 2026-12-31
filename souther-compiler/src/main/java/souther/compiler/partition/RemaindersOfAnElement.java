@@ -16,7 +16,6 @@ import souther.compiler.types.Type;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -167,20 +166,45 @@ final class RemaindersOfAnElement {
     }
 
     /**
+     * What the conditions on top of one way come to.
+     *
+     * @param follows  what follows from each statement, in the order it came to follow
+     * @param closedBy the statements no element meets all of, which leave nothing to follow, or
+     *                 none
+     */
+    record Along(Map<OnTheWay, RowDemand.OnARemainder> follows,
+                 List<OnTheWay.TakenIn> closedBy) {}
+
+    /** What {@code entries}, the conditions on top of a way, come to. */
+    static Along along(List<OnTheWay> entries) {
+        RemaindersOfAnElement all = NONE;
+        Map<OnTheWay, RowDemand.OnARemainder> follows = new LinkedHashMap<>();
+        for (OnTheWay each : entries) {
+            switch (all.taking(each)) {
+                case Taken.NoElementLeft(var statements) -> {
+                    return new Along(Map.of(), statements);
+                }
+                case Taken.Held(var with, var now) -> {
+                    all = with;
+                    follows.putAll(now);
+                }
+            }
+        }
+        return new Along(Collections.unmodifiableMap(follows), List.of());
+    }
+
+    /**
      * {@code entries}, the conditions on top of a way, with each condition on the input that
      * follows from its statements put beside the statement it follows from: the entries
      * themselves where nothing does, or where no element meets them all and no row takes the way.
      */
     static List<OnTheWay> withWhatFollows(List<OnTheWay> entries) {
-        RemaindersOfAnElement all = NONE;
-        Map<OnTheWay, RowDemand.OnARemainder> follows = new HashMap<>();
-        for (OnTheWay each : entries) {
-            if (!(all.taking(each) instanceof Taken.Held(var with, var now))) {
-                return entries;
-            }
-            all = with;
-            follows.putAll(now);
-        }
+        return beside(entries, along(entries).follows());
+    }
+
+    /** {@code entries} with what {@code follows} from each put beside it. */
+    static List<OnTheWay> beside(List<OnTheWay> entries,
+                                 Map<OnTheWay, RowDemand.OnARemainder> follows) {
         if (follows.isEmpty()) {
             return entries;
         }

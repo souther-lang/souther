@@ -127,6 +127,39 @@ class AStatementHoldingAnElementToOneClassSaysWhatRemaindersARunLeavesTest {
         assertClosed(way(eitherWay(oddOfAnother, ofOneAndOdd), inputLeaves(7, 1)));
     }
 
+    /** Every way states the two of some element of its own, among more statements of more elements
+     *  than any pairing of them keeps: what follows is what follows along each, whichever order
+     *  the ways are met in. */
+    @Test
+    void whatEveryWaySaysOfSomeElementFollowsInWhateverOrderTheyAreMet() {
+        OnTheWay p = heldAt(0, 2);
+        OnTheWay one = heldAt(0, 3);
+        OnTheWay other = heldAt(0, 5);
+        OnTheWay q = turn(N, 5);
+        OnTheWay weighing = sunday(N, 7);
+        List<List<OnTheWay>> ways = List.of(
+                elements(0, List.of(p, one, other, weighing), List.of(q, one, other, weighing)),
+                elements(2, List.of(q, p, one), List.of(q, p, other), List.of(q, p, weighing)),
+                elements(5, List.of(q, weighing)));
+        for (List<Integer> order : List.of(List.of(0, 1, 2), List.of(0, 2, 1), List.of(1, 0, 2),
+                List.of(1, 2, 0), List.of(2, 0, 1), List.of(2, 1, 0))) {
+            assertClosed(way(whicheverWay(order.stream().map(ways::get).toList()),
+                    inputLeaves(7, 1)));
+        }
+    }
+
+    /** Along one way the day is at 6 round 7 and along the other at 5, so a row leaves one of
+     *  the two and nothing else. */
+    @Test
+    void aRowLeavesWhatSomeWayLeaves() {
+        List<OnTheWay> shared = whicheverWay(List.of(
+                elements(0, List.of(turn(N, 5), sunday(N, 7))),
+                elements(1, List.of(turn(N, 4), sunday(N, 7)))));
+        assertClosed(way(shared, inputLeaves(7, 1)));
+        assertOpen(way(shared, inputLeaves(7, 5)));
+        assertOpen(way(shared, inputLeaves(7, 6)));
+    }
+
     /** What follows is stated by the statements of the element it follows from, and not by the
      *  same one made of another element. */
     @Test
@@ -391,15 +424,37 @@ class AStatementHoldingAnElementToOneClassSaysWhatRemaindersARunLeavesTest {
         return new ConditionOccurrence("f", ConditionOccurrence.Reading.DIVIDING, ordinal);
     }
 
+    /** {@code floorMod(n, divisor) = left}. */
+    private static OnTheWay heldAt(long left, long divisor) {
+        return forTheRun(remainder(Map.of(N, ExactRatio.ONE), 0, divisor), Rel.EQ, left, true);
+    }
+
+    /** A way stating each of {@code each} of an element of its own, met from {@code first} on. */
+    @SafeVarargs
+    private static List<OnTheWay> elements(int first, List<OnTheWay>... each) {
+        List<OnTheWay> out = new ArrayList<>();
+        for (int at = 0; at < each.length; at++) {
+            for (OnTheWay statement : each[at]) {
+                out.add(at(condition(first + at), statement));
+            }
+        }
+        return out;
+    }
+
     /** What a row owes whichever of the two it comes by. */
     private static List<OnTheWay> eitherWay(List<OnTheWay> one, List<OnTheWay> other) {
+        return whicheverWay(List.of(one, other));
+    }
+
+    /** What a row owes whichever of {@code ways} it comes by. */
+    private static List<OnTheWay> whicheverWay(List<List<OnTheWay>> ways) {
         ReachingCuts.Collected cuts = new ReachingCuts.Collected();
         ModelOccurrence at = new ModelOccurrence(new SourceConstructOrigin(
                 new WrittenOwner.Body("w", "m"), 0, 0, SourceConstruct.IF),
                 ExpansionLineage.ORIGINAL);
-        Proposition atom = ((RowDemand.ForTheRun) demand(one.getFirst())).statement();
-        cuts.asks(at, atom, new ReachingCuts.WhatAnAtomSays(one, List.of()));
-        cuts.asks(at, atom, new ReachingCuts.WhatAnAtomSays(other, List.of()));
+        Proposition atom = ((RowDemand.ForTheRun) demand(ways.getFirst().getFirst())).statement();
+        ways.forEach(way ->
+                cuts.asks(at, atom, new ReachingCuts.WhatAnAtomSays(way, List.of())));
         return cuts.made().byAtom().get(new ReachingCuts.AnAtomOfACase(at, atom)).holding();
     }
 
