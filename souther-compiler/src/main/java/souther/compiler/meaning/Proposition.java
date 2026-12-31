@@ -1830,7 +1830,11 @@ public sealed interface Proposition {
      *                that met it would read the string it is of. It is what a way through the body
      *                may take of the part, which is what the statement makes certain, on whichever
      *                side the way comes out
-     * @param spelling    spelled from where and which it is when it is made, whatever is handed in
+     * @param spelling    spelled when it is made, whatever is handed in, from where and which it is
+     *                    and what it could be. Why it was not read and whether it is fixed are said
+     *                    of which it is, since one concluding numbers the parts of a condition and
+     *                    gives a number to one stop ({@link Conclusion}); what it could be is told
+     *                    the names it is read through, and through others is of another value
      */
     record Unread(Optional<ModelOccurrence> where, int ordinal, WhyUnread why, boolean fixed,
                   boolean holds, Optional<CouldBe> couldBe, Spelling spelling)
@@ -1872,7 +1876,9 @@ public sealed interface Proposition {
                 throw new IllegalArgumentException("an unread part stopped somewhere, for a reason");
             }
             spelling = Spelling.of((holds ? "" : "!") + "unread "
-                    + where.map(String::valueOf).orElse("") + "#" + ordinal);
+                    + where.map(String::valueOf).orElse("") + "#" + ordinal
+                    + couldBe.map(could -> " could be " + could.string().spelled() + " in "
+                            + could.accepts().spelled()).orElse(""));
         }
 
         @Override

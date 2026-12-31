@@ -19,8 +19,12 @@ import java.util.NoSuchElementException;
  * statement of one part more than another holds the few nodes above that part, and so do the
  * denials of the two and whatever else is said of each part of both.
  *
+ * <p>Parts spelled alike are one statement ({@link Proposition#spelling}), so one of them is had and
+ * nothing turns on which.
+ *
  * <p>The tree is a treap: ordered by spelling, and a part above another by what its spelling hashes
- * to. The spelling of the parts is put together node by node with them, and shared as they are.
+ * to, so the way to a part is as long as the halvings of the parts wherever the hashes fall as if
+ * drawn. The spelling of the parts is put together node by node with them, and shared as they are.
  */
 public final class PartsInOrder extends AbstractList<Proposition> {
 
@@ -159,10 +163,21 @@ public final class PartsInOrder extends AbstractList<Proposition> {
 
         /** Whether {@code part} stands above {@code other} wherever both are. */
         private static boolean isAbove(Proposition part, Proposition other) {
-            int mine = scattered(part.spelling().hashCode());
-            int theirs = scattered(other.spelling().hashCode());
-            return mine != theirs ? mine > theirs
-                    : part.spelling().compareTo(other.spelling()) < 0;
+            Spelling mine = part.spelling();
+            Spelling theirs = other.spelling();
+            if (mine.hashCode() != theirs.hashCode()) {
+                return scattered(mine.hashCode()) > scattered(theirs.hashCode());
+            }
+            // Texts of one hash are easily written, and put above one another in their order they
+            // would be a list. Hashed another way they fall as any others do.
+            int inOrder = mine.compareTo(theirs);
+            int apart = inOrder == 0 ? 0 : Integer.compare(hashedAgain(theirs), hashedAgain(mine));
+            return apart != 0 ? apart < 0 : inOrder < 0;
+        }
+
+        private static int hashedAgain(Spelling text) {
+            return scattered(text.toString().chars().reduce(0, (hash, each) ->
+                    hash * 1_000_003 + each));
         }
 
         /** {@code hash} with every bit of it turned on by every other, so that spellings that

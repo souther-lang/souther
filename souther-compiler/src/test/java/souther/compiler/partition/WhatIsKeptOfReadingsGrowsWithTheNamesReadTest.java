@@ -61,17 +61,19 @@ class WhatIsKeptOfReadingsGrowsWithTheNamesReadTest {
 
     /**
      * And so of everything the answers hold, whatever kind of thing it is, and of the statements
-     * among it. A conjunction of one
-     * part more than another holds that part and the way to it, and the rest is the other's. The
-     * way is as long as the halvings of the parts, so twice as many more names leave a little over
-     * twice as much more, where parts laid out in each statement leave four times.
+     * among it. A conjunction of one part more than another holds that part and the way to it, and
+     * the rest is the other's. The way is about as long as the halvings of the parts, so twice as
+     * many more names leave a little over twice as much more, where parts laid out in each
+     * statement leave four times.
+     *
+     * <p>Each chain compares against numbers no other chain does, so that no statement of it is
+     * one another reading made and still holds, whose parts would be counted beside its own.
      */
     @Test
     void everythingHeldGrowsWithTheNamesAndNotWithTheirSquare() {
-        IntFunction<String> beside = i -> "n > " + (3 + i);
-        WhatAnswersHold sixteen = read("n > 3", beside, 16);
-        WhatAnswersHold thirtyTwo = read("n > 3", beside, 32);
-        WhatAnswersHold sixtyFour = read("n > 3", beside, 64);
+        WhatAnswersHold sixteen = ofItsOwnNumbers(16);
+        WhatAnswersHold thirtyTwo = ofItsOwnNumbers(32);
+        WhatAnswersHold sixtyFour = ofItsOwnNumbers(64);
         for (Class<?> kind : List.of(Object.class, Proposition.class)) {
             long more = thirtyTwo.places(kind) - sixteen.places(kind);
             long twiceAsManyMore = sixtyFour.places(kind) - thirtyTwo.places(kind);
@@ -88,8 +90,9 @@ class WhatIsKeptOfReadingsGrowsWithTheNamesReadTest {
                 Pullback.stepsTried(read));
     }
 
-    private static WhatAnswersHold read(String first, IntFunction<String> beside, int names) {
-        return WhatAnswersHold.of(asked(first, beside, names));
+    private static WhatAnswersHold ofItsOwnNumbers(int names) {
+        IntFunction<String> compared = i -> "n > " + (1000 * names + i);
+        return WhatAnswersHold.of(asked(compared.apply(0), compared, names));
     }
 
     private static InputReading asked(String first, IntFunction<String> beside, int names) {

@@ -24,15 +24,15 @@ import java.util.Set;
  * <p>Not gone into: the reading of the input itself, which every answer is of, and the nodes of the
  * body, which are the model's.
  */
-final class WhatAnswersHold {
+public final class WhatAnswersHold {
 
     /** How many places hold a value of each class. */
     private final Map<Class<?>, Integer> held = new HashMap<>();
 
-    private WhatAnswersHold(InputReading read) {
+    private WhatAnswersHold(Object from) {
         Set<Object> met = Collections.newSetFromMap(new IdentityHashMap<>());
         Deque<Object> open = new ArrayDeque<>();
-        open.push(fieldOf(InputReading.class, "settled", read));
+        open.push(from);
         while (!open.isEmpty()) {
             Object at = open.pop();
             held.merge(at.getClass(), 1, Integer::sum);
@@ -54,13 +54,18 @@ final class WhatAnswersHold {
     }
 
     static WhatAnswersHold of(InputReading read) {
-        return new WhatAnswersHold(read);
+        return new WhatAnswersHold(fieldOf(InputReading.class, "settled", read));
+    }
+
+    /** The same, of any one thing and what it holds. */
+    public static WhatAnswersHold heldBy(Object from) {
+        return new WhatAnswersHold(from);
     }
 
     /** How many places hold a value of {@code kind}. */
-    int places(Class<?> kind) {
+    public long places(Class<?> kind) {
         return held.entrySet().stream().filter(each -> kind.isAssignableFrom(each.getKey()))
-                .mapToInt(Map.Entry::getValue).sum();
+                .mapToLong(Map.Entry::getValue).sum();
     }
 
     private static void hold(Deque<Object> open, Object value) {

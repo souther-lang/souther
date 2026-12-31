@@ -1,6 +1,7 @@
 package souther.compiler.meaning;
 
 import souther.compiler.inputs.ElementsNamed;
+import souther.compiler.meaning.Supposition.LinesAreDrawn;
 import souther.compiler.numeric.UnheldNumber;
 import souther.compiler.partition.CompositionBudget;
 import souther.compiler.types.ModelOccurrence;
@@ -30,11 +31,12 @@ import java.util.Set;
  * part was read off asks about: two steps alike in every component are still two places in the
  * condition.
  *
- * <p><b>And under what it supposes of the values walks carried.</b> A walk's step is read once,
- * with what the walk carried into it standing as itself, and concluded once for each way that
- * value is supposed to have come out ({@link #supposing}). A step that never reads a carried value
- * concludes the same under every supposition, so it is concluded once for all of them: what is
- * kept of a step is the suppositions it read, and it is taken again wherever those are the same.
+ * <p><b>And under what it supposes ({@link Supposition}).</b> A walk's step is read once, with what
+ * the walk carried into it standing as itself, and concluded once for each way that value is
+ * supposed to have come out ({@link #supposing}). A step that never asks a supposition concludes the
+ * same whichever way it is, so it is concluded once for both: what is kept of a step is the
+ * suppositions it asked, and it is taken again wherever those are the same. Whether the lines drawn
+ * or the rows asked are what is concluded is supposed as any other is.
  * Concluded where nothing supposes it, a carried value is itself ({@link Proposition.Carried}): a
  * part read, which a walk deciding how it closes takes either way.
  */
@@ -70,12 +72,6 @@ public final class Conclusion {
      *  what each step came to. */
     private static final class Shared {
         private final Optional<ModelOccurrence> where;
-        private final boolean reusing;
-        /** Whether what is concluded is read for the lines it draws and not for the rows it
-         *  asks ({@link Derivation.LinesWithoutRows}). */
-        private final boolean drawingLines;
-        /** Whether a step that says lines from rows was concluded. */
-        private boolean linesToldFromRows;
         private final Map<Derivation, List<Kept>> kept = new IdentityHashMap<>();
         private final Map<Derivation, Kept> last = new IdentityHashMap<>();
         /** What each step being concluded has met so far, innermost last. */
@@ -97,57 +93,47 @@ public final class Conclusion {
         /** The figure parts are counted up to, and held at one past. */
         private final long mostParts;
         private int unread;
-        /** What is concluded for the rows asked where this concludes the lines drawn, made when
-         *  first asked ({@link Conclusion#askingRows}). */
-        private Shared askedOfRows;
 
-        private Shared(Optional<ModelOccurrence> where, boolean reusing) {
-            this(where, reusing, PARTS, false, null);
-        }
-
-        private Shared(Optional<ModelOccurrence> where, boolean reusing,
-                       CompositionBudget countedTo, boolean drawingLines, Shared beside) {
+        private Shared(Optional<ModelOccurrence> where, CompositionBudget countedTo,
+                       Shared beside) {
             this.where = where;
-            this.reusing = reusing;
             this.mostParts = countedTo.maximum();
-            this.drawingLines = drawingLines;
             this.beside = beside;
         }
     }
 
     /** What a step being concluded has met, at it or under it. */
     private static final class Met {
-        /** The carried values read. */
-        private final Set<ACarriedValue> read = new HashSet<>();
+        /** What was asked of what is supposed. */
+        private final Set<Supposition> asked = new HashSet<>();
         /** The steps this one asked for, as each was concluded. */
         private final List<Kept> under = new ArrayList<>();
-        /** Whether something stopped besides coming to too many parts. Told only where steps are
-         *  kept ({@link Shared#reusing}). */
+        /** Whether something stopped besides coming to too many parts. */
         private boolean stopped;
-        /** Whether something turned on which condition is concluded and for whom: a part nothing
-         *  read was numbered, or lines were told from rows. */
-        private boolean ofThisCondition;
+        /** Whether a part nothing read was numbered, which is a number of the condition being
+         *  concluded and of no other. */
+        private boolean numbered;
     }
 
     /**
      * What a step came to.
      *
      * @param step                  the step
-     * @param read                  how each carried value it read was supposed then, absent where
+     * @param asked                 how each supposition it asked was supposed then, absent where
      *                              nothing supposed it
      * @param concluded             what it came to
      * @param stoppedBesidesItsSize whether it, or a step under it, stopped for something besides
      *                              coming to too many parts
-     * @param ofThisCondition       whether what it came to is of the condition concluded and no
-     *                              other ({@link Met#ofThisCondition})
+     * @param numbered              whether a part nothing read was numbered in it
+     *                              ({@link Met#numbered})
      * @param under                 the steps it asked for, as each was concluded
      */
-    private record Kept(Derivation step, Map<ACarriedValue, Optional<Boolean>> read,
+    private record Kept(Derivation step, Map<Supposition, Optional<Boolean>> asked,
                         Proposition concluded, boolean stoppedBesidesItsSize,
-                        boolean ofThisCondition, List<Kept> under) {}
+                        boolean numbered, List<Kept> under) {}
 
     private final Shared shared;
-    private final Map<ACarriedValue, Boolean> supposed;
+    private final Map<Supposition, Boolean> supposed;
 
     /**
      * A concluding of a condition at {@code where}, where the reader knows it.
@@ -158,45 +144,36 @@ public final class Conclusion {
      * and is numbered where it is first met.
      */
     public Conclusion(Optional<ModelOccurrence> where) {
-        this(new Shared(where, true), Map.of());
+        this(new Shared(where, PARTS, null), Map.of());
     }
 
     /**
      * The same, a step that comes to one thing wherever it stands taken from {@code beside}, which
      * concluded it: what a step states is settled by the step but for the numbers of the parts
-     * nothing read and for which of rows and lines are asked, so every other step is concluded
-     * once whichever conditions hold it.
-     *
-     * @param beside a concluding that keeps its steps ({@link #reusing})
+     * nothing read and for what is supposed, so every other step is concluded once whichever
+     * conditions hold it.
      */
     public Conclusion(Optional<ModelOccurrence> where, Conclusion beside) {
-        this(new Shared(where, true, PARTS, false, beside.shared), Map.of());
+        this(new Shared(where, PARTS, beside.shared), Map.of());
     }
 
-    private Conclusion(Shared shared, Map<ACarriedValue, Boolean> supposed) {
+    private Conclusion(Shared shared, Map<Supposition, Boolean> supposed) {
         this.shared = shared;
         this.supposed = supposed;
     }
 
     /**
-     * A concluding of a condition at {@code where} for the lines it draws. It differs from
-     * {@link #Conclusion(Optional)} in the one place a derivation says what a row is asked and what
-     * a line is drawn on apart ({@link Derivation.LinesWithoutRows}), and there it concludes the
-     * second.
+     * This supposing the same, concluding the lines {@code how} draws. It differs in the one place a
+     * derivation says what a row is asked and what a line is drawn on apart
+     * ({@link Derivation.LinesWithoutRows}), and there it concludes the second.
+     *
+     * <p>What {@code how} asks of rows is concluded first, so that a part nothing read is of one
+     * number for both and a number is of one part: what a row is asked and where the lines stand
+     * are put together, and there two numbers would be two conditions.
      */
-    public static Conclusion drawingLines(Optional<ModelOccurrence> where) {
-        return new Conclusion(new Shared(where, false, PARTS, true, null), Map.of());
-    }
-
-    /**
-     * Whether this concluding is read for the lines drawn and not for the rows asked, which is
-     * asked where a derivation says the two apart. Having been asked is kept
-     * ({@link #toldLinesFromRows}).
-     */
-    boolean concludingLinesApart() {
-        shared.linesToldFromRows = true;
-        ofThisCondition();
-        return shared.drawingLines;
+    public Conclusion drawingLines(Derivation how) {
+        meaningOf(how);
+        return supposing(LinesAreDrawn.LINES_ARE_DRAWN, true);
     }
 
     /**
@@ -205,36 +182,27 @@ public final class Conclusion {
      * whether the lines drawn or the rows asked are what is read, as the relation naming it does.
      */
     Conclusion askingRows() {
-        if (!shared.drawingLines) {
+        if (!supposed.containsKey(LinesAreDrawn.LINES_ARE_DRAWN)) {
             return this;
         }
-        if (shared.askedOfRows == null) {
-            shared.askedOfRows = new Shared(shared.where, false);
-        }
-        return new Conclusion(shared.askedOfRows, supposed);
+        Map<Supposition, Boolean> rest = new HashMap<>(supposed);
+        rest.remove(LinesAreDrawn.LINES_ARE_DRAWN);
+        return new Conclusion(shared, Map.copyOf(rest));
+    }
+
+    /** Whether it is the lines drawn that are concluded, asked where a derivation says the two
+     *  apart. */
+    boolean concludingLinesApart() {
+        return asked(LinesAreDrawn.LINES_ARE_DRAWN) != null;
     }
 
     /**
-     * Whether some step this concluded says the lines it draws apart from the rows it asks
-     * ({@link Derivation.LinesWithoutRows}): where none did, what it concluded is what a reader of
+     * Whether some step {@code how} was concluded by says the lines it draws apart from the rows it
+     * asks ({@link Derivation.LinesWithoutRows}): where none did, what it came to is what a reader of
      * lines is told as well.
      */
-    public boolean toldLinesFromRows() {
-        return shared.linesToldFromRows;
-    }
-
-    /**
-     * A concluding that concludes each step once, however many derivations it is asked of hold it.
-     *
-     * <p>For asking what the candidates for an expression state while readings of one input try
-     * them, where each candidate holds the steps of the parts under it and those were concluded
-     * when the parts were read: a derivation is a value, so what a step concludes under one
-     * supposition does not change. The parts left unread are numbered here as they are first met
-     * and not again, which is no numbering of a condition — what such a concluding is good for is
-     * what is stated, and not which number a part nothing read is given.
-     */
-    public static Conclusion reusing() {
-        return new Conclusion(new Shared(Optional.empty(), true), Map.of());
+    public boolean tellsLinesFromRows(Derivation how) {
+        return concluded(how).asked().containsKey(LinesAreDrawn.LINES_ARE_DRAWN);
     }
 
     /**
@@ -277,11 +245,10 @@ public final class Conclusion {
         return ReadThroughNames.readThrough(of(step), names, this::twoElementsAsOne);
     }
 
-    /** This concluding, with what {@code carried} stands for supposed to have come out as
-     *  {@code holds}. */
-    public Conclusion supposing(ACarriedValue carried, boolean holds) {
-        Map<ACarriedValue, Boolean> more = new HashMap<>(supposed);
-        more.put(Objects.requireNonNull(carried, "a supposition is of some carried value"), holds);
+    /** This concluding, with {@code what} supposed to come out as {@code holds}. */
+    public Conclusion supposing(Supposition what, boolean holds) {
+        Map<Supposition, Boolean> more = new HashMap<>(supposed);
+        more.put(Objects.requireNonNull(what, "a supposition is of something"), holds);
         return new Conclusion(shared, Map.copyOf(more));
     }
 
@@ -294,35 +261,30 @@ public final class Conclusion {
         Kept concluded = known(step);
         if (concluded == null) {
             concluded = concludedAfresh(step);
-            if (shared.reusing) {
-                shared.kept.computeIfAbsent(step, _ -> new ArrayList<>()).add(concluded);
-            }
+            shared.kept.computeIfAbsent(step, _ -> new ArrayList<>()).add(concluded);
         }
         shared.last.put(step, concluded);
         Met into = shared.concluding.peek();
         if (into != null) {
-            into.read.addAll(concluded.read().keySet());
+            into.asked.addAll(concluded.asked().keySet());
             into.under.add(concluded);
             into.stopped |= concluded.stoppedBesidesItsSize();
-            into.ofThisCondition |= concluded.ofThisCondition();
+            into.numbered |= concluded.numbered();
         }
         return concluded;
     }
 
-    /** What {@code step} came to where it was concluded already under what this supposes of the
-     *  values it reads, or null where it was not. */
+    /** What {@code step} came to where it was concluded already under what this supposes of
+     *  what it asks, or null where it was not. */
     private Kept known(Derivation step) {
-        if (!shared.reusing) {
-            return null;
-        }
         for (Kept each : shared.kept.getOrDefault(step, List.of())) {
-            if (agrees(each.read())) {
+            if (agrees(each.asked())) {
                 return each;
             }
         }
         if (shared.beside != null) {
             for (Kept each : shared.beside.kept.getOrDefault(step, List.of())) {
-                if (!each.ofThisCondition() && agrees(each.read())) {
+                if (!each.numbered() && agrees(each.asked())) {
                     return each;
                 }
             }
@@ -338,14 +300,14 @@ public final class Conclusion {
             out = step.conclusion(this);
             // Asked of what the step came to before it is given up for coming to too many parts:
             // the statement it is given up as says that and nothing of the stops inside it.
-            met.stopped |= shared.reusing && !shared.onlyPastTheParts.read(out);
+            met.stopped |= !shared.onlyPastTheParts.read(out);
             out = withinTheParts(out);
         } finally {
             shared.concluding.pop();
         }
-        Map<ACarriedValue, Optional<Boolean>> how = new HashMap<>();
-        met.read.forEach(each -> how.put(each, Optional.ofNullable(supposed.get(each))));
-        return new Kept(step, Map.copyOf(how), out, met.stopped, met.ofThisCondition,
+        Map<Supposition, Optional<Boolean>> how = new HashMap<>();
+        met.asked.forEach(each -> how.put(each, Optional.ofNullable(supposed.get(each))));
+        return new Kept(step, Map.copyOf(how), out, met.stopped, met.numbered,
                 List.copyOf(met.under));
     }
 
@@ -369,7 +331,7 @@ public final class Conclusion {
         for (Kept each : at.under()) {
             everyStep(each, into, met);
         }
-        if (agrees(at.read())) {
+        if (agrees(at.asked())) {
             into.put(at.step(), at.concluded());
         }
     }
@@ -381,18 +343,18 @@ public final class Conclusion {
      * <p>A step that comes to too many parts is given up as one part nothing read, and what stopped
      * inside it is not in what it is given up as. So this is asked of the steps and not of what
      * they came to. Where a step was never concluded here it is told as having stopped, since
-     * nothing says it did not. Only a concluding that keeps its steps ({@link #reusing}) tells.
+     * nothing says it did not.
      */
     public boolean stoppedBesidesItsSize(Derivation step) {
         Kept last = shared.last.get(step);
-        return !shared.reusing || last == null || last.stoppedBesidesItsSize();
+        return last == null || last.stoppedBesidesItsSize();
     }
 
-    /** That what the step being concluded comes to is of this condition and no other. */
-    private void ofThisCondition() {
+    /** That a part nothing read is numbered in the step being concluded. */
+    private void numbered() {
         Met into = shared.concluding.peek();
         if (into != null) {
-            into.ofThisCondition = true;
+            into.numbered = true;
         }
     }
 
@@ -438,7 +400,7 @@ public final class Conclusion {
         ways.conditions().forEach((truth, condition) -> conditions.put(truth, of(condition)));
         Proposition reading = of(ways.reading());
         long owed = numbersOwed(cases);
-        ofThisCondition();
+        numbered();
         Spelling spelled = new Proposition.WaysToWrite(kept, conditions, reading, ways.forms(),
                 ways.sum(), ways.count(), ways.counted(), ways.fixed(), shared.where, 0, owed)
                 .spelled();
@@ -486,7 +448,7 @@ public final class Conclusion {
      * Counted as each step of them is, as a step of a derivation is concluded.
      */
     static Proposition writtenOutOver(Proposition.WaysToWrite ways) {
-        Conclusion at = new Conclusion(new Shared(ways.where(), false), Map.of());
+        Conclusion at = new Conclusion(ways.where());
         at.shared.unread = (int) ways.firstNumber();
         KeptWays kept = ways.kept();
         Proposition written = writtenOutBy(at, ways, kept);
@@ -560,7 +522,7 @@ public final class Conclusion {
      * counted once and then known.
      */
     static Conclusion countingTo(CompositionBudget figure) {
-        return new Conclusion(new Shared(Optional.empty(), false, figure, false, null), Map.of());
+        return new Conclusion(new Shared(Optional.empty(), figure, null), Map.of());
     }
 
     /** How many parts {@code stated} comes to written out, as {@link #countingTo} counts. */
@@ -668,12 +630,12 @@ public final class Conclusion {
      */
     public Proposition concludedAt(Derivation step) {
         Kept last = shared.last.get(step);
-        if (last != null && agrees(last.read())) {
+        if (last != null && agrees(last.asked())) {
             return last.concluded();
         }
         List<Kept> kept = shared.kept.getOrDefault(step, List.of());
         for (int at = kept.size() - 1; at >= 0; at--) {
-            if (agrees(kept.get(at).read())) {
+            if (agrees(kept.get(at).asked())) {
                 return kept.get(at).concluded();
             }
         }
@@ -733,24 +695,30 @@ public final class Conclusion {
     }
 
     Proposition.Unread unread(Derivation.Stopped stopped) {
-        ofThisCondition();
+        numbered();
         return new Proposition.Unread(shared.where, shared.unread++, stopped.why(),
                 stopped.fixed(), true, stopped.couldBe());
     }
 
     /** What {@code carried} is supposed to have come out as, or itself where nothing supposes it. */
     Proposition carried(ACarriedValue carried) {
-        Met into = shared.concluding.peek();
-        if (into != null) {
-            into.read.add(carried);
-        }
-        Boolean holds = supposed.get(carried);
+        Boolean holds = asked(carried);
         return holds != null ? new Proposition.Always(holds) : new Proposition.Carried(carried, true);
     }
 
-    /** Whether each carried value {@code read} says how it was supposed is supposed so here. */
-    private boolean agrees(Map<ACarriedValue, Optional<Boolean>> read) {
-        for (Map.Entry<ACarriedValue, Optional<Boolean>> each : read.entrySet()) {
+    /** How {@code what} is supposed here, or null where nothing supposes it, for the step being
+     *  concluded: the one place a step is told anything it does not hold itself. */
+    private Boolean asked(Supposition what) {
+        Met into = shared.concluding.peek();
+        if (into != null) {
+            into.asked.add(what);
+        }
+        return supposed.get(what);
+    }
+
+    /** Whether each supposition {@code asked} says how it was supposed is supposed so here. */
+    private boolean agrees(Map<Supposition, Optional<Boolean>> asked) {
+        for (Map.Entry<Supposition, Optional<Boolean>> each : asked.entrySet()) {
             if (!each.getValue().equals(Optional.ofNullable(supposed.get(each.getKey())))) {
                 return false;
             }

@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.semantics.ConditionJoin;
 
+import java.util.Optional;
+
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -46,7 +48,7 @@ class AStepThatStoppedForAnythingBesidesItsSizeIsToldSoWhateverItCameToTest {
 
     @Test
     void aStepThatStoppedForNothingIsToldSo() {
-        Conclusion trying = Conclusion.reusing();
+        Conclusion trying = new Conclusion(Optional.empty());
         Derivation step = chain(leaf("a"), 3);
         assertNull(Proposition.firstStopIn(trying.of(step)));
         assertFalse(trying.stoppedBesidesItsSize(step));
@@ -54,7 +56,7 @@ class AStepThatStoppedForAnythingBesidesItsSizeIsToldSoWhateverItCameToTest {
 
     @Test
     void aStepThatCameToTooManyPartsAndStoppedForNothingElseIsToldSo() {
-        Conclusion trying = Conclusion.reusing();
+        Conclusion trying = new Conclusion(Optional.empty());
         Derivation step = chain(leaf("a"), PAST_THE_SIZE);
         assertInstanceOf(WhyUnread.MorePartsThanAreConcluded.class,
                 Proposition.firstStopIn(trying.of(step)));
@@ -63,7 +65,7 @@ class AStepThatStoppedForAnythingBesidesItsSizeIsToldSoWhateverItCameToTest {
 
     @Test
     void aStepThatStoppedAtTheSizeItselfIsToldSo() {
-        Conclusion trying = Conclusion.reusing();
+        Conclusion trying = new Conclusion(Optional.empty());
         Derivation step = chain(stopped(WhyUnread.PAST_THE_PARTS), 3);
         assertTrue(Proposition.firstStopIn(trying.of(step)) != null);
         assertFalse(trying.stoppedBesidesItsSize(step));
@@ -71,7 +73,7 @@ class AStepThatStoppedForAnythingBesidesItsSizeIsToldSoWhateverItCameToTest {
 
     @Test
     void aStepThatStoppedForSomethingElseIsToldSo() {
-        Conclusion trying = Conclusion.reusing();
+        Conclusion trying = new Conclusion(Optional.empty());
         Derivation step = chain(stopped(WhyUnread.PAST_THE_TOTAL_READINGS), 3);
         assertInstanceOf(WhyUnread.MoreTotalReadingsThanAreMade.class,
                 Proposition.firstStopIn(trying.of(step)));
@@ -84,7 +86,7 @@ class AStepThatStoppedForAnythingBesidesItsSizeIsToldSoWhateverItCameToTest {
      */
     @Test
     void aStopHiddenBySizeIsToldSoAllTheSame() {
-        Conclusion trying = Conclusion.reusing();
+        Conclusion trying = new Conclusion(Optional.empty());
         Derivation step = chain(stopped(WhyUnread.PAST_THE_TOTAL_READINGS), PAST_THE_SIZE);
         Proposition stated = trying.of(step);
         assertInstanceOf(WhyUnread.MorePartsThanAreConcluded.class,
@@ -97,7 +99,7 @@ class AStepThatStoppedForAnythingBesidesItsSizeIsToldSoWhateverItCameToTest {
     /** A step concluded already, found again under another, is told as it was. */
     @Test
     void aStepFoundAgainUnderAnotherIsToldAsItWas() {
-        Conclusion trying = Conclusion.reusing();
+        Conclusion trying = new Conclusion(Optional.empty());
         Derivation hidden = chain(stopped(WhyUnread.PAST_THE_TOTAL_READINGS), PAST_THE_SIZE);
         trying.of(hidden);
         Derivation above = new Derivation.Joined(ConditionJoin.BOTH, hidden, leaf("z"));
@@ -112,6 +114,6 @@ class AStepThatStoppedForAnythingBesidesItsSizeIsToldSoWhateverItCameToTest {
 
     @Test
     void aStepNeverConcludedHereIsToldAsHavingStopped() {
-        assertTrue(Conclusion.reusing().stoppedBesidesItsSize(leaf("a")));
+        assertTrue(new Conclusion(Optional.empty()).stoppedBesidesItsSize(leaf("a")));
     }
 }

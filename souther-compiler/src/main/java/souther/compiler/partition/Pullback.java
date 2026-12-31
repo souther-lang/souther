@@ -339,15 +339,14 @@ final class Pullback {
         /** What the condition means standing at {@code construct}: the same, with each part
          *  nothing read named as one of that construct's. */
         Meaning meaningAt(Optional<ModelOccurrence> construct) {
-            return namesWhereItStands ? new Conclusion(construct, left.trying())
-                    .meaningOf(meaning.how())
-                    : meaning;
+            return namesWhereItStands
+                    ? concluding(construct).meaningOf(meaning.how()) : meaning;
         }
 
-        /** A concluding of a condition standing nowhere, for the lines alone or for anybody. */
-        private static Conclusion concluding(boolean ofTheLines, WhatWasLeft left) {
-            return ofTheLines ? Conclusion.drawingLines(Optional.empty())
-                    : new Conclusion(Optional.empty(), left.trying());
+        /** A concluding of this condition at {@code where}, for whoever this is told. */
+        private Conclusion concluding(Optional<ModelOccurrence> where) {
+            Conclusion rows = new Conclusion(where, left.trying());
+            return ofTheLines ? rows.drawingLines(meaning.how()) : rows;
         }
 
         /**
@@ -362,7 +361,7 @@ final class Pullback {
             if (parts.isEmpty()) {
                 return List.of();
             }
-            Conclusion conclusion = concluding(ofTheLines, left);
+            Conclusion conclusion = concluding(Optional.empty());
             Map<Derivation, Proposition> steps = conclusion.everyStepOf(meaning.how());
             List<Leaf> leaves = new ArrayList<>();
             for (Met each : parts) {
@@ -1711,12 +1710,12 @@ final class Pullback {
         // here what a call binds stands inside the quantifier or the count it made, which is
         // told nothing of names from outside it, so only what the whole was read off is told.
         Derivation whole = Derivation.ReadThrough.of(stated, freeInTheRoot);
-        Conclusion asked = Pulled.concluding(false, left);
+        Conclusion asked = new Conclusion(Optional.empty(), left.trying());
         Pulled pulled = new Pulled(asked.meaningOf(whole), left, false, null,
                 asked.namesWhereItStands());
         Pulled drawn = pulled;
-        if (asked.toldLinesFromRows()) {
-            Conclusion lines = Pulled.concluding(true, left);
+        if (asked.tellsLinesFromRows(whole)) {
+            Conclusion lines = asked.drawingLines(whole);
             drawn = pulled.withTheLines(new Pulled(lines.meaningOf(whole), left, true, null,
                     lines.namesWhereItStands()));
         }
@@ -12863,7 +12862,7 @@ final class Pullback {
          * that condition, and is concluded for that condition, with each step that numbers none
          * taken from here ({@link Pullback#pulled}).
          */
-        private final Conclusion trying = Conclusion.reusing();
+        private final Conclusion trying = new Conclusion(Optional.empty());
     }
 
     /** How many steps the readers of {@code read} concluded trying candidates. */

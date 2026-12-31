@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -93,6 +94,17 @@ class WhatANameStoodForIsTheValueAPartIsAboutTest {
     void whatAPartNothingReadWouldBeSaidAsIsToldTheNameThatStoodForItsString() {
         assertEquals(unreadSaying(TEXT, of(A)),
                 readThrough(unreadSaying(TEXT, ValueIdentity.AT_THE_POSITION), named(A)));
+    }
+
+    /** Read through two names, one part nothing read is of two values, and a statement of both
+     *  holds both, as it does of any part read. */
+    @Test
+    void aPartNothingReadThroughTwoNamesIsTwoParts() {
+        Proposition stated = unreadSaying(TEXT, ValueIdentity.AT_THE_POSITION);
+        Proposition both = Proposition.all(List.of(readThrough(stated, named(A)),
+                readThrough(stated, named(B))));
+        assertEquals(Set.of(unreadSaying(TEXT, of(A)), unreadSaying(TEXT, of(B))),
+                Set.copyOf(assertInstanceOf(Proposition.All.class, both).parts()));
     }
 
     /** Where two names stood for the string it is of, the part is no less read and says nothing

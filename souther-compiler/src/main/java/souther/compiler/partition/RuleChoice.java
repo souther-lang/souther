@@ -38,7 +38,7 @@ final class RuleChoice {
      *
      * @param met    what each rule adds to as it meets a part, left holding what the rule chosen
      *               met and nothing a rule set aside met
-     * @param trying a concluding that concludes each step once ({@link Conclusion#reusing})
+     * @param trying what the steps of the candidates come to, each concluded once ({@link Conclusion})
      */
     static <M> Derivation firstThatReadsIt(List<Supplier<Derivation>> rules, List<M> met,
                                            Conclusion trying) {

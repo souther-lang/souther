@@ -23,7 +23,7 @@ class WhatAStepConcludedUnderASuppositionIsAskedUnderThatSuppositionTest {
     @Test
     void aStepConcludedAgainFromWhatWasKeptIsWhatItWasLastConcludedAs() {
         Conclusion yes = new Conclusion(Optional.empty()).supposing(CARRIED, true);
-        Conclusion reusing = Conclusion.reusing();
+        Conclusion reusing = new Conclusion(Optional.empty());
         Conclusion yesHere = reusing.supposing(CARRIED, true);
         Conclusion noHere = reusing.supposing(CARRIED, false);
 
@@ -58,7 +58,7 @@ class WhatAStepConcludedUnderASuppositionIsAskedUnderThatSuppositionTest {
 
     @Test
     void aReusingConcludingTellsEachSuppositionItsOwn() {
-        Conclusion reusing = Conclusion.reusing();
+        Conclusion reusing = new Conclusion(Optional.empty());
         Conclusion yes = reusing.supposing(CARRIED, true);
         Conclusion no = reusing.supposing(CARRIED, false);
 

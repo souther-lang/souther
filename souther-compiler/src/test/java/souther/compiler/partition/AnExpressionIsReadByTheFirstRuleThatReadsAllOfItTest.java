@@ -52,7 +52,7 @@ class AnExpressionIsReadByTheFirstRuleThatReadsAllOfItTest {
 
     /** The rule {@code rules} are read by, as one reading chooses it. */
     private static Derivation choose(List<Supplier<Derivation>> rules, List<String> met) {
-        return RuleChoice.firstThatReadsIt(rules, met, Conclusion.reusing());
+        return RuleChoice.firstThatReadsIt(rules, met, new Conclusion(Optional.empty()));
     }
 
     private static Proposition concluded(Derivation derivation) {

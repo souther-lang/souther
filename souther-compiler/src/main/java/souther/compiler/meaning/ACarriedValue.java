@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * @param ordinal the order it was made in
  */
-public record ACarriedValue(long ordinal) {
+public record ACarriedValue(long ordinal) implements Supposition {
 
     private static final AtomicLong MADE = new AtomicLong();
 

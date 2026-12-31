@@ -2,13 +2,17 @@ package souther.compiler.meaning;
 
 import org.junit.jupiter.api.Test;
 
+import souther.compiler.partition.WhatAnswersHold;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The parts of a joined statement stand in the order of their spellings, each once, and are the one
@@ -34,6 +38,24 @@ class PartsThatStatementsShareAreHeldOnceTest {
                 assertSame(Proposition.all(FOUR), together);
             }
         }
+    }
+
+    /** Statements of one part more each hold together far fewer places than their parts laid out,
+     *  and no more where every part's spelling has the one hash. */
+    @Test
+    void aStatementOfOnePartMoreHoldsTheRestOfTheOther() {
+        // "Aa" and "BB" hash alike, and so do any two texts that differ in which of them they have.
+        List<Proposition> parts = IntStream.range(0, 64)
+                .mapToObj(each -> IntStream.range(0, 6)
+                        .mapToObj(at -> (each >> at & 1) == 0 ? "Aa" : "BB")
+                        .collect(Collectors.joining()))
+                .<Proposition>map(CompoundSamples::truth).toList();
+        assertEquals(1, parts.stream().map(Proposition::hashCode).distinct().count());
+        List<Proposition> each = IntStream.rangeClosed(2, parts.size())
+                .mapToObj(many -> Proposition.all(parts.subList(0, many))).toList();
+        int laidOut = IntStream.rangeClosed(2, parts.size()).sum();
+        long held = WhatAnswersHold.heldBy(each).places(PartsInOrder.Node.class);
+        assertTrue(held < laidOut / 2, held + " held, and " + laidOut + " laid out");
     }
 
     private static List<Proposition> among(List<Proposition> parts, int which) {

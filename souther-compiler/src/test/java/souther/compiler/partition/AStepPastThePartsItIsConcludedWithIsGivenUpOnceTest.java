@@ -121,7 +121,7 @@ class AStepPastThePartsItIsConcludedWithIsGivenUpOnceTest {
     /** A reading asking again is handed the step given up, and not the statement it gave up. */
     @Test
     void whatIsKeptOfAStepGivenUpIsThePartNothingRead() {
-        Conclusion trying = Conclusion.reusing();
+        Conclusion trying = new Conclusion(Optional.empty());
         Derivation step = onEach(MOST);
 
         Proposition first = trying.of(step);
@@ -142,8 +142,8 @@ class AStepPastThePartsItIsConcludedWithIsGivenUpOnceTest {
         List<Supplier<Derivation>> alone = List.of(() -> givenUp);
 
         assertSame(whole, RuleChoice.firstThatReadsIt(both, new ArrayList<>(),
-                Conclusion.reusing()));
+                new Conclusion(Optional.empty())));
         assertSame(givenUp, RuleChoice.firstThatReadsIt(alone, new ArrayList<>(),
-                Conclusion.reusing()));
+                new Conclusion(Optional.empty())));
     }
 }
