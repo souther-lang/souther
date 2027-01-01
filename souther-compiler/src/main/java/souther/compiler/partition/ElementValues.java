@@ -56,13 +56,15 @@ final class ElementValues {
      * {@link ValuesOfAnElement#of} lists them — or null where some part of the element is one
      * nothing here lists values of.
      *
+     * @param ofElements what the element is held to, whose clauses leave out what they refuse
      * @param numbersAt the values a number standing at a position, of the type read there, is
      *                  read at, or null where none are chosen there
      */
     static ElementValues of(TermPath container, Type element, RuleReadingContext reading,
-                            BiFunction<TermPath, TypeView, List<ObservedValue>> numbersAt) {
+                            ElementRules ofElements,
+                            BiFunction<TermPath, TypeView, InParts<ObservedValue>> numbersAt) {
         ValuesOfAnElement.Listed listed = ValuesOfAnElement.of(element, container.element(),
-                reading, MOST_VALUES, numbersAt);
+                reading, MOST_VALUES, ofElements, numbersAt);
         return listed == null ? null : new ElementValues(container, element, reading, listed);
     }
 
@@ -162,9 +164,15 @@ final class ElementValues {
 
     /** The element alone, holding {@code value}. */
     BorderQuantity.Observation alone(ObservedValue value) {
-        return new Alone(container.element(), new StandingAtAPoint.DiscoveringRow(
+        return alone(container.element(), element, value, reading);
+    }
+
+    /** The value of {@code type} standing at {@code part}, alone. */
+    static BorderQuantity.Observation alone(TermPath part, Type type, ObservedValue value,
+                                            RuleReadingContext reading) {
+        return new Alone(part, new StandingAtAPoint.DiscoveringRow(
                 new StandingAtAPoint.RowWalk(
-                        new BehaviorInputs(List.of(ALONE), List.of(element), reading.source(),
+                        new BehaviorInputs(List.of(ALONE), List.of(type), reading.source(),
                                 reading.policy()),
                         new ObservedInputs(List.of(value), new Generator.Watched.NotRun(),
                                 new AnswerObservation.NotAnswered()))));

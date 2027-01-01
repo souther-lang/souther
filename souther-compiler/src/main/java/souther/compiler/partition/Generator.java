@@ -10933,23 +10933,13 @@ public final class Generator {
         // there is measured on as well, and the two are one value only for as long as no term
         // arrives where they part. Handed over as the question rather than as an answer, since a
         // group is over several terms and each of them is measured where this reading says.
-        return edgeFrom(TermRealizations.allSatisfying(writtenAt, keptApartUnder(subject, at),
-                group, subject.quantities(), within, subject.ruleReading(), inside), group,
-                writtenAt);
-    }
-
-    /**
-     * What the rules of every value whose clauses name {@code at} keep the elements of the value
-     * written there apart at ({@link ConstructionRules#heldAt}) — nothing where none of them names
-     * it.
-     *
-     * <p>Read where the plan's composing reads them, so a list built as a field of an element of
-     * another list is kept apart as its own record says, whichever of the two builds it. Nothing
-     * settled: what is kept apart is the same whatever a row fixes, so it is the input's answer,
-     * read once for every edge at the position ({@link MeasuredInput#keptApartAt}).
-     */
-    private static List<List<String>> keptApartUnder(MeasuredInput subject, TermPath at) {
-        return subject.keptApartAt(at);
+        //
+        // What is kept apart there is read where the plan's composing reads it, so a list built as
+        // a field of an element of another list is kept apart as its own record says, whichever of
+        // the two builds it.
+        return edgeFrom(TermRealizations.allSatisfying(writtenAt,
+                subject.rulesOfTheElementsAt(at), group, subject.quantities(), within,
+                subject.ruleReading(), inside), group, writtenAt);
     }
 
     /**

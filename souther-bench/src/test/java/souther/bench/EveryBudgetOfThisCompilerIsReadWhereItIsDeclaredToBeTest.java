@@ -242,7 +242,8 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + "Ljava/util/List;Ljava/util/SequencedMap;Lsouther/compiler/inputs/TermPath;"
                             + "Lsouther/compiler/partition/NumericSet;"
                             + "Lsouther/compiler/types/Type;Lsouther/compiler/check/TypeView;"
-                            + "Lsouther/compiler/check/Shape$Sequence;Ljava/util/List;"
+                            + "Lsouther/compiler/check/Shape$Sequence;"
+                            + "Lsouther/compiler/partition/ElementRules;"
                             + "Lsouther/compiler/meaning/Quantity$TheValue;"
                             + "Lsouther/compiler/inputs/Quantities;"
                             + "Lsouther/compiler/inputs/SearchRegion;"
@@ -253,7 +254,8 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + " looked at or at the containers offered, and hands the figure over"
                             + " in the shortfall it comes back with"),
             Map.entry("souther.compiler.partition.CardinalityComposer$UnderEachValue#of("
-                            + "ILjava/util/function/IntFunction;Ljava/util/function/Function;"
+                            + "Lsouther/compiler/partition/CardinalityComposer$ListedByValue;"
+                            + "Ljava/util/function/Function;"
                             + "Lsouther/compiler/inputs/TermPath;"
                             + "Lsouther/compiler/meaning/Quantity$TheValue;"
                             + "Ljava/util/List;ZZLjava/util/Set;)"
@@ -266,7 +268,8 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + "Lsouther/compiler/inputs/TermPath;Lsouther/compiler/inputs/TermPath;"
                             + "Lsouther/compiler/partition/KeptOccurrences;"
                             + "Lsouther/compiler/partition/NumericSet;"
-                            + "Lsouther/compiler/partition/NumericSet;Ljava/util/List;"
+                            + "Lsouther/compiler/partition/NumericSet;"
+                            + "Lsouther/compiler/partition/ElementRules;"
                             + "Lsouther/compiler/inputs/Quantities;"
                             + "Lsouther/compiler/inputs/SearchRegion;"
                             + "Lsouther/compiler/check/RuleReadingContext;)"
@@ -280,22 +283,24 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
             Map.entry("souther.compiler.partition.CardinalityComposer#numbersAt("
                             + "Lsouther/compiler/inputs/TermPath;"
                             + "Lsouther/compiler/partition/CardinalityComposer$OfTheType;"
-                            + "Ljava/util/List;Lsouther/compiler/meaning/Quantity$TheValue;"
+                            + "Ljava/util/List;Lsouther/compiler/partition/ElementRules;"
+                            + "Lsouther/compiler/meaning/Quantity$TheValue;"
                             + "Lsouther/compiler/inputs/Quantities;"
                             + "Lsouther/compiler/inputs/SearchRegion;Ljava/util/Map;I"
                             + "Ljava/util/Set;Ljava/util/Set;Ljava/util/Set;"
                             + "Lsouther/compiler/numeric/Today;Lsouther/compiler/check/TypeView;"
-                            + "Lsouther/compiler/check/RuleReadingContext;)Ljava/util/List;",
+                            + "Lsouther/compiler/check/RuleReadingContext;)"
+                            + "Lsouther/compiler/partition/InParts;",
                     "lists the sizes of a container no statement reads the size of, and puts that"
                             + " figure in the set it is handed"),
             Map.entry("souther.compiler.partition.CardinalityComposer#valuesByWhatIsTaken("
                             + "Lsouther/compiler/inputs/TermPath;Lsouther/compiler/check/TypeView;"
-                            + "Ljava/util/List;Lsouther/compiler/check/Carrier;"
+                            + "Ljava/util/List;Ljava/util/List;Lsouther/compiler/check/Carrier;"
                             + "Ljava/util/List;ILsouther/compiler/inputs/Quantities;"
                             + "Lsouther/compiler/inputs/SearchRegion;Ljava/util/Map;"
                             + "Ljava/util/Set;Ljava/util/Set;Ljava/util/Set;"
                             + "Lsouther/compiler/check/RuleReadingContext;)"
-                            + "Lsouther/compiler/partition/CardinalityComposer$ByWhatIsTaken;",
+                            + "Lsouther/compiler/partition/InParts;",
                     "stops at the combinations of parts the numbers taken of one value are built"
                             + " for, and puts the figure in the set it is handed, with what the"
                             + " realizations it asked came back short of"),
@@ -401,7 +406,8 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                     "stops at a size or at the containers offered, and hands the figure over in"
                             + " the shortfall it comes back with"),
             Map.entry("souther.compiler.partition.CardinalityComposer#composeAlike("
-                            + "Lsouther/compiler/types/Type;Ljava/util/List;"
+                            + "Lsouther/compiler/types/Type;"
+                            + "Lsouther/compiler/partition/ElementRules;"
                             + "Lsouther/compiler/partition/RealizationTarget$OfANumber;"
                             + "Lsouther/compiler/partition/RealizationTarget$OfANumber;"
                             + "Ljava/util/SequencedMap;Lsouther/compiler/inputs/Quantities;"
@@ -412,7 +418,8 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + " composed with, and hands the figure over in the shortfall it"
                             + " comes back with"),
             Map.entry("souther.compiler.partition.CardinalityComposer#composeAcrossContainers("
-                            + "Lsouther/compiler/types/Type;Ljava/util/List;"
+                            + "Lsouther/compiler/types/Type;"
+                            + "Lsouther/compiler/partition/ElementRules;"
                             + "Lsouther/compiler/partition/RealizationTarget$OfANumber;"
                             + "Ljava/util/SequencedMap;Lsouther/compiler/inputs/Quantities;"
                             + "Lsouther/compiler/inputs/SearchRegion;"
@@ -423,7 +430,8 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + " comes back with"),
             Map.entry("souther.compiler.partition.CardinalityComposer"
                             + "#composeAcrossContainersEqualToAKey("
-                            + "Lsouther/compiler/types/Type;Ljava/util/List;"
+                            + "Lsouther/compiler/types/Type;"
+                            + "Lsouther/compiler/partition/ElementRules;"
                             + "Ljava/util/List;"
                             + "Ljava/util/SequencedMap;Lsouther/compiler/inputs/Quantities;"
                             + "Lsouther/compiler/inputs/SearchRegion;"

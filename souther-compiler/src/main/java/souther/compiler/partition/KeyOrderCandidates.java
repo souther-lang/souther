@@ -401,27 +401,19 @@ public final class KeyOrderCandidates {
             at = at.then(each);
         }
         TermPath inCase = at;
-        List<List<ObservedValue>> ofEachCase = sum.reaches().cases().stream()
-                .limit(MOST_CASES_OF_A_SUM)
-                .map(leaf -> ValuesOfAnElement.of(Type.ref(leaf), inCase, pool.reading(),
-                        MOST_VALUES_OF_A_CASE,
-                        (_, held) -> held.shape() instanceof Shape.Scalar scalar
-                                ? scalarValues(scalar, pool, List.of()) : null))
-                .filter(listed -> listed != null && !listed.values().isEmpty())
-                .map(ValuesOfAnElement.Listed::values)
-                .toList();
         // The first of every case, then the second of every case that has one: the order the
         // rounds take the values in, so that the case the decoder refused the first value of is
         // stood in for after each case has been given its first.
-        List<ObservedValue> out = new ArrayList<>();
-        for (int rank = 0; rank < MOST_VALUES_OF_A_CASE; rank++) {
-            for (List<ObservedValue> ofTheCase : ofEachCase) {
-                if (rank < ofTheCase.size()) {
-                    out.add(ofTheCase.get(rank));
-                }
-            }
-        }
-        return Collections.unmodifiableList(out);
+        return new InParts<>(sum.reaches().cases().stream()
+                .limit(MOST_CASES_OF_A_SUM)
+                .map(leaf -> ValuesOfAnElement.of(Type.ref(leaf), inCase, pool.reading(),
+                        MOST_VALUES_OF_A_CASE, ElementRules.NONE,
+                        (_, held) -> held.shape() instanceof Shape.Scalar scalar
+                                ? InParts.eachOfItsOwn(scalarValues(scalar, pool, List.of()))
+                                : null))
+                .filter(listed -> listed != null && !listed.values().isEmpty())
+                .map(ValuesOfAnElement.Listed::values)
+                .toList()).values();
     }
 
     /**

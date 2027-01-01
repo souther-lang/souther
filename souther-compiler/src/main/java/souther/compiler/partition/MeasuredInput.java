@@ -168,6 +168,15 @@ public final class MeasuredInput {
      * derived from {@link #ruleRoots} and the rules read.
      */
     private final ContentsAsked membersNeeded;
+    /**
+     * The clauses of the values standing in the elements of this input's containers
+     * ({@link ElementRules#byPlace}).
+     *
+     * <p>Worked out with the input because every choice of elements asks it, and it is the
+     * reading's and nothing a choice brings. No part of what makes two of these one: it is derived
+     * from {@link #ruleRoots} and the rules read.
+     */
+    private final Map<TermPath, List<AStatementAtARow>> clausesInside;
 
     /** A position as what it is offered turns on: the values one is chosen out of and how much it
      *  holds — and not which values the rules admit, which nothing offered here reads. */
@@ -180,7 +189,9 @@ public final class MeasuredInput {
 
     private MeasuredInput(String behavior, BehaviorInputs written, Quantities quantities,
                           Partitions.Partitioning divided, DeclarationReadings machines,
-                          NameReach reach, RuleRoots ruleRoots, Today today) {
+                          NameReach reach, RuleRoots ruleRoots, Today today,
+                          Map<TermPath, List<AStatementAtARow>> clausesInside) {
+        this.clausesInside = clausesInside;
         this.machines = machines;
         this.today = today;
         this.behavior = behavior;
@@ -230,7 +241,7 @@ public final class MeasuredInput {
         }
         return new MeasuredInput(behavior, BehaviorInputs.of(read), read.quantities(), divided,
                 read.domain().machines(), read.domain().reach(), read.domain().ruleRoots(),
-                read.domain().today());
+                read.domain().today(), ElementRules.clausesInside(behavior, read));
     }
 
     /**
@@ -399,6 +410,12 @@ public final class MeasuredInput {
     List<List<String>> keptApartAt(TermPath path) {
         return keptApart.computeIfAbsent(path, at ->
                 ElementsKeptApart.heldBy(ConstructionRules.of(this, Map.of()).heldAt(at)));
+    }
+
+    /** What the elements of the container written at {@code path} are held to: what is kept apart
+     *  there ({@link #keptApartAt}), and the clauses of the values standing in them. */
+    ElementRules rulesOfTheElementsAt(TermPath path) {
+        return new ElementRules(keptApartAt(path), clausesInside);
     }
 
     /**

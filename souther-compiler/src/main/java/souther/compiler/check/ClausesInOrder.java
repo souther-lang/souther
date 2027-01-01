@@ -2,6 +2,7 @@ package souther.compiler.check;
 
 import souther.compiler.core.Core;
 import souther.compiler.types.BindingId;
+import souther.compiler.types.TypeSymbol;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -103,6 +104,15 @@ public record ClausesInOrder(List<OneClause> inOrder, boolean everyRuleReached) 
         /** The clause reads a field the construction gives no value, so it names a value that is
          *  not there. */
         A_FIELD_LEFT_OUT
+    }
+
+    /**
+     * The clauses that govern a value of {@code named} that is there already, as {@code source}
+     * publishes the declarations. Nothing hands its fields anything: each stands for itself, for a
+     * reader that knows where the value is and so where each field of it is.
+     */
+    public static ClausesInOrder ofAValueOf(TypeSymbol.AtModule named, RuleReadingSource source) {
+        return new Clauses(source).ofAValueOf(named);
     }
 
     /**

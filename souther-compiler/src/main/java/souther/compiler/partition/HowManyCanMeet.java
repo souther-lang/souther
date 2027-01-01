@@ -24,7 +24,6 @@ import souther.compiler.observe.ObservedValue;
 import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -189,7 +188,7 @@ final class HowManyCanMeet {
         }
         Quantities quantities = read.quantities();
         ElementValues values = ElementValues.of(counted.container(), element, read.ruleReading(),
-                (at, _) -> everyValueAt(at, quantities));
+                ElementRules.NONE, (at, _) -> everyValueAt(at, quantities));
         if (values == null || !values.listed().all()) {
             return Long.MAX_VALUE;
         }
@@ -207,12 +206,12 @@ final class HowManyCanMeet {
     }
 
     /**
-     * Every value in the run the rules leave the number at {@code at}, or null where that is not a
-     * few values this can list: a number on no order, one whose run has no end or fills, or one
+     * Every value in the run the rules leave the number at {@code at}, each a part of its own, or
+     * null where that is not a few values this can list: a number on no order, one whose run has no end or fills, or one
      * with more values in it than the element is listed at. A value the rules take out of the run
      * is listed too, which makes the end looser and never wrong.
      */
-    private static List<ObservedValue> everyValueAt(TermPath at, Quantities quantities) {
+    private static InParts<ObservedValue> everyValueAt(TermPath at, Quantities quantities) {
         NumericTerm term = new NumericTerm.ValueOf(at);
         TermOrders orders = quantities.ordersOf(term);
         Carrier carrier = orders == null ? null : orders.observed();
@@ -222,10 +221,6 @@ final class HowManyCanMeet {
         if (every == null) {
             return null;
         }
-        List<ObservedValue> out = new ArrayList<>();
-        for (Place each : every) {
-            out.add(carrier.valueOf(each));
-        }
-        return out;
+        return InParts.eachOfItsOwn(every.stream().map(carrier::valueOf).toList());
     }
 }

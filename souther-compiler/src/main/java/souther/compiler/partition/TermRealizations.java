@@ -915,15 +915,15 @@ final class TermRealizations {
         /**
          * The values to write at the group's location, answering every number it asks.
          *
-         * @param keptApart what the rules of the value holding the location keep the elements of a
-         *                  container written there apart at ({@link ElementsKeptApart#heldUnder}),
-         *                  which a way writing a container element by element keeps beside what
-         *                  the container's own names keep
+         * @param ofElements what the elements of a container written there are held to: what the
+         *                   rules of the value holding the location keep them apart at, which a way
+         *                   writing a container element by element keeps beside what the container's
+         *                   own names keep, and what each of them has to meet
          * @param inside what the value is asked to hold at positions inside it, which only a way
          *               that composes a value element by element can take
          *               ({@link #composesWhatIsInside})
          */
-        Realization from(Type sourceType, List<List<String>> keptApart,
+        Realization from(Type sourceType, ElementRules ofElements,
                          SequencedMap<RealizationTarget, AskedAt> demands,
                          Quantities measuring, SearchRegion within, RuleReadingContext reading,
                          DemandsInside inside);
@@ -943,7 +943,7 @@ final class TermRealizations {
                 RealizationTarget.OfANumber itself, NumericDomain.Bounds run, List<Place> had,
                 Carrier along, Quantities measuring, SearchRegion within,
                 RuleReadingContext reading) {
-            return () -> from(sourceType, List.of(),
+            return () -> from(sourceType, ElementRules.NONE,
                     withItself(demands, itself, run, had, along), measuring, within, reading,
                     DemandsInside.NOTHING);
         }
@@ -968,11 +968,12 @@ final class TermRealizations {
         record OneNumberOnItsOwn(RealizationTarget.OfANumber number) implements JointBuilder {
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
-                return satisfying(sourceType, keptApart, measuring.ordersOf(number.term()),
+                return satisfying(sourceType, ofElements.keptApart(),
+                        measuring.ordersOf(number.term()),
                         demands.get(number), within, reading, inside);
             }
         }
@@ -988,7 +989,7 @@ final class TermRealizations {
         record ALineToTheValue(RealizationTarget.OfANumber number) implements JointBuilder {
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
@@ -1021,7 +1022,7 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
@@ -1050,7 +1051,7 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
@@ -1093,7 +1094,7 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
@@ -1158,7 +1159,7 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
@@ -1230,7 +1231,7 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
@@ -1302,7 +1303,7 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
@@ -1386,7 +1387,7 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
@@ -1427,8 +1428,8 @@ final class TermRealizations {
                 Together together = Together.of(candidates);
                 return firstThatBuilds(walkIsOfTheWholeQuestion(demands.values()),
                         together.each(), together.rest(),
-                        at -> ContainersAddingUp.to(at.getFirst(), sourceType, keptApart,
-                                adding.getFirst(), within, reading, sizes,
+                        at -> ContainersAddingUp.to(at.getFirst(), sourceType,
+                                ofElements.keptApart(), adding.getFirst(), within, reading, sizes,
                                 alsoAddingUp(adding, at), inside));
             }
 
@@ -1482,7 +1483,7 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
@@ -1501,7 +1502,7 @@ final class TermRealizations {
                     asked.add(new ContainerAsAWhole.ATotal(each.term(), total, comesToAt.named(),
                             adds));
                 }
-                return CardinalityComposer.compose(sourceType, keptApart, container, counts,
+                return CardinalityComposer.compose(sourceType, ofElements, container, counts,
                         together, related, demands, manyItHolds, standingAt, asked, measuring,
                         within, reading);
             }
@@ -1523,12 +1524,12 @@ final class TermRealizations {
                 implements JointBuilder {
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
                 nothingInside(inside);
-                return CardinalityComposer.composeAlike(sourceType, keptApart, alike, manyItHolds,
+                return CardinalityComposer.composeAlike(sourceType, ofElements, alike, manyItHolds,
                         demands, measuring, within, reading);
             }
         }
@@ -1543,12 +1544,12 @@ final class TermRealizations {
                 implements JointBuilder {
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
                 nothingInside(inside);
-                return CardinalityComposer.composeAcrossContainers(sourceType, keptApart, alike,
+                return CardinalityComposer.composeAcrossContainers(sourceType, ofElements, alike,
                         demands, measuring, within, reading);
             }
         }
@@ -1568,13 +1569,13 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
                 nothingInside(inside);
                 return CardinalityComposer.composeAcrossContainersEqualToAKey(sourceType,
-                        keptApart, asked, demands, measuring, within, reading);
+                        ofElements, asked, demands, measuring, within, reading);
             }
         }
 
@@ -1608,7 +1609,7 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
@@ -1713,7 +1714,7 @@ final class TermRealizations {
                             })) {
                         continue;
                     }
-                    Realization one = underAKey(sourceType, keptApart,
+                    Realization one = underAKey(sourceType, ofElements.keptApart(),
                             measuring.ordersOf(ofEachKey.get(each).term()),
                             askedOfEachKey.get(each), within, reading, inside, howMany,
                             keys.get(each));
@@ -1831,21 +1832,21 @@ final class TermRealizations {
                                      Quantities measuring,
                                      SearchRegion within,
                                      RuleReadingContext reading) {
-        return allSatisfying(sourceType, List.of(), demands, measuring, within, reading,
+        return allSatisfying(sourceType, ElementRules.NONE, demands, measuring, within, reading,
                 DemandsInside.NOTHING);
     }
 
     /**
      * The same, with the value asked to hold {@code inside} at positions inside it as well, and
-     * held by a value whose rules keep the elements of a container written there apart at
-     * {@code keptApart} ({@link JointBuilder#from}).
+     * the elements of a container written there held to {@code ofElements}
+     * ({@link JointBuilder#from}).
      *
      * <p>Only for a group whose value is composed rather than read ({@link #composesWhatIsInside}).
      * A value written as one number — a literal, a moment spelled in parts — has no positions
      * inside it to hold anything, and a caller handing demands to one has asked for a value nothing
      * here writes.
      */
-    static Realization allSatisfying(Type sourceType, List<List<String>> keptApart,
+    static Realization allSatisfying(Type sourceType, ElementRules ofElements,
                                      SequencedMap<RealizationTarget, AskedAt> demands,
                                      Quantities measuring,
                                      SearchRegion within,
@@ -1874,7 +1875,7 @@ final class TermRealizations {
             case JointRealization.Missing(CompositionRepertoire notAllOf) ->
                     new Realization.Unexhausted(CompositionShortfall.writing(Set.of(notAllOf)), null);
             case JointRealization.Supported(JointBuilder builder) ->
-                    builder.from(sourceType, keptApart, demands, measuring, within, reading,
+                    builder.from(sourceType, ofElements, demands, measuring, within, reading,
                             inside);
         };
     }

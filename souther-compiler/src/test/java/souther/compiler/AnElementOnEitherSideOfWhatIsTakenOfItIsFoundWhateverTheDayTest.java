@@ -26,6 +26,12 @@ class AnElementOnEitherSideOfWhatIsTakenOfItIsFoundWhateverTheDayTest {
 
                 data Rates = { since: Date }
                 data Deal = { on: Date, n: Int }
+                data Late = Date
+                    invariant Date.day(value) >= 15
+                data Stay = { from: Date, to: Date }
+                    invariant Date.day(from) >= 10 && Date.day(to) >= 11
+                data Seen = { active: Bool, n: Int }
+                data Item = { id: Int, details: Seen }
 
                 behavior f : (%s) -> Bool
                 let f (%s) = if %s then true else false
@@ -81,6 +87,35 @@ class AnElementOnEitherSideOfWhatIsTakenOfItIsFoundWhateverTheDayTest {
     void twoNumbersOfOneElementAgainstEachOther() {
         everyRuleIsTaken(IN_JANUARY, "xs: List<Date>", "xs",
                 counted("Date.month(x) == 31 - Date.day(x)") + " == 1");
+    }
+
+    /** They meet at two dates of the year, and at neither end of what either number runs over. */
+    @Test
+    void twoNumbersOfOneElementInARatio() {
+        everyRuleIsTaken(IN_JANUARY, "xs: List<Date>", "xs",
+                counted("2 * Date.month(x) == 5 * Date.day(x)") + " == 1");
+    }
+
+    /** The first days of a month are ones the element's own type refuses. */
+    @Test
+    void theMonthOfElementsTheirTypeRefusesSomeOf() {
+        everyRuleIsTaken(IN_JANUARY, "xs: Set<Late>", "xs",
+                "Set.size(Set.filter(x -> Date.month(x.value) == 6, xs)) == 2");
+    }
+
+    /** Each field is held by a part of the rule the other has no say in. */
+    @Test
+    void theMonthsOfTwoFieldsOneRuleIsWrittenOf() {
+        everyRuleIsTaken(IN_JANUARY, "xs: List<Stay>", "xs",
+                counted("Date.month(x.from) == 3 && Date.month(x.to) == 6") + " == 1");
+    }
+
+    /** What is asked of the element is a field of a record inside it, beside fields nothing asks
+     *  of: as many elements are found on each side as where the record is not there. */
+    @Test
+    void aFieldOfARecordInsideDifferentElements() {
+        everyRuleIsTaken(TestDay.DATE, "xs: Set<Item>", "xs",
+                "Set.size(Set.filter(x -> x.details.active, xs)) == 1");
     }
 
     /** The same of a value with no day to it: a remainder of nought is where nought stands. */
