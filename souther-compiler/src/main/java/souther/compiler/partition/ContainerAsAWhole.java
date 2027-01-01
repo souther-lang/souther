@@ -35,11 +35,12 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Objects;
 import java.util.SequencedMap;
 import java.util.SequencedSet;
 import java.util.Set;
-import java.util.function.BiPredicate;
+import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -345,6 +346,17 @@ final class ContainerAsAWhole {
     }
 
     /**
+     * Whether a container of more elements than one is composed with is one of those looked for:
+     * one of no more than {@code most}, and of a size the row asks for where it asks
+     * ({@code size}). Where none is, a walk up to the figure is a walk of every size there is, and
+     * the figure stopped nothing.
+     */
+    static boolean someAreLarger(long most, NumericSet size) {
+        return most > MOST_ELEMENTS && (size == null
+                || size.someStands(Rel.GT, Count.of(MOST_ELEMENTS), Carrier.WHOLE));
+    }
+
+    /**
      * How many the container may hold: what {@code left} leaves, of the counts the row asks for
      * where it asks ({@code size}), from one up to the most a count composes it with. Nothing where
      * the rules leave no count at all; stopped at that most where they leave more. Not none: the
@@ -362,7 +374,7 @@ final class ContainerAsAWhole {
                 out.add(Count.of(many));
             }
         }
-        return new TermRealizations.Tried(out, left.most() > MOST_ELEMENTS
+        return new TermRealizations.Tried(out, someAreLarger(left.most(), size)
                 ? new TermRealizations.Remainder.StoppedAt(
                         CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH)
                 : new TermRealizations.Remainder.Exhausted());
@@ -693,8 +705,9 @@ final class ContainerAsAWhole {
                         && rules.stream().anyMatch(rule -> rule.form().coefs()
                                 .containsKey(new NumericTerm.ValueOf(part)))).toList();
                 this.tries = new Tries(MOST_VALUES_MOVED_TO * (drawn.holds() + 1) * places.size());
-                this.starts = drawn.groups().stream().map(group -> group.ways().stream()
-                        .map(way -> way.stream().map(this::startsOf).toList()).toList()).toList();
+                this.starts = drawn.groups().stream().map(group -> oneOfEachAlike(
+                        group.ways().stream().map(way -> way.stream().map(this::startsOf).toList())
+                                .toList())).toList();
                 this.reach = starts.stream().map(ways -> reachOf(ways.stream()
                         .map(this::reachOfEach).toList())).toList();
             }
@@ -729,6 +742,14 @@ final class ContainerAsAWhole {
                         .toList();
             }
 
+            /** The first of every {@code ways} from which the same is made: one value and another
+             *  the elements may be moved between are one way. */
+            private static List<List<List<Start>>> oneOfEachAlike(List<List<List<Start>>> ways) {
+                Set<Object> met = new HashSet<>();
+                return ways.stream().filter(way -> met.add(way.stream().map(each ->
+                        each.stream().map(Start::made).toList()).toList())).toList();
+            }
+
             /** What an element listed as {@code listed} may start from: the runs the numbers of
              *  one of them may be moved in, with every one that may be moved in those. */
             private List<Start> startsOf(List<ObservedValue> listed) {
@@ -744,8 +765,17 @@ final class ContainerAsAWhole {
                         }
                     }
                     Map<NumericTerm, Place> stands = numbersOf(each, ruled);
-                    runs.forEach(moved -> out.computeIfAbsent(List.of(moved, stands),
-                            _ -> new Start(new ArrayList<>(), moved, stands)).elements().add(each));
+                    runs.forEach(moved -> {
+                        Start start = out.computeIfAbsent(List.of(moved, stands), _ ->
+                                new Start(new ArrayList<>(), moved, stands, new HashSet<>()));
+                        start.elements().add(each);
+                        ObservedValue beside = each;
+                        for (TermPath place : moved.keySet()) {
+                            beside = placedAt(beside, fieldsInside(place),
+                                    wholeCarrierAt(place).valueOf(Count.of(0)));
+                        }
+                        start.besideThem().add(List.of(beside, drawn.answers().apply(each)));
+                    });
                 }
                 return List.copyOf(out.values());
             }
@@ -849,6 +879,11 @@ final class ContainerAsAWhole {
                 private final List<Start> taken;
                 /** Which element the group of each starts at. */
                 private final int[] group;
+                /** What may be made for the group starting at each of those. */
+                private final Map<Integer, List<Object>> madeFor = new HashMap<>();
+                /** The values each of those has been looked at with beside what the ones before it
+                 *  hold now. */
+                private final NavigableMap<Integer, Set<Object>> lookedAt = new TreeMap<>();
                 /** The run each number is chosen in, those of one element beside each other. */
                 private final SequencedMap<Unknown, Span> runs = new LinkedHashMap<>();
                 /** The order they are chosen in. Two groups holding one value is the one thing
@@ -857,11 +892,15 @@ final class ContainerAsAWhole {
                 private final List<Unknown> order;
                 private final Map<Unknown, BigInteger> chosen = new HashMap<>();
                 private final List<ObservedValue> made = new ArrayList<>();
+                /** How many more pairs of bounds may be put together for these starts. */
+                private long pairs = MOST_PAIRS;
 
                 Numbers(List<Start> taken) {
                     this.taken = taken;
                     this.group = drawn.groupOfEach();
                     for (int each = 0; each < taken.size(); each++) {
+                        madeFor.computeIfAbsent(group[each], _ -> new ArrayList<>())
+                                .add(taken.get(each).made());
                         for (TermPath place : places) {
                             runAt(each, place);
                         }
@@ -990,10 +1029,14 @@ final class ContainerAsAWhole {
                                         : levels.subList(1, levels.size());
                         for (BigInteger at : heldNear(within, within.nearest(whereItStarts(number)),
                                 one -> heldAt(region, term, one), tries)) {
+                            chosen.put(number, at);
+                            if (drawn.holdsTheValueAt(number.place()) && !heldApart(number.of(),
+                                    Set.copyOf(order.subList(next + 1, order.size())))) {
+                                continue;
+                            }
                             if (!tries.spend()) {
                                 break;
                             }
-                            chosen.put(number, at);
                             List<List<LaterNumbersEliminated.Bound<Unknown>>> then =
                                     with(number, ExactRatio.of(at), rest);
                             if (then != null && from(next + 1, then)) {
@@ -1056,7 +1099,8 @@ final class ContainerAsAWhole {
                             .filter(one -> !one.equals(number) && !chosen.containsKey(one)))
                             .toList();
                     LaterNumbersEliminated<Unknown> eliminated =
-                            LaterNumbersEliminated.of(bounds, numbers, MOST_PAIRS);
+                            LaterNumbersEliminated.of(bounds, numbers, pairs);
+                    pairs -= eliminated.pairsCombined();
                     if (eliminated instanceof LaterNumbersEliminated.StoppedShort<Unknown> stopped) {
                         stoppedBy(stopped.why());
                     }
@@ -1088,14 +1132,9 @@ final class ContainerAsAWhole {
                 }
 
                 /** Whether every element whose numbers are all among the first {@code next}, made
-                 *  with them, may stand in the container; and no two groups whose value is read at
-                 *  none after them hold one. */
+                 *  with them, may stand in the container. */
                 private boolean makesThoseDone(int next) {
                     Set<Unknown> ahead = Set.copyOf(order.subList(next, order.size()));
-                    if (next > 0 && drawn.holdsTheValueAt(order.get(next - 1).place())
-                            && !heldApart(ahead)) {
-                        return false;
-                    }
                     while (made.size() < taken.size()) {
                         int element = made.size();
                         if (places.stream().anyMatch(place ->
@@ -1117,26 +1156,44 @@ final class ContainerAsAWhole {
                  *  it is none the container may hold. */
                 private ObservedValue madeOf(int element, ObservedValue from) {
                     ObservedValue one = withThoseChosen(element, from);
-                    return (one != null && drawn.mayBe().test(from, one) && leaves(one, parts)
+                    return (one != null && drawn.rulesTake().test(one)
+                            && drawn.answers().apply(one).equals(drawn.answers().apply(from))
+                            && leaves(one, parts)
                             && stand.standsBeside(one, made)) ? one : null;
                 }
 
-                private boolean heldApart(Set<Unknown> ahead) {
-                    Set<Object> values = new HashSet<>();
-                    for (int element = 0; element < taken.size(); element++) {
-                        int of = element;
-                        if (group[element] != element || places.stream()
-                                .filter(drawn::holdsTheValueAt)
-                                .anyMatch(place -> ahead.contains(numberAt(of, place)))) {
+                /**
+                 * Whether the groups whose value is read at none {@code ahead} hold different ones,
+                 * and {@code last}, where its value has just been chosen, one that no group made
+                 * from the same has been looked at with before it: a container that exchanges the
+                 * values of two such groups answers everything alike, so it has been looked at.
+                 */
+                private boolean heldApart(int last, Set<Unknown> ahead) {
+                    Map<Integer, Object> holds = new HashMap<>();
+                    for (int each : madeFor.keySet()) {
+                        if (places.stream().filter(drawn::holdsTheValueAt)
+                                .anyMatch(place -> ahead.contains(numberAt(each, place)))) {
                             continue;
                         }
-                        ObservedValue one = withThoseChosen(element,
-                                taken.get(element).elements().getFirst());
+                        ObservedValue one = withThoseChosen(each,
+                                taken.get(each).elements().getFirst());
                         Object value = one == null ? null : drawn.under().apply(one);
-                        if (value == null || !values.add(value)) {
+                        if (value == null || holds.containsValue(value)) {
                             return false;
                         }
+                        holds.put(each, value);
                     }
+                    Object value = holds.get(last);
+                    if (value == null) {
+                        return true;
+                    }
+                    if (lookedAt.headMap(last).entrySet().stream().anyMatch(before ->
+                            before.getValue().contains(value)
+                                    && madeFor.get(before.getKey()).equals(madeFor.get(last)))) {
+                        return false;
+                    }
+                    lookedAt.tailMap(last, false).clear();
+                    lookedAt.computeIfAbsent(last, _ -> new HashSet<>()).add(value);
                     return true;
                 }
 
@@ -1193,17 +1250,18 @@ final class ContainerAsAWhole {
      * @param value  the value the elements of a group hold one of, or null where the elements are
      *               in no groups told apart by one
      * @param under  which value an element holds there, null where that is not told
-     * @param mayBe  whether an element may be moved from being the one to being the other: its rules
-     *               take it, and it answers what is asked of it as it did
+     * @param rulesTake whether the rules of an element take it
+     * @param answers what an element answers of what is asked of it, which one that is moved
+     *                answers as it did
      */
     record Drawn(List<Group> groups, Quantity.TheValue value,
-                 Function<ObservedValue, Object> under,
-                 BiPredicate<ObservedValue, ObservedValue> mayBe) {
+                 Function<ObservedValue, Object> under, Predicate<ObservedValue> rulesTake,
+                 Function<ObservedValue, ?> answers) {
 
         /** What {@code placed} drew, each element starting from where it was drawn. */
         static Drawn of(ElementsSideBySide.Placed placed, List<ElementsSideBySide.InOneOf> among,
                         Quantity.TheValue value, Function<ObservedValue, Object> under,
-                        BiPredicate<ObservedValue, ObservedValue> mayBe) {
+                        Predicate<ObservedValue> rulesTake, Function<ObservedValue, ?> answers) {
             List<Group> groups = new ArrayList<>();
             int from = 0;
             for (int at = 0; at < among.size(); at++) {
@@ -1223,7 +1281,7 @@ final class ContainerAsAWhole {
                 }
                 groups.add(new Group(List.copyOf(ways.values())));
             }
-            return new Drawn(Collections.unmodifiableList(groups), value, under, mayBe);
+            return new Drawn(Collections.unmodifiableList(groups), value, under, rulesTake, answers);
         }
 
         /** How many elements there are. */
@@ -1258,9 +1316,17 @@ final class ContainerAsAWhole {
     private record Unknown(TermPath place, int of) {}
 
     /** Where the numbers of an element may be moved, each inside its run of {@code runs} beside
-     *  what {@code stands}, and the values of it that may be moved there. */
+     *  what {@code stands}, and the values of it that may be moved there: {@code besideThem} is
+     *  what each of those answers and holds but for the numbers moved. */
     private record Start(List<ObservedValue> elements, Map<TermPath, Span> runs,
-                         Map<NumericTerm, Place> stands) {}
+                         Map<NumericTerm, Place> stands, Set<Object> besideThem) {
+
+        /** What may be made from this: two starts alike in it differ in where the numbers moved
+         *  stand before they are. */
+        Object made() {
+            return List.of(runs, besideThem);
+        }
+    }
 
     /** The starts taken for the elements so far, out of the first so many groups, and what the
      *  elements of the last of those still to have one may start from. */

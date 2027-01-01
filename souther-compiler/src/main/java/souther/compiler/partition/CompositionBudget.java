@@ -109,9 +109,9 @@ public enum CompositionBudget {
 
     /** How many pairs of a bound below a number and a bound above it are put together to eliminate
      *  the number, where the numbers of the elements drawn for a count are chosen to come to a
-     *  total ({@link ContainerAsAWhole}), for one start of each element. Past it, the numbers the
-     *  elimination did not reach are chosen where their own runs leave them, which may leave a
-     *  later one none. */
+     *  total ({@link ContainerAsAWhole}), for one start of each element and over every number
+     *  chosen from it. Past it, the numbers the elimination did not reach are chosen where their
+     *  own runs leave them, which may leave a later one none. */
     PAIRS_OF_BOUNDS_ON_A_COUNTS_ELEMENTS(4096),
 
     /** How many values an element drawn for a count is tried moved to, while the elements are

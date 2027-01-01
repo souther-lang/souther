@@ -125,7 +125,7 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
         return ContainerAsAWhole.Drawn.of(
                 new ElementsSideBySide.Placed(List.of(way), elements, List.of(elements)),
                 List.of(new ElementsSideBySide.InOneOf(List.of(way))), null, _ -> null,
-                (_, _) -> true);
+                _ -> true, _ -> true);
     }
 
     private static ContainerAsAWhole.Drawn drawn(List<ObservedValue> elements) {

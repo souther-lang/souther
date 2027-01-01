@@ -364,6 +364,17 @@ class ARowIsFoundForHowManyDifferentValuesTheElementsHoldTest {
                 + " && List.length(xs) == 5 && List.sum(List.map(.q, xs)) == 7");
     }
 
+    /** Six of the eight values there are come to twenty-seven one way, and elements exchanging two
+     *  of them are the same elements. */
+    @Test
+    void besideATotalOneChoiceOfTheValuesComesTo() {
+        everyRuleIsTakenOf("""
+                data V = { k: Int }
+                    invariant k >= 0 && k <= 7
+                """, "List<V>", "Set.size(Set.fromList(List.map(.k, xs))) == 6"
+                + " && List.length(xs) == 6 && List.sum(List.map(.k, xs)) == 27");
+    }
+
     /** A list the elements share is no one number of theirs, whatever numbers it holds. */
     @Test
     void besideATotalWhereTheValueIsAList() {

@@ -5361,13 +5361,20 @@ final class Pullback {
     /**
      * What a container is made of beneath the operations that kept or reordered its elements:
      * what they were handed, and what each kept them by, read where that operation was called.
+     *
+     * @param last what the last of them that kept some kept them by, or null where none did
      */
     private record Beneath(Denotation at, Kept last, Beneath further) {
 
         /** This, and what {@link #at} is made of beneath {@code further}, which is held as it is:
          *  the containers made along the way share what lies beneath them all. */
         Beneath and(Beneath further) {
-            return new Beneath(further.at, last, further);
+            return last == null ? further : new Beneath(further.at, last, further);
+        }
+
+        /** Whether every element of what they were handed is one of the container. */
+        boolean keptAll() {
+            return last == null;
         }
 
         /** What each operation kept the elements by, the last of them first. */
@@ -9598,7 +9605,7 @@ final class Pullback {
             Denotation container = reads.standing(applied.argument(at), read.rules().symbols(),
                     read.rules().newtypes());
             Beneath kept = beneath(container, false);
-            if (kept != null && !kept.kept().isEmpty()) {
+            if (kept != null && !kept.keptAll()) {
                 return null;
             }
             Denotation top = kept == null ? container : kept.at();
@@ -9611,7 +9618,7 @@ final class Pullback {
                 }
                 top = walk.walked();
                 Beneath below = beneath(top, false);
-                if (below != null && !below.kept().isEmpty()) {
+                if (below != null && !below.keptAll()) {
                     return null;
                 }
                 top = below == null ? top : below.at();
@@ -9800,7 +9807,7 @@ final class Pullback {
                 }
                 case WrittenOutElements.Walked.Each each -> {
                     List<ReadMeaning.Occurrence> occurrences = there(each);
-                    if ((beneath != null && !beneath.kept().isEmpty())
+                    if ((beneath != null && !beneath.keptAll())
                             || occurrences.stream().anyMatch(one -> !one.keptWhere().isEmpty())) {
                         return new Sized.NotSized(
                                 new WhyUnread.AtNoPosition(WhyUnread.AtNoPosition.Place.CONTAINER));

@@ -53,7 +53,6 @@ import java.util.OptionalInt;
 import java.util.SequencedMap;
 import java.util.Set;
 import java.util.function.BiFunction;
-import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.function.IntUnaryOperator;
@@ -462,7 +461,9 @@ final class CardinalityComposer {
         offering:
         for (int elements = least; ; elements++) {
             if (elements > MOST_ELEMENTS) {
-                refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
+                if (ContainerAsAWhole.someAreLarger(Long.MAX_VALUE, size)) {
+                    refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
+                }
                 break;
             }
             if (size != null && !size.holds(Count.of(elements), Carrier.WHOLE)) {
@@ -733,9 +734,8 @@ final class CardinalityComposer {
                         BorderQuantity.Observation row = readingOf.apply(List.of(one));
                         return ofAnElement.stream().map(asks -> asks.apply(row)).toList();
                     });
-            BiPredicate<ObservedValue, ObservedValue> mayBe = (from, to) ->
-                    !ofElements.refuseAnyOf(container.element(), ofTheElement.alone(to))
-                            && answering.apply(to).equals(answering.apply(from));
+            Predicate<ObservedValue> rulesTake = each ->
+                    !ofElements.refuseAnyOf(container.element(), ofTheElement.alone(each));
             // Where the different values at a place are counted, what is shared out is the
             // elements holding one value there together, each group with a value of its own: how
             // many values a count has is how many such groups it has, whatever each holds.
@@ -766,19 +766,8 @@ final class CardinalityComposer {
                     new Tries(MOST_SHARES));
             boolean stopped = false;
             // From one: the container of none was looked at before any choice.
-            for (int elements = 1; ; elements++) {
-                // Nor are there more than there is room for where they stand.
-                if (elements > standing.most()) {
-                    break;
-                }
-                // Past the most a container is composed with there are more sizes, which leave
-                // something untried only where an element can be at all.
-                if (elements > MOST_ELEMENTS) {
-                    if (someListed) {
-                        refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
-                    }
-                    break;
-                }
+            int most = (int) Math.min(MOST_ELEMENTS, standing.most());
+            for (int elements : IntStream.rangeClosed(1, most).toArray()) {
                 // Nor where the totals fixed ask two things of one place for so many elements, or
                 // the region leaves so many nothing coming to them: no elements meet both, which
                 // is said before any is drawn.
@@ -790,7 +779,6 @@ final class CardinalityComposer {
                 if (!sized.leavesSomething()) {
                     continue;
                 }
-                int many = elements;
                 boolean walkedThem = sharing.each(elements, share -> {
                     // At or past it: one choice of the elements may be written as several rows.
                     if (built.size() >= MOST_OFFERED) {
@@ -808,11 +796,11 @@ final class CardinalityComposer {
                     // moved to come to every total fixed, in the groups they were drawn in.
                     if (moved) {
                         ElementsSideBySide.Placed placed =
-                                inAContainer.placed(List.of(many), among, null, draws, _ -> true);
+                                inAContainer.placed(List.of(elements), among, null, draws, _ -> true);
                         List<ObservedValue> values = placed == null ? null
                                 : sized.spread(ContainerAsAWhole.Drawn.of(placed, among, apartAt,
                                                 each -> valueAt(ofTheElement.alone(each), apartAt),
-                                                mayBe),
+                                                rulesTake, answering),
                                         place -> turnsOf(place, asked, beside), parts, stand,
                                         met -> note(met, refused, unnamed, unheld));
                         if (values == null) {
@@ -821,7 +809,7 @@ final class CardinalityComposer {
                         among = List.of(ElementsSideBySide.InOneOf.these(values));
                         tries = new Tries(1);
                     }
-                    written(among, many, tries,
+                    written(among, elements, tries,
                             values -> sized.admits(values, parts, stand) && meets.test(values),
                             standing, built, refused, unnamed, unheld);
                     return true;
@@ -835,6 +823,11 @@ final class CardinalityComposer {
             }
             if (stopped) {
                 break;
+            }
+            // A size past those leaves something untried only where an element can be at all.
+            if (someListed && fixed.many() == null
+                    && ContainerAsAWhole.someAreLarger(standing.most(), size)) {
+                refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
             }
         }
         if (!unread.isEmpty()) {
