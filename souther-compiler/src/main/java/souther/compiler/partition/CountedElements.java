@@ -79,7 +79,7 @@ record CountedElements(String behavior, Quantity.HowMany counted,
     /**
      * How many elements of {@code count}'s container meet its statement, as {@code behavior} reads
      * it, each value they hold counted once where values are what it counts. {@code count} is one
-     * a row can be asked ({@link Quantity.HowMany#askable}).
+     * a row can be asked ({@link AStatementAtARow#askable}).
      *
      * <p>The one way one of these is made, wherever the count is met: a line drawn on it and a
      * condition on the way to another are the same count where they count the same thing.
