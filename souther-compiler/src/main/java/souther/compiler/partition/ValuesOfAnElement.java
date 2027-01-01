@@ -247,14 +247,8 @@ final class ValuesOfAnElement {
             return null;
         }
         // The names the type wears, the outermost around the rest.
-        InParts<ObservedValue> worn = bare.map(each -> {
-            ObservedValue value = each;
-            List<TypeSymbol> names = view.wrappers();
-            for (int name = names.size() - 1; name >= 0; name--) {
-                value = new ObservedValue.Constructed(names.get(name), Map.of("value", value));
-            }
-            return value;
-        });
+        InParts<ObservedValue> worn =
+                bare.map(each -> ObservedValue.wrapped(view.wrappers(), each));
         InParts<ObservedValue> held = view.shape() instanceof Shape.Scalar ? worn
                 : walk.ofElements.leave(at, worn,
                         value -> ElementValues.alone(at, type, value, reading));

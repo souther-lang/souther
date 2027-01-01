@@ -229,7 +229,7 @@ public final class KeyOrderCandidates {
         // A set has no order to repeat a key in.
         if (held == null || !(views.apply(held).shape() instanceof Shape.Sequence list)
                 || list.kind() != Shape.Sequence.Kind.LIST
-                || inputs.typeRead(list.element(), fieldSteps(key), views) == null) {
+                || inputs.typeRead(list.element(), BehaviorInputs.fieldSteps(key), views) == null) {
             return null;
         }
         List<Target> targets = targetsOf(inputs, views, list.element(), key,
@@ -242,21 +242,8 @@ public final class KeyOrderCandidates {
     /** The fields from an element of {@code container} to {@code position}, or null where it is
      *  not a field path below one. */
     private static List<String> fieldsBelowAnElement(TermPath container, TermPath position) {
-        List<TermPath.Step> within = container.steps();
-        List<TermPath.Step> steps = position.steps();
-        if (!position.head().equals(container.head()) || steps.size() <= within.size() + 1
-                || !steps.subList(0, within.size()).equals(within)
-                || !(steps.get(within.size()) instanceof TermPath.Step.Element)) {
-            return null;
-        }
-        List<String> fields = new ArrayList<>();
-        for (TermPath.Step each : steps.subList(within.size() + 1, steps.size())) {
-            if (!(each instanceof TermPath.Step.Field(String name))) {
-                return null;
-            }
-            fields.add(name);
-        }
-        return fields;
+        List<String> fields = BehaviorInputs.fieldsBelow(container.element(), position);
+        return (fields == null || fields.isEmpty()) ? null : fields;
     }
 
     /** The fields below an element that {@code stated} reads, in the order it names them, or null
@@ -276,10 +263,6 @@ public final class KeyOrderCandidates {
         return out.isEmpty() ? null : out;
     }
 
-    private static List<TermPath.Step> fieldSteps(List<String> names) {
-        return names.stream().<TermPath.Step>map(TermPath.Step.Field::new).toList();
-    }
-
     /** The fields that can be given another value, other than the key and what holds or is held
      *  by it: the ones the statement reads where that is known, and otherwise every one. */
     private static List<Target> targetsOf(BehaviorInputs inputs, Function<Type, TypeView> views,
@@ -289,7 +272,7 @@ public final class KeyOrderCandidates {
                 : leavesBelow(views, element, List.of(), 0);
         List<Target> out = new ArrayList<>();
         for (List<String> each : fields) {
-            Type type = inputs.typeRead(element, fieldSteps(each), views);
+            Type type = inputs.typeRead(element, BehaviorInputs.fieldSteps(each), views);
             if (type != null && !startsWith(each, key) && !startsWith(key, each)
                     && variesAsAValue(views.apply(type).shape())) {
                 out.add(new Target(each, type));
@@ -822,7 +805,7 @@ public final class KeyOrderCandidates {
                                       Pool pool) {
         ObservedValue element = held.get(at);
         ObservedValue mine = inputs.readingAt(element, plan.element(), run, views);
-        Type type = inputs.typeRead(plan.element(), fieldSteps(run), views);
+        Type type = inputs.typeRead(plan.element(), BehaviorInputs.fieldSteps(run), views);
         if (mine == null || type == null) {
             return null;
         }
@@ -898,7 +881,7 @@ public final class KeyOrderCandidates {
      *  where there is no such place in it. */
     private ObservedValue with(ObservedValue element, List<String> names,
                                ObservedValue replacement) {
-        return inputs.rewritingBelow(element, plan.element(), fieldSteps(names),
+        return inputs.rewritingBelow(element, plan.element(), BehaviorInputs.fieldSteps(names),
                 (_, _, _) -> Stream.of(replacement), views).findFirst().orElse(null);
     }
 

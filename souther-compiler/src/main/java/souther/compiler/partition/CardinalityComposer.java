@@ -608,6 +608,11 @@ final class CardinalityComposer {
         // Whether any choice of the numbers of the whole left an element a value: where none did,
         // the choices not tried are no more than the ones tried, and what stopped them is nothing.
         boolean anElementCanBe = false;
+        // Which numbers of an element are moved is which are added up, whatever they are to come
+        // to, and so is what can be asked of it before they are.
+        Set<TermPath> placesMoved = whole.placesMoved();
+        boolean moved = !placesMoved.isEmpty();
+        ElementRules beforeMoved = ofElements.before(placesMoved);
         for (List<Place> chosen : choices.each()) {
             ContainerAsAWhole.Fixed fixed = whole.at(chosen);
             Map<NumericTerm, Place> beside = fixed.beside(outside);
@@ -626,7 +631,7 @@ final class CardinalityComposer {
                         unheld, unnamed, refused, reading.today(), part, reading);
             };
             ListedByValue byValue = listedByValue(container, holding.element(), reading,
-                    ofElements.before(fixed.placesMoved()), apartAt,
+                    beforeMoved, apartAt,
                     turnsOn(asked, totals, apartAt), numbers, (at, part) -> {
                         listedAt.add(at);
                         return numbersAt(at, OfTheType.manyOf(part, reading), asked, ofElements,
@@ -743,7 +748,7 @@ final class CardinalityComposer {
                     // container from each start an element tries first is asked of the region,
                     // and offered where it leaves it.
                     List<List<ObservedValue>> starts =
-                            fixed.movesTheElements() ? alike.apply(share) : null;
+                            moved ? alike.apply(share) : null;
                     int ways = 1;
                     for (List<ObservedValue> each : starts == null ? List.<List<ObservedValue>>of()
                             : starts) {
@@ -754,7 +759,7 @@ final class CardinalityComposer {
                     int variant = 0;
                     for (; variant < Math.min(ways, MOST_OFFERED)
                             && built.size() < MOST_OFFERED; variant++) {
-                        List<ObservedValue> values = !fixed.movesTheElements() ? drawn
+                        List<ObservedValue> values = !moved ? drawn
                                 : sized.spread(drawn, starts, variant,
                                         place -> turnsOf(place, asked, beside), parts,
                                         apartByItsRules, refused, unnamed);
@@ -763,7 +768,7 @@ final class CardinalityComposer {
                         }
                         // Where they were moved, what they are held to is asked of where to.
                         if (sized.admits(values, parts, apartByItsRules)
-                                && !(fixed.movesTheElements() && values.stream().anyMatch(each ->
+                                && !(moved && values.stream().anyMatch(each ->
                                         ofElements.refuseAnyOf(container.element(),
                                                 ofTheElement.alone(each))))) {
                             writtenIfAsked(values, holdingThem.apply(values), asked, container,
@@ -1192,11 +1197,9 @@ final class CardinalityComposer {
                     turns.addAll(where);
                 }
             }
-            List<Place> along = valuesAlong(carrier, run, turns, each,
-                    UsualPlaces.of(term, carrier, today), unheld, unnamed);
             parts = partsAlong(carrier, run, turns, unheld);
-            places = InParts.of(parts.stream()
-                    .map(one -> along.stream().filter(one::admits).toList()).toList());
+            places = valuesOfEach(carrier, parts, each, UsualPlaces.of(term, carrier, today),
+                    unnamed);
         } else {
             List<Place> turns = new ArrayList<>();
             for (Asked one : asked) {
@@ -3085,8 +3088,20 @@ final class CardinalityComposer {
     }
 
     /**
-     * Values of the element inside {@code run}: each place a relation turns at that is a value, and
-     * up to {@code each} different values from every run between two of them and past the last.
+     * Values of the element inside {@code run}, by the part each is of: those of each of the parts
+     * {@code turns} part it into ({@link #partsAlong}), as {@link #valuesOfEach} takes them.
+     */
+    static InParts<Place> valuesAlong(Carrier carrier, NumericDomain.Bounds run,
+                                      List<ExactRatio> turns, int each, UsualPlace usual,
+                                      Set<CompositionCapacity> unheld,
+                                      Set<CompositionRepertoire> unnamed) {
+        return valuesOfEach(carrier, partsAlong(carrier, run, turns, unheld), each, usual,
+                unnamed);
+    }
+
+    /**
+     * Values of each of {@code parts}, the parts of one run: the one place of a part that is one,
+     * and up to {@code each} different values of every other.
      *
      * <p>Where relations part the run, nearest the place each part is bounded by, which is the value
      * beside the line an author would write ({@link #walked}). Where none does, the run is the
@@ -3096,23 +3111,21 @@ final class CardinalityComposer {
      * @param usual where the values are usually near, which a run no relation parts stands near
      *              and a part left open on the side it is entered from is walked from
      */
-    static List<Place> valuesAlong(Carrier carrier, NumericDomain.Bounds run,
-                                   List<ExactRatio> turns, int each, UsualPlace usual,
-                                   Set<CompositionCapacity> unheld,
-                                   Set<CompositionRepertoire> unnamed) {
-        if (turns.isEmpty()) {
-            return standingIn(carrier, run.min(), run.max(), each, usual, unnamed);
-        }
-        List<Place> out = new ArrayList<>();
-        for (NumericDomain.Bounds part : partsAlong(carrier, run, turns, unheld)) {
+    private static InParts<Place> valuesOfEach(Carrier carrier, List<NumericDomain.Bounds> parts,
+                                               int each, UsualPlace usual,
+                                               Set<CompositionRepertoire> unnamed) {
+        List<List<Place>> out = new ArrayList<>();
+        for (NumericDomain.Bounds part : parts) {
             Place turn = part.onePlace();
             if (turn != null) {
-                out.add(turn);
+                out.add(List.of(turn));
+            } else if (parts.size() == 1) {
+                out.add(standingIn(carrier, part.min(), part.max(), each, usual, unnamed));
             } else {
-                out.addAll(walked(carrier, part.min(), part.max(), each, usual, unnamed));
+                out.add(walked(carrier, part.min(), part.max(), each, usual, unnamed));
             }
         }
-        return out;
+        return InParts.of(out);
     }
 
     /**
@@ -3194,7 +3207,7 @@ final class CardinalityComposer {
                                              Set<CompositionRepertoire> unnamed) {
         List<Place> inside = new ArrayList<>();
         for (Place turn : turns) {
-            if (holds(run, turn) && inside.stream().noneMatch(turn::sameAs)) {
+            if (run.admits(turn) && inside.stream().noneMatch(turn::sameAs)) {
                 inside.add(turn);
             }
         }
@@ -3237,25 +3250,6 @@ final class CardinalityComposer {
             unnamed.addAll(named);
         }
         return out;
-    }
-
-    /** Whether {@code run} holds {@code place}. */
-    private static boolean holds(NumericDomain.Bounds run, Place place) {
-        Endpoint low = run.min();
-        Endpoint high = run.max();
-        if (low != null) {
-            int compared = low.at().compareTo(place);
-            if (compared > 0 || (compared == 0 && !low.inclusive())) {
-                return false;
-            }
-        }
-        if (high != null) {
-            int compared = high.at().compareTo(place);
-            if (compared < 0 || (compared == 0 && !high.inclusive())) {
-                return false;
-            }
-        }
-        return true;
     }
 
     /**

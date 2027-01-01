@@ -3,6 +3,7 @@ package souther.compiler.partition;
 import souther.compiler.check.Carrier;
 import souther.compiler.check.DeclaredBounds;
 import souther.compiler.check.RuleReadingContext;
+import souther.compiler.check.Shape;
 import souther.compiler.check.TypeView;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.Quantities;
@@ -17,7 +18,7 @@ import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Place;
 import souther.compiler.numeric.Rel;
 import souther.compiler.observe.ObservedValue;
-import souther.compiler.types.TypeSymbol;
+import souther.compiler.types.Type;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -119,6 +120,10 @@ final class ContainerAsAWhole {
                              TermRealizations.Tried tried) {}
 
     private final TermPath container;
+    /** What an element is declared as, which says how a place inside it is read and written. */
+    private final Type declared;
+    private final BehaviorInputs walks;
+    private final Function<Type, TypeView> views;
     private final List<OneNumber> numbers;
     /** What the row asks the container to come to, which the container of none is held to as
      *  every container is. */
@@ -137,10 +142,14 @@ final class ContainerAsAWhole {
      *  container is one the figure stopped, and not one the model refuses. */
     private final boolean cutByTheFigure;
 
-    private ContainerAsAWhole(TermPath container, List<OneNumber> numbers, List<ATotal> asked,
+    private ContainerAsAWhole(TermPath container, TypeView view, RuleReadingContext reading,
+                              List<OneNumber> numbers, List<ATotal> asked,
                               NumericTerm.FromOnePosition counted, boolean sizeIsRead,
                               Quantities measuring, boolean cutByTheFigure) {
         this.container = container;
+        this.declared = ((Shape.Container) view.shape()).element();
+        this.walks = new BehaviorInputs(List.of(), List.of(), reading.source(), reading.policy());
+        this.views = walks.cachedViews();
         this.numbers = List.copyOf(numbers);
         this.asked = List.copyOf(asked);
         this.counted = counted;
@@ -153,6 +162,18 @@ final class ContainerAsAWhole {
      *  its elements and what stands beside them. */
     boolean isEmpty() {
         return numbers.isEmpty();
+    }
+
+    /** Where inside an element the numbers are that the elements are moved at to come to a total:
+     *  those a total adds up, whatever it is to be. */
+    Set<TermPath> placesMoved() {
+        Set<TermPath> out = new LinkedHashSet<>();
+        for (OneNumber one : numbers) {
+            if (one.added() != null) {
+                out.add(one.added().place());
+            }
+        }
+        return Collections.unmodifiableSet(out);
     }
 
     /**
@@ -232,8 +253,8 @@ final class ContainerAsAWhole {
                 cut |= !Objects.equals(within.projectionOf(each), composable.projectionOf(each));
             }
         }
-        return new ContainerAsAWhole(container, new ArrayList<>(out.values()), totals, counted,
-                howManyIsRead, measuring, cut);
+        return new ContainerAsAWhole(container, view, reading, new ArrayList<>(out.values()),
+                totals, counted, howManyIsRead, measuring, cut);
     }
 
     /**
@@ -295,7 +316,7 @@ final class ContainerAsAWhole {
         Set<CompositionCapacity> unheld = new LinkedHashSet<>();
         List<Place> places = CardinalityComposer.valuesAlong(carrier, run, turns,
                 Math.min(remainders, MOST_VALUES_OF_EACH_RUN),
-                UsualPlaces.of(term, carrier, reading.today()), unheld, unnamed);
+                UsualPlaces.of(term, carrier, reading.today()), unheld, unnamed).values();
         TermRealizations.Remainder rest = unnamed.isEmpty()
                 ? new TermRealizations.Remainder.StoppedAt(
                         CompositionBudget.TOTALS_A_COUNT_IS_TRIED_AT)
@@ -428,22 +449,6 @@ final class ContainerAsAWhole {
             return many;
         }
 
-        /** Whether a total is fixed, which the elements are then moved to come to. */
-        boolean movesTheElements() {
-            return !placesMoved().isEmpty();
-        }
-
-        /** Where inside an element the numbers are that the elements are moved at. */
-        Set<TermPath> placesMoved() {
-            Set<TermPath> out = new LinkedHashSet<>();
-            for (OneNumber one : numbers) {
-                if (one.added() != null) {
-                    out.add(one.added().place());
-                }
-            }
-            return Collections.unmodifiableSet(out);
-        }
-
         /**
          * {@code beside} with every number of the whole standing where it is fixed: what a reading
          * of some of the elements answers for them ({@link BorderQuantity.Observation#fixedAt}),
@@ -509,15 +514,15 @@ final class ContainerAsAWhole {
                 if (one.added() == null) {
                     continue;
                 }
-                List<TermPath.Step> steps = stepsInside(one.added().place());
+                List<String> fields = fieldsInside(one.added().place());
                 BigInteger target = owed(one, Count.number(fixed.get(one.term())),
                         elements.size());
-                if (steps == null || target == null) {
+                if (fields == null || target == null) {
                     return false;
                 }
                 BigInteger sum = BigInteger.ZERO;
                 for (ObservedValue each : elements) {
-                    BigInteger at = wholeAt(each, steps, one.carrier());
+                    BigInteger at = wholeAt(each, fields, one.carrier());
                     if (at == null) {
                         return false;
                     }
@@ -644,8 +649,8 @@ final class ContainerAsAWhole {
             // the second place it would put the first place back where it was listed.
             List<TermPath> moved = new ArrayList<>();
             for (Owed one : owed.values()) {
-                List<TermPath.Step> steps = stepsInside(one.place());
-                if (steps == null) {
+                List<String> fields = fieldsInside(one.place());
+                if (fields == null) {
                     return null;
                 }
                 List<List<Option>> options = new ArrayList<>();
@@ -655,13 +660,13 @@ final class ContainerAsAWhole {
                             ? List.of(out.get(each)) : alike.get(each)) {
                         ObservedValue start = listed;
                         for (TermPath before : moved) {
-                            List<TermPath.Step> there = stepsInside(before);
+                            List<String> there = fieldsInside(before);
                             ObservedValue held = valueAt(out.get(each), there);
                             start = start == null || held == null ? null
                                     : placedAt(start, there, held);
                         }
                         if (start != null) {
-                            of.addAll(optionsOf(start, one, steps, turns, parts, moved));
+                            of.addAll(optionsOf(start, one, fields, turns, parts, moved));
                         }
                     }
                     if (of.isEmpty()) {
@@ -712,10 +717,10 @@ final class ContainerAsAWhole {
          * with it ({@link #realized}). None where the region leaves the place nothing so, which is
          * no start.
          */
-        private List<Option> optionsOf(ObservedValue start, Owed one, List<TermPath.Step> steps,
+        private List<Option> optionsOf(ObservedValue start, Owed one, List<String> fields,
                                        Function<TermPath, List<ExactRatio>> turns,
                                        List<TermPath> parts, List<TermPath> moved) {
-            BigInteger at = wholeAt(start, steps, one.carrier());
+            BigInteger at = wholeAt(start, fields, one.carrier());
             if (at == null) {
                 return List.of();
             }
@@ -769,7 +774,7 @@ final class ContainerAsAWhole {
         private ObservedValue realized(Option option, BigInteger to, Owed one,
                                        Function<TermPath, List<ExactRatio>> turns,
                                        List<TermPath> parts, List<TermPath> moved, Tries tries) {
-            ObservedValue out = placedAt(option.start(), stepsInside(one.place()),
+            ObservedValue out = placedAt(option.start(), fieldsInside(one.place()),
                     one.carrier().valueOf(Count.of(new BigDecimal(to))));
             SearchRegion here = option.around().given(new NumericTerm.ValueOf(one.place()),
                     Count.of(new BigDecimal(to)));
@@ -784,7 +789,7 @@ final class ContainerAsAWhole {
                 }
                 NumericTerm.ValueOf term = new NumericTerm.ValueOf(part);
                 Carrier carrier = wholeCarrierAt(part);
-                BigInteger was = wholeAt(out, stepsInside(part), carrier);
+                BigInteger was = wholeAt(out, fieldsInside(part), carrier);
                 List<WholeNumbersLeft> left = leftAt(here, part);
                 BigInteger at = null;
                 for (WholeNumbersLeft each : left == null ? List.<WholeNumbersLeft>of() : left) {
@@ -800,7 +805,7 @@ final class ContainerAsAWhole {
                     return null;
                 }
                 Place placed = Count.of(new BigDecimal(at));
-                out = placedAt(out, stepsInside(part), carrier.valueOf(placed));
+                out = placedAt(out, fieldsInside(part), carrier.valueOf(placed));
                 here = here.given(term, placed);
             }
             return out;
@@ -1035,8 +1040,8 @@ final class ContainerAsAWhole {
                                               TermPath except) {
         Map<NumericTerm, Place> out = new LinkedHashMap<>();
         for (TermPath part : parts) {
-            List<TermPath.Step> steps = part.equals(except) ? null : stepsInside(part);
-            ObservedValue value = steps == null ? null : valueAt(element, steps);
+            List<String> fields = part.equals(except) ? null : fieldsInside(part);
+            ObservedValue value = fields == null ? null : valueAt(element, fields);
             NumericTerm.ValueOf term = new NumericTerm.ValueOf(part);
             TermOrders orders = value == null ? null : measuring.ordersOf(term);
             Carrier carrier = orders == null ? null : orders.observed();
@@ -1057,8 +1062,8 @@ final class ContainerAsAWhole {
     private Span runsOf(ObservedValue element, TermPath part,
                         Function<TermPath, List<ExactRatio>> turns) {
         Carrier carrier = wholeCarrierAt(part);
-        List<TermPath.Step> steps = carrier == null ? null : stepsInside(part);
-        BigInteger at = steps == null ? null : wholeAt(element, steps, carrier);
+        List<String> fields = carrier == null ? null : fieldsInside(part);
+        BigInteger at = fields == null ? null : wholeAt(element, fields, carrier);
         List<ExactRatio> where = at == null ? null : turns.apply(part);
         return where == null ? null : runOf(at, where, WholeNumbersLeft.EVERY, carrier);
     }
@@ -1112,11 +1117,11 @@ final class ContainerAsAWhole {
     }
 
     /** Whether no two of {@code elements} hold one value at any of the fields of {@code apart}. */
-    private static boolean keptApart(List<ObservedValue> elements, List<List<String>> apart) {
+    private boolean keptApart(List<ObservedValue> elements, List<List<String>> apart) {
         for (List<String> fields : apart) {
             Set<ObservedValue> seen = new HashSet<>();
             for (ObservedValue each : elements) {
-                ObservedValue at = atFields(each, fields);
+                ObservedValue at = valueAt(each, fields);
                 if (at != null && !seen.add(at)) {
                     return false;
                 }
@@ -1127,12 +1132,12 @@ final class ContainerAsAWhole {
 
     /** Whether {@code element} holds what none of {@code others} holds at each of the fields of
      *  {@code apart}. */
-    private static boolean keptApartFrom(ObservedValue element, List<ObservedValue> others,
+    private boolean keptApartFrom(ObservedValue element, List<ObservedValue> others,
                                          List<List<String>> apart) {
         for (List<String> fields : apart) {
-            ObservedValue at = atFields(element, fields);
+            ObservedValue at = valueAt(element, fields);
             for (ObservedValue other : others) {
-                if (at != null && at.equals(atFields(other, fields))) {
+                if (at != null && at.equals(valueAt(other, fields))) {
                     return false;
                 }
             }
@@ -1140,30 +1145,16 @@ final class ContainerAsAWhole {
         return true;
     }
 
-    /** What {@code element} holds at {@code fields}, or null where it holds nothing there. */
-    private static ObservedValue atFields(ObservedValue element, List<String> fields) {
-        ObservedValue at = element;
-        for (String field : fields) {
-            at = at instanceof ObservedValue.Constructed record ? record.field(field) : null;
-        }
-        return at;
+    /** What {@code held}, an element, holds at {@code fields}, the names it wears there taken
+     *  off, or null where it holds nothing there. */
+    private ObservedValue valueAt(ObservedValue held, List<String> fields) {
+        return walks.readingAt(held, declared, fields, views);
     }
 
-    /** The steps from an element of the container to {@code place}, or null where it is not
-     *  inside one, or is reached by a step no element value is walked by here. */
-    private List<TermPath.Step> stepsInside(TermPath place) {
-        TermPath element = container.element();
-        if (!place.isAtOrUnder(element)) {
-            return null;
-        }
-        List<TermPath.Step> below = place.steps().subList(element.steps().size(),
-                place.steps().size());
-        for (TermPath.Step step : below) {
-            if (!(step instanceof TermPath.Step.Field)) {
-                return null;
-            }
-        }
-        return below;
+    /** The fields from an element of the container down to {@code place}, or null where fields alone
+     *  do not lead there. */
+    private List<String> fieldsInside(TermPath place) {
+        return BehaviorInputs.fieldsBelow(container.element(), place);
     }
 
     /**
@@ -1196,24 +1187,11 @@ final class ContainerAsAWhole {
         return new Span(low, high);
     }
 
-    /** What {@code element} holds {@code steps} inside it, or null where it holds nothing there. */
-    private static ObservedValue valueAt(ObservedValue element, List<TermPath.Step> steps) {
-        ObservedValue at = element;
-        for (TermPath.Step step : steps) {
-            if (!(at instanceof ObservedValue.Constructed record)
-                    || !(step instanceof TermPath.Step.Field(String name))) {
-                return null;
-            }
-            at = record.field(name);
-        }
-        return at;
-    }
-
-    /** The whole number {@code element} holds {@code steps} inside it, or null where it holds none
+    /** The whole number {@code element} holds at {@code fields}, or null where it holds none
      *  there. */
-    private static BigInteger wholeAt(ObservedValue element, List<TermPath.Step> steps,
-                                      Carrier carrier) {
-        ObservedValue at = valueAt(element, steps);
+    private BigInteger wholeAt(ObservedValue element, List<String> fields,
+                               Carrier carrier) {
+        ObservedValue at = valueAt(element, fields);
         Place place = at == null ? null : carrier.placeOf(at);
         if (!(place instanceof Count count)) {
             return null;
@@ -1221,26 +1199,10 @@ final class ContainerAsAWhole {
         return count.exactly().wholeOrNull();
     }
 
-    /** {@code element} holding {@code value} {@code steps} inside it, or null where it has no
-     *  such place. */
-    private static ObservedValue placedAt(ObservedValue element, List<TermPath.Step> steps,
-                                          ObservedValue value) {
-        if (steps.isEmpty()) {
-            return value;
-        }
-        if (!(element instanceof ObservedValue.Constructed(TypeSymbol type,
-                Map<String, ObservedValue> fields))
-                || !(steps.getFirst() instanceof TermPath.Step.Field(String name))
-                || !fields.containsKey(name)) {
-            return null;
-        }
-        ObservedValue inner = placedAt(fields.get(name), steps.subList(1, steps.size()), value);
-        if (inner == null) {
-            return null;
-        }
-        Map<String, ObservedValue> moved = new LinkedHashMap<>(fields);
-        moved.put(name, inner);
-        return new ObservedValue.Constructed(type, moved);
+    /** {@code held}, an element, holding {@code value} at {@code fields}, under the names the
+     *  place wears and with the rest of it as it was, or null where it has no such place. */
+    private ObservedValue placedAt(ObservedValue held, List<String> fields, ObservedValue value) {
+        return walks.rewritingBelow(held, declared, BehaviorInputs.fieldSteps(fields),
+                (_, _, _) -> Stream.of(value), views).findFirst().orElse(null);
     }
-
 }

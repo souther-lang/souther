@@ -16,6 +16,7 @@ import souther.compiler.observe.ObservedValue;
 import souther.compiler.types.Type;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -399,6 +400,28 @@ public record BehaviorInputs(List<String> parameters, List<Type> types, RuleRead
             return null;
         }
         return ObservedValue.wearing(views.apply(standing.type()).wrappers(), standing.value());
+    }
+
+    /** The fields from a value at {@code above} down to {@code position}, none where that is the
+     *  value itself, or null where {@code position} is not reached from it by fields alone. */
+    static List<String> fieldsBelow(TermPath above, TermPath position) {
+        if (!position.isAtOrUnder(above)) {
+            return null;
+        }
+        List<String> fields = new ArrayList<>();
+        for (TermPath.Step each : position.steps().subList(above.steps().size(),
+                position.steps().size())) {
+            if (!(each instanceof TermPath.Step.Field(String name))) {
+                return null;
+            }
+            fields.add(name);
+        }
+        return Collections.unmodifiableList(fields);
+    }
+
+    /** The steps {@code names}, each a field of the one before, lead down. */
+    static List<TermPath.Step> fieldSteps(List<String> names) {
+        return names.stream().<TermPath.Step>map(TermPath.Step.Field::new).toList();
     }
 
     /**
