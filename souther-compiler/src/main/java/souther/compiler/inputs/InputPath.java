@@ -413,21 +413,22 @@ final class InputPath {
             // A name an arm opened a lookup's answer under, where nothing else says what it is,
             // holds one of the map's values, and came from wherever those did.
             case Core.Read r when asksWhereItCameFrom()
-                    && reads.lookupOpenedBy(r.binding()) instanceof InputReads.LookupOpened opened
+                    && reads.lookupOpenedBy(r.binding()) instanceof Denotation opened
                     && reads.roleOf(r.binding()) instanceof BindingRole.Unknown
-                    && AnOperationApplied.of(opened.lookup()) instanceof AnOperationApplied looked
+                    && AnOperationApplied.of(opened.value()) instanceof AnOperationApplied looked
                     && looked.args().size() == 2 -> throughAPayload(
-                    heldAt(looked.args().get(1), new Wanted.APart(HeldIn.Part.ELEMENT), reads));
+                    heldAt(looked.args().get(1), new Wanted.APart(HeldIn.Part.ELEMENT),
+                            opened.at()));
             // The payload of a call that answers an element of a container is one of that
             // container's elements, and came from wherever they did.
             case Core.Read r when asksWhereItCameFrom()
-                    && reads.elementOpenedBy(r.binding()) instanceof InputReads.ElementOpened opened
-                    && AnOperationApplied.of(opened.call().value()) instanceof AnOperationApplied answered
+                    && reads.elementOpenedBy(r.binding()) instanceof Denotation opened
+                    && AnOperationApplied.of(opened.value()) instanceof AnOperationApplied answered
                     && DefaultBoundOperationFacts.get().answersAnElementOf(answered.operation())
                             instanceof DeclaredArgument container
                     && answered.argument(container) != null -> throughAPayload(
                     heldAt(answered.argument(container), new Wanted.APart(HeldIn.Part.ELEMENT),
-                            opened.call().at()));
+                            opened.at()));
             // An element an index picked of a list that is no position of the input came from that
             // list. Of a list that is one, it is the element there, which the rows measure.
             case Core.Read r when asked == ElementQuestion.WHAT_IT_IS_MADE_OF

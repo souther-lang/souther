@@ -23,8 +23,9 @@ import java.util.Set;
  *
  * <p><b>A choice is of a value, and is told by it.</b> Where a node or a name comes round again as
  * another value — on another application of the closure it is written in, or bound again — nothing
- * taken before is taken of it ({@link WhatIsChosen}); and wherever the value a choice is of is
- * reached, through whatever name, it is taken.
+ * taken before is taken of it; and wherever the value a choice is of is reached, through whatever
+ * name or written out again, it is taken ({@link ValueRead}). So two of these that are equal take
+ * the same of every value there is to ask after.
  *
  * <p>A value, compared by which values it takes and what it takes them as. What one is taken as is
  * held in the names it stands in and with no choice of its own: the choices in force where it is met
@@ -61,9 +62,9 @@ final class ChoicesTaken {
      * @param hash of this and everything older, worked out as it is made: a chain is asked for it
      *             wherever a reading is a key
      */
-    private record Taken(WhatIsChosen what, TakenAs as, Taken older, int hash) {
+    private record Taken(ValueRead what, TakenAs as, Taken older, int hash) {
 
-        Taken(WhatIsChosen what, TakenAs as, Taken older) {
+        Taken(ValueRead what, TakenAs as, Taken older) {
             this(what, as, older, 31 * (31 * what.hashCode() + as.hashCode())
                     + (older == null ? 0 : older.hash()));
         }
@@ -87,7 +88,7 @@ final class ChoicesTaken {
     private final long readings;
     private final Taken taken;
     private final Map<BindingId, Long> widths;
-    private final Map<WhatIsChosen, Denotation> settled;
+    private final Map<ValueRead, Denotation> settled;
     private ChoicesTaken untaken;
 
     /**
@@ -104,7 +105,7 @@ final class ChoicesTaken {
      *                 of them it is read as ({@link #settling}), with no choice of its own
      */
     private ChoicesTaken(long readings, Taken taken, Map<BindingId, Long> widths,
-                         Map<WhatIsChosen, Denotation> settled) {
+                         Map<ValueRead, Denotation> settled) {
         this.readings = readings;
         this.taken = taken;
         this.widths = Map.copyOf(widths);
@@ -123,8 +124,14 @@ final class ChoicesTaken {
 
     /** What {@code e}, read in {@code here}, is taken as, or null where it is not taken. */
     TakenAs of(Core e, BindingEnvironment here) {
+        if (taken == null) {
+            return null;
+        }
+        // Asked of every expression read, and nearly always of one at no place a choice is of: what
+        // its names are is worked out only where it is.
+        Object place = ValueRead.placeOf(e);
         for (Taken at = taken; at != null; at = at.older()) {
-            if (at.what().is(e, here)) {
+            if (at.what().isAt(place) && at.what().equals(here.valueOf(e))) {
                 return at.as();
             }
         }
@@ -133,7 +140,7 @@ final class ChoicesTaken {
 
     /** These, and {@code what} taken as {@code as}, on one of {@code arms} readings for each these
      *  are on. */
-    ChoicesTaken taking(WhatIsChosen what, TakenAs as, int arms) {
+    ChoicesTaken taking(ValueRead what, TakenAs as, int arms) {
         return new ChoicesTaken(readings * arms, new Taken(what, as, taken), widths, settled);
     }
 
@@ -144,8 +151,8 @@ final class ChoicesTaken {
      * it may hold any of them, and a name bound to it before the reader said which holds the same
      * one. So it goes with the arms taken, and reaches every name whatever it was bound after.
      */
-    ChoicesTaken settling(WhatIsChosen name, Denotation value) {
-        Map<WhatIsChosen, Denotation> wider = new HashMap<>(settled);
+    ChoicesTaken settling(ValueRead name, Denotation value) {
+        Map<ValueRead, Denotation> wider = new HashMap<>(settled);
         wider.put(name, value.on(NONE));
         return new ChoicesTaken(readings, taken, widths, wider);
     }
@@ -158,14 +165,17 @@ final class ChoicesTaken {
      * hold before the name was read as it, so the name in it is not this one.
      */
     Denotation settled(BindingId binding, BindingEnvironment here) {
-        for (Map.Entry<WhatIsChosen, Denotation> each : settled.entrySet()) {
-            if (each.getKey().isTheName(binding, here)) {
-                Map<WhatIsChosen, Denotation> others = new HashMap<>(settled);
-                others.remove(each.getKey());
-                return each.getValue().on(new ChoicesTaken(readings, taken, widths, others));
-            }
+        if (settled.isEmpty()) {
+            return null;
         }
-        return null;
+        ValueRead what = here.valueOf(binding);
+        Denotation value = settled.get(what);
+        if (value == null) {
+            return null;
+        }
+        Map<ValueRead, Denotation> others = new HashMap<>(settled);
+        others.remove(what);
+        return value.on(new ChoicesTaken(readings, taken, widths, others));
     }
 
     /** Whether some name is read as one of the values it may hold. */
@@ -221,7 +231,7 @@ final class ChoicesTaken {
 
     @Override
     public String toString() {
-        List<WhatIsChosen> values = new ArrayList<>();
+        List<ValueRead> values = new ArrayList<>();
         for (Taken at = taken; at != null; at = at.older()) {
             values.add(at.what());
         }

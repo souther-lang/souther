@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 /**
  * What a name a body reads stands for, said in terms of the behavior's input.
@@ -235,10 +236,11 @@ public sealed interface ReadMeaning {
             }
         }
 
-        /** The same, its value and what it was kept by read with {@code choices} taken. */
-        Occurrence on(ChoicesTaken choices) {
-            return new Occurrence(value.on(choices),
-                    keptWhere.stream().map(each -> each.on(choices)).toList(),
+        /** The same, its value and what it was kept by read in what {@code where} makes of what
+         *  each is read in. */
+        Occurrence in(UnaryOperator<InputReads> where) {
+            return new Occurrence(value.in(where),
+                    keptWhere.stream().map(each -> each.in(where)).toList(),
                     answered, within, written);
         }
 
@@ -288,12 +290,12 @@ public sealed interface ReadMeaning {
                 }
             }
 
-            /** The same, what was asked read with {@code choices} taken. */
-            private Kept on(ChoicesTaken choices) {
+            /** The same, what was asked read in what {@code where} makes of what it is read in. */
+            private Kept in(UnaryOperator<InputReads> where) {
                 return switch (this) {
                     case ATruth(var truth, var holds, var application) ->
-                            new ATruth(truth.on(choices), holds, application);
-                    case AnArm(var fork, var part) -> new AnArm(fork.on(choices), part);
+                            new ATruth(truth.in(where), holds, application);
+                    case AnArm(var fork, var part) -> new AnArm(fork.in(where), part);
                 };
             }
         }

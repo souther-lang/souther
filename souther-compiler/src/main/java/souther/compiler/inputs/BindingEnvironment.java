@@ -11,7 +11,6 @@ import souther.compiler.types.BindingId;
 import souther.compiler.types.ValueName;
 
 import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -85,8 +84,8 @@ final class BindingEnvironment {
 
     /** The readings here that take some choice ({@link #reading(ChoicesTaken)}). */
     private volatile Map<ChoicesTaken, InputReads> readings;
-    /** The values read here that were asked after ({@link #valueOf}). */
-    private volatile Map<Core, ValueRead> values;
+    /** {@link #valuesRead}, once one was. */
+    private volatile ValueRead.Known values;
 
     /** One entering of a body, told from every other and from nothing else. */
     private static final class Entered {}
@@ -291,7 +290,7 @@ final class BindingEnvironment {
      */
     boolean builtByAnAttempt(Core.Construct construct) {
         for (WhatANameIs each : bound.lookedFor().values()) {
-            if (each.built() instanceof Denotation built && built.value() == construct) {
+            if (each.built() instanceof Denotation built && built.value().equals(construct)) {
                 return true;
             }
         }
@@ -307,18 +306,22 @@ final class BindingEnvironment {
     /** The value {@code e} is, read here ({@link ValueRead}). Worked out once for each node asked
      *  of. */
     ValueRead valueOf(Core e) {
-        Core node = Core.withoutStanding(e);
-        Map<Core, ValueRead> known = values;
+        return ValueRead.of(ValueRead.placeOf(e), this);
+    }
+
+    /** The value a name of {@code binding} is, read here. */
+    ValueRead valueOf(BindingId binding) {
+        return ValueRead.of(binding, this);
+    }
+
+    /** The values read here that were asked after: no part of what this is. */
+    ValueRead.Known valuesRead() {
+        ValueRead.Known known = values;
         if (known == null) {
-            known = Collections.synchronizedMap(new IdentityHashMap<>());
+            known = new ValueRead.Known();
             values = known;
         }
-        ValueRead made = known.get(node);
-        if (made == null) {
-            made = new ValueRead(node, this);
-            known.put(node, made);
-        }
-        return made;
+        return known;
     }
 
     /** Whether anything on the way here bound {@code binding}. */

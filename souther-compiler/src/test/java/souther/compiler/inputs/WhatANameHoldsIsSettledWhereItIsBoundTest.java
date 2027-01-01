@@ -15,6 +15,7 @@ import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.ConstructOccurrence;
 import souther.compiler.types.Type;
+import souther.test.OnItsOwnStack;
 
 import java.util.AbstractList;
 import java.util.List;
@@ -292,6 +293,72 @@ class WhatANameHoldsIsSettledWhereItIsBoundTest {
 
         assertFalse(one.isReadAs(new Denotation(read(Y), handed(held, 2).reading())));
         assertTrue(one.isReadAs(new Denotation(read(Y), handed(held, 1).reading())));
+    }
+
+    /** The same where the container is one the body binds beside the way to the element. */
+    @Test
+    void anElementIsAnotherWhereAContainerBoundBesideTheWayIs() {
+        Core written = new Core.ListLit(List.of(read(X)), Type.list(Type.INT), POS);
+        InputReads beside = top(new ElementBindings(Map.of(Y, List.of(new HeldIn(read(SPARE),
+                HeldIn.Part.ELEMENT, HowAClosureIsApplied.TO_EVERY_ELEMENT, false))),
+                Map.of(SPARE, written), ElementProvenance.NONE, Map.of()));
+        InputReads one = beside.and(binder(X), integer(1));
+
+        assertFalse(one.isTheValue(read(Y), new Denotation(read(Y),
+                beside.and(binder(X), integer(2)))));
+        assertTrue(one.isTheValue(read(Y), new Denotation(read(Y),
+                beside.and(binder(X), integer(1)))));
+    }
+
+    /** What an arm opens is a part of what the name it binds is: two calls are two names, by what
+     *  each reads as much as by how each is written. */
+    @Test
+    void aNameAnArmBindsIsAnotherWhereTheCallItOpensIs() {
+        for (boolean underAKey : new boolean[] {true, false}) {
+            BindingEnvironment one = opening(1, underAKey);
+
+            assertNotEquals(one, opening(2, underAKey));
+            assertNotEquals(one.valueOf(Y), opening(2, underAKey).valueOf(Y));
+            assertEquals(one, opening(1, underAKey));
+            assertEquals(one.valueOf(Y), opening(1, underAKey).valueOf(Y));
+        }
+    }
+
+    private static BindingEnvironment opening(long handed, boolean underAKey) {
+        return NothingBound.yet().binding(Y, WhatANameIs.NOTHING_SAID.opening(
+                new WhatANameIs.Opened(new Denotation(read(X),
+                        handed(NothingBound.yet(), handed).reading()), underAKey)));
+    }
+
+    /** The entries names are the value of are found in the order they were bound, so names bound
+     *  in another order are other names where that order is. */
+    @Test
+    void namesAreTheSameOnlyWhereTheEntriesAreFoundInOneOrder() {
+        WhatANameIs entry = WhatANameIs.NOTHING_SAID.ofTheEntry(new InputReads.EntryLookedUp(
+                TermPath.of("n").element(), new Denotation(read(N), top())));
+
+        assertNotEquals(NothingBound.yet().binding(X, entry).binding(Y, entry),
+                NothingBound.yet().binding(Y, entry).binding(X, entry));
+        assertEquals(NothingBound.yet().binding(X, entry).binding(K, WhatANameIs.NOTHING_SAID),
+                NothingBound.yet().binding(K, WhatANameIs.NOTHING_SAID).binding(X, entry));
+    }
+
+    /** How long a chain of names is, is a model's to say: a value at the end of one is made and
+     *  compared on a stack that holds no call for each. */
+    @Test
+    void aValueAtTheEndOfAChainOfNamesIsMadeAndComparedWithoutACallForEach() {
+        assertTrue(OnItsOwnStack.ask("comparing the ends of two chains of names", 512 * 1024,
+                () -> endOfAChain().equals(endOfAChain())));
+    }
+
+    private static ValueRead endOfAChain() {
+        BindingEnvironment names = NothingBound.yet();
+        for (int i = 1; i <= 2_000; i++) {
+            names = names.binding(new BindingId(OWNER, 10 + i), WhatANameIs.of(
+                    new Denotation(read(new BindingId(OWNER, 9 + i)), names.reading()),
+                    WhatANameIs.How.GIVEN_BY_THE_BODY));
+        }
+        return names.valueOf(read(new BindingId(OWNER, 2_010)));
     }
 
     private static BindingEnvironment handed(BindingEnvironment names, long value) {

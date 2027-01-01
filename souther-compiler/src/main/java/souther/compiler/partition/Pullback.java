@@ -63,6 +63,7 @@ import souther.compiler.check.WholeUnitsBetween;
 import souther.compiler.collect.EachOnce;
 import souther.compiler.core.ACopyOfAnApplication;
 import souther.compiler.core.Core;
+import souther.compiler.core.EnteredArm;
 import souther.compiler.core.Evaluated;
 import souther.compiler.core.WhatABodyReads;
 import souther.compiler.check.AnIndexedMap;
@@ -1226,7 +1227,8 @@ final class Pullback {
             if (!written.contains(each.getKey())) {
                 continue;
             }
-            Derivation picked = observe(each.getValue().lookup(), AnswerAspect.PRESENCE, reads);
+            Denotation lookup = each.getValue().lookup();
+            Derivation picked = observe(lookup.value(), AnswerAspect.PRESENCE, lookup.at());
             // A lookup whose key no position holds says nothing of which entry it is, and a
             // statement about an entry it does not pick out is about another.
             if (!(picked.concludes(Optional.empty()) instanceof Proposition.Some some
@@ -11285,12 +11287,11 @@ final class Pullback {
      */
     private LinearForm<Quantity> valueUnderOneOfItsOwnKeys(Core node, InputReads at) {
         if (!(Core.withoutStanding(node) instanceof Core.Read name)
-                || at.lookupOpenedBy(name.binding()) == null) {
+                || !(at.lookupOpenedBy(name.binding()) instanceof Denotation lookup)) {
             return null;
         }
-        Denotation looked = at.mapLookedUpUnderOneOfItsOwnKeys(
-                at.lookupOpenedBy(name.binding()).lookup(), read.rules().symbols(),
-                read.rules().newtypes());
+        Denotation looked = lookup.at().mapLookedUpUnderOneOfItsOwnKeys(lookup.value(),
+                read.rules().symbols(), read.rules().newtypes());
         return looked == null ? null : valueOfAnEntryOf(looked);
     }
 
@@ -11584,12 +11585,12 @@ final class Pullback {
      * A total or an end is what the elements of that key come to ({@link
      * #gatheredLookedUp}), and no number where none has it.
      */
-    private LinearForm<Quantity> valueLookedUpUnderAKey(Core node, InputReads at) {
+    private LinearForm<Quantity> valueLookedUpUnderAKey(Core node, InputReads readIn) {
         if (!(Core.withoutStanding(node) instanceof Core.Read name)
-                || at.lookupOpenedBy(name.binding()) == null) {
+                || !(readIn.lookupOpenedBy(name.binding())
+                        instanceof Denotation(Core lookup, InputReads at))) {
             return null;
         }
-        Core lookup = at.lookupOpenedBy(name.binding()).lookup();
         AnOperationApplied applied = AnOperationApplied.of(lookup);
         Core map = applied == null ? null : KeyedAccumulation.mapOf(applied);
         if (map == null) {
@@ -13335,20 +13336,21 @@ final class Pullback {
     private Optional<Quantity.KeptSoFar> keptUnderAKey(Core.Read name, InputReads at) {
         Symbols symbols = read.rules().symbols();
         DeclarationNewtypes newtypes = read.rules().newtypes();
-        InputReads.LookupOpened opened = at.lookupOpenedBy(name.binding());
-        Core asked;
+        Denotation opened = at.lookupOpenedBy(name.binding());
+        Denotation asked;
         if (opened != null) {
-            asked = opened.lookup();
+            asked = opened;
         } else {
             ClosureUses uses = at.usesOfTheClosureTaking(name.binding());
             if (uses == null || uses.theOnlyApplication().isEmpty()) {
                 return Optional.empty();
             }
-            asked = uses.theOnlyApplication().get().call();
+            asked = new Denotation(uses.theOnlyApplication().get().call(), at);
         }
-        Core map = AnOperationApplied.of(asked) instanceof AnOperationApplied applied
+        Core map = AnOperationApplied.of(asked.value()) instanceof AnOperationApplied applied
                 ? KeyedAccumulation.mapOf(applied) : null;
-        if (map == null || !(Core.withoutStanding(at.standing(map, symbols, newtypes).value())
+        if (map == null || !(Core.withoutStanding(
+                asked.at().standing(map, symbols, newtypes).value())
                 instanceof Core.Read answerSoFar)) {
             return Optional.empty();
         }
@@ -13378,7 +13380,7 @@ final class Pullback {
                         NumericTerm.FromOnePosition count, var _) ? count : null;
         return Optional.of(new Quantity.KeptSoFar(kept.extreme(),
                 new Quantity.KeptSoFar.Seed.OfTheKey(where.key(), opened == null
-                        ? Optional.empty() : Optional.of(opened.entered())),
+                        ? Optional.empty() : Optional.of(new EnteredArm(name.binding()))),
                 where.container(), each, howMany));
     }
 
@@ -17236,11 +17238,8 @@ final class Pullback {
     private AnEndOfAContainer endOfAContainer(Core value, InputReads reads) {
         // The value is the payload of the call an arm opened, a name that is no expression.
         if (!(Core.withoutStanding(value) instanceof Core.Read name) || name.binding() == null
-                || reads.elementOpenedBy(name.binding()) == null) {
-            return null;
-        }
-        Denotation opened = reads.elementOpenedBy(name.binding()).call();
-        if (!(Core.withoutStanding(opened.value()) instanceof Core.PreservedCall call)) {
+                || !(reads.elementOpenedBy(name.binding()) instanceof Denotation opened)
+                || !(Core.withoutStanding(opened.value()) instanceof Core.PreservedCall call)) {
             return null;
         }
         InputReads where = opened.at();

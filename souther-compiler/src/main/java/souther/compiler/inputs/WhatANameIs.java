@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 /**
  * What a name is, as what bound it last says: everything there is to say of it, in one value.
@@ -31,7 +32,7 @@ import java.util.function.Function;
  * @param given          the value it was given. A name handed one of the values written out, which
  *                       reads no name, is given none here: the value is the application's
  *                       ({@link BindingEnvironment#handing})
- * @param opened         what the arm binding it opened
+ * @param opened         the call whose answer the arm binding it opened
  * @param entry          the entry a lookup picked out that it is the value of. By the name and not
  *                       by the element it stands at: two names for entries of one map are two
  *                       entries at one element
@@ -45,7 +46,7 @@ import java.util.function.Function;
  * @param onAnApplication whether an application of a closure handed it what it is
  */
 record WhatANameIs(Optional<TermPath> at, Optional<Given> given,
-                   Optional<InputReads.ArmOpened> opened,
+                   Optional<Opened> opened,
                    Optional<InputReads.EntryLookedUp> entry,
                    Optional<InputReads.AnAnswerAt> inAnAnswer,
                    Optional<List<ReadMeaning.Occurrence>> oneOf,
@@ -58,6 +59,20 @@ record WhatANameIs(Optional<TermPath> at, Optional<Given> given,
         Given {
             Objects.requireNonNull(value, "a name was given something");
             Objects.requireNonNull(how, "a name given a value was given it some way");
+        }
+    }
+
+    /**
+     * What a name an arm binds is the payload of, where a call answers an option: the name stands
+     * for no expression of its own, so which call is said beside whatever it is.
+     *
+     * @param underAKey whether the call is a lookup in a map, which finds the name under its key,
+     *                  and not one answering some element of a container
+     */
+    record Opened(Denotation call, boolean underAKey) {
+
+        Opened {
+            Objects.requireNonNull(call, "the call that answers what the arm opens");
         }
     }
 
@@ -83,15 +98,24 @@ record WhatANameIs(Optional<TermPath> at, Optional<Given> given,
     WhatANameIs {
         Objects.requireNonNull(at, "a name stands at a position or at none");
         Objects.requireNonNull(entry, "a name is the value of an entry or of none");
-        given = given.map(each ->
-                new Given(each.value().on(ChoicesTaken.NONE), each.how()));
-        opened = opened.map(each -> each instanceof InputReads.ElementOpened(var call, var entered)
-                ? new InputReads.ElementOpened(call.on(ChoicesTaken.NONE), entered) : each);
-        inAnAnswer = inAnAnswer.map(each -> each.on(ChoicesTaken.NONE));
-        oneOf = oneOf.map(values ->
-                values.stream().map(each -> each.on(ChoicesTaken.NONE)).toList());
-        picked = picked.map(each -> each.on(ChoicesTaken.NONE));
+        UnaryOperator<InputReads> untaken = there -> there.on(ChoicesTaken.NONE);
+        given = given.map(each -> new Given(each.value().in(untaken), each.how()));
+        opened = opened.map(each -> new Opened(each.call().in(untaken), each.underAKey()));
+        entry = entry.map(each -> each.in(untaken));
+        inAnAnswer = inAnAnswer.map(each -> each.in(untaken));
+        oneOf = oneOf.map(values -> values.stream().map(each -> each.in(untaken)).toList());
+        picked = picked.map(each -> each.in(untaken));
         turnsOn = Set.copyOf(turnsOn);
+    }
+
+    /** The same, each value in it read in what {@code where} makes of what it is read in. */
+    private WhatANameIs in(UnaryOperator<InputReads> where) {
+        return new WhatANameIs(at,
+                given.map(each -> new Given(each.value().in(where), each.how())),
+                opened.map(each -> new Opened(each.call().in(where), each.underAKey())),
+                entry.map(each -> each.in(where)), inAnAnswer.map(each -> each.in(where)),
+                oneOf.map(values -> values.stream().map(each -> each.in(where)).toList()),
+                picked.map(each -> each.in(where)), turnsOn, onAnApplication);
     }
 
     /** The name of the position {@code at}. */
@@ -101,7 +125,9 @@ record WhatANameIs(Optional<TermPath> at, Optional<Given> given,
 
     /** The name of {@code value}, which it came to hold as {@code how} says. */
     static WhatANameIs of(Denotation value, How how) {
-        return NOTHING_SAID.given(Optional.of(new Given(value, how)));
+        return new WhatANameIs(Optional.empty(), Optional.of(new Given(value, how)),
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Set.of(), false);
     }
 
     /** The name of one of {@code values}. */
@@ -123,7 +149,7 @@ record WhatANameIs(Optional<TermPath> at, Optional<Given> given,
     }
 
     /** The same, bound by an arm that opened {@code opened}. */
-    WhatANameIs opening(InputReads.ArmOpened opened) {
+    WhatANameIs opening(Opened opened) {
         return new WhatANameIs(at, given, Optional.of(opened), entry, inAnAnswer, oneOf, picked,
                 turnsOn, onAnApplication);
     }
@@ -156,12 +182,6 @@ record WhatANameIs(Optional<TermPath> at, Optional<Given> given,
         return new WhatANameIs(at, given, opened, entry, inAnAnswer, oneOf, picked, turnsOn, true);
     }
 
-    /** The same, with {@code given} for the value it was given. */
-    private WhatANameIs given(Optional<Given> given) {
-        return new WhatANameIs(at, given, opened, entry, inAnAnswer, oneOf, picked, turnsOn,
-                onAnApplication);
-    }
-
     /** What the name was given, however it came to hold it, or null. */
     Denotation value() {
         return given.map(Given::value).orElse(null);
@@ -186,8 +206,10 @@ record WhatANameIs(Optional<TermPath> at, Optional<Given> given,
      * is where a value is less than all that it is read in ({@link ValueRead}).
      */
     List<Object> saidWith(Function<Denotation, Object> as) {
-        return List.of(at, given.map(each -> List.of(each.how(), as.apply(each.value()))), opened,
-                entry, inAnAnswer.map(each -> List.of(each.evaluation(), each.steps(),
+        return List.of(at, given.map(each -> List.of(each.how(), as.apply(each.value()))),
+                opened.map(each -> List.of(each.underAKey(), as.apply(each.call()))),
+                entry.map(each -> List.of(each.element(), as.apply(each.lookup()))),
+                inAnAnswer.map(each -> List.of(each.evaluation(), each.steps(),
                         each.arguments().stream().map(argument ->
                                 as.apply(new Denotation(argument, each.at()))).toList())),
                 oneOf.map(values -> values.stream().map(each -> each.saidWith(as)).toList()),
@@ -209,10 +231,9 @@ record WhatANameIs(Optional<TermPath> at, Optional<Given> given,
      * the later ones: what it reads is no answer of {@code here}, and stays as it is.
      */
     WhatANameIs butForWhatIsHanded(BindingEnvironment here) {
-        Denotation value = value();
-        return (value == null || !value.at().isHandedWhat(here)) ? this
-                : given(given.map(each -> new Given(new Denotation(value.value(),
-                        value.at().readingButForWhatIsHanded()), each.how())));
+        WhatANameIs made = in(there -> there.names().isHandedWhat(here)
+                ? there.names().butForWhatIsHanded().reading() : there);
+        return made.equals(this) ? this : made;
     }
 
     /**

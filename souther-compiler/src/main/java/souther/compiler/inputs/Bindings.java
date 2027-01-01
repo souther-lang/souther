@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -168,7 +169,8 @@ final class Bindings {
      * where they are one or are known equal, and then from there on in the order they were bound: by
      * the time what a name holds is compared, the bindings it is read in have been. So a comparison
      * goes one binding deep, and over each binding once. Bound in different orders, they are
-     * compared as the tables they are.
+     * compared as the tables they are, and by the order of the names looked for, which is the order
+     * they are found in ({@link #lookedFor}).
      */
     @Override
     public boolean equals(Object other) {
@@ -203,7 +205,8 @@ final class Bindings {
                     one.equalTo.foundTo(two.equalTo);
                     break;
                 }
-                return each().equals(that.each());
+                return each().equals(that.each()) && List.copyOf(lookedFor().keySet())
+                        .equals(List.copyOf(that.lookedFor().keySet()));
             }
             if (last.add(one.name)) {
                 mine.push(one);

@@ -22,7 +22,6 @@ import souther.compiler.check.ElementsWrittenOut;
 import souther.compiler.check.FoldedValue;
 import souther.compiler.check.WhatAnOptionHolds;
 import souther.compiler.core.Core;
-import souther.compiler.core.EnteredArm;
 import souther.compiler.core.WhatABodyReads;
 import souther.compiler.inputs.OnePerElement.ReadOff;
 import souther.compiler.numeric.LinearForm;
@@ -41,6 +40,7 @@ import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -176,18 +176,6 @@ public final class InputReads {
         }
     }
 
-    /** Whether the values handed on the way here are the very ones handed on the way to
-     *  {@code names} ({@link BindingEnvironment#isHandedWhat}). */
-    boolean isHandedWhat(BindingEnvironment names) {
-        return this.names.isHandedWhat(names);
-    }
-
-    /** This reading, which takes no choice, but for the values handed on the way to it: held in
-     *  what another is but for those, and never read in ({@link WhatANameIs#butForWhatIsHanded}). */
-    InputReads readingButForWhatIsHanded() {
-        return names.butForWhatIsHanded().reading();
-    }
-
     /** The reading in {@code names} with {@code choices} taken, which is the names' own to make and
      *  hand out ({@link BindingEnvironment#reading(ChoicesTaken)}). */
     InputReads(BindingEnvironment names, ChoicesTaken choices) {
@@ -202,7 +190,17 @@ public final class InputReads {
 
     /** {@code held}, a value something here holds, read with the choices taken here. */
     private Denotation readHere(Denotation held) {
-        return held.on(choices);
+        return held.in(this::takingTheSame);
+    }
+
+    /** {@code there}, with the choices taken here. */
+    private InputReads takingTheSame(InputReads there) {
+        return there.on(choices);
+    }
+
+    /** What the names are here, which is all of this but for the choices taken. */
+    BindingEnvironment names() {
+        return names;
     }
 
     /** This reading with {@code names} for its names. */
@@ -381,18 +379,13 @@ public final class InputReads {
      * where the name is bound, and is entered by {@link #handing}.
      */
     public InputReads settling(Denotation name, Denotation value) {
-        return on(choices.settling(chosenAt(name), value));
+        return on(choices.settling(name.what(), value));
     }
 
     /** What {@code binding} is read as here ({@link #settling}), or null where that is not said of
      *  it. */
     private Denotation settledAs(BindingId binding) {
         return choices.settled(binding, names);
-    }
-
-    /** {@code value} as what a choice is of. */
-    private static WhatIsChosen chosenAt(Denotation value) {
-        return WhatIsChosen.of(value.value(), value.at().names);
     }
 
     /**
@@ -447,11 +440,6 @@ public final class InputReads {
         return Core.withoutStanding(name.value()) instanceof Core.Read read
                 && (names.holdingOf(read.binding()).onAnApplication()
                         || choices.settled(read.binding(), name.at().names) != null);
-    }
-
-    /** The value {@code e} is, read here ({@link BindingEnvironment#valueOf}). */
-    ValueRead valueOf(Core e) {
-        return names.valueOf(e);
     }
 
     /** {@code binding} as a walk that follows names meets it here, to know it by where it comes
@@ -558,8 +546,8 @@ public final class InputReads {
                 List<HeldIn> handed = names.handedFrom(param.binding());
                 return names.enteredOver(param.binding()).stream()
                         .map(container -> new AppliedOver(new Denotation(container, this),
-                                handed.stream().anyMatch(each -> each.container() == container
-                                        && each.ofAnOption())))
+                                handed.stream().anyMatch(each -> each.ofAnOption()
+                                        && each.container().equals(container))))
                         .toList();
             }
         }
@@ -896,10 +884,10 @@ public final class InputReads {
      * access, as an argument.
      *
      * @param value the choice, read where it stands, which need not be here: written in a closure's
-     *              body it is another choice on each application ({@link WhatIsChosen})
+     *              body it is another choice on each application ({@link ValueRead})
      */
     public InputReads taking(Denotation value, Denotation as, int readings) {
-        return on(choices.taking(chosenAt(value), new ChoicesTaken.TakenAs.AValue(as), readings));
+        return on(choices.taking(value.what(), new ChoicesTaken.TakenAs.AValue(as), readings));
     }
 
     /**
@@ -907,7 +895,7 @@ public final class InputReads {
      * the definition an operation is written in, answering arithmetic over them.
      */
     public InputReads takingAForm(Denotation value, LinearForm<Core> form, int readings) {
-        return on(choices.taking(chosenAt(value),
+        return on(choices.taking(value.what(),
                 new ChoicesTaken.TakenAs.AFormOfItsArguments(form), readings));
     }
 
@@ -946,12 +934,13 @@ public final class InputReads {
     }
 
     /**
-     * Whether {@code e}, read here, is the very value {@code other} is: one node, or a name for one
-     * binding, and every name read there the same. A closure's body is another value on each element
-     * it is applied to; what a value is taken as on the way is no part of which it is.
+     * Whether {@code e}, read here, is the value {@code other} is ({@link ValueRead}): written the
+     * same, or a name for one binding, and every name read there the same. A closure's body is
+     * another value on each element it is applied to; what a value is taken as on the way is no
+     * part of which it is.
      */
     public boolean isTheValue(Core e, Denotation other) {
-        return chosenAt(other).is(e, names);
+        return names.valueOf(e).equals(other.what());
     }
 
     /** Whether {@code value}, read where it stands, is taken as anything on the reading here,
@@ -1192,7 +1181,7 @@ public final class InputReads {
             if (under instanceof Core.Read name && name.binding() != null
                     && reads.names.holdingOf(name.binding()).inAnAnswer().orElse(null)
                             instanceof AnAnswerAt place) {
-                return place.on(reads.choices).inside(steps);
+                return place.in(reads::takingTheSame).inside(steps);
             }
             if (under instanceof Core.Read name
                     && reads.meaningOf(name, symbols, newtypes) instanceof ReadMeaning.Through through) {
@@ -1421,9 +1410,10 @@ public final class InputReads {
             steps = List.copyOf(steps);
         }
 
-        /** The same answer, its arguments read with {@code choices} taken. */
-        AnAnswerAt on(ChoicesTaken choices) {
-            return new AnAnswerAt(evaluation, arguments, at.on(choices), steps);
+        /** The same answer, its arguments read in what {@code where} makes of what they are read
+         *  in. */
+        AnAnswerAt in(UnaryOperator<InputReads> where) {
+            return new AnAnswerAt(evaluation, arguments, where.apply(at), steps);
         }
 
         /** The same answer, at the place {@code further} leads to from this one. */
@@ -1479,98 +1469,35 @@ public final class InputReads {
                 .turningOn(applicationsRead(List.of(new Denotation(scrutinee, this))));
         if (arm.binding() instanceof Core.ArmBinding.Payload) {
             // A call is the lookup itself; only a name for one is followed to it.
-            Core written = Core.withoutStanding(scrutinee);
-            Core lookup = written instanceof Core.Read
-                    ? standing(scrutinee, symbols, newtypes).value() : written;
-            if (AnOperationApplied.of(lookup) instanceof AnOperationApplied looked
+            Denotation lookup = Core.withoutStanding(scrutinee) instanceof Core.Read
+                    ? standing(scrutinee, symbols, newtypes)
+                    : new Denotation(Core.withoutStanding(scrutinee), this);
+            if (AnOperationApplied.of(lookup.value()) instanceof AnOperationApplied looked
                     && looked.lookup() != null) {
-                held = held.opening(new LookupOpened(lookup, new EnteredArm(name)));
+                held = held.opening(new WhatANameIs.Opened(lookup, true));
             }
         }
         return binding(name, held);
     }
 
-    /**
-     * What a name under an arm is the value of: the lookup in a map that found it under its key,
-     * and which arm is reached only where the lookup found one.
-     *
-     * @param lookup  the call that asked the map for the key, itself and not one like it
-     * @param entered the arm that binds the name
-     */
-    public record LookupOpened(Core lookup, EnteredArm entered) implements ArmOpened {
-
-        public LookupOpened {
-            Objects.requireNonNull(lookup, "a name is found by some lookup");
-            Objects.requireNonNull(entered, "under some arm of the match on it");
-        }
-
-        /** The same arm: the name it binds is of one lookup, and the call read through the names
-         *  in force is a new tree each time it is read, which would tell equal readings apart. */
-        @Override
-        public boolean equals(Object other) {
-            return other instanceof LookupOpened that && entered.equals(that.entered);
-        }
-
-        @Override
-        public int hashCode() {
-            return entered.hashCode();
-        }
+    /** The lookup in a map that found the name {@code binding} under its key, read where it
+     *  stands, where an arm opening one bound it — or null where it is no such name. */
+    public Denotation lookupOpenedBy(BindingId binding) {
+        return openedBy(binding, true);
     }
 
-    /**
-     * What a name under an arm is made of where it is the payload of a call that answers an
-     * option: which call, and which arm.
-     *
-     * <p>The name is an {@code Int} where the call answers an {@code Option<Int>}, so it stands
-     * for no expression of its own and is read by no reader of values. What it is the payload of
-     * is said apart from it, for the reader that asks.
-     */
-    public sealed interface ArmOpened permits LookupOpened, ElementOpened {
-
-        /** The arm that binds the name. */
-        EnteredArm entered();
+    /** The call that answers an element of a container
+     *  ({@link BoundOperationFacts#answersAnElementOf}) the name {@code binding} is the payload
+     *  of, read where it stands, where an arm opening one bound it — or null where it is no such
+     *  name. Which element, if the call says (the greatest, the first a closure holds of), is for
+     *  the reader that asks the call. */
+    public Denotation elementOpenedBy(BindingId binding) {
+        return openedBy(binding, false);
     }
 
-    /**
-     * What the name {@code entered} binds is an element of a container, where {@code call}
-     * answers one ({@link BoundOperationFacts#answersAnElementOf}): which element, if the call
-     * says (the greatest, the first a closure holds of), is for the reader that asks the call.
-     *
-     * @param call    the call that answers it, where it stands
-     * @param entered the arm that binds the name
-     */
-    public record ElementOpened(Denotation call, EnteredArm entered) implements ArmOpened {
-
-        public ElementOpened {
-            Objects.requireNonNull(call, "the call that answers an element");
-            Objects.requireNonNull(entered, "under some arm of the match on it");
-        }
-
-        /** The same arm: the call is read through the names in force, a new tree each time. */
-        @Override
-        public boolean equals(Object other) {
-            return other instanceof ElementOpened that && entered.equals(that.entered);
-        }
-
-        @Override
-        public int hashCode() {
-            return entered.hashCode();
-        }
-    }
-
-    /** What the name {@code binding} is the value of, where an arm bound it to what a lookup in a
-     *  map found under its key — or null where it is no such name. */
-    public LookupOpened lookupOpenedBy(BindingId binding) {
-        return names.holdingOf(binding).opened().orElse(null) instanceof LookupOpened lookup
-                ? lookup : null;
-    }
-
-    /** The element the name {@code binding} is the payload of, where an arm bound it to what a
-     *  call answering one holds — or null where it is no such name. */
-    public ElementOpened elementOpenedBy(BindingId binding) {
-        return names.holdingOf(binding).opened().orElse(null)
-                instanceof ElementOpened(var call, var entered)
-                ?new ElementOpened(readHere(call), entered) : null;
+    private Denotation openedBy(BindingId binding, boolean underAKey) {
+        return names.holdingOf(binding).opened().filter(each -> each.underAKey() == underAKey)
+                .map(each -> readHere(each.call())).orElse(null);
     }
 
     /** What the name {@code arm} binds is, but for the lookup it is found by and the applications
@@ -1582,7 +1509,7 @@ public final class InputReads {
             WhatANameIs whole = switch (held) {
                 case WhatItHolds.AnEntry _, WhatItHolds.AnEntryOfAnAnswer _,
                      WhatItHolds.MadeByAClosure _, WhatItHolds.AnElement _ ->
-                        holding(arm.binder().binding(), held, newtypes);
+                        holding(held, newtypes);
                 // Which element an index picks is said beside whatever the arm narrows the name
                 // to: a list of the input's own elements has the name stand at them as well.
                 case WhatItHolds.AtAnIndex(PickedAtAnIndex element) ->
@@ -1590,8 +1517,8 @@ public final class InputReads {
                 // The payload is no expression of the input and no name of one: what it is the
                 // payload of is said beside the name the pattern gives it.
                 case WhatItHolds.AnElementOf(Denotation call) ->
-                        narrowedByThePattern(scrutinee, arm, symbols, newtypes).opening(
-                                new ElementOpened(call, new EnteredArm(arm.binder().binding())));
+                        narrowedByThePattern(scrutinee, arm, symbols, newtypes)
+                                .opening(new WhatANameIs.Opened(call, false));
                 case WhatItHolds.AtAPosition _, WhatItHolds.Unsaid _ -> null;
             };
             if (whole != null) {
@@ -1799,8 +1726,8 @@ public final class InputReads {
          * ({@link BoundOperationFacts#answersAnElementOf}): the call itself, read where it
          * stands. Which element that is turns on the container, and it is no place of the input,
          * so the name under the arm is told apart from the call it is the payload of
-         * ({@link ElementOpened}), and it came from wherever the container's elements did. Made of
-         * no entry, as a list's element is not.
+         * ({@link InputReads#elementOpenedBy}), and it came from wherever the container's elements
+         * did. Made of no entry, as a list's element is not.
          */
         record AnElementOf(Denotation call) implements WhatItHolds {
 
@@ -1910,7 +1837,7 @@ public final class InputReads {
         @Override
         public InputReads holding(InputReads at, BindingId parameter, WhatItHolds handed,
                                   ElementsWrittenOut.Place.Applied<InputReads> on) {
-            WhatANameIs held = at.holding(parameter, handed, newtypes);
+            WhatANameIs held = at.holding(handed, newtypes);
             return held == null ? at : at.binding(parameter, held);
         }
 
@@ -1962,7 +1889,7 @@ public final class InputReads {
     }
 
     /**
-     * What {@code name} is where it stands for {@code held}: at the entry's element and read of
+     * What a name is where it stands for {@code held}: at the entry's element and read of
      * that entry, at the position, or what the closure answered, read where it was — or null where
      * nothing is said.
      *
@@ -1974,11 +1901,11 @@ public final class InputReads {
      * and otherwise the value read there, in the reading its names are bound in, which a binding
      * made here would not have.
      */
-    private WhatANameIs holding(BindingId name, WhatItHolds held, DeclarationNewtypes newtypes) {
+    private WhatANameIs holding(WhatItHolds held, DeclarationNewtypes newtypes) {
         return switch (held) {
             case WhatItHolds.AnEntry(EntryLookedUp entry) -> WhatANameIs.standingAt(entry.element())
                     .ofTheEntry(entry)
-                    .turningOn(applicationsRead(List.of(new Denotation(entry.lookup(), this))));
+                    .turningOn(applicationsRead(List.of(entry.lookup())));
             case WhatItHolds.AtAPosition(TermPath at) -> WhatANameIs.standingAt(at);
             case WhatItHolds.AnEntryOfAnAnswer(AnAnswerAt place) -> WhatANameIs.inAnAnswer(place)
                     .turningOn(applicationsRead(place.arguments().stream()
@@ -1989,7 +1916,7 @@ public final class InputReads {
             case WhatItHolds.AtAnIndex(PickedAtAnIndex element) ->
                     WhatANameIs.NOTHING_SAID.picking(element);
             case WhatItHolds.AnElementOf(Denotation call) ->
-                    WhatANameIs.NOTHING_SAID.opening(new ElementOpened(call, new EnteredArm(name)));
+                    WhatANameIs.NOTHING_SAID.opening(new WhatANameIs.Opened(call, false));
             case WhatItHolds.Unsaid _ -> null;
         };
     }
@@ -2022,9 +1949,9 @@ public final class InputReads {
             this(list, index, false);
         }
 
-        /** The same, the list read with {@code choices} taken. */
-        PickedAtAnIndex on(ChoicesTaken choices) {
-            return new PickedAtAnIndex(list.on(choices), index, handedByAnApplication);
+        /** The same, the list read in what {@code where} makes of what it is read in. */
+        PickedAtAnIndex in(UnaryOperator<InputReads> where) {
+            return new PickedAtAnIndex(list.in(where), index, handedByAnApplication);
         }
     }
 
@@ -2047,7 +1974,7 @@ public final class InputReads {
         return (Core.withoutStanding(e) instanceof Core.Read read
                 && names.holdingOf(read.binding()).picked().orElse(null)
                         instanceof PickedAtAnIndex picked)
-                ? picked.on(choices) : null;
+                ? picked.in(this::takingTheSame) : null;
     }
 
     /**
@@ -2096,13 +2023,18 @@ public final class InputReads {
      *
      * @param element where the entry's value stands: the element of the map or of the list the
      *                map was filed from
-     * @param lookup  the call that asked for the key, as the tree has it
+     * @param lookup  the call that asked for the key, as the tree has it and read where it stands
      */
-    public record EntryLookedUp(TermPath element, Core lookup) {
+    public record EntryLookedUp(TermPath element, Denotation lookup) {
 
         public EntryLookedUp {
             Objects.requireNonNull(element, "an entry's value stands at some element");
             Objects.requireNonNull(lookup, "an entry was picked out by some lookup");
+        }
+
+        /** The same, the lookup read in what {@code where} makes of what it is read in. */
+        EntryLookedUp in(UnaryOperator<InputReads> where) {
+            return new EntryLookedUp(element, lookup.in(where));
         }
     }
 
@@ -2112,7 +2044,7 @@ public final class InputReads {
                                         DeclarationNewtypes newtypes) {
         if (looked.at().forkedOn(container, newtypes) instanceof ValuesAt.At(
                 TermPath map)) {
-            return new EntryLookedUp(map.element(), looked.value());
+            return new EntryLookedUp(map.element(), looked);
         }
         // A map filed from a list holds the list's own elements, so what a lookup in it answers is
         // one of them.
@@ -2125,7 +2057,7 @@ public final class InputReads {
         }
         Denotation walked = held.at().standing(indexed.walked(), symbols, newtypes);
         return walked.at().forkedOn(walked.value(), newtypes) instanceof ValuesAt.At(
-                TermPath list) ? new EntryLookedUp(list.element(), looked.value()) : null;
+                TermPath list) ? new EntryLookedUp(list.element(), looked) : null;
     }
 
     /**
@@ -2422,7 +2354,10 @@ public final class InputReads {
      * is stated of the entry the lookup answered, and of no other element of the container.
      */
     public Map<BindingId, EntryLookedUp> entriesLookedUp() {
-        return names.entriesLookedUp();
+        Map<BindingId, EntryLookedUp> out = new LinkedHashMap<>();
+        names.entriesLookedUp().forEach((name, entry) ->
+                out.put(name, entry.in(this::takingTheSame)));
+        return Collections.unmodifiableMap(out);
     }
 
     /**
@@ -2738,7 +2673,7 @@ public final class InputReads {
                     && names.roleOf(param.binding()) instanceof BindingRole.Element(var held)
                     && held.ofAnOption()) {
                 WhatANameIs was = out.names.holdingOf(param.binding());
-                WhatANameIs said = out.holding(param.binding(),
+                WhatANameIs said = out.holding(
                         out.whatItHolds(held.container(), symbols, newtypes), newtypes);
                 // Where nothing says what the option holds, the parameter is what it was.
                 WhatANameIs is = (said == null ? was : said).turningOn(applicationsRead(
@@ -4373,7 +4308,7 @@ public final class InputReads {
         List<ReadMeaning.Occurrence> narrowed =
                 names.holdingOf(read.binding()).oneOf().orElse(null);
         if (narrowed != null) {
-            return new ReadMeaning.OneOf(narrowed.stream().map(each -> each.on(choices))
+            return new ReadMeaning.OneOf(narrowed.stream().map(each -> each.in(this::takingTheSame))
                     .toList());
         }
         return switch (roleOf(read.binding())) {
