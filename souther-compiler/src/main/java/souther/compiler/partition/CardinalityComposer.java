@@ -1303,8 +1303,9 @@ final class CardinalityComposer {
      * {@code parts} besides, and for as many different values there as the caller wants of one
      * part: a set holding several elements the statements read alike holds different ones.
      *
-     * <p>A clause of the element parts them as a statement does, and a number only a clause reads
-     * is taken where the clause says something of it that the run it is left does not.
+     * <p>A clause of the element parts them as a statement does. Where nothing parts what a number
+     * is left, that is one part and a value is asked for in it: the run the rules leave the number
+     * is a thing the value has to meet, and the value's own order does not say where it does.
      *
      * @param along the order the value stands on
      * @param parts the parts the statements part that order into
@@ -1326,8 +1327,6 @@ final class CardinalityComposer {
                 numbers.addAll(takenOf(at, perElement));
             }
         }
-        Set<NumericTerm.FromOnePosition> ofAStatement =
-                Collections.unmodifiableSet(new LinkedHashSet<>(numbers));
         clauses.forEach(clause -> numbers.addAll(takenOf(at, clause)));
         List<Taken> taken = new ArrayList<>();
         for (NumericTerm.FromOnePosition number : numbers) {
@@ -1337,11 +1336,7 @@ final class CardinalityComposer {
             if (run == null) {
                 return new InParts<>(List.of());
             }
-            Taken one = new Taken(number, orders == null ? null : orders.answered(), run);
-            if (ofAStatement.contains(number) || clauses.stream().anyMatch(clause ->
-                    !List.of().equals(clause.turnsInside(run, number, beside)))) {
-                taken.add(one);
-            }
+            taken.add(new Taken(number, orders == null ? null : orders.answered(), run));
         }
         // One value answers every number taken of it at once, so what is built is a value for each
         // choice of a part for each number, and the choices are as many as the values an element is
@@ -1374,16 +1369,14 @@ final class CardinalityComposer {
                     ? number.places(most).orElseGet(number::ends) : number.ends();
             BiFunction<NumericDomain.Bounds, Map<NumericTerm, Place>, List<Optional<AskedAt>>> into =
                     (inside, standing) -> {
-                        List<ExactRatio> turns = number.carrier() == null ? List.of()
-                                : turnsOfWhatIsTaken(number, triedAt, asked, clauses,
-                                        standing, somewhere);
-                        if (turns.isEmpty()) {
-                            // Where a statement turns on it could not be worked out, so no value
-                            // is built for it.
+                        if (number.carrier() == null) {
+                            // On no order, it is in no part and no value is built for it.
                             unnamed.add(CompositionRepertoire.ELEMENTS_CHOSEN_FOR_A_COUNT);
                             return List.of(Optional.empty());
                         }
-                        return partsAskedFor(number.carrier(), inside, turns, unheld).stream()
+                        return partsAskedFor(number.carrier(), inside,
+                                turnsOfWhatIsTaken(number, triedAt, asked, clauses, standing,
+                                        somewhere, unnamed), unheld).stream()
                                 .map(Optional::of).toList();
                     };
             List<Optional<AskedAt>> alike =
@@ -1543,12 +1536,15 @@ final class CardinalityComposer {
      *                  may stand at where it is the one tried so, and the ends of its run else
      * @param somewhere {@code beside} with each number taken of the value at some place: a
      *                  statement that turns nowhere known even so reads something else
+     * @param unnamed   told where nothing says where a statement turns and there is no place to
+     *                  try, which is not the number turning nowhere
      */
     private static List<ExactRatio> turnsOfWhatIsTaken(Taken number, List<Place> triedAt,
                                                        List<Asked> asked,
                                                        List<AStatementAtARow> clauses,
                                                        Map<NumericTerm, Place> beside,
-                                                       Map<NumericTerm, Place> somewhere) {
+                                                       Map<NumericTerm, Place> somewhere,
+                                                       Set<CompositionRepertoire> unnamed) {
         List<BiFunction<NumericTerm, Map<NumericTerm, Place>, List<ExactRatio>>> turning =
                 new ArrayList<>();
         asked.forEach(one -> turning.add(one::turnsAt));
@@ -1562,9 +1558,11 @@ final class CardinalityComposer {
                 continue;
             }
             boolean settledByTheOthers = one.apply(number.number(), somewhere) != null;
-            for (Place place : settledByTheOthers ? triedAt : number.ends()) {
-                turns.add(Count.number(place).exactly());
+            List<Place> tried = settledByTheOthers ? triedAt : number.ends();
+            if (tried.isEmpty()) {
+                unnamed.add(CompositionRepertoire.ELEMENTS_CHOSEN_FOR_A_COUNT);
             }
+            tried.forEach(place -> turns.add(Count.number(place).exactly()));
         }
         return Collections.unmodifiableList(turns);
     }
@@ -2521,10 +2519,11 @@ final class CardinalityComposer {
             }
 
             /** Where standing in the set turns over, which the set says
-             *  ({@link NumericSet.OfRuns#turnsAt}), for the number this is about. */
+             *  ({@link NumericSet.OfRuns#turnsAt}), for the value this is about: what is taken of
+             *  it stands on an order of its own, where the set says nothing. */
             @Override
             public List<ExactRatio> turnsAt(NumericTerm element, Map<NumericTerm, Place> beside) {
-                return element.subjectPath().equals(at)
+                return isAbout(element)
                         ? set.turnsAt().stream().map(turn -> Count.number(turn).exactly()).toList()
                         : List.of();
             }
@@ -2532,7 +2531,11 @@ final class CardinalityComposer {
             /** The same on an order with no numbers, where the places are the answer. */
             @Override
             public List<Place> placesTurnedAt(NumericTerm element, Map<NumericTerm, Place> beside) {
-                return element.subjectPath().equals(at) ? set.turnsAt() : List.of();
+                return isAbout(element) ? set.turnsAt() : List.of();
+            }
+
+            private boolean isAbout(NumericTerm element) {
+                return element instanceof NumericTerm.ValueOf(TermPath of) && of.equals(at);
             }
         }
     }

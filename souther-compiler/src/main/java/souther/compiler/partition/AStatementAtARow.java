@@ -879,16 +879,6 @@ final class AStatementAtARow {
                 || elements.values().stream().anyMatch(each -> each.turnsOnTheValueAt(at));
     }
 
-    /** Whether some relation of this is between a number standing at one of {@code places} and one
-     *  standing elsewhere. */
-    boolean relatesToAnother(Set<TermPath> places) {
-        return relations.values().stream().anyMatch(each -> {
-            Set<TermPath> read = new HashSet<>();
-            each.terms().forEach(term -> read.addAll(term.placesReadOff()));
-            return read.size() > 1 && read.stream().anyMatch(places::contains);
-        });
-    }
-
     /** Whether some of {@code places} stands at {@code at} or inside it. */
     static boolean readAt(Collection<TermPath> places, TermPath at) {
         return places.stream().anyMatch(each -> each.standsAtOrUnder(at));

@@ -67,9 +67,9 @@ record ElementRules(List<List<String>> keptApart, Map<TermPath, List<AStatementA
 
     /**
      * Those of these that can be asked of an element before the numbers standing at {@code moved}
-     * in it are: a clause is asked once what it reads is settled, and one relating such a number to
-     * another would be refusing an element for a number it is not to hold. A clause about one place
-     * alone answers alike over the whole run a number is moved in, so it is asked before.
+     * in it are: the ones that say of it then what they say of it after, which are those turning
+     * on none of those numbers. Another would be refusing an element for a number it is not to
+     * hold.
      */
     ElementRules before(Set<TermPath> moved) {
         if (moved.isEmpty()) {
@@ -78,7 +78,7 @@ record ElementRules(List<List<String>> keptApart, Map<TermPath, List<AStatementA
         Map<TermPath, List<AStatementAtARow>> out = new LinkedHashMap<>();
         byPlace.forEach((place, clauses) -> {
             List<AStatementAtARow> settled = clauses.stream()
-                    .filter(each -> !each.relatesToAnother(moved)).toList();
+                    .filter(each -> moved.stream().noneMatch(each::turnsOnTheValueAt)).toList();
             if (!settled.isEmpty()) {
                 out.put(place, settled);
             }

@@ -113,4 +113,25 @@ class AFieldNothingReadsLeavesRoomForTheOneReadTest {
                 """, "List.sum(List.map(x -> x.m, xs)) > 12"
                 + " && List.length(List.filter(x -> x.on, xs)) == 1");
     }
+
+    /** What a rule leaves of a number taken of a field is one part where nothing tells any of it
+     *  from the rest, and the field's own order does not say where a value of it stands. */
+    @Test
+    void besideANumberTakenOfAFieldThatARuleLeavesOneValue() {
+        everyRuleIsTakenOf("List", """
+                data Item = { on: Bool, m: Int }
+                    invariant Int.floorMod(m, 2) == 1
+                """, "List.length(List.filter(x -> x.on, xs)) == 1");
+    }
+
+    /** A rule about the one number that is moved to come to a total may say otherwise of it once
+     *  it is moved. */
+    @Test
+    void besideATotalOfAFieldARuleHoldsOfWhatIsTakenOfIt() {
+        everyRuleIsTakenOf("List", """
+                data Item = { m: Int }
+                    invariant Int.floorMod(m, 4) /= 0
+                """, "List.sum(List.map(x -> x.m, xs)) > 12"
+                + " && List.length(List.filter(x -> x.m > 3, xs)) == 1");
+    }
 }
