@@ -41,27 +41,30 @@ record ElementWrites(List<RowDemand.ATruth> truths, List<RowDemand.InCases> case
     static final ElementWrites NONE = new ElementWrites(List.of(), List.of());
 
     /**
-     * What the way {@code reaching} takes asks of the elements of its containers. What every
-     * element meets is asked of none where the way leaves the container none.
+     * What {@code asked}, the demands of a way as the row is composed for them, asks the elements
+     * of its containers to be written as. A quantifier composed for as a count is a count among
+     * them, and its container is written with elements chosen to meet it: it is asked of them
+     * there and not here as well. What every element meets is asked of none where {@code region},
+     * what the way leaves, leaves the container none.
      */
-    static ElementWrites of(Reachability.Reaching reaching) {
+    static ElementWrites of(List<OnTheWay.TakenIn> asked, SearchRegion region) {
         List<RowDemand.ATruth> truths = new ArrayList<>();
         List<RowDemand.InCases> cases = new ArrayList<>();
-        for (OnTheWay.TakenIn each : reaching.composing()) {
+        for (OnTheWay.TakenIn each : asked) {
             // One an element meets several ways is written once one of them is chosen, and
             // until then asks nothing of an element written alike.
             if (!RowDemand.writtenAlikeAsItStands(each.demand())) {
                 continue;
             }
-            List<RowDemand.OfAnElement> asked = switch (each.demand()) {
+            List<RowDemand.OfAnElement> ofAnElement = switch (each.demand()) {
                 case RowDemand.Exists exists -> exists.ofAnElement().theWay();
-                case RowDemand.ForAll every -> holdsNone(every, reaching.region()) ? List.of()
+                case RowDemand.ForAll every -> holdsNone(every, region) ? List.of()
                         : every.ofEachElement().theWay();
                 case RowDemand.Relational _, RowDemand.ATruth _, RowDemand.SoMany _,
                      RowDemand.OnARemainder _, RowDemand.OneValueAtBoth _,
                      RowDemand.ForTheRun _ -> List.of();
             };
-            for (RowDemand.OfAnElement one : asked) {
+            for (RowDemand.OfAnElement one : ofAnElement) {
                 switch (one) {
                     case RowDemand.ATruth truth -> truths.add(truth);
                     case RowDemand.InCases inCases -> cases.add(inCases);

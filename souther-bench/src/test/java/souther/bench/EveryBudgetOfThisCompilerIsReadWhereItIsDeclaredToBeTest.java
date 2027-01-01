@@ -193,21 +193,26 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
             Map.entry("souther.compiler.partition.ContainerAsAWhole#<clinit>()V",
                     "how many values of each run a total is tried at, how many elements a"
                             + " container is composed with, how many runs of what its elements"
-                            + " can come to are kept, and how many values an element is tried"
-                            + " moved to"),
+                            + " can come to are kept, how many containers coming to one total"
+                            + " are moved on to come to the next, and how many values an"
+                            + " element is tried moved to"),
             Map.entry("souther.compiler.partition.ContainerAsAWhole#choices()"
                             + "Lsouther/compiler/partition/TermRealizations$Together;",
                     "puts the most elements a container is composed with in what the choices"
                             + " fell short of, where holding the container to it took a number"
                             + " of the whole away"),
             Map.entry("souther.compiler.partition.ContainerAsAWhole$Sized#spread("
-                            + "Ljava/util/List;Ljava/util/List;ILjava/util/function/Function;"
+                            + "Lsouther/compiler/partition/ContainerAsAWhole$Drawn;"
+                            + "Ljava/util/function/Function;"
                             + "Ljava/util/List;Lsouther/compiler/partition/ElementsSideBySide;"
                             + "Ljava/util/Set;Ljava/util/Set;)"
                             + "Ljava/util/List;",
-                    "stops at the runs kept of what the elements can come to, or at the values"
-                            + " an element is tried moved to, and puts that figure in the set it is"
-                            + " handed"),
+                    "stops at the values an element is tried moved to, and puts that figure in the"
+                            + " set it is handed"),
+            Map.entry("souther.compiler.partition.ContainerAsAWhole$Sized$Move#of("
+                            + "Ljava/util/List;)Ljava/util/List;",
+                    "stops at the runs kept of what the elements can come to, and puts that figure"
+                            + " in the set the spread hands over where no container was found"),
             Map.entry("souther.compiler.partition.NumbersAskedFor#ofTheClass("
                             + "Lsouther/compiler/partition/NumericSet$InTheNumbers;"
                             + "Lsouther/compiler/check/Carrier;)"

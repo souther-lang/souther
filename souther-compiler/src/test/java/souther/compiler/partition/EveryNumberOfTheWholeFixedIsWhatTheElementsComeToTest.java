@@ -118,13 +118,27 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
         return whole;
     }
 
+    /** Elements drawn each on its own, each starting from where it was drawn or from any of those
+     *  it answers {@code alike} to. */
+    private static ContainerAsAWhole.Drawn drawn(List<ObservedValue> elements,
+                                                 List<List<ObservedValue>> alike) {
+        ElementsSideBySide.Way way = new ElementsSideBySide.Way(null, alike);
+        return ContainerAsAWhole.Drawn.of(
+                new ElementsSideBySide.Placed(List.of(way), elements, List.of(elements)),
+                List.of(new ElementsSideBySide.InOneOf(List.of(way))), null, _ -> null,
+                (_, _) -> true);
+    }
+
+    private static ContainerAsAWhole.Drawn drawn(List<ObservedValue> elements) {
+        return drawn(elements, elements.stream().map(List::of).toList());
+    }
+
     /** {@code drawn} moved to come to what {@code fixed} fixes, in {@code region}, each element of
      *  {@code xs} a whole number: the turns {@code turns} part the runs. */
     private static List<ObservedValue> spread(Read read, ContainerAsAWhole.Fixed fixed,
-                                              SearchRegion region, List<ObservedValue> drawn,
-                                              List<List<ObservedValue>> alike, int variant,
+                                              SearchRegion region, ContainerAsAWhole.Drawn drawn,
                                               List<ExactRatio> turns) {
-        return fixed.holding(region, drawn.size()).spread(drawn, alike, variant, _ -> turns,
+        return fixed.holding(region, drawn.elements().size()).spread(drawn, _ -> turns,
                 List.of(read.xs().element()), anyBesideAny(read.reading()),
                 EnumSet.noneOf(CompositionBudget.class),
                 EnumSet.noneOf(CompositionRepertoire.class));
@@ -146,8 +160,8 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
     @Test
     void twoTotalsOfOnePlaceAreMetTogetherOrNotAtAll() {
         Read read = read();
-        List<ObservedValue> drawn = List.of(new ObservedValue.Integer(0),
-                new ObservedValue.Integer(0));
+        ContainerAsAWhole.Drawn drawn = drawn(List.of(new ObservedValue.Integer(0),
+                new ObservedValue.Integer(0)));
         int met = 0;
         int refused = 0;
         List<List<Place>> every = new ArrayList<>();
@@ -171,7 +185,7 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
             boolean agree = second == first + 2;
             assertEquals(agree, fixed.comesTogetherIn(2), chosen::toString);
             List<ObservedValue> values = spread(read, fixed, read.measuring().region(), drawn,
-                    null, 0, List.of());
+                    List.of());
             if (agree) {
                 assertNotNull(values, chosen::toString);
                 assertEquals(first, totalOf(values, 0), "the first total, read back");
@@ -198,8 +212,8 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
                 .assuming(new LinearForm<>(ExactRatio.of(-10), Map.of(number, ExactRatio.ONE)),
                         Rel.GT).taken()
                 .assuming(LinearForm.atom(number), Rel.LT).taken();
-        assertNull(spread(read, fixed, nothing, List.of(new ObservedValue.Integer(0),
-                new ObservedValue.Integer(0)), null, 0, List.of()));
+        assertNull(spread(read, fixed, nothing, drawn(List.of(new ObservedValue.Integer(0),
+                new ObservedValue.Integer(0))), List.of()));
     }
 
     /**
@@ -215,10 +229,10 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
         List<ObservedValue> alike = List.of(new ObservedValue.Integer(0),
                 new ObservedValue.Integer(5), new ObservedValue.Integer(10));
         List<ExactRatio> turns = List.of(ExactRatio.ZERO, ExactRatio.of(5), ExactRatio.of(10));
-        for (int variant = 0; variant < alike.size(); variant++) {
+        for (ObservedValue from : alike) {
             assertEquals(List.of(new ObservedValue.Integer(5)), spread(read, fixed,
-                    read.measuring().region(), List.of(alike.get(variant)), List.of(alike),
-                    variant, turns), "tried first from " + alike.get(variant));
+                    read.measuring().region(), drawn(List.of(from), List.of(alike)), turns),
+                    "tried first from " + from);
         }
     }
 
@@ -232,13 +246,13 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
         Read read = read();
         ContainerAsAWhole whole = whole(read, List.of(asked(read, read.total(), 0)), 2);
         ContainerAsAWhole.Fixed fixed = whole.at(whole.choices().each().getFirst());
-        List<ObservedValue> drawn = List.of(new ObservedValue.Integer(-1),
-                new ObservedValue.Integer(0));
+        ContainerAsAWhole.Drawn drawn = drawn(List.of(new ObservedValue.Integer(-1),
+                new ObservedValue.Integer(0)));
         List<ObservedValue> together = spread(read, fixed, read.measuring().region(), drawn,
-                null, 0, List.of());
+                List.of());
         assertNotNull(together, "the control: alike, they come to nought");
-        List<ObservedValue> apart = fixed.holding(read.measuring().region(), 2).spread(drawn, null,
-                0, _ -> List.of(), List.of(read.xs().element()),
+        List<ObservedValue> apart = fixed.holding(read.measuring().region(), 2).spread(drawn,
+                _ -> List.of(), List.of(read.xs().element()),
                 new ElementsSideBySide(Type.INT, List.of(List.of()), read.reading()),
                 EnumSet.noneOf(CompositionBudget.class),
                 EnumSet.noneOf(CompositionRepertoire.class));
@@ -322,8 +336,8 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
         ObservedValue five = element(5, 0);
         // the first starts from nought or five, alike to the statements; the second from one
         List<ObservedValue> values = fixed.holding(measuring.region(), 2).spread(
-                List.of(nought, element(1, 0)),
-                List.of(List.of(nought, five), List.of(element(1, 0))), 0, _ -> List.of(),
+                drawn(List.of(nought, element(1, 0)),
+                        List.of(List.of(nought, five), List.of(element(1, 0)))), _ -> List.of(),
                 List.of(ys.element().then("a"), ys.element().then("q")),
                 new ElementsSideBySide(input.typeAt(ys.element(), rules), List.of(), reading),
                 EnumSet.noneOf(CompositionBudget.class),

@@ -7259,7 +7259,7 @@ public final class Generator {
         // And what the way asks the elements of its containers to be, which the elements are
         // written as. Where that is two things at one position inside an element, the elements are
         // written alike and no row is — which is this composer's answer and not the model's.
-        ElementWrites elements = ElementWrites.of(reaching);
+        ElementWrites elements = where.elements();
         Requirements rowIs;
         switch (elements.requiredBeside(reaching.requirements())) {
             case Requirements.Merge.Merged(Requirements both) -> rowIs = both;
@@ -8848,7 +8848,7 @@ public final class Generator {
         }
         return new Standing(out, routed, counted, Set.copyOf(someElement), composed,
                 Collections.unmodifiableSet(new LinkedHashSet<>(chosen)), bounds,
-                CompositionAccount.ofTheInput(gaps));
+                ElementWrites.of(cuts, reaching.region()), CompositionAccount.ofTheInput(gaps));
     }
 
     /**
@@ -9901,6 +9901,8 @@ public final class Generator {
      * @param bounds      what the conditions on the way ask every element of a container to meet
      *                    where other numbers are written at it, which the container is composed
      *                    under wherever it is composed ({@link ElementBound})
+     * @param elements    what the conditions no container is composed for ask its elements to be
+     *                    written as
      */
     private record Standing(Map<RealizationTarget, Place> at,
                             Map<NumericTerm, RealizationTarget> routed,
@@ -9909,12 +9911,13 @@ public final class Generator {
                             Map<TermPath, ComposedAt> composed,
                             Set<RealizationTarget> chosen,
                             List<ElementBound> bounds,
+                            ElementWrites elements,
                             CompositionAccount unrepresented) {
 
         /** The same, with what standing the dependencies in was arrived at without on it. */
         Standing with(CompositionAccount answers) {
             return new Standing(at, routed, counted, someElement, composed, chosen, bounds,
-                    unrepresented.and(answers));
+                    elements, unrepresented.and(answers));
         }
 
         /**
@@ -12934,17 +12937,20 @@ public final class Generator {
          *                 for the request it answers ({@link Standing#composed})
          * @param bounds   what the conditions on the way ask every element of a container to meet,
          *                 which a container written here is composed under ({@link Standing#bounds})
+         * @param elements what they ask the elements of a container to be written as ({@link
+         *                 Standing#elements})
          */
         record Asked(SequencedMap<RealizationTarget, AskedAt> asked,
                      Map<RealizationTarget, Place> standing, Requirements required,
                      Reachability.Reaching reaching, ContentsAsked contents,
                      Set<RealizationTarget> someElement, Map<TermPath, ComposedAt> composed,
-                     List<ElementBound> bounds)
+                     List<ElementBound> bounds, ElementWrites elements)
                 implements HeldTogether {
 
             /** Nothing held: the row is what its classes are. */
             static final Asked NOTHING = new Asked(new LinkedHashMap<>(), Map.of(),
-                    Requirements.NONE, null, ContentsAsked.NONE, Set.of(), Map.of(), List.of());
+                    Requirements.NONE, null, ContentsAsked.NONE, Set.of(), Map.of(), List.of(),
+                    ElementWrites.NONE);
         }
 
         record Refused(Attempt why) implements HeldTogether {}
@@ -13110,7 +13116,7 @@ public final class Generator {
         return new HeldTogether.Asked(new LinkedHashMap<>(numbers), where.at(), required, reaching,
                 ContentsAsked.of(reaching.composing(), numbers)
                         .and(subject.membersTheRulesNeed()), where.someElement(),
-                where.composed(), where.bounds());
+                where.composed(), where.bounds(), where.elements());
     }
 
     /**
@@ -13694,8 +13700,7 @@ public final class Generator {
         // written as. Where that is two things at one position inside an element, beside each
         // other or beside the classes, the elements are written alike and no row is — which is
         // this composer's answer and not the model's.
-        ElementWrites elements = holding.reaching() == null
-                ? ElementWrites.NONE : ElementWrites.of(holding.reaching());
+        ElementWrites elements = holding.elements();
         switch (elements.requiredBeside(withTheWay)) {
             case Requirements.Merge.Merged(Requirements both) -> withTheWay = both;
             case Requirements.Merge.Conflict conflict -> {

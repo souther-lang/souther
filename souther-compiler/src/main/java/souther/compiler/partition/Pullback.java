@@ -9902,7 +9902,7 @@ final class Pullback {
                         new WhyUnread.AtNoPosition(WhyUnread.AtNoPosition.Place.CONTAINER));
             }
             DecisionSubject heldAt = located.held();
-            Derivation answered = meetingOfEach(counted, located);
+            Derivation answered = meetingOfEach(counted, located, located.kept());
             if (answered == null) {
                 return new Sized.NotSized(new WhyUnread.TwoElementsOfOneContainer());
             }
@@ -9943,15 +9943,15 @@ final class Pullback {
             return new Sized.AsAForm(LinearForm.atom(count));
         }
 
-        /** What {@code counted} asks of an element of {@code located}, and what those elements were
-         *  kept by, read of one of them — or null where the container is quantified over already
+        /** What {@code counted} asks of an element of {@code located}, and what {@code kept} says it
+         *  was kept by, read of one of them — or null where the container is quantified over already
          *  ({@link #aboutAnElement}). */
         private Derivation meetingOfEach(LawNumber.HowManyMeet<DeclaredArgument> counted,
-                                         Located located) {
+                                         Located located, List<Kept> kept) {
             Derivation answered = aboutAnElement(counted.container(), located.held(),
                     located.each(), counted.ofTheElement());
             return answered == null ? null : ofItsOwnElement(located.held(), e, reads,
-                    alsoWhatWasKept(answered, located.kept()));
+                    alsoWhatWasKept(answered, kept));
         }
 
         /**
@@ -9977,8 +9977,9 @@ final class Pullback {
         }
 
         /**
-         * What an element this call keeps meets, {@code howMany} being how many the call holds:
-         * read of one element of the container they stand in, whatever it comes to — or null where
+         * What an element this call keeps meets by being kept by it, {@code howMany} being how many
+         * the call holds, and not what the calls beneath kept it by, each of which is asked that
+         * itself ({@link #keptByAll}): read of one element of the container they stand in, whatever it comes to — or null where
          * they stand in none, it is not read, or an element adds any number but one or none.
          */
         private KeptAmong keptAmong(LawNumber<DeclaredArgument> howMany) {
@@ -9993,7 +9994,7 @@ final class Pullback {
             }
             Derivation answered = switch (howMany) {
                 case LawNumber.HowManyMeet<DeclaredArgument> keeping ->
-                        meetingOfEach(keeping, located);
+                        meetingOfEach(keeping, located, List.of());
                 case LawNumber.SumOver<DeclaredArgument>(var _, var ofTheElement) ->
                         addingOne(at, ofTheElement, located);
                 case LawNumber.AnArgument<DeclaredArgument> _,
@@ -10015,14 +10016,13 @@ final class Pullback {
         }
 
         /** That an element of {@code located} adds one where {@code ofTheElement} is what each
-         *  adds, and was kept — or null where some element adds any number but one or none. */
+         *  adds — or null where some element adds any number but one or none. */
         private Derivation addingOne(DeclaredArgument at, LawNumber<DeclaredArgument> ofTheElement,
                                      Located located) {
             Derivation one = numberOfEach(at, ofTheElement, located)
                     instanceof Sized.AsAForm(LinearForm<Quantity> form)
                     ? isOne(located.held(), form) : null;
-            return one == null ? null : ofItsOwnElement(located.held(), e, reads,
-                    alsoWhatWasKept(one, located.kept()));
+            return one == null ? null : ofItsOwnElement(located.held(), e, reads, one);
         }
 
         /** {@code ofTheElement} read of one element of {@code located}, the elements of the

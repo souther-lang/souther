@@ -53,6 +53,7 @@ import java.util.OptionalInt;
 import java.util.SequencedMap;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.function.IntUnaryOperator;
@@ -723,6 +724,18 @@ final class CardinalityComposer {
             Function<List<ObservedValue>, BorderQuantity.Observation> readingOf =
                     group -> standing.read(withNumbersBeside(
                             ofTheElement.holding(sourceType, group), beside));
+            // Where an element is moved, it is to one its rules take that answers as it did: the
+            // runs say so of what turns over at a number, and nothing but the element of what does
+            // not, as what a remainder is.
+            Map<ObservedValue, List<AStatementAtARow.Answer>> answers = new HashMap<>();
+            Function<ObservedValue, List<AStatementAtARow.Answer>> answering = each ->
+                    answers.computeIfAbsent(each, one -> {
+                        BorderQuantity.Observation row = readingOf.apply(List.of(one));
+                        return ofAnElement.stream().map(asks -> asks.apply(row)).toList();
+                    });
+            BiPredicate<ObservedValue, ObservedValue> mayBe = (from, to) ->
+                    !ofElements.refuseAnyOf(container.element(), ofTheElement.alone(to))
+                            && answering.apply(to).equals(answering.apply(from));
             // Where the different values at a place are counted, what is shared out is the
             // elements holding one value there together, each group with a value of its own: how
             // many values a count has is how many such groups it has, whatever each holds.
@@ -730,10 +743,6 @@ final class CardinalityComposer {
             Groups<?> groups;
             IntUnaryOperator capacity;
             Function<int[], List<ElementsSideBySide.InOneOf>> drawing;
-            // The values each element drawn answers alike to, which it may be moved from to come
-            // to a total: the group's, where an element is drawn from a group of its own and may
-            // repeat a value.
-            Function<int[], List<List<ObservedValue>>> alikeTo = share -> null;
             if (apartAt == null) {
                 Groups<ObservedValue> every = Groups.none();
                 for (ObservedValue value : listed.values()) {
@@ -744,21 +753,17 @@ final class CardinalityComposer {
                 groups = kept;
                 capacity = g -> once ? kept.values().get(g).size() : Integer.MAX_VALUE;
                 drawing = share -> List.of(ElementsSideBySide.InOneOf.each(kept.drawn(share)));
-                if (!once) {
-                    alikeTo = kept::drawn;
-                }
             } else {
                 UnderEachValue under = UnderEachValue.of(byValue, readingOf, container, apartAt,
                         asked, once, refused);
                 groups = under.groups();
                 capacity = under::capacity;
                 drawing = share -> under.drawn(eachAsOften(share).stream().map(List::of).toList(),
-                        standing.tellsElementsApart());
+                        standing.tellsElementsApart() || (moved && !under.alike));
             }
             unread.addAll(groups.unread());
             Sharing sharing = new Sharing(groups, asked, statements, joints, size, capacity,
                     new Tries(MOST_SHARES));
-            Function<int[], List<List<ObservedValue>>> alike = alikeTo;
             boolean stopped = false;
             // From one: the container of none was looked at before any choice.
             for (int elements = 1; ; elements++) {
@@ -798,57 +803,27 @@ final class CardinalityComposer {
                     boolean heldTogether = sharing.holdsTogether();
                     Predicate<List<ObservedValue>> meets = values -> meetsWhatIsAsked(
                             holdingThem.apply(values), asked, container, heldTogether, together);
-                    if (!moved) {
-                        written(among, many, draws,
-                                values -> sized.admits(values, parts, stand) && meets.test(values),
-                                standing, built, refused, unnamed, unheld);
-                        return true;
-                    }
-                    // A total is asked of one container, so its elements are chosen first and
-                    // moved to come to every total fixed, inside the runs they answer over,
-                    // from each start they answer alike to: the values of a group are alike to
-                    // the statements and not to everything the region knows of them, so a
-                    // container from each start an element tries first is asked of the region,
-                    // and offered where it leaves it.
-                    ElementsSideBySide.Placed drawn =
-                            inAContainer.placed(List.of(many), among, null, draws, _ -> true);
-                    if (drawn == null) {
-                        return true;
-                    }
-                    List<List<ObservedValue>> starts = alike.apply(share);
-                    int ways = 1;
-                    for (List<ObservedValue> each : starts == null ? List.<List<ObservedValue>>of()
-                            : starts) {
-                        ways = Math.max(ways, each.size());
-                    }
-                    Set<List<ObservedValue>> offered = new HashSet<>();
-                    boolean turnedAway = false;
-                    int variant = 0;
-                    for (; variant < Math.min(ways, MOST_OFFERED)
-                            && built.size() < MOST_OFFERED; variant++) {
-                        List<ObservedValue> values = sized.spread(drawn.elements(), starts, variant,
-                                place -> turnsOf(place, asked, beside), parts, stand, refused,
-                                unnamed);
-                        if (values == null || !offered.add(values)) {
-                            continue;
+                    Tries tries = draws;
+                    // A total is asked of one container, so its elements are drawn first and
+                    // moved to come to every total fixed, in the groups they were drawn in.
+                    if (moved) {
+                        ElementsSideBySide.Placed placed =
+                                inAContainer.placed(List.of(many), among, null, draws, _ -> true);
+                        List<ObservedValue> values = placed == null ? null
+                                : sized.spread(ContainerAsAWhole.Drawn.of(placed, among, apartAt,
+                                                each -> valueAt(ofTheElement.alone(each), apartAt),
+                                                mayBe),
+                                        place -> turnsOf(place, asked, beside), parts, stand,
+                                        refused, unnamed);
+                        if (values == null) {
+                            return true;
                         }
-                        // What they are held to is asked of where they were moved to.
-                        if (sized.admits(values, parts, stand)
-                                && values.stream().noneMatch(each ->
-                                        ofElements.refuseAnyOf(container.element(),
-                                                ofTheElement.alone(each)))) {
-                            written(List.of(ElementsSideBySide.InOneOf.these(values)), many,
-                                    new Tries(1), meets, standing, built, refused, unnamed,
-                                    unheld);
-                        } else {
-                            turnedAway = true;
-                        }
+                        among = List.of(ElementsSideBySide.InOneOf.these(values));
+                        tries = new Tries(1);
                     }
-                    // A container the region turned away from one start, where some starts were
-                    // never tried first, is one of the ways not walked.
-                    if (turnedAway && variant < ways) {
-                        unnamed.add(CompositionRepertoire.ELEMENTS_CHOSEN_FOR_A_COUNT);
-                    }
+                    written(among, many, tries,
+                            values -> sized.admits(values, parts, stand) && meets.test(values),
+                            standing, built, refused, unnamed, unheld);
                     return true;
                 });
                 if (!walkedThem) {
@@ -3644,6 +3619,15 @@ final class CardinalityComposer {
         SearchMessage unreadSaid() {
             return new SearchMessage.AnElementAStatementCouldNotBeReadAt(String.valueOf(unread));
         }
+    }
+
+    /** Which value {@code element}, an element read alone, holds at {@code at}, or null where that is
+     *  not told. */
+    private static Object valueAt(BorderQuantity.Observation element, Quantity.TheValue at) {
+        TermPath place = AStatementAtARow.placeOf(element, at);
+        ObservedValue value = AStatementAtARow.valueAt(element, place);
+        WhichValue which = value == null ? null : element.whichStandsAt(place, value);
+        return which == null ? null : which.surely();
     }
 
     /** Which group each thing {@code share} draws is of, one entry for each, in order. */

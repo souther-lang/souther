@@ -170,10 +170,12 @@ final class ElementsSideBySide {
     /**
      * Elements chosen and where each stands.
      *
+     * @param ways     the way each group was taken, in their order
      * @param elements every element, in the order they were asked for
      * @param shares   the elements of each container, in the order it holds them
      */
-    record Placed(List<ObservedValue> elements, List<List<ObservedValue>> shares) {}
+    record Placed(List<Way> ways, List<ObservedValue> elements,
+                  List<List<ObservedValue>> shares) {}
 
     /**
      * Elements for one way of each of {@code groups}, no two ways under one thing, standing in
@@ -201,7 +203,7 @@ final class ElementsSideBySide {
      */
     Placed placed(List<Integer> sizes, List<InOneOf> groups, Holders holders, Tries tries,
                   Predicate<Placed> accepted) {
-        Placing from = new Placing(0, List.of(), Set.of(),
+        Placing from = new Placing(List.of(), List.of(), Set.of(),
                 sizes.stream().map(room -> new Filled(room, List.of(), List.of())).toList());
         Set<Rest> come = new HashSet<>();
         Predicate<Placing> fresh = at -> heldApart(at, holders) && come.add(rest(at, holders));
@@ -270,7 +272,7 @@ final class ElementsSideBySide {
             each.merge(holders == null ? alone
                     : List.of(alone, holders.of().get(in), held(at, in, holders)), 1, Integer::sum);
         }
-        return new Rest(at.group(), at.open().stream().map(Open::among).map(Among::told).toList(), at.under(),
+        return new Rest(at.ways().size(), at.open().stream().map(Open::among).map(Among::told).toList(), at.under(),
                 Collections.unmodifiableMap(each));
     }
 
@@ -279,10 +281,10 @@ final class ElementsSideBySide {
     private Iterable<Placing> past(Placing at, List<InOneOf> groups, Holders holders,
                                    Predicate<Placing> fresh) {
         if (at.open().isEmpty()) {
-            if (at.group() == groups.size()) {
+            if (at.ways().size() == groups.size()) {
                 return at.filled().stream().allMatch(each -> each.room() == 0) ? null : List.of();
             }
-            return () -> StreamSupport.stream(groups.get(at.group()).ways().spliterator(), false)
+            return () -> StreamSupport.stream(groups.get(at.ways().size()).ways().spliterator(), false)
                     .filter(way -> way.under() == null || !at.under().contains(way.under()))
                     .map(way -> at.taking(way, among -> toldApart(among, holders)))
                     .filter(fresh).iterator();
@@ -421,12 +423,12 @@ final class ElementsSideBySide {
     /**
      * What is chosen so far.
      *
-     * @param group  the groups a way is taken of
+     * @param ways   the way taken of each group that one is taken of
      * @param open   the elements of those ways still to be placed
      * @param under  what those ways are under
      * @param filled the containers
      */
-    private record Placing(int group, List<Open> open, Set<Object> under, List<Filled> filled) {
+    private record Placing(List<Way> ways, List<Open> open, Set<Object> under, List<Filled> filled) {
 
         /** This with {@code way} taken of the next group, {@code toldApart} saying which of what an
          *  element is one of are more than one. */
@@ -441,7 +443,9 @@ final class ElementsSideBySide {
             if (way.under() != null) {
                 also.add(way.under());
             }
-            return new Placing(group + 1, Collections.unmodifiableList(opened),
+            List<Way> taken = new ArrayList<>(ways);
+            taken.add(way);
+            return new Placing(Collections.unmodifiableList(taken), Collections.unmodifiableList(opened),
                     Collections.unmodifiableSet(also), filled);
         }
 
@@ -452,12 +456,12 @@ final class ElementsSideBySide {
             List<Filled> with = new ArrayList<>(filled);
             with.set(place.in(), with.get(place.in())
                     .with(new Stands(one.which(), place.element(), place.at()), its));
-            return new Placing(group, Collections.unmodifiableList(left), under,
+            return new Placing(ways, Collections.unmodifiableList(left), under,
                     Collections.unmodifiableList(with));
         }
 
         Placed placed() {
-            return new Placed(inOrder(filled.stream().flatMap(each -> each.holds().stream()),
+            return new Placed(ways, inOrder(filled.stream().flatMap(each -> each.holds().stream()),
                             Stands::which),
                     filled.stream().map(each -> inOrder(each.holds().stream(), Stands::at))
                             .toList());

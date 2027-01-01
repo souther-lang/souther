@@ -309,4 +309,48 @@ class ARowIsFoundForHowManyDifferentValuesTheElementsHoldTest {
         everyRuleIsTakenOf(PAIRS_KEPT_APART_AT_N, "Pairs", "List.length(xs.value)"
                 + " == Set.size(Set.fromList(List.map(.n, xs.value)))");
     }
+
+    /** Elements holding one value come to a total by holding another between them, and elements
+     *  holding different ones by still holding different ones. */
+    @Test
+    void besideWhatTheValuesAddUpTo() {
+        everyRuleIsTakenOf("", "List<Int>", "Set.size(Set.fromList(xs)) == 1"
+                + " && List.length(xs) == 2 && List.sum(xs) == 4");
+        everyRuleIsTakenOf("", "List<Int>", "Set.size(Set.fromList(xs)) == 2"
+                + " && List.length(xs) == 2 && List.sum(xs) == 2");
+    }
+
+    /** Which number each value holds at one place is chosen with the one it holds at the other,
+     *  where a rule ties the two. */
+    @Test
+    void besideTotalsOfTwoPlacesARuleTies() {
+        everyRuleIsTakenOf("""
+                data Item = { c: Int, q: Int }
+                    invariant q >= c && c >= 0
+                """, "List<Item>", "Set.size(Set.fromList(xs)) == 2 && List.length(xs) == 3"
+                + " && List.sum(List.map(.q, xs)) == 2 && List.sum(List.map(.c, xs)) == 1");
+    }
+
+    /** What an element's own rules refuse is no number it is moved to. */
+    @Test
+    void besideATotalOfNumbersTheElementsRulesLeaveOut() {
+        everyRuleIsTakenOf("""
+                data Item = { k: Bool, m: Int }
+                    invariant Int.floorMod(m, 4) /= 0
+                """, "List<Item>", "Set.size(Set.fromList(List.map(.k, xs))) == 1"
+                + " && List.length(xs) == 2 && List.sum(List.map(.m, xs)) == 4");
+    }
+
+    /** Elements none of which a statement keeps may still have to differ. */
+    @Test
+    void noneOfElementsThatAreSeveral() {
+        String filtered = "data V = { k: Bool, on: Bool }\n";
+        everyRuleIsTakenOf(filtered, "Set<V>", "Set.size(Set.map(.k, Set.filter(x -> x.on, xs)))"
+                + " == 0 && Set.size(xs) == 2");
+        everyRuleIsTakenOf(filtered + """
+                data Vs = List<V>
+                    invariant List.allDistinctBy(.k, value)
+                """, "Vs", "List.isEmpty(List.filter(x -> x.on, xs.value))"
+                + " && List.length(xs.value) == 2");
+    }
 }
