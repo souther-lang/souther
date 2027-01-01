@@ -132,6 +132,82 @@ class ARowIsFoundForHowManyDifferentValuesTheElementsHoldTest {
                 "List.length(List.filter(x -> x.k || x.m, xs.value)) == 2");
     }
 
+    /** Which elements stand for the values and which container each stands in are chosen together:
+     *  any two of the four stand in one container only as one pair of them does. */
+    @Test
+    void acrossContainersThatKeepTheirElementsApart() {
+        everyRuleIsTakenOf("""
+                data V = { k: Int, n: Bool, m: Bool }
+
+                data W = { xs: List<V> }
+                    invariant List.allDistinctBy(.n, xs)
+                    invariant List.allDistinctBy(.m, xs)
+
+                data Ws = List<W>
+                    invariant List.length(value) <= 2
+                """, "Ws", "Set.size(Set.fromList(List.map(.k,"
+                        + " List.flatMap(w -> w.xs, xs.value)))) == 4");
+    }
+
+    /** And so is which of the values they hold: an element holding one or two shares what is kept
+     *  apart, and only three stands beside either. */
+    @Test
+    void ofTheValuesElementsKeptApartCanHold() {
+        everyRuleIsTakenOf("""
+                data V = { k: Int, n: Int }
+                    invariant k >= 1 && k <= 3
+                    invariant n >= 0 && n <= 1
+                    invariant k - 2 <= n
+                    invariant k < 3 || n == 1
+                    invariant k > 2 || n == 0
+
+                data Vs = List<V>
+                    invariant List.allDistinctBy(.n, value)
+                """, "Vs", "Set.size(Set.fromList(List.map(.k, xs.value))) == 2");
+    }
+
+    /** A list as long as it holds values is filled with ones its elements' rules admit, kept apart
+     *  by whatever name it wears. */
+    @Test
+    void ofValuesTheElementsRulesBoundAndTheListKeepsApart() {
+        everyRuleIsTakenOf("""
+                data V = { k: Int }
+                    invariant k >= 2 && k <= 3
+
+                data Vs = List<V>
+                    invariant List.allDistinctBy(.k, value)
+                """, "Vs", "Set.size(Set.fromList(List.map(.k, xs.value))) == 2");
+    }
+
+    /** Elements kept apart are no more than the values they are kept apart at. */
+    @Test
+    void moreThanThereAreValuesToKeepApartIsNoRow() {
+        assertEquals(1, DecisionRulesTheSearchLeftUnsettled.excludedIn("""
+                module probe
+
+                data Flags = List<Bool>
+                    invariant List.allDistinctBy(x -> x, value)
+
+                behavior f : (xs: Flags) -> Bool
+                let f (xs) = if Set.size(Set.fromList(xs.value)) == 3 then true else false
+                """, "probe").size());
+    }
+
+    /** Two truths are compared on no order, so counting the elements where they agree draws no
+     *  line between them, and neither side is shown to have no row. */
+    @Test
+    void ofElementsWhoseTruthsAgreeNoSideIsShownToHaveNoRow() {
+        assertEquals(List.of(), DecisionRulesTheSearchLeftUnsettled.excludedIn("""
+                module probe
+
+                data V = { k: Bool, n: Bool }
+
+                behavior f : (xs: List<V>) -> Bool
+                let f (xs) =
+                    if List.length(List.filter(v -> v.k == v.n, xs)) == 2 then true else false
+                """, "probe"));
+    }
+
     /** Values no two elements share are as many as the elements, so the two counts are one number
      *  and nothing is left for a row in which they differ. */
     @Test

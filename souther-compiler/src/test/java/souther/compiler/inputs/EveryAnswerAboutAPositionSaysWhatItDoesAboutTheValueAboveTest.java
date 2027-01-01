@@ -109,6 +109,10 @@ class EveryAnswerAboutAPositionSaysWhatItDoesAboutTheValueAboveTest {
                         + "share is a fact about each element under each case",
                 "ARuleAListStatesOfEveryElementIsPlacedOnTheElementsTest"
                         + ".aRuleAboveASumReachesTheElementsOfAListTheCasesShare"));
+        table.put("keptApartAt", new Decided(Above.ASKED,
+                "both: elements a clause above the sum keeps apart are apart under each case",
+                "AListHoldsNoMoreThanTheValuesItIsKeptApartAtTest"
+                        + ".aRuleAboveASumKeepsTheElementsOfAListTheCasesShare"));
         table.put("handsTheRulesOnAt", new Decided(Above.NOT_ASKED,
                 "the value above raises its own handing over at the sum, and the descent into the "
                         + "case is what takes it up — asked here as well, one handing over would be "

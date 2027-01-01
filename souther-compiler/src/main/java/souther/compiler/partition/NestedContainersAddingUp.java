@@ -2,6 +2,7 @@ package souther.compiler.partition;
 
 import souther.compiler.check.Carrier;
 import souther.compiler.check.DeclaredBounds;
+import souther.compiler.check.ElementsApart;
 import souther.compiler.check.RuleReadingContext;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.Shape;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.IntStream;
 
 /**
@@ -145,7 +147,7 @@ final class NestedContainersAddingUp {
         Level holds = made.levels().getLast();
         return new Written(run, made, made.levels().stream().map(Level::howMany).toList(),
                 new ElementsSideBySide(holds.holding().element(),
-                        ElementsKeptApart.at(holds.view(), holds.held(), reading), reading),
+                        ElementsApart.at(holds.view(), holds.held(), reading), reading),
                 left.shortfall(), reading);
     }
 
@@ -168,21 +170,22 @@ final class NestedContainersAddingUp {
 
         /**
          * Containers inside the elements of a container, the innermost of them holding
-         * {@code elements} between them in the order they are listed: one row for each grouping of
-         * them the counts of the levels allow, the widest first.
+         * {@code many} elements chosen from {@code groups} between them: one row for each grouping
+         * of them the counts of the levels allow, the widest first.
          *
-         * <p>The elements are whole values, each written as it is, so what is chosen of them is the
-         * caller's; here only which container each falls in. Widest, and one element alike to
-         * another beside it only where there is no other room, so that a number across the
-         * containers is told apart from a number inside one.
+         * <p>Which elements they are is chosen for each grouping, with the container each falls in
+         * ({@link ElementsSideBySide#placed}): what one grouping has no room for another may.
+         * Widest, and one element alike to another beside it only where there is no other room, so
+         * that a number across the containers is told apart from a number inside one.
          *
-         * <p>Two elements the rules of one innermost container keep apart fall in two of them, and a
-         * grouping that leaves no room for that is none ({@link ElementsSideBySide#sharedOver}).
-         *
-         * @param room how many rows may be offered at most: a row past it is not built, and the figure
-         *             that turned it away is said in the shortfall
+         * @param room  how many rows may be offered at most: a row past it is not built, and the
+         *              figure that turned it away is said in the shortfall
+         * @param tries what choosing the elements is held to, and says it ran out of
+         * @param meets whether the elements chosen, all of them, are ones a row is asked for
          */
-        TermRealizations.Realization holding(List<ObservedValue> elements, int room) {
+        TermRealizations.Realization holding(List<ElementsSideBySide.InOneOf> groups, int many,
+                                             int room, Tries tries,
+                                             Predicate<List<ObservedValue>> meets) {
             if (made.refused() != null) {
                 return made.refused();
             }
@@ -190,12 +193,12 @@ final class NestedContainersAddingUp {
             left.met(met);
             List<Level> levels = made.levels();
             CompositionBudget figure = CompositionBudget.ELEMENTS_A_TOTAL_IS_SPREAD_OVER;
-            Groupings groupings = groupingsOf(counts, elements.size(), null, figure.maximum());
+            Groupings groupings = groupingsOf(counts, many, null, figure.maximum());
             if (groupings.refused()) {
                 left.refused(figure);
             }
             List<Layout> layouts = new ArrayList<>();
-            Layout widest = widest(counts, 0, elements.size(), figure.maximum());
+            Layout widest = widest(counts, 0, many, figure.maximum());
             if (widest != null) {
                 layouts.add(widest);
             }
@@ -206,12 +209,12 @@ final class NestedContainersAddingUp {
             for (Layout layout : layouts) {
                 List<Integer> sizes = new ArrayList<>();
                 innermost(layout, sizes);
-                List<List<ObservedValue>> shares = stand.sharedOver(sizes, elements);
-                if (shares == null) {
+                ElementsSideBySide.Placed placed = stand.placed(sizes, groups, tries);
+                if (placed == null || !meets.test(placed.elements())) {
                     continue;
                 }
                 for (int way = 0; way < ways; way++) {
-                    Deque<List<ObservedValue>> next = new ArrayDeque<>(shares);
+                    Deque<List<ObservedValue>> next = new ArrayDeque<>(placed.shares());
                     Proposals one = built(levels, 0, layout, (level, filling, innermost) ->
                             Proposals.ofNullable(ElementsSideBySide.written(
                                     next.removeFirst(), level.view(), reading)), way, reading);

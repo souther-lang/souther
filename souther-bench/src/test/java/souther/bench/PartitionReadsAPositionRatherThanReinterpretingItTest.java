@@ -105,6 +105,9 @@ class PartitionReadsAPositionRatherThanReinterpretingItTest {
             new Authority("which clauses a declaration holds a value that is there already to, and"
                             + " what each states of it",
                     "souther.compiler.check.ClausesInOrder#ofAValueOf", Traversal.OPAQUE),
+            new Authority("which value an observation is, as the type it stands at tells values"
+                            + " apart",
+                    "souther.compiler.observe.WhichValue#of", Traversal.OPAQUE),
             new Authority("how a type is written where an author reads it",
                     "souther.compiler.types.Type#show", Traversal.OPAQUE),
             new Authority("what an operator answers over the types of its two operands, and what"

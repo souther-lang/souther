@@ -2982,9 +2982,9 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
      * two held against each other on an order with none: two strings stand no measurable distance
      * apart and are still one above the other, which is how {@link #readOnce} reads the same pair.
      *
-     * @return null where some order has no numbers under it and the form is not two positions held
-     *         against each other: a form no quantity reads a row at, which a reader of rows says it
-     *         could not read rather than answering for
+     * @return null where some term stands on no order, or where some order has no numbers under it
+     *         and the form is not two positions held against each other: a form no quantity reads
+     *         a row at, which a reader of rows says it could not read rather than answering for
      */
     static LinearQuantity readAt(String behavior, LinearForm<NumericTerm> form,
                                  Quantities quantities) {
@@ -3005,6 +3005,10 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
                     + form + " against " + on.keySet());
         }
         on.forEach((term, orders) -> orders.areOf(term));
+        // A value on no order at all, as a truth is, stands nowhere a row could be read at.
+        if (on.values().stream().anyMatch(orders -> orders.answered() == null)) {
+            return null;
+        }
         if (on.values().stream().allMatch(orders -> orders.answered().counts())) {
             return new BorderQuantity.OverAForm(behavior,
                     new LinearForm<>(ExactRatio.ZERO, form.coefs()), on);

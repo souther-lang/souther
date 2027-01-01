@@ -1,6 +1,7 @@
 package souther.compiler.partition;
 
 import souther.compiler.check.Carrier;
+import souther.compiler.check.ElementsApart;
 import souther.compiler.diag.msg.SearchMessage;
 import souther.compiler.check.DeclaredBounds;
 import souther.compiler.check.PlacesTheRulesRead;
@@ -2447,7 +2448,7 @@ final class ContainersAddingUp {
         static KeptApart of(TypeView container, List<List<String>> held, Type element,
                             TermPath elementAt, TermPath builtAround, Requirements required,
                             RuleReadingContext reading) {
-            List<List<String>> runs = ElementsKeptApart.at(container, held, reading);
+            List<List<String>> runs = ElementsApart.at(container, held, reading);
             if (runs.isEmpty()) {
                 return NONE;
             }

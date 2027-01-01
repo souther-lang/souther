@@ -278,7 +278,7 @@ final class Witnesses {
                             : Built.of(ofThatManyCharacters(position, least, reading));
             case Shape.Sequence sequence -> pastTheElements(least) != null
                     ? Built.stoppedBy(pastTheElements(least))
-                    : ofSequence(sequence, ElementsKeptApart.at(position, held, reading), least,
+                    : ofSequence(sequence, ElementsApart.at(position, held, reading), least,
                             reading, expanding);
             case Shape.Mapping mapping -> pastTheElements(least) != null
                     ? Built.stoppedBy(pastTheElements(least))
@@ -389,7 +389,7 @@ final class Witnesses {
         }
         // Nothing held, so nothing is equal to anything held and this always builds.
         ElementsMadeApart maker = ElementsMadeApart.of(carrier.element(),
-                ElementsApart.meet(fields, ElementsKeptApart.at(position, held, reading)),
+                ElementsApart.meet(fields, ElementsApart.at(position, held, reading)),
                 size + 1, reading, Set.of());
         Around filled = maker.around(List.of(), Set.of(), size);
         List<FixtureTemplate> elements = filled.elements();
@@ -442,7 +442,8 @@ final class Witnesses {
                 if (type == null) {
                     return new ElementsMadeApart(element, at, null, reading);
                 }
-                values.add(distinctValuesOf(type, many, reading, expanding));
+                values.add(distinctValuesOf(type, many, Partitions.limitsAt(element, run, reading),
+                        reading, expanding));
             }
             return new ElementsMadeApart(element, at, values, reading);
         }
@@ -537,7 +538,9 @@ final class Witnesses {
     static Proposals valuesApartAt(Type element, List<String> run, int many,
                                    RuleReadingContext reading) {
         Type type = typeAt(element, run, reading);
-        return type == null ? Proposals.NONE : distinctValuesOf(type, many, reading, Set.of());
+        return type == null ? Proposals.NONE
+                : distinctValuesOf(type, many, Partitions.limitsAt(element, run, reading), reading,
+                        Set.of());
     }
 
     /**
@@ -1318,26 +1321,27 @@ final class Witnesses {
      */
     static Proposals distinctValuesOf(Type type, int many, RuleReadingContext reading,
                                       Set<TypeSymbol> expanding) {
-        return distinctValuesOf(type, many, null, AdmissibleSet.complete(ValueSet.ANY), reading,
+        return distinctValuesOf(type, many, FieldDomains.ConstructionLimits.NONE, reading,
                 expanding);
     }
 
     /**
-     * The same, of a value at a field whose record's rules say what it holds ({@code held}, null
-     * where nothing holds it) and which values may stand there ({@code atThePlace}): a collection
-     * differing in how many it holds holds as many as those rules leave, kept apart as they keep
-     * it, and the values offered first are the ones the field is read as dividing into
-     * ({@link #placed}), and the only ones where they are every value it can hold.
+     * The same, of a value at a field its record's rules leave {@code limits}: one on an order is
+     * stepped inside them, a collection differing in how many it holds holds as many as those
+     * rules leave, kept apart as they keep it, and the values offered first are the ones the field
+     * is read as dividing into ({@link #placed}), and the only ones where they are every value it
+     * can hold.
      */
-    static Proposals distinctValuesOf(Type type, int many, FieldDomains.Held held,
-                                      AdmissibleSet atThePlace,
+    static Proposals distinctValuesOf(Type type, int many,
+                                      FieldDomains.ConstructionLimits limits,
                                       RuleReadingContext reading,
                                       Set<TypeSymbol> expanding) {
         // Each step's values and stops taken in its order until there are as many as asked for, so
         // a stop is kept where the walk came to it and one past the last value taken is never
         // reached.
         Proposals.Gathering out = Proposals.Gathering.distinct();
-        Placed placed = placed(type, atThePlace, reading, expanding, Partitions.RulesAround.NONE);
+        Placed placed = placed(type, limits.admits(), reading, expanding,
+                Partitions.RulesAround.NONE);
         out.addAll(placed.offered(), many);
         if (placed.everyValue() || out.size() >= many) {
             return out.done();
@@ -1348,7 +1352,7 @@ final class Witnesses {
             }
             out.add(each);
         }
-        IntFunction<Proposals> stepped = varied(type, reading);
+        IntFunction<Proposals> stepped = varied(type, limits.chosen(), reading);
         for (int i = 0; out.size() < many; i++) {
             Proposals each = stepped.apply(i);
             out.addAll(each, many);
@@ -1359,15 +1363,15 @@ final class Witnesses {
         if (out.size() >= many) {
             return out.done();
         }
-        out.addAll(reading.revision().settled(new Differing(type, many, held, reading, expanding)),
-                many);
+        out.addAll(reading.revision().settled(new Differing(type, many, limits.held(), reading,
+                expanding)), many);
         if (out.size() >= many) {
             return out.done();
         }
         // Asked last and only where there is room for what it answers. What a position is offered
         // is a reading of every rule on it and costs what that reading costs, and a loop that asks
         // for the list and then leaves it alone pays for it at every count already filled.
-        out.addAll(Partitions.representativesOf(type, reading, ChosenIn.ANYWHERE, expanding), many);
+        out.addAll(Partitions.representativesOf(type, reading, limits.chosen(), expanding), many);
         return out.done();
     }
 
@@ -1494,7 +1498,7 @@ final class Witnesses {
                 // Read with the rules of the names the collection wears, as the value built at
                 // each size reads them: a list a newtype keeps apart is apart here too.
                 List<List<String>> keptApart = view.shape() instanceof Shape.Sequence
-                        ? ElementsKeptApart.at(view, apart, reading) : apart;
+                        ? ElementsApart.at(view, apart, reading) : apart;
                 if (out.size() < many && keptApart.stream().allMatch(List::isEmpty)) {
                     arrange(view.shape(), !keptApart.isEmpty(), range, many, reading, inside,
                             out, content -> WornNames.under(view.wrappers(), content, source));
@@ -2024,7 +2028,8 @@ final class Witnesses {
      * <p>The position is read once and each index is a step from what was read, since a caller asks
      * for every index up to how many it is filling and nothing read depends on which.
      */
-    private static IntFunction<Proposals> varied(Type type, RuleReadingContext reading) {
+    private static IntFunction<Proposals> varied(Type type, ChosenIn within,
+                                                 RuleReadingContext reading) {
         RuleReadingSource ruleSource = reading.source();
         TypeView view = TypeView.of(type, ruleSource.inners(), ruleSource.symbols(),
                 ruleSource.kinds(), ruleSource.sums());
@@ -2040,7 +2045,7 @@ final class Witnesses {
                                 FixtureTemplate.string("x".repeat(least + index)), ruleSource));
             };
         }
-        IntFunction<FixtureTemplate> inside = Partitions.valuesInside(view, reading);
+        IntFunction<FixtureTemplate> inside = Partitions.valuesInside(view, within, reading);
         return index -> Proposals.ofNullable(inside.apply(index));
     }
 

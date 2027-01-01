@@ -1,6 +1,7 @@
 package souther.compiler.partition;
 
 import souther.compiler.check.DeclaredBounds;
+import souther.compiler.check.ElementsApart;
 import souther.compiler.check.RuleReadingContext;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.Shape;
@@ -944,7 +945,7 @@ public final class CountWitnesses {
                 }
                 Proposals made = switch (view.shape()) {
                     case Shape.Sequence carrier -> Witnesses.holding(carrier,
-                            ElementsKeptApart.at(view, List.of(), reading), chosen, keptOut, holds,
+                            ElementsApart.at(view, List.of(), reading), chosen, keptOut, holds,
                             reading);
                     case Shape.Mapping map -> Witnesses.holding(map, List.of(), List.of(), null,
                             chosen.stream().map(key -> new Witnesses.Filed(key, null)).toList(),

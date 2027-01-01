@@ -150,6 +150,8 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
                     "(Lsouther/compiler/types/TypeSymbol$AtModule;L" + CHECK + "RuleKey;" + SOURCE
                             + ")Z",
                     THE_POSITION),
+            row(CHECK + "TypeCardinality", "viewOf",
+                    "(" + TYPE + CONTEXT + ")L" + TYPE_VIEW + ";", THE_POSITION),
             row(TYPE_OPS, "newtypeChain", "(" + TYPE + INNERS + ")Ljava/util/List;", THE_SPINE),
             row(TYPE_VIEW, "asWritten",
                     "(" + TYPE + SYMBOLS + KINDS + SUMS + ")L" + TYPE_VIEW + ";",
@@ -209,7 +211,9 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
                             + REALIZATION,
                     THE_POSITION),
             row(PARTITION + "CardinalityComposer$Standing$WhereItIsWritten", "written",
-                    "(Ljava/util/List;I)" + REALIZATION, THE_POSITION),
+                    "(Ljava/util/List;IIL" + PARTITION + "Tries;Ljava/util/function/Predicate;)"
+                            + REALIZATION,
+                    THE_POSITION),
             row(PARTITION + "ConstructionPlan", "applying",
                     "(L" + PARTITION + "ConstructionPlan$Settled;L" + INPUTS + "Refinement;" + INNERS
                             + SYMBOLS + KINDS + SUMS + ")L" + PARTITION
@@ -296,6 +300,8 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
                     "(Lsouther/compiler/types/TypeSymbol$AtModule;L" + INPUTS + "TermPath;L"
                             + INPUTS + "SearchRegion;" + CONTEXT + ")Ljava/util/Map;",
                     THE_POSITION),
+            row(PARTITION + "Partitions", "limitsAt",
+                    "(" + TYPE + "Ljava/util/List;" + CONTEXT + ")" + LIMITS, THE_POSITION),
             row(PARTITION + "Partitions", "measureAt",
                     "(Ljava/util/List;L" + PARTITION + "PositionMeasurements;L" + PARTITION
                             + "Axis;L" + INPUTS + "NumericTerm$FromOnePosition;Ljava/util/List;"
@@ -389,7 +395,7 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
                             + "Partitions$RulesAround;)L" + PARTITION + "Witnesses$Placed;",
                     THE_POSITION),
             row(PARTITION + "Witnesses", "varied",
-                    "(" + TYPE + CONTEXT + ")Ljava/util/function/IntFunction;",
+                    "(" + TYPE + CHOSEN + CONTEXT + ")Ljava/util/function/IntFunction;",
                     THE_POSITION),
             row(PARTITION + "Witnesses", "writtenAs",
                     "(Ljava/lang/Object;" + TYPE + CONTEXT + ")L" + PARTITION

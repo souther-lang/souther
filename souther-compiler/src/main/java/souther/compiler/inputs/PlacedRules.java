@@ -34,6 +34,7 @@ import souther.compiler.values.Value;
 import souther.compiler.values.ValueSet;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -205,6 +206,22 @@ record PlacedRules(TermPath root, TypeSymbol value, Rules rules, Reaching alsoRe
     /** What the rules leave the numbers, ends and narrowings of this value. */
     FieldDomains bounds() {
         return rules.bounds();
+    }
+
+    /**
+     * The runs of fields the rules of this value, and of what it was narrowed out of, keep the
+     * elements of the container at {@code container} apart at
+     * ({@link FieldDomains.Held#keptApart}).
+     */
+    List<List<String>> keptApartAt(TermPath container) {
+        RuleKey where = keyOf(container);
+        FieldDomains.Held held = where == null ? null : bounds().heldAt(where);
+        List<List<String>> out = new ArrayList<>(held == null ? List.of() : held.keptApart());
+        TermPath above = alsoAt(container);
+        if (above != null) {
+            out.addAll(alsoReaching.outer().keptApartAt(above));
+        }
+        return Collections.unmodifiableList(out);
     }
 
     /**

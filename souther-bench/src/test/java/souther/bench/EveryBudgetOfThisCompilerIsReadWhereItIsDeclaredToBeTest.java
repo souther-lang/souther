@@ -249,6 +249,7 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + "Lsouther/compiler/inputs/Quantities;"
                             + "Lsouther/compiler/inputs/SearchRegion;"
                             + "Lsouther/compiler/check/RuleReadingContext;"
+                            + "Lsouther/compiler/partition/ElementsSideBySide;"
                             + "Lsouther/compiler/partition/CardinalityComposer$Standing;)"
                             + "Lsouther/compiler/partition/TermRealizations$Realization;",
                     "stops at the values an element is chosen among, at a size, at the sharings"
@@ -442,7 +443,8 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + " composed with, and hands the figure over in the shortfall it"
                             + " comes back with"),
             Map.entry("souther.compiler.partition.NestedContainersAddingUp$Written#holding("
-                            + "Ljava/util/List;I)"
+                            + "Ljava/util/List;IILsouther/compiler/partition/Tries;"
+                            + "Ljava/util/function/Predicate;)"
                             + "Lsouther/compiler/partition/TermRealizations$Realization;",
                     "has no room for a grouping of the elements past as many elements as a row"
                             + " carries, nor for more rows than it is given room for, and hands"

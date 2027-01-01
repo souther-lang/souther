@@ -5,6 +5,7 @@ import net.unit8.notation199x.pattern.CodePoints;
 import souther.compiler.ast.Hir;
 import souther.compiler.check.Carrier;
 import souther.compiler.check.ClassMembers;
+import souther.compiler.check.ElementsApart;
 import souther.compiler.check.HeldClass;
 import souther.compiler.diag.msg.SearchMessage;
 import souther.compiler.check.RuleReadingContext;
@@ -3791,7 +3792,7 @@ final class TermRealizations {
          * container holding them is no container the way asks for.
          *
          * <p>{@code seeds} stand where the way bounds no field of the element, the element is no
-         * record, or the elements are kept apart or are in a set. And they stand where no element
+         * record, or the elements are kept apart, as a set's are. And they stand where no element
          * could be composed inside the bounds, with what that composing met beside what building
          * them did: the offer is then short of the way, and says so.
          *
@@ -3801,10 +3802,9 @@ final class TermRealizations {
          */
         Proposals over(Proposals seeds, TypeView holder, int many, List<List<String>> keptApart,
                        RuleReadingContext reading) {
-            if (container == null || within == null || !keptApart.isEmpty()
-                    || container.insideAContainer()
+            if (container == null || within == null || container.insideAContainer()
                     || !(holder.shape() instanceof Shape.Sequence carrier)
-                    || carrier.kind() != Shape.Sequence.Kind.LIST
+                    || !ElementsApart.at(holder, keptApart, reading).isEmpty()
                     || !(carrier.element() instanceof Type.Ref ref)
                     || !(ref.name() instanceof TypeSymbol.AtModule record)) {
                 return seeds;

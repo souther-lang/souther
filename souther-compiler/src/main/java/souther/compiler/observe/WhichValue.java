@@ -2,6 +2,7 @@ package souther.compiler.observe;
 
 import souther.compiler.numeric.DateTimes;
 import souther.compiler.numeric.Times;
+import souther.compiler.types.Type;
 import souther.exact.ExactDecimals;
 
 import java.time.Instant;
@@ -11,14 +12,14 @@ import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
 /**
- * Which value an observation is, as the language tells values apart, for a reader holding no
- * declaration of its type.
+ * Which value an observation is, as the language tells values apart.
  *
  * <p>An observation keeps how its value was come by, which is not always part of which value it
  * is: a decimal is the amount it stands for at whatever scale it was observed, and a moment the
@@ -28,15 +29,27 @@ import java.util.function.Function;
  * <p>Two answers, since an observation of a sequence does not say whether it is a list or a set.
  * Holding the same in the same order, two are one value either way; not holding the same, they
  * are two either way; and holding the same in another order, they are one as sets and two as
- * lists, which is told by neither.
+ * lists, which is told by neither. A reader holding what the value is declared as is told which
+ * ({@link #of(ObservedValue, Position, ValueTypes)}), and the two answers are one.
  *
  * @param surely  equal for two observations that are one value whatever their types are
  * @param perhaps equal for two observations that are one value where some types make them so
  */
 public record WhichValue(Object surely, Object perhaps) {
 
-    /** Which value {@code observed} is, or null where some part of it was not read. */
+    /** Which value {@code observed} is, for a reader holding no declaration of its type, or null
+     *  where some part of it was not read. */
     public static WhichValue of(ObservedValue observed) {
+        return of(observed, Position.UNREAD, null);
+    }
+
+    /**
+     * Which value {@code observed} is, standing at {@code at}, or null where some part of it was
+     * not read.
+     *
+     * @param types what each field of a value is declared as, null where nothing says
+     */
+    public static WhichValue of(ObservedValue observed, Position at, ValueTypes types) {
         return switch (observed) {
             case ObservedValue.Bool _, ObservedValue.Integer _, ObservedValue.Ratio _,
                  ObservedValue.Text _, ObservedValue.Unit _, ObservedValue.Absent _ ->
@@ -46,19 +59,28 @@ public record WhichValue(Object surely, Object perhaps) {
             case ObservedValue.Temporal moment ->
                     told(new ObservedValue.Temporal(inItsOneSpelling(moment)));
             case ObservedValue.Present(ObservedValue held) -> madeOf("Present", List.of(held),
-                    each -> each, each -> each);
+                    List.of(at.held()), types, each -> each, each -> each);
             case ObservedValue.Constructed(var type, var fields) -> {
                 List<String> names = List.copyOf(fields.keySet());
                 yield madeOf(type, names.stream().map(fields::get).toList(),
+                        names.stream().map(name -> types == null ? Position.UNREAD
+                                : types.field(type, name)).toList(), types,
                         each -> byName(names, each), each -> byName(names, each));
             }
             case ObservedValue.Tuple(List<ObservedValue> parts) ->
-                    madeOf("Tuple", parts, each -> each, each -> each);
-            case ObservedValue.Sequence(List<ObservedValue> elements) ->
-                    madeOf("Sequence", elements, each -> each, WhichValue::inNoOrder);
+                    madeOf("Tuple", parts, at.parts(parts.size()), types, each -> each,
+                            each -> each);
+            case ObservedValue.Sequence(List<ObservedValue> elements) -> {
+                Type declared = at.opened() instanceof Position.At(Type type) ? type : null;
+                yield madeOf("Sequence", elements,
+                        Collections.nCopies(elements.size(), at.element()), types,
+                        declared instanceof Type.SetOf ? WhichValue::inNoOrder : each -> each,
+                        declared instanceof Type.ListOf ? each -> each : WhichValue::inNoOrder);
+            }
             case ObservedValue.Mapping(List<ObservedValue.Entry> entries) ->
                     madeOf("Mapping", entries.stream().<ObservedValue>map(each ->
                             new ObservedValue.Tuple(List.of(each.key(), each.value()))).toList(),
+                            Collections.nCopies(entries.size(), at.element()), types,
                             WhichValue::inNoOrder, WhichValue::inNoOrder);
             case ObservedValue.Unknown _, ObservedValue.Truncated _ -> null;
         };
@@ -74,15 +96,16 @@ public record WhichValue(Object surely, Object perhaps) {
         return new WhichValue(value, value);
     }
 
-    /** What is {@code of}, made of {@code parts}: one value with another where {@code surely}, or
-     *  {@code perhaps}, of what their parts are is one. */
+    /** What is {@code of}, made of {@code parts} standing at {@code places}: one value with another
+     *  where {@code surely}, or {@code perhaps}, of what their parts are is one. */
     private static WhichValue madeOf(Object of, List<ObservedValue> parts,
+                                     List<Position> places, ValueTypes types,
                                      Function<List<Object>, Object> surely,
                                      Function<List<Object>, Object> perhaps) {
         List<Object> one = new ArrayList<>();
         List<Object> mayBe = new ArrayList<>();
-        for (ObservedValue part : parts) {
-            WhichValue each = of(part);
+        for (int at = 0; at < parts.size(); at++) {
+            WhichValue each = of(parts.get(at), places.get(at), types);
             if (each == null) {
                 return null;
             }

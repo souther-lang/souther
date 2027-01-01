@@ -14,6 +14,7 @@ import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.Carrier;
 import souther.compiler.check.RuleKey;
 import souther.compiler.check.DeclaredBounds;
+import souther.compiler.check.ElementsApart;
 import souther.compiler.check.EntryHeld;
 import souther.compiler.check.PartId;
 import souther.compiler.check.SidesBalanced;
@@ -2128,6 +2129,32 @@ public final class Partitions {
     }
 
     /**
+     * What the rules of a value of {@code type}, and of every value on the way, leave the value at
+     * the fields {@code run} of it, with nothing of any of them chosen.
+     */
+    static FieldDomains.ConstructionLimits limitsAt(Type type, List<String> run,
+                                                    RuleReadingContext reading) {
+        RuleReadingSource source = reading.source();
+        FieldDomains.ConstructionLimits out = FieldDomains.ConstructionLimits.NONE;
+        Type at = type;
+        for (int i = 0; i < run.size(); i++) {
+            TypeView view = TypeView.of(at, source.inners(), source.symbols(), source.kinds(),
+                    source.sums());
+            if (!(view.shape() instanceof Shape.Product(TypeSymbol.AtModule named, var fields))) {
+                break;
+            }
+            RuleKey place = RuleKey.THE_VALUE;
+            for (String field : run.subList(i, run.size())) {
+                place = place.then(field);
+            }
+            out = out.meet(FieldDomains.of(rulesOver(view.wrappers(), named, source), reading)
+                    .composing(Map.of()).at(place));
+            at = fields.get(run.get(i));
+        }
+        return out;
+    }
+
+    /**
      * The name whose rules a record worn under {@code worn} is composed against: the outermost of
      * them that wraps the record itself, or the record where none does.
      *
@@ -2360,7 +2387,7 @@ public final class Partitions {
         for (Map.Entry<String, Type> field : fields.entrySet()) {
             FieldDomains.ConstructionLimits limits = left.at(RuleKey.of(field.getKey()));
             Proposals values = Witnesses.distinctValuesOf(field.getValue(), many,
-                    limits.held(), limits.admits(), reading, inside);
+                    limits, reading, inside);
             if (values.values().size() < 2) {
                 out.stop(values.met());
                 continue;
@@ -2577,7 +2604,7 @@ public final class Partitions {
                 });
                 Proposals stands = holding != null ? holding.firstOf(1)
                         : !taken.isEmpty() ? Witnesses.distinctValuesOf(field.getValue(),
-                                taken.size() + 1, limits.held(), limits.admits(), reading, inside)
+                                taken.size() + 1, limits, reading, inside)
                         : Witnesses.firstWhatThePlaceAdmits(
                         field.getValue(), limits, reading, inside, inner,
                         () -> representativesHolding(field.getValue(), reading, limits, inside,
@@ -2737,10 +2764,11 @@ public final class Partitions {
      * <p>Never a fallback to choosing the field as any other: the rule asking the sides to balance
      * was read as kept by this ({@link SidesBalanced#writtenOn} is the one list both go by), and a
      * list chosen without it is a list the rule refuses. Nothing is what it answers for an element
-     * that is no record, numbers the element admits that balance no count it walks, a list also
-     * kept apart, and a count past what a proposal may hold. It is an answer about what this
-     * builds and not about the type: a list kept apart as well, or a count past the sizes walked,
-     * may exist, and the figures that ended the walk travel with the nothing.
+     * that is no record, numbers the element admits that balance no count it walks, elements the
+     * rules also keep apart at what those that balance share, and a count past what a proposal may
+     * hold. It is an answer about what this builds and not about the type: a list kept apart there
+     * as well, or a count past the sizes walked, may exist, and the figures that ended
+     * the walk travel with the nothing.
      */
     private static Proposals balancedSides(Type type, SidesBalanced.Requirement rule,
                                            FieldDomains.ConstructionLimits limits,
@@ -2762,13 +2790,6 @@ public final class Partitions {
                         instanceof TypeReachName.Written one)
                 || !(source.symbols().scope().reach(rule.other())
                         instanceof TypeReachName.Written other)) {
-            return Proposals.NONE;
-        }
-        // A list whose elements are also held apart is a list this does not build: the elements it
-        // makes differ in their side and their amount and nothing else, and nothing here keeps
-        // them apart in the rest. A list that is both exists wherever its amounts allow, so this is
-        // a combination left unbuilt and not a statement that there is none.
-        if (limits.held() != null && !limits.held().keptApart().isEmpty()) {
             return Proposals.NONE;
         }
         DeclaredBounds.CountRange room = heldRange(type, reading, limits.held());
@@ -2837,6 +2858,13 @@ public final class Partitions {
             }
             elements.add(each);
         }
+        // The elements differ in their side and their amount and nothing else, so a list the rules
+        // keep apart is this one only where those keep it so. One apart in the rest may exist and
+        // is left unbuilt.
+        if (!Witnesses.holdApart(elements, ElementsApart.at(view,
+                ElementsKeptApart.heldBy(limits.held()), reading))) {
+            return Proposals.NONE;
+        }
         return Proposals.ofNullable(WornNames.collectionHolding(view, elements, source));
     }
 
@@ -2856,8 +2884,8 @@ public final class Partitions {
         List<FixtureTemplate> out = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
         List<FixtureTemplate> offered = new ArrayList<>(Witnesses.distinctValuesOf(type,
-                CompositionBudget.NUMBERS_A_SIDE_IS_BALANCED_FROM.maximum(), limits.held(),
-                limits.admits(), reading, Set.of()).values());
+                CompositionBudget.NUMBERS_A_SIDE_IS_BALANCED_FROM.maximum(), limits, reading,
+                Set.of()).values());
         for (Count whole : wholeNumbersNear(limits, reading.today(),
                 CompositionBudget.NUMBERS_A_SIDE_IS_BALANCED_FROM.maximum())) {
             FixtureTemplate written = writtenNumberAt(type, whole.at(), reading);
@@ -3310,8 +3338,8 @@ public final class Partitions {
     }
 
     /**
-     * The values the rules on {@code view} leave it able to hold, by index: each written under the
-     * names the position wears, or null where it has no value at that index.
+     * The values the rules on {@code view} leave it able to hold inside {@code within}, by index:
+     * each written under the names the position wears, or null where it has no value at that index.
      *
      * <p>Asked where several values of one type are needed and they have to differ — the elements of a
      * set, the keys of a map. Counted from inside the range rather than from zero, because a second
@@ -3329,14 +3357,16 @@ public final class Partitions {
      * there ({@link DeclaredBounds.Values#places}). A caller filling a collection asks for every
      * index up to how many it holds, and none of what is read depends on which.
      */
-    static IntFunction<FixtureTemplate> valuesInside(TypeView view, RuleReadingContext reading) {
+    static IntFunction<FixtureTemplate> valuesInside(TypeView view, ChosenIn within,
+                                                     RuleReadingContext reading) {
         DeclaredBounds.Values declared = countedOrder(view, reading);
         if (declared == null) {
             return index -> null;
         }
         Carrier carrier = declared.carrier();
         boolean steps = carrier.spacing() == Granularity.DISCRETE;
-        IntFunction<Place> places = declared.places(reading.today());
+        IntFunction<Place> places = new DeclaredBounds.Values(declared.chosen().meet(within),
+                carrier).places(reading.today());
         return index -> {
             Place at = (index > 0 && !steps) ? null : places.apply(index);
             return at == null ? null : standing(view, carrier, at, reading.source());
