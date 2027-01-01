@@ -1,6 +1,7 @@
 package souther.compiler.check;
 
 import souther.compiler.core.Core;
+import souther.compiler.identity.DecidedByTheRest;
 import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.Rel;
 import souther.compiler.revision.RevisionKnowledge;
@@ -524,7 +525,8 @@ public final class ElementsApart {
      * by the name and the source its rules are read from.
      *
      * <p>The source by its origin, as a record composed for the revision is keyed: two sources
-     * with one origin are one world to read in, and the source carried is what does the work and no part of which work this is.
+     * with one origin are one world to read in, and the source carried is what does the work and no
+     * part of which work this is.
      */
     public static final class WrittenOn implements RevisionWork<Map<RuleKey, List<List<String>>>> {
 
@@ -532,6 +534,7 @@ public final class ElementsApart {
 
         private final RuleReadingSource.Origin origin;
 
+        @DecidedByTheRest
         private final RuleReadingSource source;
 
         public WrittenOn(TypeSymbol.AtModule named, RuleReadingSource source) {
