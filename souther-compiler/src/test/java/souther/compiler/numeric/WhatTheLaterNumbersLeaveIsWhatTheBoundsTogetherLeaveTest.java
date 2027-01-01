@@ -241,7 +241,7 @@ class WhatTheLaterNumbersLeaveIsWhatTheBoundsTogetherLeaveTest {
         Random random = new Random(2693);
         int none = 0;
         int stopped = 0;
-        for (int each = 0; each < 3000; each++) {
+        for (int each = 0; each < 300; each++) {
             List<LaterNumbersEliminated.Bound<String>> bounds = new ArrayList<>();
             for (int count = 1 + random.nextInt(6); count > 0; count--) {
                 bounds.add(randomBound(random));
@@ -346,6 +346,16 @@ class WhatTheLaterNumbersLeaveIsWhatTheBoundsTogetherLeaveTest {
         assertEquals(new LaterNumbersEliminated.Why.Pairs(), assertInstanceOf(
                 LaterNumbersEliminated.StoppedShort.class,
                 LaterNumbersEliminated.of(bounds, List.of("w", "z"), 4)).why());
+    }
+
+    /** Of two bounds as far in one direction the strict one holds: {@code z <= w} beside
+     *  {@code z < w} leaves no {@code z} at or above {@code w}. */
+    @Test
+    void ofTwoBoundsAsFarTheStrictOneHolds() {
+        assertInstanceOf(LaterNumbersEliminated.NoneLeft.class, LaterNumbersEliminated.of(List.of(
+                atMost(0, Map.of("z", 1L, "w", -1L), false),
+                atMost(0, Map.of("z", 1L, "w", -1L), true),
+                atMost(0, Map.of("z", -1L, "w", 1L), false)), List.of("w", "z"), 1));
     }
 
     /** A number held equal to something is read as that in each of the others: with

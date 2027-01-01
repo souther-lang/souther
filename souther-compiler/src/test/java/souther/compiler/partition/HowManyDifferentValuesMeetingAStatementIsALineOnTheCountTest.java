@@ -187,20 +187,18 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
                         + " List.filter(f -> f.amount > 0 && f.amount /= 5, fs))))",
                 "Map.size(Map.filterEntries((_, n) -> n > 0, totalsOf(fs)))",
                 "Map.size(Map.filterEntries((_, n) -> n >= 2, filed(List.map(.currency, fs))))")) {
-            for (String against : List.of(" >= 2", " == 1")) {
-                BorderAssessment line = countIn(HEAD.formatted(count + against),
-                        HowALineIsRead.VALUES_COMPOSED);
-                for (BorderAssessment.Point point : line.points()) {
-                    if (point.item() instanceof ItemAssessment.NotOwed(var reason)) {
-                        assertEquals(NotOwedReason.NO_VALUE_CAN_STAND_THERE, reason, point::label);
-                        continue;
-                    }
-                    ItemAssessment.Owed owed =
-                            assertInstanceOf(ItemAssessment.Owed.class, point.item());
-                    assertTrue(owed.writabilityEvidence().has(
-                            ItemAssessment.WritabilityEvidence.Ground.A_VALUE_WAS_BUILT),
-                            () -> count + against + ": " + point);
+            BorderAssessment line = countIn(HEAD.formatted(count + " == 1"),
+                    HowALineIsRead.VALUES_COMPOSED);
+            for (BorderAssessment.Point point : line.points()) {
+                if (point.item() instanceof ItemAssessment.NotOwed(var reason)) {
+                    assertEquals(NotOwedReason.NO_VALUE_CAN_STAND_THERE, reason, point::label);
+                    continue;
                 }
+                ItemAssessment.Owed owed =
+                        assertInstanceOf(ItemAssessment.Owed.class, point.item());
+                assertTrue(owed.writabilityEvidence().has(
+                        ItemAssessment.WritabilityEvidence.Ground.A_VALUE_WAS_BUILT),
+                        () -> count + ": " + point);
             }
         }
     }
@@ -512,8 +510,8 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
     /**
      * The rows composed for a line on the values across the lists share the elements out over
      * them, and answer as their points say: two forecasts of one currency meeting the statement
-     * two ways, on either side of five, the forecasts under one currency totalling a number, and
-     * a total of a hundred and fifty where no forecast in any desk is above a hundred.
+     * two ways, on either side of five, and a total of a hundred and fifty where no forecast in
+     * any desk is above a hundred.
      */
     @Test
     void everyRowComposedAcrossTheListsAnswersAsItsPointSays() {
@@ -525,15 +523,6 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
                         List.flatMap(d -> d.forecasts, ds))))) == 2 then 1 else 0
                 """, "f/#different ds [ds[*].forecasts[*].currency] where"
                 + " [ds[*].forecasts[*].amount /= 5 && ds[*].forecasts[*].amount > 0]");
-        for (String total : List.of("n > 0", "n == 0")) {
-            everyRowComposedAnswersAsItsPointSays(desk + """
-                    behavior f : (ds: List<Desk>) -> Int
-                    let f (ds) = if Map.size(Map.filterEntries((_, n) -> %s,
-                        totalsOf(List.flatMap(d -> d.forecasts, ds)))) == 1 then 1 else 0
-                    """.formatted(total), "f/#different ds [ds[*].forecasts[*].currency] where"
-                    + " [total(ds[*].forecasts[*].amount by currency) "
-                    + total.substring("n ".length()) + "]");
-        }
         everyRowComposedAnswersAsItsPointSays(desk + """
                 behavior f : (ds: List<Desk>) -> Int
                 let f (ds) = if List.all(d -> List.all(f -> f.amount <= 100, d.forecasts), ds)

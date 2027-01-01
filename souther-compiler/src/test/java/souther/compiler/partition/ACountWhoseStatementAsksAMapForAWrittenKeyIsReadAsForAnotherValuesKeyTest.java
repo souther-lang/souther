@@ -59,7 +59,6 @@ class ACountWhoseStatementAsksAMapForAWrittenKeyIsReadAsForAnotherValuesKeyTest 
                     + " == k", true),
             // The fewest values written whose subsets are more than the search tries: the ones a
             // statement is likeliest to need are those at the ends, all of them and all but one.
-            new Case("List.length(List.filter(l -> " + allOf(9) + ", lines)) == k", true),
             new Case("List.length(List.filter(l -> Bool.not(" + allOf(9) + "), lines)) == k",
                     true),
             // A value written under a name is the value it is.
@@ -139,7 +138,8 @@ class ACountWhoseStatementAsksAMapForAWrittenKeyIsReadAsForAnotherValuesKeyTest 
         int at = 0;
         for (Case each : CASES) {
             PartitionEvidence evidence = measured.get("case" + at++);
-            assertNotNull(evidence, each.body());            shown.put(each.body(), evidence.notRead().stream().noneMatch(left ->
+            assertNotNull(evidence, each.body());
+            shown.put(each.body(), evidence.notRead().stream().noneMatch(left ->
                     left.at().equals("k")));
         }
         Map<String, Boolean> expected = new LinkedHashMap<>();

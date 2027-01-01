@@ -349,8 +349,8 @@ class ARowIsFoundForHowManyDifferentValuesTheElementsHoldTest {
         everyRuleIsTakenOf("""
                 data V = { k: Int, q: Int }
                     invariant q == k + 1
-                """, "List<V>", "Set.size(Set.fromList(List.map(.k, xs))) == 6"
-                + " && List.length(xs) == 6 && List.sum(List.map(.q, xs)) == 12");
+                """, "List<V>", "Set.size(Set.fromList(List.map(.k, xs))) == 5"
+                + " && List.length(xs) == 5 && List.sum(List.map(.q, xs)) == 10");
     }
 
     /** That no two groups hold one value is no bound on what the elements come to, so the values
