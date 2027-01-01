@@ -215,6 +215,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
  * What a condition states about the subjects it is finally about, read off the tree where the
@@ -3313,6 +3314,44 @@ final class Pullback {
         return whereItHoldsWhat(ofHoldingSomething(container.value(), container.at(), read));
     }
 
+    /** What an element kept by {@code said} meets, read once for every container the operation
+     *  lies beneath, where nothing read around it is read into it ({@link #standsAlone}). */
+    private Derivation whatItKeptBy(Kept.Said said) {
+        NodeRead call = said.by();
+        return standsAlone(call.node(), call.reads())
+                ? handed(read.settled(WhatAnOperationKeptBy.ASKED, new WhatAnOperationKeptBy(said)),
+                        new Denotation(call.node(), call.reads()))
+                : lawOf(said).ofAnElementItKept(said);
+    }
+
+    /** How what {@code said} says an element was kept by is read, by which call it is of. */
+    private record WhatAnOperationKeptBy(Kept.Said said) {
+
+        static final ReadingQuestion<WhatAnOperationKeptBy, AReading> ASKED =
+                new ReadingQuestion<>(WhatAnOperationKeptBy::workedOut);
+
+        private AReading workedOut(InputReading.Answering by) {
+            NodeRead call = said.by();
+            Pullback reading = new Pullback(by, namesIn(call.node(), call.reads(), by.read()));
+            return reading.readWhole(new Denotation(call.node(), call.reads()),
+                    () -> reading.lawOf(said).ofAnElementItKept(said));
+        }
+
+        /** Of the call alone: what else tells two apart holds whole expressions. */
+        @Override
+        public int hashCode() {
+            return said.by().hashCode();
+        }
+    }
+
+    /** What {@code said} was kept by, read where the operation was called. */
+    private ALawRead lawOf(Kept.Said said) {
+        Core.PreservedCall call =
+                (Core.PreservedCall) Core.withoutStanding(said.by().node());
+        return new ALawRead(new AnOperationApplied(call.declared().operation(), call.args()),
+                call, said.by().reads());
+    }
+
     /**
      * Where {@code pulled} holds: the containers of the input of which one holding an entry is
      * necessary for it ({@link #containersHeldBy}), and the places it turns on, or nothing said
@@ -5324,7 +5363,14 @@ final class Pullback {
      * What a container is made of beneath the operations that kept or reordered its elements:
      * what they were handed, and what each kept them by, read where that operation was called.
      */
-    private record Beneath(Denotation at, List<Kept> kept) {}
+    private record Beneath(Denotation at, List<Kept> kept) {
+
+        /** This, and what {@link #at} is made of beneath {@code further}. */
+        Beneath and(Beneath further) {
+            return new Beneath(further.at, kept.isEmpty() ? further.kept
+                    : Stream.concat(kept.stream(), further.kept.stream()).toList());
+        }
+    }
 
     /**
      * What an operation kept the elements of what it was handed by.
@@ -5343,12 +5389,12 @@ final class Pullback {
     private sealed interface Kept {
 
         /**
-         * An operation that kept the elements meeting a statement, how that is read, and what an
+         * An operation that kept the elements meeting a statement, the call of it, and what an
          * element is at the level of the container its closure is handed: what stands at a
          * position, or the answer a walk gave, which a closure is handed where nothing else stands
          * for it.
          */
-        record Said(ALawRead read, LawNumber.HowManyMeet<DeclaredArgument> meeting, ElementAt each,
+        record Said(NodeRead by, LawNumber.HowManyMeet<DeclaredArgument> meeting, ElementAt each,
                     Denotation handed) implements Kept {}
 
         /**
@@ -5712,43 +5758,66 @@ final class Pullback {
      * which is a statement kept by ({@link Kept.Unsaid}).
      */
     private Beneath beneath(Denotation container, boolean counting, Through through) {
-        List<Kept> kept = new ArrayList<>();
-        Denotation at = container;
-        boolean peeled = false;
-        while (Core.withoutStanding(at.value()) instanceof Core.PreservedCall call) {
-            ValueName operation = call.declared().operation();
-            BuiltFrom<DeclaredArgument> built =
-                    DefaultBoundOperationFacts.get().buildsItsResultFrom(operation);
-            DeclaredArgument from = built == null ? null : built.permutesTheElementsOf();
-            DeclaredArgument holds = built == null ? null : built.holdsTheElementsOf();
-            Kept law = from == null && holds != null ? keptByALaw(at) : null;
-            if (law != null) {
-                from = holds;
-                kept.add(law);
-            } else if (through != Through.EXACTLY && from == null) {
-                from = holds != null ? holds
-                        : through == Through.SOME_OF_THEM_OR_OF_THEIR_KEYS
-                                ? DefaultBoundOperationFacts.get().keepsTheKeysOf(operation)
-                                : null;
-                if (from != null) {
-                    kept.add(new Kept.Unsaid(at));
-                }
-            }
-            // Whether some element meets a statement is the same of a container holding the
-            // same values, however many times it holds each.
-            if (from == null && !counting
-                    && DefaultBoundOperationFacts.get().holdsTheImageOfEveryElement(operation)
-                    instanceof ElementLineage.SameAs<DeclaredArgument> same) {
-                from = same.source().argument();
-            }
-            if (from == null) {
-                break;
-            }
-            at = at.at().standing(call.args().get(from.position()),
-                    read.rules().symbols(), read.rules().newtypes());
-            peeled = true;
+        return beneath(container, counting, through, read).orElse(null);
+    }
+
+    private static Optional<Beneath> beneath(Denotation container, boolean counting,
+                                             Through through, InputReading read) {
+        return read.settled(WhatIsBeneath.ASKED, new WhatIsBeneath(
+                new NodeRead(container.value(), container.at()), counting, through));
+    }
+
+    /**
+     * What a container is made of beneath the operations on it: what the last of them was handed,
+     * and what that is made of in its turn, so each operation is looked through once however many
+     * of the containers made along the way are asked about.
+     */
+    private record WhatIsBeneath(NodeRead at, boolean counting, Through through) {
+
+        static final ReadingQuestion<WhatIsBeneath, Optional<Beneath>> ASKED =
+                new ReadingQuestion<>(WhatIsBeneath::workedOut);
+
+        private Optional<Beneath> workedOut(InputReading.Answering by) {
+            Beneath last = beneathTheLast(new Denotation(at.node(), at.reads()), counting, through,
+                    by.read());
+            return last == null ? Optional.empty()
+                    : Optional.of(beneath(last.at(), counting, through, by.read())
+                            .map(last::and).orElse(last));
         }
-        return peeled ? new Beneath(at, kept) : null;
+    }
+
+    /** What the last operation {@code container} is the answer of was handed, and what that
+     *  operation kept of it — or null where it is the answer of none looked {@code through}. */
+    private static Beneath beneathTheLast(Denotation container, boolean counting, Through through,
+                                          InputReading read) {
+        if (!(Core.withoutStanding(container.value()) instanceof Core.PreservedCall call)) {
+            return null;
+        }
+        ValueName operation = call.declared().operation();
+        BuiltFrom<DeclaredArgument> built =
+                DefaultBoundOperationFacts.get().buildsItsResultFrom(operation);
+        DeclaredArgument from = built == null ? null : built.permutesTheElementsOf();
+        DeclaredArgument holds = built == null ? null : built.holdsTheElementsOf();
+        Kept kept = (from == null && holds != null) ? keptByALaw(container) : null;
+        if (kept != null) {
+            from = holds;
+        } else if (through != Through.EXACTLY && from == null) {
+            from = holds != null ? holds
+                    : through == Through.SOME_OF_THEM_OR_OF_THEIR_KEYS
+                            ? DefaultBoundOperationFacts.get().keepsTheKeysOf(operation)
+                            : null;
+            kept = from == null ? null : new Kept.Unsaid(container);
+        }
+        // Whether some element meets a statement is the same of a container holding the
+        // same values, however many times it holds each.
+        if (from == null && !counting
+                && DefaultBoundOperationFacts.get().holdsTheImageOfEveryElement(operation)
+                instanceof ElementLineage.SameAs<DeclaredArgument> same) {
+            from = same.source().argument();
+        }
+        return from == null ? null : new Beneath(container.at().standing(
+                call.args().get(from.position()), read.rules().symbols(), read.rules().newtypes()),
+                kept == null ? List.of() : List.of(kept));
     }
 
     /**
@@ -5756,7 +5825,7 @@ final class Pullback {
      * reads it — or null where it is no operation answering exactly the elements of a list that
      * meet a statement.
      */
-    private Kept.Said keptByALaw(Denotation at) {
+    private static Kept.Said keptByALaw(Denotation at) {
         if (!(Core.withoutStanding(at.value()) instanceof Core.PreservedCall call)) {
             return null;
         }
@@ -5766,9 +5835,8 @@ final class Pullback {
         DeclaredArgument holds = built == null ? null : built.holdsTheElementsOf();
         LawNumber.HowManyMeet<DeclaredArgument> keeping =
                 holds == null ? null : keepsWhatMeets(operation, holds);
-        return keeping == null ? null : new Kept.Said(new ALawRead(
-                new AnOperationApplied(operation, call.args()), call, at.at()), keeping, null,
-                null);
+        return keeping == null ? null : new Kept.Said(
+                new NodeRead(at.value(), at.at()), keeping, null, null);
     }
 
     /**
@@ -8139,6 +8207,14 @@ final class Pullback {
                     instanceof Proposition.Always(boolean holds) && !holds;
         }
 
+        /** What this call, which {@code said} is of, kept an element by, as the element is read. */
+        private Derivation ofAnElementItKept(Kept.Said said) {
+            LawNumber.HowManyMeet<DeclaredArgument> meeting = said.meeting();
+            return said.handed() == null
+                    ? ofAnElement(meeting.container(), said.each(), meeting.ofTheElement())
+                    : ofTheValue(meeting.container(), meeting.ofTheElement(), said.handed());
+        }
+
         /** How what each of {@code kept} kept its elements by was read, in their order. */
         private List<Derivation> whatKept(List<Kept> kept) {
             List<Derivation> by = new ArrayList<>();
@@ -8152,17 +8228,7 @@ final class Pullback {
                             : withoutRows(new Derivation.WrittenOut(true), unread(e, reads,
                                     new WhyUnread.AtNoPosition(
                                             WhyUnread.AtNoPosition.Place.CONTAINER))));
-                    case Kept.Said said when said.handed() != null -> by.add(said.read()
-                            .ofTheValue(said.meeting().container(), said.meeting().ofTheElement(),
-                                    said.handed()));
-                    case Kept.Said said -> {
-                        said.read().elements.put(said.meeting().container(), said.each());
-                        try {
-                            by.add(said.read().of(said.meeting().ofTheElement()));
-                        } finally {
-                            said.read().elements.remove(said.meeting().container());
-                        }
-                    }
+                    case Kept.Said said -> by.add(whatItKeptBy(said));
                 }
             }
             return by;
@@ -8673,7 +8739,7 @@ final class Pullback {
         private static void settle(List<Kept> pending, ElementAt each, Denotation handed,
                                    List<Kept> into) {
             pending.forEach(one -> into.add(switch (one) {
-                case Kept.Said said -> new Kept.Said(said.read(), said.meeting(), each, handed);
+                case Kept.Said said -> new Kept.Said(said.by(), said.meeting(), each, handed);
                 case Kept.Unsaid unsaid -> unsaid;
             }));
             pending.clear();

@@ -336,7 +336,7 @@ public final class PublicationOrders {
                     CompositionBudget.SHARES_A_COUNT_IS_TRIED_AT,
                     CompositionBudget.TUPLES_OF_COUNTS_A_RELATION_IS_TRIED_AT,
                     CompositionBudget.TOTALS_A_COUNT_IS_TRIED_AT,
-                    CompositionBudget.RUNS_A_COUNTS_ELEMENTS_CAN_COME_TO,
+                    CompositionBudget.PAIRS_OF_BOUNDS_ON_A_COUNTS_ELEMENTS,
                     CompositionBudget.VALUES_AN_ELEMENT_IS_MOVED_TO_TRIED,
                     CompositionBudget.COUNTS_OF_KEYS_TRIED,
                     CompositionBudget.VALUES_AN_ELEMENT_IS_CHOSEN_AMONG,

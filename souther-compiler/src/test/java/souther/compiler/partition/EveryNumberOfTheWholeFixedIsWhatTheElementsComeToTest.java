@@ -138,7 +138,7 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
     private static List<ObservedValue> spread(Read read, ContainerAsAWhole.Fixed fixed,
                                               SearchRegion region, ContainerAsAWhole.Drawn drawn,
                                               List<ExactRatio> turns) {
-        return fixed.holding(region, drawn.elements().size()).spread(drawn, _ -> turns,
+        return fixed.holding(region, drawn.holds()).spread(drawn, _ -> turns,
                 List.of(read.xs().element()), anyBesideAny(read.reading()),
                 EnumSet.noneOf(CompositionBudget.class),
                 EnumSet.noneOf(CompositionRepertoire.class));

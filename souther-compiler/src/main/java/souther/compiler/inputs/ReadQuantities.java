@@ -16,6 +16,7 @@ import souther.compiler.collect.RecentAnswers;
 import souther.compiler.check.RuleRef;
 import souther.compiler.meaning.PositionsAStatementReads;
 import souther.compiler.meaning.Spelling;
+import souther.compiler.numeric.AffineConstraint;
 import souther.compiler.numeric.CanonicalOrder;
 import souther.compiler.numeric.ClosedStates;
 import souther.compiler.numeric.Congruences;
@@ -1198,6 +1199,61 @@ final class ReadQuantities implements Quantities {
             }
         }
         return out;
+    }
+
+    /** The bounds the rules hold {@code terms} to together ({@link SearchRegion#boundsOver}). */
+    List<LaterNumbersEliminated.Bound<NumericTerm>> boundsOver(Collection<NumericTerm> terms) {
+        if (!(asking(terms) instanceof StructuralContext.Merge.Together(StructuralContext under))) {
+            return List.of();
+        }
+        NumericDomain<InputAtom> numbers = effectiveConstraints(under).numbers();
+        Map<InputAtom, NumericTerm> named = new LinkedHashMap<>();
+        terms.forEach(each -> named.put(called(each, under), each));
+        List<LaterNumbersEliminated.Bound<NumericTerm>> out = new ArrayList<>();
+        for (AffineConstraint<InputAtom> rule : numbers.rulesWeighingAny(named.keySet())) {
+            for (AffineConstraint.HalfSpace<InputAtom> half : rule.halfSpaces()) {
+                LinearForm<NumericTerm> form = formOf(half, named, numbers);
+                if (form != null && form.coefs().size() > 1) {
+                    out.add(new LaterNumbersEliminated.Bound<>(form, !half.bound().inclusive()));
+                }
+            }
+        }
+        return Collections.unmodifiableList(out);
+    }
+
+    /** What {@code half} holds at or below nought, over the terms its atoms are {@code named} — or
+     *  null where one of them is none and stands at no one value. */
+    private static LinearForm<NumericTerm> formOf(AffineConstraint.HalfSpace<InputAtom> half,
+                                                  Map<InputAtom, NumericTerm> named,
+                                                  NumericDomain<InputAtom> numbers) {
+        List<LinearForm<NumericTerm>> parts = new ArrayList<>();
+        parts.add(LinearForm.constant(half.bound().at().negated()));
+        for (Map.Entry<InputAtom, ExactRatio> each
+                : half.form().entriesIn(InputAtom.inOneOrder())) {
+            LinearForm<NumericTerm> number = numberOf(each.getKey(), named, numbers);
+            LinearForm<NumericTerm> weighed = number == null ? null
+                    : number.times(each.getValue()).orNull();
+            if (weighed == null) {
+                return null;
+            }
+            parts.add(weighed);
+        }
+        return LinearForm.sum(parts).orNull();
+    }
+
+    /** {@code atom} as the term it is named, or as the one value it stands at, or null where it is
+     *  neither. */
+    private static LinearForm<NumericTerm> numberOf(InputAtom atom,
+                                                    Map<InputAtom, NumericTerm> named,
+                                                    NumericDomain<InputAtom> numbers) {
+        NumericTerm term = named.get(atom);
+        if (term != null) {
+            return LinearForm.atom(term);
+        }
+        NumericDomain.Bounds run = numbers.boundsOf(atom);
+        return (run.min() != null && run.max() != null && run.min().inclusive()
+                && run.max().inclusive() && run.min().at().sameAs(run.max().at())
+                && run.min().at() instanceof Count at) ? LinearForm.constant(at.exactly()) : null;
     }
 
     /**

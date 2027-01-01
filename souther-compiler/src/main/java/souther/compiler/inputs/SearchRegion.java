@@ -117,6 +117,20 @@ public interface SearchRegion {
     }
 
     /**
+     * The bounds this region holds the numbers {@code terms} to together: each rule over several of
+     * them and nothing else but numbers that stand at one value here.
+     *
+     * <p>What no box says: where each of them runs is {@link #projectionOf}. A rule over another
+     * number still to be chosen is left out, so the values meeting these are no fewer than the
+     * region's, and a reader that builds a value from them asks the region of it. None where that
+     * is not worked out, which is what the default is.
+     */
+    default List<LaterNumbersEliminated.Bound<NumericTerm>> boundsOver(
+            Collection<NumericTerm> terms) {
+        return List.of();
+    }
+
+    /**
      * What asking a region to take a constraint in came to.
      *
      * <p>Two answers and not a region, for the reason

@@ -467,7 +467,7 @@ public sealed interface SearchMessage extends Message {
 
     record TotalsACountIsTriedAt() implements SearchMessage, Prose {}
 
-    record RunsACountsElementsCanComeTo() implements SearchMessage, Prose {}
+    record PairsOfBoundsOnACountsElements() implements SearchMessage, Prose {}
 
     record ValuesAnElementIsMovedToTried() implements SearchMessage, Prose {}
 

@@ -331,6 +331,36 @@ class ARowIsFoundForHowManyDifferentValuesTheElementsHoldTest {
                 + " && List.sum(List.map(.q, xs)) == 2 && List.sum(List.map(.c, xs)) == 1");
     }
 
+    /** Elements holding one value share the number it is read at and nothing else: each has its own
+     *  at a place a rule ties to it. */
+    @Test
+    void besideATotalOfNumbersTiedToTheOneTheyShare() {
+        everyRuleIsTakenOf("""
+                data V = { k: Int, q: Int }
+                    invariant k <= q && q <= k + 2
+                """, "List<V>", "Set.size(Set.fromList(List.map(.k, xs))) == 1"
+                + " && List.length(xs) == 2 && List.sum(List.map(.q, xs)) == 3");
+    }
+
+    /** A list the elements share is no one number of theirs, whatever numbers it holds. */
+    @Test
+    void besideATotalWhereTheValueIsAList() {
+        everyRuleIsTakenOf("data V = { k: List<Int>, n: Int }", "List<V>",
+                "Set.size(Set.fromList(List.map(.k, xs))) == 2"
+                        + " && List.sum(List.map(.n, xs)) == 7");
+    }
+
+    /** Values of an element that may be moved alike are one start, so those told apart by a number
+     *  that is not moved are all asked. */
+    @Test
+    void besideATotalOfNumbersAgreeingWithOneThatStands() {
+        everyRuleIsTakenOf("""
+                data V = { m: Int, n: Int }
+                    invariant Int.floorMod(m, 2) == Int.floorMod(n, 2)
+                """, "List<V>", "List.sum(List.map(.n, xs)) == 7"
+                + " && List.length(List.filter(x -> x.m > 3, xs)) == 1");
+    }
+
     /** What an element's own rules refuse is no number it is moved to. */
     @Test
     void besideATotalOfNumbersTheElementsRulesLeaveOut() {
