@@ -40,10 +40,12 @@ import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.SequencedMap;
@@ -3631,6 +3633,11 @@ final class CardinalityComposer {
          *  {@code [g][i]}: worked out once, from the last group back. */
         private final boolean[][] meetableFrom;
 
+        /** The least number of elements from {@code n} on that the {@code i}-th thing asked is met
+         *  by, at {@code [i][n]}, and one past the most a container holds where none is. Which
+         *  numbers meet it is the same for every sharing, so it is asked once of each number. */
+        private final int[][] leastFrom;
+
         /** How many more elements may yet meet each thing asked, filled in where a sharing is
          *  asked whether it can still come to what is asked. */
         private final int[] more;
@@ -3650,7 +3657,8 @@ final class CardinalityComposer {
          * adds at most one to a count.
          *
          * @param capacity how many of a group's values one sharing may draw, by the group
-         * @param most     how many sharings this looks at, over every size it is asked for
+         * @param most     how many sharings this looks at, over every size it is asked for, none of
+         *                 them more than a container is composed with
          */
         Sharing(Groups<?> groups, List<Asked> asked, List<Together> together, List<Joint> joints,
                 NumericSet size, IntUnaryOperator capacity, int most) {
@@ -3667,6 +3675,13 @@ final class CardinalityComposer {
                 int[] counted = groups.counts().get(g);
                 for (int i = 0; i < asked.size(); i++) {
                     meetableFrom[g][i] = counted[i] > 0 || meetableFrom[g + 1][i];
+                }
+            }
+            this.leastFrom = new int[asked.size()][MOST_ELEMENTS + 2];
+            for (int i = 0; i < asked.size(); i++) {
+                leastFrom[i][MOST_ELEMENTS + 1] = MOST_ELEMENTS + 1;
+                for (int n = MOST_ELEMENTS; n >= 0; n--) {
+                    leastFrom[i][n] = asked.get(i).asMany(n) ? n : leastFrom[i][n + 1];
                 }
             }
             this.more = new int[asked.size()];
@@ -3728,15 +3743,31 @@ final class CardinalityComposer {
             int weight = groups.weights().get(g);
             int most = Math.min(at.remaining() / weight, capacity.applyAsInt(g));
             int[] counted = groups.counts().get(g);
-            return () -> IntStream.iterate(most, n -> n >= 0, n -> n - 1).mapToObj(n -> {
-                int[] share = at.share().clone();
-                share[g] = n;
-                int[] meeting = at.meeting().clone();
-                for (int i = 0; i < counted.length; i++) {
-                    meeting[i] += n * counted[i];
+            return () -> new Iterator<>() {
+
+                private int n = most;
+
+                @Override
+                public boolean hasNext() {
+                    return n >= 0;
                 }
-                return new Shared(g + 1, at.remaining() - n * weight, share, meeting);
-            }).iterator();
+
+                @Override
+                public Shared next() {
+                    if (n < 0) {
+                        throw new NoSuchElementException();
+                    }
+                    int[] share = at.share().clone();
+                    share[g] = n;
+                    int[] meeting = at.meeting().clone();
+                    for (int i = 0; i < counted.length; i++) {
+                        meeting[i] += n * counted[i];
+                    }
+                    Shared past = new Shared(g + 1, at.remaining() - n * weight, share, meeting);
+                    n--;
+                    return past;
+                }
+            };
         }
 
         /**
@@ -3748,12 +3779,7 @@ final class CardinalityComposer {
         private boolean stillMeetable(int[] meeting, int from, int remaining) {
             for (int i = 0; i < asked.size(); i++) {
                 more[i] = meetableFrom[from][i] ? remaining : 0;
-                int most = meeting[i] + more[i];
-                boolean some = false;
-                for (int count = meeting[i]; count <= most && !some; count++) {
-                    some = asked.get(i).asMany(count);
-                }
-                if (!some) {
+                if (leastFrom[i][meeting[i]] > meeting[i] + more[i]) {
                     return false;
                 }
             }
@@ -3778,7 +3804,7 @@ final class CardinalityComposer {
          *  leaves every statement a way. */
         private boolean meetsEveryCount(int[] meeting) {
             for (int i = 0; i < asked.size(); i++) {
-                if (!asked.get(i).asMany(meeting[i])) {
+                if (leastFrom[i][meeting[i]] != meeting[i]) {
                     return false;
                 }
             }
