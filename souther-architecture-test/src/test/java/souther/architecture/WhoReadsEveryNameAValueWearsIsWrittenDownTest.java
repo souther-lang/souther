@@ -340,11 +340,6 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
                     THE_POSITION),
             row(PARTITION + "TermRealizations", "namesOf",
                     "(" + TYPE + SOURCE + ")L" + PARTITION + "WornNames;", THE_POSITION),
-            row(PARTITION + "TermRealizations", "onMovedDates",
-                    "(Ljava/util/List;L" + INPUTS + "NumericTerm;L" + PARTITION + "NumericSet;"
-                            + TYPE + "L" + CHECK + "Carrier;L" + INPUTS + "SearchRegion;" + CONTEXT
-                            + ")" + REALIZATION,
-                    THE_POSITION),
             row(PARTITION + "TermRealizations", "oneValue",
                     "(L" + PARTITION + "FixtureTemplate;" + TYPE + SOURCE + ")" + REALIZATION,
                     THE_POSITION),
@@ -357,6 +352,8 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
                     "(Ljava/util/Map;" + TYPE + "Ljava/util/SequencedMap;"
                             + "Lsouther/compiler/inputs/SearchRegion;" + CONTEXT + ")"
                             + REALIZATION,
+                    THE_POSITION),
+            row(PARTITION + "TermRealizations$MovedDates", "get", "()" + REALIZATION,
                     THE_POSITION),
             row(PARTITION + "ValuesCarryingANumber", "at",
                     "(L" + PARTITION + "ConstructionPlan$Slot;)" + PROPOSALS,

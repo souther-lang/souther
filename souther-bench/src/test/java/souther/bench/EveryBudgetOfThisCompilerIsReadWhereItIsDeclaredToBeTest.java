@@ -1240,7 +1240,7 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + "Lsouther/compiler/partition/NumericWitness$Standing;",
                     "how many values of a form are tried for the remainders a condition leaves,"
                             + " handed over as what stopped it where nothing was found"),
-            Map.entry("souther.compiler.partition.TermRealizations#dateAnsweringMovedParts("
+            Map.entry("souther.compiler.partition.TermRealizations#dateAnswering("
                             + "Ljava/util/List;Lsouther/compiler/check/Carrier;"
                             + "Lsouther/compiler/numeric/Today;)"
                             + "Lsouther/compiler/partition/TermRealizations$Search;",
@@ -1281,12 +1281,7 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + "Lsouther/compiler/partition/TermRealizations$Tried;",
                     "how many numbers of the run the demands leave are tried, and whether they"
                             + " were all of it"),
-            Map.entry("souther.compiler.partition.TermRealizations#onMovedDates("
-                            + "Ljava/util/List;Lsouther/compiler/inputs/NumericTerm;"
-                            + "Lsouther/compiler/partition/NumericSet;Lsouther/compiler/types/Type;"
-                            + "Lsouther/compiler/check/Carrier;"
-                            + "Lsouther/compiler/inputs/SearchRegion;"
-                            + "Lsouther/compiler/check/RuleReadingContext;)"
+            Map.entry("souther.compiler.partition.TermRealizations$MovedDates#get()"
                             + "Lsouther/compiler/partition/TermRealizations$Realization;",
                     "names the figure where no date was found and the years were not all walked"),
 

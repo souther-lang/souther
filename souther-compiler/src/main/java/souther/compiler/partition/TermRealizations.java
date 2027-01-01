@@ -929,6 +929,35 @@ final class TermRealizations {
                          DemandsInside inside);
 
         /**
+         * Values for {@code demands} whose own place is in {@code run} and none of {@code had},
+         * one each time it is asked. The caller adds the place of each value to {@code had} before
+         * it asks for the next.
+         *
+         * <p>A search that can go on from where it stopped is the one to say so here. The rest
+         * look again, with what was had taken out.
+         *
+         * @param itself the value's own number, which this group asks for beside {@code demands}
+         */
+        default Supplier<Realization> oneAfterAnother(
+                Type sourceType, SequencedMap<RealizationTarget, AskedAt> demands,
+                RealizationTarget.OfANumber itself, NumericDomain.Bounds run, List<Place> had,
+                Carrier along, Quantities measuring, SearchRegion within,
+                RuleReadingContext reading) {
+            return () -> from(sourceType, List.of(),
+                    withItself(demands, itself, run, had, along), measuring, within, reading,
+                    DemandsInside.NOTHING);
+        }
+
+        private static SequencedMap<RealizationTarget, AskedAt> withItself(
+                SequencedMap<RealizationTarget, AskedAt> demands,
+                RealizationTarget.OfANumber itself, NumericDomain.Bounds run, List<Place> had,
+                Carrier along) {
+            SequencedMap<RealizationTarget, AskedAt> out = new LinkedHashMap<>(demands);
+            out.put(itself, AskedAt.theClass(NumericSet.ofTheRunExcept(run, had, along), along));
+            return Collections.unmodifiableSequencedMap(out);
+        }
+
+        /**
          * One number, whose value is what every other reader of this file asks for.
          *
          * <p>Here so that a group of one is not a second way of doing what
@@ -1069,6 +1098,24 @@ final class TermRealizations {
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
                 nothingInside(inside);
+                return dates(sourceType, demands, measuring, within, reading).get();
+            }
+
+            /** One search, which goes on past the date it gave last ({@link MovedDates}). */
+            @Override
+            public Supplier<Realization> oneAfterAnother(
+                    Type sourceType, SequencedMap<RealizationTarget, AskedAt> demands,
+                    RealizationTarget.OfANumber itself, NumericDomain.Bounds run, List<Place> had,
+                    Carrier along, Quantities measuring, SearchRegion within,
+                    RuleReadingContext reading) {
+                return dates(sourceType, JointBuilder.withItself(demands, itself, run, had, along),
+                        measuring, within, reading);
+            }
+
+            private Supplier<Realization> dates(Type sourceType,
+                                                SequencedMap<RealizationTarget, AskedAt> demands,
+                                                Quantities measuring, SearchRegion within,
+                                                RuleReadingContext reading) {
                 List<DatePartAsk> asks = new ArrayList<>();
                 for (Map.Entry<RealizationTarget.OfANumber, TakenAs.DatePart> each
                         : parts.entrySet()) {
@@ -2240,7 +2287,7 @@ final class TermRealizations {
             // nothing.
             case TakenAs.PartOfDate taken -> onMovedDates(
                     List.of(new DatePartAsk(taken.part(), from.translation(), wanted)),
-                    orders.term(), null, sourceType, orders.observed(), within, reading);
+                    orders.term(), null, sourceType, orders.observed(), within, reading).get();
             // And this one multiplies back. What a quotient is taken of is a whole number and what
             // it answers is one, so both ends are the order the value is written on.
             case TakenAs.TheTruncatingQuotient taken ->
@@ -5023,6 +5070,13 @@ final class TermRealizations {
             return new PutToTheDays(ask, left::get, left.isEmpty(), List.copyOf(turns));
         }
 
+        /** The same of the date moved by {@code moved}: what the numbers are asked is not about the
+         *  move. */
+        PutToTheDays movedBy(DateTranslation moved) {
+            return new PutToTheDays(new DatePartAsk(ask.part(), moved, ask.wanted()), leaves,
+                    leavesNothing, turns);
+        }
+
         /** Whether the date {@code day} counts to is one this admits: one the move is defined at,
          *  whose moved date has a part the rules leave. */
         boolean admits(long day) {
@@ -5169,38 +5223,21 @@ final class TermRealizations {
      * @param days   the days the date itself is asked to be one of, or null where only its parts
      *               are asked
      */
-    private static Realization onMovedDates(List<DatePartAsk> asks, NumericTerm taking,
-                                            NumericSet days, Type sourceType,
-                                            Carrier observed, SearchRegion within,
-                                            RuleReadingContext reading) {
+    private static Supplier<Realization> onMovedDates(List<DatePartAsk> asks, NumericTerm taking,
+                                                      NumericSet days, Type sourceType,
+                                                      Carrier observed, SearchRegion within,
+                                                      RuleReadingContext reading) {
         if (observed == null) {
-            return new Realization.None(
+            return () -> new Realization.None(
                     Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE);
         }
         if (days instanceof NumericSet.InTheNumbers) {
-            return new Realization.Unexhausted(CompositionShortfall.writing(Set.of(
+            return () -> new Realization.Unexhausted(CompositionShortfall.writing(Set.of(
                     CompositionRepertoire.VALUES_THAT_ANSWER_SEVERAL_OF_THEIR_NUMBERS)), null);
         }
-        RuleReadingSource ruleSource = reading.source();
-        Search found = dateInside(runsOfDays(taking, (NumericSet.OfRuns) days, observed, within),
-                asks, observed, reading.today());
-        if (found.on() == null) {
-            return found.everyOne()
-                    ? new Realization.None(
-                            Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE)
-                    : new Realization.Stopped(CompositionShortfall.of(
-                            Set.of(CompositionBudget.NUMBERS_OF_A_SET_TRIED)));
-        }
-        FixtureTemplate standing = WornNames.under(
-                TypeView.of(sourceType, ruleSource.inners(), ruleSource.symbols(),
-                        ruleSource.kinds(), ruleSource.sums()).wrappers(),
-                FixtureTemplate.on(observed, Dates.dayOf(found.on()),
-                        ruleSource.symbols().scope()::reach),
-                ruleSource);
-        return standing == null
-                ? new Realization.None(
-                        Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE)
-                : Realization.Built.whole(List.of(standing));
+        return new MovedDates(asks.stream().map(each -> each.putToTheDays(observed)).toList(),
+                runsOfDays(taking, (NumericSet.OfRuns) days, observed, within), sourceType,
+                observed, reading);
     }
 
     /** The runs of days the date {@code taking} is a number of may be in: where the rules leave it,
@@ -5232,31 +5269,103 @@ final class TermRealizations {
         return Collections.unmodifiableList(out);
     }
 
-    /** The date in one of {@code runs} that every one of {@code asks} admits: what the search of
-     *  each run comes to, and of those the nearest {@code today}. */
-    private static Search dateInside(List<NumericDomain.Bounds> runs, List<DatePartAsk> asks,
-                                     Carrier observed, Today today) {
-        LocalDate nearest = null;
-        boolean everyOne = true;
-        for (NumericDomain.Bounds run : runs) {
-            List<DatePartAsk> inside = new ArrayList<>();
-            for (DatePartAsk each : asks) {
-                DateTranslation moved = each.moved().definedOnlyWithin(run);
-                if (moved != null) {
-                    inside.add(new DatePartAsk(each.part(), moved, each.wanted()));
+    /**
+     * The dates in some runs of days that every ask admits, the nearest today of those the search of
+     * each run comes to first, and each once.
+     *
+     * <p>A date given leaves its run as the days before it and the days after it, and what the other
+     * runs came to is still what they come to. So only those two are searched for the next one, and
+     * what each ask makes of a month or a day is worked out once for all of them.
+     */
+    private static final class MovedDates implements Supplier<Realization> {
+
+        /** A run of days, and what the search of it came to. */
+        private record Searched(NumericDomain.Bounds run, Search found) {}
+
+        private final List<PutToTheDays> asks;
+        private final Type sourceType;
+        private final Carrier observed;
+        private final RuleReadingContext reading;
+        /** The runs searched that no date was given of, lowest first. */
+        private final List<Searched> searched = new ArrayList<>();
+        /** The runs to search before the next date is given, which come at {@link #at}. */
+        private List<NumericDomain.Bounds> toSearch;
+        private int at;
+
+        MovedDates(List<PutToTheDays> asks, List<NumericDomain.Bounds> runs, Type sourceType,
+                   Carrier observed, RuleReadingContext reading) {
+            this.asks = asks;
+            this.toSearch = runs;
+            this.sourceType = sourceType;
+            this.observed = observed;
+            this.reading = reading;
+        }
+
+        @Override
+        public Realization get() {
+            Search found = next();
+            if (found.on() == null) {
+                return found.everyOne()
+                        ? new Realization.None(
+                                Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE)
+                        : new Realization.Stopped(CompositionShortfall.of(
+                                Set.of(CompositionBudget.NUMBERS_OF_A_SET_TRIED)));
+            }
+            RuleReadingSource ruleSource = reading.source();
+            FixtureTemplate standing = WornNames.under(
+                    TypeView.of(sourceType, ruleSource.inners(), ruleSource.symbols(),
+                            ruleSource.kinds(), ruleSource.sums()).wrappers(),
+                    FixtureTemplate.on(observed, Dates.dayOf(found.on()),
+                            ruleSource.symbols().scope()::reach),
+                    ruleSource);
+            return standing == null
+                    ? new Realization.None(
+                            Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE)
+                    : Realization.Built.whole(List.of(standing));
+        }
+
+        private Search next() {
+            for (NumericDomain.Bounds run : toSearch) {
+                Search found = dateIn(run);
+                if (found != null) {
+                    searched.add(at++, new Searched(run, found));
                 }
             }
-            if (inside.size() < asks.size()) {
-                continue;
+            toSearch = List.of();
+            Searched nearest = null;
+            boolean everyOne = true;
+            for (Searched each : searched) {
+                everyOne &= each.found().everyOne();
+                LocalDate on = each.found().on();
+                if (on != null && (nearest == null || awayFrom(reading.today(), on)
+                        < awayFrom(reading.today(), nearest.found().on()))) {
+                    nearest = each;
+                }
             }
-            Search found = dateAnsweringMovedParts(inside, observed, today);
-            everyOne &= found.everyOne();
-            if (found.on() != null && (nearest == null
-                    || awayFrom(today, found.on()) < awayFrom(today, nearest))) {
-                nearest = found.on();
+            if (nearest == null) {
+                return new Search(null, everyOne);
             }
+            at = searched.indexOf(nearest);
+            searched.remove(at);
+            Endpoint given = Endpoint.exclusive(Dates.dayOf(nearest.found().on()));
+            toSearch = List.of(new NumericDomain.Bounds(nearest.run().min(), given),
+                    new NumericDomain.Bounds(given, nearest.run().max()));
+            return new Search(nearest.found().on(), everyOne);
         }
-        return new Search(nearest, everyOne);
+
+        /** What the search of {@code run} comes to, or null where some ask is defined at no day
+         *  of it. */
+        private Search dateIn(NumericDomain.Bounds run) {
+            List<PutToTheDays> inside = new ArrayList<>();
+            for (PutToTheDays each : asks) {
+                DateTranslation moved = each.ask().moved().definedOnlyWithin(run);
+                if (moved == null) {
+                    return null;
+                }
+                inside.add(each.movedBy(moved));
+            }
+            return dateAnswering(inside, observed, reading.today());
+        }
     }
 
     private static long awayFrom(Today today, LocalDate date) {
@@ -5280,11 +5389,17 @@ final class TermRealizations {
      * is.
      */
     static Search dateAnsweringMovedParts(List<DatePartAsk> asks, Carrier observed, Today today) {
-        List<PutToTheDays> put = asks.stream().map(each -> each.putToTheDays(observed)).toList();
+        return dateAnswering(asks.stream().map(each -> each.putToTheDays(observed)).toList(),
+                observed, today);
+    }
+
+    /** The same of asks made ready to be put to the days. */
+    private static Search dateAnswering(List<PutToTheDays> put, Carrier observed, Today today) {
         if (put.stream().anyMatch(PutToTheDays::leavesNothing)) {
             return new Search(null, true);
         }
-        DatePartAsk lead = asks.stream().filter(each -> each.part() == TakenAs.DatePart.YEAR)
+        DatePartAsk lead = put.stream().map(PutToTheDays::ask)
+                .filter(each -> each.part() == TakenAs.DatePart.YEAR)
                 .findFirst().orElse(null);
         if (lead == null) {
             return new Search(dateInOneCycle(put, today), true);
@@ -5326,7 +5441,10 @@ final class TermRealizations {
      * the one after before the one before, as every outward walk here takes them: so a date the
      * asks meet in today's year is found there however near the end of the calendar today is, and
      * a twenty-ninth of February in the leap year nearest it. Each year is walked a year of the
-     * date at a time, so that a date found early is found without cutting the rest of the cycle.
+     * date at a time, so that a date found early is found without cutting the rest of the cycle;
+     * and past today's, only the years the calendar has such a date in
+     * ({@link #yearsOfTheCycleAnswering}), so that months and days no date has together are not
+     * looked for in every year.
      */
     private static LocalDate dateInOneCycle(List<PutToTheDays> asks, Today today) {
         long first = asks.stream().mapToLong(each -> each.ask().moved().first()).max()
@@ -5344,20 +5462,43 @@ final class TermRealizations {
         int earliest = LocalDate.ofEpochDay(from).getYear();
         int latest = LocalDate.ofEpochDay(to).getYear();
         int centre = Math.max(earliest, Math.min(latest, today.year()));
-        for (int away = 0; centre + away <= latest || centre - away >= earliest; away++) {
-            for (int year : away == 0 ? List.of(centre) : List.of(centre + away, centre - away)) {
-                if (year < earliest || year > latest) {
+        LocalDate inTheCentre = firstOfTheYearAdmittedIn(centre, from, to, asks);
+        if (inTheCentre != null) {
+            return inTheCentre;
+        }
+        BitSet answering = yearsOfTheCycleAnswering(asks);
+        if (answering.isEmpty()) {
+            return null;
+        }
+        for (int away = 1; centre + away <= latest || centre - away >= earliest; away++) {
+            for (int year : List.of(centre + away, centre - away)) {
+                if (year < earliest || year > latest || !answering.get(
+                        Math.floorMod(year, PartsOfADateOverACycle.YEARS_OF_A_CYCLE))) {
                     continue;
                 }
-                long start = Math.max(from, LocalDate.of(year, 1, 1).toEpochDay());
-                long end = Math.min(to, LocalDate.of(year, 12, 31).toEpochDay());
-                LocalDate found = firstAdmittedIn(start, end, asks);
+                LocalDate found = firstOfTheYearAdmittedIn(year, from, to, asks);
                 if (found != null) {
                     return found;
                 }
             }
         }
         return null;
+    }
+
+    private static LocalDate firstOfTheYearAdmittedIn(int year, long from, long to,
+                                                      List<PutToTheDays> asks) {
+        return firstAdmittedIn(Math.max(from, LocalDate.of(year, 1, 1).toEpochDay()),
+                Math.min(to, LocalDate.of(year, 12, 31).toEpochDay()), asks);
+    }
+
+    /** The years of the calendar's cycle, by the year modulo it, with a day whose months and days
+     *  every one of {@code asks} leaves, wherever the moves are defined: no date of another year
+     *  is one they admit. */
+    private static BitSet yearsOfTheCycleAnswering(List<PutToTheDays> asks) {
+        return PartsOfADateOverACycle.yearsLeftBy(asks.stream()
+                .map(one -> new PartsOfADateOverACycle.Moved(one.ask().part(),
+                        one.ask().moved().offsetDays())).toList(),
+                asks.stream().map(PutToTheDays::leaves).toList());
     }
 
     /** The first date from {@code from} to {@code to} that every one of {@code asks} admits, or

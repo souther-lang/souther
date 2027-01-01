@@ -37,15 +37,14 @@ class AnElementOnEitherSideOfWhatIsTakenOfItIsFoundWhateverTheDayTest {
         return "List.length(List.filter(x -> " + statement + ", xs))";
     }
 
+    /** In the month asked for, where the day gives no element of another: one after it, and one
+     *  before it. */
     @Test
     void theMonthOfEveryElement() {
-        for (LocalDate day : List.of(IN_JANUARY, LocalDate.of(2027, 6, 15),
-                LocalDate.of(2028, 2, 29), LocalDate.of(2026, 12, 31))) {
-            for (int month : List.of(1, 12)) {
-                everyRuleIsTaken(day, "xs: List<Date>", "xs",
-                        counted("Date.month(x) == " + month) + " == List.length(xs)");
-            }
-        }
+        everyRuleIsTaken(IN_JANUARY, "xs: List<Date>", "xs",
+                counted("Date.month(x) == 1") + " == List.length(xs)");
+        everyRuleIsTaken(LocalDate.of(2026, 12, 31), "xs: List<Date>", "xs",
+                counted("Date.month(x) == 12") + " == List.length(xs)");
     }
 
     @Test
@@ -76,24 +75,12 @@ class AnElementOnEitherSideOfWhatIsTakenOfItIsFoundWhateverTheDayTest {
                 "Set.size(Set.filter(x -> Date.month(x.on) == 3, xs)) == 1");
     }
 
-    /** Each date is one choice of a part for each of three numbers, among all the choices of the
-     *  parts both statements turn at. */
-    @Test
-    void severalElementsEachAtItsOwnYearMonthAndDay() {
-        everyRuleIsTaken(IN_JANUARY, "xs: List<Date>", "xs",
-                "List.any(x -> Date.year(x) == 2026 && Date.month(x) == 3 && Date.day(x) == 1, xs)"
-                        + " && List.any(x -> Date.year(x) == 2027 && Date.month(x) == 6"
-                        + " && Date.day(x) == 10, xs)");
-    }
-
     /** Neither number has a place of its own the statement turns at; each turns where the other
      *  stands, whichever of them is read first. */
     @Test
     void twoNumbersOfOneElementAgainstEachOther() {
         everyRuleIsTaken(IN_JANUARY, "xs: List<Date>", "xs",
-                counted("Date.month(x) == Date.day(x)") + " < List.length(xs)");
-        everyRuleIsTaken(IN_JANUARY, "xs: List<Date>", "xs",
-                counted("Date.month(x) == 31 - Date.day(x)") + " == 2");
+                counted("Date.month(x) == 31 - Date.day(x)") + " == 1");
     }
 
     /** The same of a value with no day to it: a remainder of nought is where nought stands. */

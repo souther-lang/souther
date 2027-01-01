@@ -52,6 +52,7 @@ import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.function.IntUnaryOperator;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
 /**
@@ -1263,10 +1264,10 @@ final class CardinalityComposer {
      * the value's own order, so a value chosen along that order may be on either side of it. Each
      * number taken is parted where the statements turn as the value's own number is
      * ({@link #partsAlong}), and a value is asked for with each number in a part of its own, for
-     * every choice of the parts up to the figure said in {@code refused}. Which value that is, and whether there is one, is the answer of
-     * what builds a value for the numbers taken of one place together
-     * ({@link TermRealizations#jointRealizationOf}), read through the bare type: the value comes
-     * back as the template {@link FixtureTemplate#on} writes, which
+     * every choice of the parts up to the figure said in {@code refused}. Which value that is, and
+     * whether there is one, is the answer of what builds a value for the numbers taken of one
+     * place together ({@link TermRealizations#jointRealizationOf}), read through the bare type:
+     * the value comes back as the template {@link FixtureTemplate#on} writes, which
      * {@link FixtureTemplate#observed} reads.
      *
      * <p>The value's own number is parted as well, so each choice is asked for in each run of
@@ -1299,11 +1300,15 @@ final class CardinalityComposer {
         // choice of a part for each number, and the choices are as many as the values an element is
         // chosen among.
         //
-        // Every number twice, since a statement relating two of them parts the first by where the
-        // second stands, which is known once the second is chosen.
+        // A number is parted alike beside every choice of the others, and so once, unless a
+        // statement relates it to another. Those are parted by where the other stands, and twice,
+        // since for the first of them that is known only once the second is chosen.
+        List<NumericTerm.FromOnePosition> related = taken.stream()
+                .filter(number -> asked.stream()
+                        .anyMatch(one -> one.turnsAt(number, beside) == null)).toList();
         List<NumericTerm.FromOnePosition> parted = new ArrayList<>(taken);
         if (taken.size() > 1) {
-            parted.addAll(taken);
+            parted.addAll(related);
         }
         int most = CompositionBudget.VALUES_AN_ELEMENT_IS_CHOSEN_AMONG.maximum();
         List<SequencedMap<RealizationTarget, AskedAt>> choices = List.of(new LinkedHashMap<>());
@@ -1316,19 +1321,28 @@ final class CardinalityComposer {
                 return new ByWhatIsTaken(List.of(), List.of());
             }
             RealizationTarget target = RealizationTarget.ofAPlace(number);
+            BiFunction<NumericDomain.Bounds, Map<NumericTerm, Place>, List<Optional<AskedAt>>> into =
+                    (inside, standing) -> {
+                        List<ExactRatio> turns = carrier == null ? List.of()
+                                : turnsOfWhatIsTaken(number, run, asked, standing);
+                        if (turns.isEmpty()) {
+                            // Where a statement turns on it could not be worked out, so no value
+                            // is built for it.
+                            unnamed.add(CompositionRepertoire.ELEMENTS_CHOSEN_FOR_A_COUNT);
+                            return List.of(Optional.empty());
+                        }
+                        return partsAskedFor(carrier, inside, turns, unheld).stream()
+                                .map(Optional::of).toList();
+                    };
+            List<Optional<AskedAt>> alike =
+                    related.contains(number) ? null : into.apply(run, beside);
             choices = EarliestOfEach.paired(choices, chosen -> {
-                List<ExactRatio> turns = carrier == null ? List.of()
-                        : turnsOfWhatIsTaken(number, run, asked, standingBeside(beside, chosen));
-                if (turns.isEmpty()) {
-                    // Where a statement turns on it could not be worked out, so no value is built
-                    // for it.
-                    unnamed.add(CompositionRepertoire.ELEMENTS_CHOSEN_FOR_A_COUNT);
-                    return List.of(Optional.<AskedAt>empty());
+                if (alike != null) {
+                    return alike;
                 }
                 AskedAt already = chosen.get(target);
-                return partsAskedFor(carrier,
-                        already == null ? run : already.walking().extent(), turns, unheld)
-                        .stream().map(Optional::of).toList();
+                return into.apply(already == null ? run : already.walking().extent(),
+                        standingBeside(beside, chosen));
             }, most + 1, (chosen, part) -> {
                 SequencedMap<RealizationTarget, AskedAt> one = new LinkedHashMap<>(chosen);
                 part.ifPresent(asking -> one.put(target, asking));
@@ -1340,29 +1354,37 @@ final class CardinalityComposer {
             choices = choices.subList(0, most);
         }
         Type bare = TypeOps.base(view.declared(), reading.source().inners());
-        RealizationTarget itself = RealizationTarget.ofAPlace(new NumericTerm.ValueOf(at));
-        Function<SequencedMap<RealizationTarget, AskedAt>, List<ObservedValue>> built = of ->
-                valuesOf(TermRealizations.jointRealizationOf(of.keySet())
-                        instanceof TermRealizations.JointRealization.Supported(var builder)
-                        ? builder.from(bare, List.of(), of, measuring, within, reading,
-                                DemandsInside.NOTHING)
-                        : null, unheld, unnamed, refused);
+        RealizationTarget.OfANumber itself =
+                RealizationTarget.ofAPlace(new NumericTerm.ValueOf(at));
         Set<ObservedValue> out = new LinkedHashSet<>();
         List<OfOnePart> open = new ArrayList<>();
         for (SequencedMap<RealizationTarget, AskedAt> demands : choices) {
             if (demands.isEmpty()) {
                 continue;
             }
-            List<ObservedValue> found = built.apply(demands);
+            List<ObservedValue> found =
+                    valuesOf(TermRealizations.jointRealizationOf(demands.keySet())
+                            instanceof TermRealizations.JointRealization.Supported(var builder)
+                            ? builder.from(bare, List.of(), demands, measuring, within, reading,
+                                    DemandsInside.NOTHING)
+                            : null, unheld, unnamed, refused);
             if (found.isEmpty()) {
                 unnamed.add(CompositionRepertoire.ELEMENTS_CHOSEN_FOR_A_COUNT);
                 continue;
             }
             out.addAll(found);
             for (NumericDomain.Bounds part : parts) {
-                if (along.counts() && part.onePlace() == null) {
-                    open.add(new OfOnePart(demands, part, new ArrayList<>(found.stream()
-                            .map(along::placeOf).filter(part::admits).toList())));
+                if (!along.counts() || part.onePlace() != null) {
+                    continue;
+                }
+                List<Place> had = new ArrayList<>(found.stream().map(along::placeOf)
+                        .filter(part::admits).toList());
+                Set<RealizationTarget> both = new LinkedHashSet<>(demands.keySet());
+                both.add(itself);
+                if (had.size() < each && TermRealizations.jointRealizationOf(both)
+                        instanceof TermRealizations.JointRealization.Supported(var builder)) {
+                    open.add(new OfOnePart(had, builder.oneAfterAnother(bare, demands, itself,
+                            part, had, along, measuring, within, reading)));
                 }
             }
         }
@@ -1379,11 +1401,8 @@ final class CardinalityComposer {
                     refused.add(CompositionBudget.VALUES_AN_ELEMENT_IS_CHOSEN_AMONG);
                     break;
                 }
-                SequencedMap<RealizationTarget, AskedAt> another =
-                        new LinkedHashMap<>(one.demands());
-                another.put(itself, AskedAt.theClass(
-                        NumericSet.ofTheRunExcept(one.part(), one.had(), along), along));
-                List<ObservedValue> more = built.apply(another);
+                List<ObservedValue> more =
+                        valuesOf(one.another().get(), unheld, unnamed, refused);
                 if (!more.isEmpty()) {
                     out.addAll(more);
                     more.forEach(value -> one.had().add(along.placeOf(value)));
@@ -1400,9 +1419,9 @@ final class CardinalityComposer {
     }
 
     /** The values of one choice of the numbers taken of a value that lie in one part of the
-     *  value's own order: what is asked of them, and the places of those had already. */
-    private record OfOnePart(SequencedMap<RealizationTarget, AskedAt> demands,
-                             NumericDomain.Bounds part, List<Place> had) {}
+     *  value's own order: the places of those had already, and what gives another. */
+    private record OfOnePart(List<Place> had,
+                             Supplier<TermRealizations.Realization> another) {}
 
     /** Values chosen by what is taken of them: one of each part, and then more of the same. */
     private record ByWhatIsTaken(List<ObservedValue> first, List<ObservedValue> more) {}
