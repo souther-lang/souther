@@ -421,8 +421,7 @@ final class ContainersAddingUp {
         // nothing of what each would be, is the one left — a list or a set its rules leave
         // holding none.
         if (noElement != null) {
-            TypeView none = TypeView.of(container, ruleSource.inners(), ruleSource.symbols(),
-                    ruleSource.kinds(), ruleSource.sums());
+            TypeView none = ruleSource.viewOf(container);
             if (!(answer instanceof Count asked) || !(none.shape() instanceof Shape.Sequence)) {
                 return noElement;
             }
@@ -439,8 +438,7 @@ final class ContainersAddingUp {
         // The position, read once. What it holds, how many of them its rules leave it holding, and
         // the names the container is written under are three questions of one reading, and asking
         // the type again for any of them is another answer to which names it wears.
-        TypeView view = TypeView.of(container, ruleSource.inners(), ruleSource.symbols(),
-                ruleSource.kinds(), ruleSource.sums());
+        TypeView view = ruleSource.viewOf(container);
         if (view.shape() instanceof Shape.Mapping map) {
             return aMapHoldingTheTotalInOneEntry(total, map, view, target, occurring, elements,
                     within, reading, alsoHolding, alsoAddingUp, inside);
@@ -2479,6 +2477,14 @@ final class ContainersAddingUp {
         /** Whether what each element is built around is to be apart from every other's. */
         boolean numbersApart() {
             return numbersApart;
+        }
+
+        /** Whether two elements built around the same are one where the rules keep them apart:
+         *  some run holds what they are built around, and nothing beside it that is each one's
+         *  own. */
+        boolean apartOnlyByWhatTheyAreBuiltAround() {
+            return runs.stream().anyMatch(run -> beside.stream().noneMatch(own ->
+                    own.size() >= run.size() && own.subList(0, run.size()).equals(run)));
         }
 
         /** The positions an element is given a value of its own at, spelled as the plan names

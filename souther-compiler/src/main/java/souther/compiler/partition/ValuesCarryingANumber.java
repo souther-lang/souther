@@ -1,7 +1,6 @@
 package souther.compiler.partition;
 
 import souther.compiler.check.RuleReadingContext;
-import souther.compiler.check.TypeView;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.types.TypeSymbol;
 
@@ -66,11 +65,7 @@ record ValuesCarryingANumber(TermPath fixed, FixtureTemplate value,
         // value chosen at a slot by a search is.
         FixtureTemplate number = slot.at().equals(fixed) ? value : alsoFixed.get(slot.at());
         if (number != null) {
-            FixtureTemplate written = WornNames.under(TypeView.of(slot.type(),
-                            reading.source().inners(),
-                            reading.source().symbols(),
-                            reading.source().kinds(),
-                            reading.source().sums()).wrappers(),
+            FixtureTemplate written = WornNames.under(reading.source().viewOf(slot.type()).wrappers(),
                     number, reading.source());
             return Proposals.ofNullable(written);
         }

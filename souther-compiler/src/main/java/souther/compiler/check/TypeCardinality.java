@@ -172,10 +172,10 @@ public final class TypeCardinality {
     private static List<Type> standingApart(Type type, Type element, List<List<String>> held,
                                             RuleReadingContext reading) {
         List<Type> out = new ArrayList<>();
-        for (List<String> run : ElementsApart.at(viewOf(type, reading), held, reading)) {
+        for (List<String> run : ElementsApart.at(reading.source().viewOf(type), held, reading)) {
             Type at = element;
             for (String field : run) {
-                at = (at != null && viewOf(at, reading).shape() instanceof Shape.Product record)
+                at = (at != null && reading.source().viewOf(at).shape() instanceof Shape.Product record)
                         ? record.fields().get(field) : null;
             }
             if (at != null) {
@@ -183,11 +183,6 @@ public final class TypeCardinality {
             }
         }
         return Collections.unmodifiableList(out);
-    }
-
-    private static TypeView viewOf(Type type, RuleReadingContext reading) {
-        RuleReadingSource source = reading.source();
-        return TypeView.of(type, source.inners(), source.symbols(), source.kinds(), source.sums());
     }
 
     /**

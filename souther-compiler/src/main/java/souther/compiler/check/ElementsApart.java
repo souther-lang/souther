@@ -164,8 +164,7 @@ public final class ElementsApart {
         List<List<String>> out = new ArrayList<>();
         Type at = root;
         for (int i = 0; i < steps.size(); i++) {
-            TypeView view = TypeView.of(at, source.inners(), source.symbols(), source.kinds(),
-                    source.sums());
+            TypeView view = source.viewOf(at);
             RuleKey rest = new RuleKey(steps.subList(i, steps.size()));
             for (TypeSymbol wears : view.wrappers()) {
                 if (wears instanceof TypeSymbol.AtModule named) {
@@ -205,8 +204,7 @@ public final class ElementsApart {
                                             Function<TypeSymbol.AtModule,
                                                     Map<RuleKey, List<List<String>>>> written,
                                             RuleReadingSource source) {
-        TypeView view = TypeView.of(there, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(there);
         // Only a container has elements to keep apart, and no name's rules are read for the rest.
         if (!(view.shape() instanceof Shape.Sequence)) {
             return List.of();

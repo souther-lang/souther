@@ -263,7 +263,7 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
                 data Desk = { forecasts: List<Forecast> }
                 behavior f : (ds: List<Desk>) -> Int
                 let f (ds) = if Map.size(Map.filterEntries((_, n) -> n >= 2,
-                    filed(List.flatMap(d -> List.map(.currency, d.forecasts), ds)))) >= 1
+                    filed(List.flatMap(d -> List.map(.currency, d.forecasts), ds)))) >= 2
                     then 1 else 0
                 """, "f/#different ds [ds[*].forecasts[*].currency] where"
                 + " [occurrences(ds[*].forecasts[*].currency) >= 2]");

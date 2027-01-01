@@ -59,8 +59,7 @@ public record PlacesTheRulesRead(Set<RuleKey> at) {
     /** What every clause of every name {@code value} wears, and of the record it is, reads, each
      *  read once. */
     private static List<ClauseRead> readsOf(Type value, RuleReadingSource source) {
-        TypeView view = TypeView.of(value, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(value);
         List<TypeSymbol> names = new ArrayList<>(view.wrappers());
         if (view.shape() instanceof Shape.Product product) {
             names.add(product.name());

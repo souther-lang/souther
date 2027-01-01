@@ -313,8 +313,7 @@ final class AValueOfTheInput {
     private static int walk(TermPath at, Type type, Set<TermPath> places, Lists lists,
                             InputReading read, Map<TermPath, WholeRun> out, List<Tie> ties) {
         RuleReadingSource rules = read.rules();
-        TypeView view = TypeView.of(type, rules.inners(), rules.symbols(), rules.kinds(),
-                rules.sums());
+        TypeView view = rules.viewOf(type);
         if (lists.counted.contains(at) || lists.elements.contains(at)) {
             WholeRun count = heldList(view, at, lists, read);
             if (count == null) {
@@ -380,8 +379,7 @@ final class AValueOfTheInput {
         }
         if (lists.elements.contains(at)) {
             RuleReadingSource rules = read.rules();
-            WholeRun held = held(TypeView.of(element, rules.inners(), rules.symbols(),
-                    rules.kinds(), rules.sums()), read);
+            WholeRun held = held(rules.viewOf(element), read);
             if (held == null) {
                 return null;
             }

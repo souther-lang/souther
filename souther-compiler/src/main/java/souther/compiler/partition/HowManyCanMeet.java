@@ -218,7 +218,7 @@ final class HowManyCanMeet {
             return most;
         }
         Quantities quantities = read.quantities();
-        ValuesOfAnElement.Taken taken = (at, every) -> {
+        ValuesOfAnElement.Taken taken = (at, _, every) -> {
             InParts<ObservedValue> there = (stated.isEmpty()
                     || looked.stream().anyMatch(at::standsAtUnderOrAround)) ? every.get() : null;
             return there == null ? LEFT_UNREAD : there;
@@ -237,8 +237,9 @@ final class HowManyCanMeet {
             if (counted.perElement().at(alone) instanceof AStatementAtARow.Answer.Fails) {
                 continue;
             }
-            ObservedValue there = AStatementAtARow.valueAt(alone, place);
-            WhichValue which = there == null ? null : WhichValue.of(there);
+            TermPath at = AStatementAtARow.placeOf(alone, place);
+            ObservedValue there = AStatementAtARow.valueAt(alone, at);
+            WhichValue which = there == null ? null : alone.whichStandsAt(at, there);
             if (which == null) {
                 return most;
             }

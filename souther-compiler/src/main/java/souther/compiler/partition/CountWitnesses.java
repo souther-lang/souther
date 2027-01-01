@@ -741,7 +741,6 @@ public final class CountWitnesses {
             return RowSearch.upTo(withWhatItReadsDiffering(out, element, slot.root(), held, asked,
                     reading, stopped), stopped);
         }
-        Function<Type, TypeView> views = inputs.cachedViews();
         making:
         for (FixtureTemplate base : standing) {
             ObservedValue each = builtAlone(base, slot, partner, held, reading, building);
@@ -758,9 +757,9 @@ public final class CountWitnesses {
                 for (BehaviorInputs.ObservedAt one : there) {
                     // The two places hold one value, each under the names of its own.
                     ObservedValue value = ObservedValue.wearing(
-                            views.apply(one.type()).wrappers(), one.value());
+                            inputs.viewOf(one.type()).wrappers(), one.value());
                     ObservedValue moved = value == null ? null
-                            : inputs.replacingAt(each, element, place.getKey(), value, views);
+                            : inputs.replacingAt(each, element, place.getKey(), value);
                     if (moved != null && ObservedFixtures.of(moved, element, reading)
                             instanceof ObservedFixtures.Writing.Written<FixtureTemplate>(
                                     FixtureTemplate written)) {
@@ -903,8 +902,7 @@ public final class CountWitnesses {
             return List.of();
         }
         RuleReadingSource source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         Type held = switch (view.shape()) {
             case Shape.Mapping mapping when ofTheKeys -> mapping.key();
             case Shape.Sequence sequence when !ofTheKeys -> sequence.element();

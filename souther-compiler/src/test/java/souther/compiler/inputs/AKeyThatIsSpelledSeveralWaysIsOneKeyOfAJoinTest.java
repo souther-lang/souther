@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.check.Carrier;
 import souther.compiler.numeric.Count;
 import souther.compiler.observe.ObservedValue;
+import souther.compiler.observe.WhichValue;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -28,7 +29,7 @@ class AKeyThatIsSpelledSeveralWaysIsOneKeyOfAJoinTest {
             new NumericTerm.ValueOf(TermPath.of("x")), new Carrier.Whole(), new Carrier.Whole());
 
     private static TermOrders.KeyedEntry entry(ObservedValue key, long value) {
-        return new TermOrders.KeyedEntry(key, new ObservedValue.Integer(value));
+        return new TermOrders.KeyedEntry(WhichValue.of(key), new ObservedValue.Integer(value));
     }
 
     @Test

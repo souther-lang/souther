@@ -922,8 +922,7 @@ public final class Partitions {
         // classes and nothing else: what the lines cut, where the rules part the position and what
         // the account is owed are observations of their own, so everything below runs whichever way
         // this came out. A second route past them would be a second answer about all of them.
-        TypeView view = TypeView.of(type, ruleSource.inners(), ruleSource.symbols(),
-                ruleSource.kinds(), ruleSource.sums());
+        TypeView view = ruleSource.viewOf(type);
         // What writing one value out is allowed to cost, one allowance to each value written. Named
         // here because this is where a witness for a row is paid for: a string offered for a row is
         // no answer about the position, and paying for it out of what the position may build would
@@ -1794,8 +1793,7 @@ public final class Partitions {
     static Proposals representativesOf(Type type, RuleReadingContext reading, ChosenIn within,
                                        Set<TypeSymbol> expanding) {
         return type == null ? Proposals.NONE
-                : representativesOf(TypeView.of(type, reading.source().inners(), reading.source().symbols(),
-                        reading.source().kinds(), reading.source().sums()), reading,
+                : representativesOf(reading.source().viewOf(type), reading,
                         within, expanding);
     }
 
@@ -2138,8 +2136,7 @@ public final class Partitions {
         FieldDomains.ConstructionLimits out = FieldDomains.ConstructionLimits.NONE;
         Type at = type;
         for (int i = 0; i < run.size(); i++) {
-            TypeView view = TypeView.of(at, source.inners(), source.symbols(), source.kinds(),
-                    source.sums());
+            TypeView view = source.viewOf(at);
             if (!(view.shape() instanceof Shape.Product(TypeSymbol.AtModule named, var fields))) {
                 break;
             }
@@ -2312,8 +2309,7 @@ public final class Partitions {
         }
         Map<String, NumericDomain.Bounds> held = new LinkedHashMap<>();
         for (Map.Entry<String, Type> field : fields.entrySet()) {
-            TypeView view = TypeView.of(field.getValue(), ruleSource.inners(),
-                    ruleSource.symbols(), ruleSource.kinds(), ruleSource.sums());
+            TypeView view = ruleSource.viewOf(field.getValue());
             if (DeclaredBounds.of(view, reading) != null
                     && within.projectionOf(
                             new NumericTerm.ValueOf(container.element().then(field.getKey())))
@@ -2712,8 +2708,7 @@ public final class Partitions {
                                                        FieldDomains.ConstructionLimits limits,
                                                        RuleReadingContext reading) {
         RuleReadingSource source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         if (!(view.shape() instanceof Shape.Mapping map)) {
             return Proposals.NONE;
         }
@@ -2774,14 +2769,12 @@ public final class Partitions {
                                            FieldDomains.ConstructionLimits limits,
                                            RuleReadingContext reading) {
         RuleReadingSource source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         if (!(view.shape() instanceof Shape.Sequence(Shape.Sequence.Kind kind, Type element))
                 || kind != Shape.Sequence.Kind.LIST) {
             return Proposals.NONE;
         }
-        TypeView elementView = TypeView.of(element, source.inners(), source.symbols(),
-                source.kinds(), source.sums());
+        TypeView elementView = source.viewOf(element);
         if (!(elementView.shape() instanceof Shape.Product product)
                 || !(product.name() instanceof TypeSymbol.AtModule record)
                 || !product.fields().containsKey(rule.field())
@@ -3093,8 +3086,7 @@ public final class Partitions {
             return at.size() == 1 ? writtenNumberAt(type, itself, reading) : null;
         }
         RuleReadingSource source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         if (!(view.shape() instanceof Shape.Product(TypeSymbol.AtModule record, var fields))) {
             return null;
         }
@@ -3121,8 +3113,7 @@ public final class Partitions {
     static FixtureTemplate writtenNumberAt(Type type, BigDecimal number,
                                            RuleReadingContext reading) {
         RuleReadingSource source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         if (!(view.shape() instanceof Shape.Scalar(Type.Prim prim))) {
             return null;
         }
@@ -3329,8 +3320,7 @@ public final class Partitions {
         if (type == null) {
             return StringOfferShortfall.NONE;
         }
-        TypeView view = TypeView.of(type, reading.source().inners(), reading.source().symbols(),
-                        reading.source().kinds(), reading.source().sums());
+        TypeView view = reading.source().viewOf(type);
         PatternsStated stated = patternsStatedOn(view, reading.source());
         RulesRead rules = rulesReadOn(stated, view, reading);
         return rules == null ? stated.unread()
@@ -3418,8 +3408,7 @@ public final class Partitions {
     static Proposals representativesHolding(Type type, RuleReadingContext reading,
                                             FieldDomains.ConstructionLimits limits,
                                             Set<TypeSymbol> expanding, RulesAround around) {
-        return representativesHolding(TypeView.of(type, reading.source().inners(), reading.source().symbols(),
-                        reading.source().kinds(), reading.source().sums()), reading,
+        return representativesHolding(reading.source().viewOf(type), reading,
                 limits, expanding, around);
     }
 
@@ -3472,8 +3461,7 @@ public final class Partitions {
         // The position, read once and handed to everything below: what it ordinarily offers, what it
         // holds back, where its rules leave a number, and the names any of those go under.
         RuleReadingSource ruleSource = reading.source();
-        TypeView view = TypeView.of(type, ruleSource.inners(), ruleSource.symbols(),
-                ruleSource.kinds(), ruleSource.sums());
+        TypeView view = ruleSource.viewOf(type);
         Proposals ordinarily = representativesHolding(view, reading, limits, Set.of(),
                 RulesAround.NONE);
         Proposals.Gathering base = Proposals.Gathering.distinct();
@@ -3550,8 +3538,7 @@ public final class Partitions {
             return List.of();
         }
         RuleReadingSource ruleSource = reading.source();
-        TypeView view = TypeView.of(type, ruleSource.inners(), ruleSource.symbols(),
-                ruleSource.kinds(), ruleSource.sums());
+        TypeView view = ruleSource.viewOf(type);
         List<FixtureTemplate> out = new ArrayList<>();
         for (String each : textsTheRulesAdmit(view, reading, many)) {
             FixtureTemplate written =
@@ -4102,8 +4089,7 @@ public final class Partitions {
     private static List<StringPredicates.StatedPattern> patternsOfAPiece(
             Type piece, RuleReadingContext reading) {
         RuleReadingSource ruleSource = reading.source();
-        return patternsStatedOn(TypeView.of(piece, ruleSource.inners(), ruleSource.symbols(),
-                ruleSource.kinds(), ruleSource.sums()), ruleSource).patterns();
+        return patternsStatedOn(ruleSource.viewOf(piece), ruleSource).patterns();
     }
 
     /**
@@ -4452,8 +4438,7 @@ public final class Partitions {
      */
     static List<FixtureTemplate> inReserve(Type type, RuleReadingContext reading, ChosenIn within,
                                            List<FixtureTemplate> offered) {
-        return inReserve(TypeView.of(type, reading.source().inners(), reading.source().symbols(),
-                        reading.source().kinds(), reading.source().sums()), reading, within,
+        return inReserve(reading.source().viewOf(type), reading, within,
                 offered);
     }
 

@@ -168,6 +168,25 @@ final class NestedContainersAddingUp {
             return made.refused() != null ? Long.MAX_VALUE : leaves(counts, 0, true);
         }
 
+        /** Whether which of several elements alike to what is asked of them is written is
+         *  anything to the rules of the containers they are written in. */
+        boolean tellsElementsApart() {
+            return stand != null && (!stand.anyMayRepeat() || holdersToldApart(List.of()) != null);
+        }
+
+        /** What tells the innermost containers apart by what they hold, each inside the container
+         *  {@code holders} says, or null where no level above them does. */
+        private ElementsSideBySide.Holders holdersToldApart(List<Integer> holders) {
+            List<Level> above = made.levels().subList(0, made.levels().size() - 1);
+            return above.stream().noneMatch(each ->
+                    each.apart().apartOnlyByWhatTheyAreBuiltAround()) ? null
+                    : new ElementsSideBySide.Holders(
+                            !(made.levels().getLast().view().shape()
+                                    instanceof Shape.Sequence(Shape.Sequence.Kind kind, var _)
+                                    && kind == Shape.Sequence.Kind.SET), holders,
+                            above.getLast().apart().apartOnlyByWhatTheyAreBuiltAround());
+        }
+
         /**
          * Containers inside the elements of a container, the innermost of them holding
          * {@code many} elements chosen from {@code groups} between them: one row for each grouping
@@ -208,26 +227,31 @@ final class NestedContainersAddingUp {
             offering:
             for (Layout layout : layouts) {
                 List<Integer> sizes = new ArrayList<>();
-                innermost(layout, sizes);
-                ElementsSideBySide.Placed placed = stand.placed(sizes, groups, tries);
-                if (placed == null || !meets.test(placed.elements())) {
-                    continue;
-                }
-                for (int way = 0; way < ways; way++) {
-                    Deque<List<ObservedValue>> next = new ArrayDeque<>(placed.shares());
-                    Proposals one = built(levels, 0, layout, (level, filling, innermost) ->
-                            Proposals.ofNullable(ElementsSideBySide.written(
-                                    next.removeFirst(), level.view(), reading)), way, reading);
-                    left.met(one.met());
-                    for (FixtureTemplate each : one.values()) {
-                        // One more to offer than the room leaves: it is not kept, and what stopped it
-                        // is said.
-                        if (rows.size() >= room) {
-                            left.refused(CompositionBudget.CONTAINERS_A_COUNT_IS_OFFERED);
-                            break offering;
-                        }
-                        rows.add(each);
+                List<Integer> holders = new ArrayList<>();
+                innermost(layout, levels.size() - 1, sizes, holders, new int[1]);
+                List<FixtureTemplate> made = new ArrayList<>();
+                stand.placed(sizes, groups, holdersToldApart(holders), tries, placed -> {
+                    if (!meets.test(placed.elements())) {
+                        return false;
                     }
+                    for (int way = 0; way < ways; way++) {
+                        Deque<List<ObservedValue>> next = new ArrayDeque<>(placed.shares());
+                        Proposals one = built(levels, 0, layout, (level, filling, innermost) ->
+                                Proposals.ofNullable(ElementsSideBySide.written(
+                                        next.removeFirst(), level.view(), reading)), way, reading);
+                        left.met(one.met());
+                        made.addAll(one.values());
+                    }
+                    return !made.isEmpty();
+                });
+                for (FixtureTemplate each : made) {
+                    // One more to offer than the room leaves: it is not kept, and what stopped it
+                    // is said.
+                    if (rows.size() >= room) {
+                        left.refused(CompositionBudget.CONTAINERS_A_COUNT_IS_OFFERED);
+                        break offering;
+                    }
+                    rows.add(each);
                 }
             }
             left.notAllOf(CompositionRepertoire.WAYS_A_TOTAL_IS_SPREAD);
@@ -360,8 +384,7 @@ final class NestedContainersAddingUp {
         List<List<String>> held = keptApart;
         for (int at = 0; at < chain.size(); at++) {
             TermPath here = chain.get(at);
-            TypeView view = TypeView.of(type, reading.source().inners(),
-                    reading.source().symbols(), reading.source().kinds(), reading.source().sums());
+            TypeView view = reading.source().viewOf(type);
             if (!(view.shape() instanceof Shape.Sequence holding)) {
                 return refusing(none(Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE));
             }
@@ -439,8 +462,7 @@ final class NestedContainersAddingUp {
             type = at == chain.size() - 1 ? holding.element()
                     : typeAlong(holding.element(), chain.get(at), chain.get(at + 1), reading);
         }
-        return type == null ? null : TypeView.of(type, source.inners(), source.symbols(),
-                source.kinds(), source.sums());
+        return type == null ? null : source.viewOf(type);
     }
 
     /**
@@ -455,8 +477,7 @@ final class NestedContainersAddingUp {
             if (!(step instanceof TermPath.Step.Field field)) {
                 return null;
             }
-            TypeView view = TypeView.of(at, reading.source().inners(), reading.source().symbols(),
-                    reading.source().kinds(), reading.source().sums());
+            TypeView view = reading.source().viewOf(at);
             if (!(view.shape() instanceof Shape.Product product)) {
                 return null;
             }
@@ -854,14 +875,19 @@ final class NestedContainersAddingUp {
                 reading.source())).meeting(met);
     }
 
-    /** How many leaves each innermost container of {@code layout} holds, in order. */
-    private static void innermost(Layout layout, List<Integer> room) {
-        if (layout.within().isEmpty()) {
-            room.add(layout.leaves());
-            return;
-        }
+    /** How many leaves each innermost container of {@code layout}, {@code below} levels down,
+     *  holds, in order, and which container of the level above each is inside of, counted in
+     *  {@code next}. */
+    private static void innermost(Layout layout, int below, List<Integer> room,
+                                  List<Integer> inside, int[] next) {
+        int here = next[0]++;
         for (Layout each : layout.within()) {
-            innermost(each, room);
+            if (below == 1) {
+                room.add(each.leaves());
+                inside.add(here);
+            } else {
+                innermost(each, below - 1, room, inside, next);
+            }
         }
     }
 

@@ -1132,8 +1132,7 @@ public final class InputDomain {
         // made of is this compiler disagreeing with itself about what may stand at a position, and
         // it is refused here rather than arriving further down as a position nothing divides.
         ReadablePosition input = ReadablePosition.of(
-                TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                        source.sums()));
+                source.viewOf(type));
         // What the position's type states, read once and handed to both readings of it. What a sum's
         // cases are decides which classes the position has and which branches stand under it, and a
         // second reading of that here would be the two disagreeing about which cases there are.

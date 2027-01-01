@@ -18,14 +18,28 @@ class ARowIsFoundForHowManyDifferentValuesTheElementsHoldTest {
     }
 
     private static void everyRuleIsTakenOf(String declared, String input, String condition) {
-        assertEquals(List.of(), DecisionRulesTheSearchLeftUnsettled.notShownIn("""
+        assertEquals(List.of(), DecisionRulesTheSearchLeftUnsettled.notShownIn(
+                model(declared, input, condition), "probe", TestDay.DATE), condition);
+    }
+
+    /** That {@code noRow} rules are shown to have no row and some row takes each of the rest. */
+    private static void everyRuleButThoseNoRowMeetsIsTaken(String declared, String input,
+                                                           String condition, int noRow) {
+        String model = model(declared, input, condition);
+        assertEquals(List.of(), DecisionRulesTheSearchLeftUnsettled.in(model, "probe"), condition);
+        assertEquals(noRow, DecisionRulesTheSearchLeftUnsettled.excludedIn(model, "probe").size(),
+                condition);
+    }
+
+    private static String model(String declared, String input, String condition) {
+        return """
                 module probe
 
                 %s
 
                 behavior f : (xs: %s) -> Bool
                 let f (xs) = if %s then true else false
-                """.formatted(declared, input, condition), "probe", TestDay.DATE), condition);
+                """.formatted(declared, input, condition);
     }
 
     @Test
@@ -62,6 +76,49 @@ class ARowIsFoundForHowManyDifferentValuesTheElementsHoldTest {
     void ofTheElementsAStatementKeeps() {
         everyRuleIsTaken("Int", "Set",
                 "Set.size(Set.map(x -> x.k, Set.filter(x -> x.on, xs))) == 1");
+    }
+
+    /** What keeps the elements is the statement asked of each, whichever values it keeps: all of
+     *  them, as well as some. */
+    @Test
+    void insertedOneByOneFromElementsAStatementKeepsAllOf() {
+        everyRuleIsTaken("Bool", "Set", "Set.size(List.fold((acc, x) -> Set.insert(x.k, acc),"
+                + " Set.empty, Set.toList(Set.filter(x -> true, xs)))) == 1");
+    }
+
+    /** The values are those an element of any case may hold, each held by an element of a case
+     *  that may hold it, whichever case is declared first. */
+    @Test
+    void ofTheCasesAnElementMayBe() {
+        for (String cases : List.of("A | B", "B | A")) {
+            everyRuleIsTakenOf("""
+                    data A = { k: Int, n: Int }
+                        invariant k == 1
+
+                    data B = { k: Int, n: Int }
+                        invariant k == 2
+
+                    data V = %s
+
+                    let byK (vs: List<V>): Map<Int, Int> =
+                        List.fold((acc, v) -> match v with
+                            | A { k, n } -> Map.insert(k, n, acc)
+                            | B { k, n } -> Map.insert(k, n, acc),
+                            Map.empty, vs)
+                    """.formatted(cases), "List<V>", "Map.size(byK(xs)) == 2");
+        }
+    }
+
+    /** What every element meets is asked of none where there is none, so the container holding
+     *  nothing is a row of both, however the two are written. Only one that holds nothing and
+     *  something meeting a statement is no row. */
+    @Test
+    void noneBesideNoneThatMeetsAStatement() {
+        everyRuleButThoseNoRowMeetsIsTaken("data Item = { k: Bool, n: Int, on: Bool }",
+                "List<Item>", "List.isEmpty(xs) && List.isEmpty(List.filter(x -> x.on, xs))", 1);
+        everyRuleIsTaken("Bool", "List",
+                "Set.size(List.fold((acc, x) -> Set.insert(x.k, acc), Set.empty, xs))"
+                        + " + List.length(List.filter(x -> x.on, xs)) == 0");
     }
 
     /** A value with no number to be found at, read back from the row as the value it is. */
@@ -177,6 +234,41 @@ class ARowIsFoundForHowManyDifferentValuesTheElementsHoldTest {
                 data Vs = List<V>
                     invariant List.allDistinctBy(.k, value)
                 """, "Vs", "Set.size(Set.fromList(List.map(.k, xs.value))) == 2");
+    }
+
+    /** Elements alike to the count are told apart by the containers they fill, where no two of
+     *  those are one. */
+    @Test
+    void acrossContainersKeptApartByWhatTheyHold() {
+        for (int many : List.of(1, 2)) {
+            everyRuleIsTakenOf("""
+                    data V = { k: Bool, flag: Bool }
+
+                    data Box = { vs: List<V> }
+                        invariant List.length(vs) == 1
+
+                    data Boxes = List<Box>
+                        invariant List.length(value) == 2
+                        invariant List.allDistinctBy(.vs, value)
+                    """, "Boxes", "Set.size(Set.fromList(List.map(.k,"
+                            + " List.flatMap(x -> x.vs, xs.value)))) == " + many);
+        }
+    }
+
+    /** Where the lists are told apart by the order of what they hold, that order is chosen too:
+     *  three lists of two truths hold four that are true only where two hold one each, one of
+     *  them first and the other last. */
+    @Test
+    void acrossListsKeptApartByTheOrderOfWhatTheyHold() {
+        everyRuleIsTakenOf("""
+                data Box = { vs: List<Bool> }
+                    invariant List.length(vs) == 2
+
+                data Boxes = List<Box>
+                    invariant List.length(value) == 3
+                    invariant List.allDistinctBy(.vs, value)
+                """, "Boxes",
+                "List.length(List.filter(v -> v, List.flatMap(x -> x.vs, xs.value))) == 4");
     }
 
     /** Elements kept apart are no more than the values they are kept apart at. */

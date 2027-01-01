@@ -1308,12 +1308,12 @@ final class AStatementAtARow {
     }
 
     /**
-     * The value {@code element}, a reading of the row with one element chosen, holds at
-     * {@code at}: at the one place, or at the place the case it holds chooses — or null where it
-     * could not be read, or no case of the key's takes it.
+     * Where {@code element}, a reading of the row with one element chosen, holds {@code at}: the
+     * one place, or the place the case it holds chooses — or null where the case could not be
+     * read, or none of the key's takes it.
      */
-    static ObservedValue valueAt(BorderQuantity.Observation element, Quantity.TheValue at) {
-        TermPath place = switch (at) {
+    static TermPath placeOf(BorderQuantity.Observation element, Quantity.TheValue at) {
+        return switch (at) {
             case Quantity.TheValue.AtAPlace(DecisionSubject.AnInput(TermPath path, var _)) -> path;
             case Quantity.TheValue.AtAPlace _ -> null;
             case Quantity.TheValue.ChosenByCase(TermPath of, ElementKey.ByCase key) -> {
@@ -1325,6 +1325,11 @@ final class AStatementAtARow {
                 yield way == null ? null : way.from(of);
             }
         };
+    }
+
+    /** The value {@code element} holds at {@code place}, or null where that is null or the value
+     *  could not be read. */
+    static ObservedValue valueAt(BorderQuantity.Observation element, TermPath place) {
         return place != null && element.at(place) instanceof WalkResult.Reached<
                 ObservationAtPoint>(ObservationAtPoint.Value(ObservedValue value)) ? value : null;
     }
@@ -1354,7 +1359,8 @@ final class AStatementAtARow {
                 if (answer instanceof Answer.CouldNotTell(var stopped)) {
                     why.addAll(stopped);
                 }
-                ObservedValue value = valueAt(element, at);
+                TermPath place = placeOf(element, at);
+                ObservedValue value = valueAt(element, place);
                 if (value == null) {
                     why.add(ReadingGap.COULD_NOT_WALK);
                     unreadValues++;
@@ -1366,10 +1372,11 @@ final class AStatementAtARow {
                     unreadValues++;
                     continue;
                 }
-                (answer instanceof Answer.Holds ? meeting : maybe).add(WhichValue.of(value));
+                (answer instanceof Answer.Holds ? meeting : maybe)
+                        .add(element.whichStandsAt(place, value));
             }
             // As many as differ whatever their types are, and as many more as differ where some
-            // types make them.
+            // types make them, where the row does not say which their type is.
             int least = different(meeting, WhichValue::perhaps);
             int most = different(meeting, WhichValue::surely);
             if (most > least) {
@@ -2084,15 +2091,15 @@ final class AStatementAtARow {
         }
         // A value any part of which could not be read is no value to be equal or unequal to
         // another, and two sequences holding the same in another order are one value or two by
-        // what their type is, which a row does not say.
+        // what their type is, which the row says where it holds the declarations.
         for (ObservedValue each : List.of(left, right)) {
             ReadingGap stopped = ReadingGap.ofAComparisonOf(each);
             if (stopped != null) {
                 return new Said.NotRead(Set.of(stopped));
             }
         }
-        WhichValue one = WhichValue.of(left);
-        WhichValue other = WhichValue.of(right);
+        WhichValue one = row.whichStandsAt(at, left);
+        WhichValue other = row.whichStandsAt(otherAt, right);
         if (one.surely().equals(other.surely())) {
             return Said.TRUE;
         }

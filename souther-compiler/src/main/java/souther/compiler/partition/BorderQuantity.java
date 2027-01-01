@@ -28,6 +28,7 @@ import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Place;
 import souther.compiler.numeric.UnheldNumber;
 import souther.compiler.observe.ObservedValue;
+import souther.compiler.observe.WhichValue;
 import souther.compiler.types.ModelOccurrence;
 
 import java.math.BigDecimal;
@@ -2461,6 +2462,19 @@ public sealed interface BorderQuantity
          * is nothing.
          */
         Place fixedAt(NumericTerm term);
+
+        /**
+         * Which value {@code observed}, standing at {@code path}, is as the language tells the
+         * values there apart — or null where some part of it was not read.
+         *
+         * <p>Of the row, which is walked by what the declarations say stands at each position: a
+         * list and a set of it are observed alike, and only what the position is declared as says
+         * in which of them order tells two values apart. A row that holds no declaration tells
+         * them as far as the observations alone do.
+         */
+        default WhichValue whichStandsAt(TermPath path, ObservedValue observed) {
+            return WhichValue.of(observed);
+        }
 
         /**
          * What the sides of the comparison the line being read was drawn from came to on this

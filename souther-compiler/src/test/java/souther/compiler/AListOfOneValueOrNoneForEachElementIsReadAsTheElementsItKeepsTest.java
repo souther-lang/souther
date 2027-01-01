@@ -282,9 +282,11 @@ class AListOfOneValueOrNoneForEachElementIsReadAsTheElementsItKeepsTest {
                         + "constant=-3, coefs={nums[*].n=1}], proposition=GT] by key)"
                         + " RULE_ABOUT_A_RUN"),
                 notRead(leastOfKept("p.n + 1", "List.filter(p -> p.n > 3, nums)")));
-        // Kept by two statements one after the other is kept by both, which is no one statement
-        // a count reads.
-        assertEquals(List.of("nums[*] RULE_ABOUT_A_DERIVED_VALUE"), notRead(leastOfKept("p.n",
+        // Kept by two statements one after the other is kept by both.
+        assertEquals(List.of("least(nums[*].n kept by nums meeting all[!Affine[form=LinearForm["
+                        + "constant=-9, coefs={nums[*].n=1}], proposition=GE], Affine[form="
+                        + "LinearForm[constant=-3, coefs={nums[*].n=1}], proposition=GT]] by key)"
+                        + " RULE_ABOUT_A_RUN"), notRead(leastOfKept("p.n",
                 "List.filter(p -> p.n < 9, List.filter(p -> p.n > 3, nums))")));
     }
 

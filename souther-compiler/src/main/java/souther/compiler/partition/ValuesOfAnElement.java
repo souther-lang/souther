@@ -82,7 +82,7 @@ final class ValuesOfAnElement {
                      ElementRules ofElements, Predicate<TermPath> asked,
                      BiFunction<TermPath, TypeView, InParts<ObservedValue>> numbersAt) {
         return of(type, at, reading, most, ofElements, asked, numbersAt,
-                (_, every) -> every.get());
+                (_, _, every) -> every.get());
     }
 
     /** Which values one listing holds at a place, of the ones the place may hold. */
@@ -91,10 +91,12 @@ final class ValuesOfAnElement {
         /**
          * The values to hold at {@code place}, without the names its type wears.
          *
+         * @param read  what stands there, as its type is read
          * @param every the values chosen among there, whatever kind of part the place is, worked
          *              out where it is asked for them; null where nothing here chooses any
          */
-        InParts<ObservedValue> at(TermPath place, Supplier<InParts<ObservedValue>> every);
+        InParts<ObservedValue> at(TermPath place, TypeView read,
+                                  Supplier<InParts<ObservedValue>> every);
     }
 
     /** The same, holding at each place what {@code taken} takes of the values there. */
@@ -174,9 +176,8 @@ final class ValuesOfAnElement {
                                                    BiFunction<TermPath, TypeView, InParts<ObservedValue>> numbersAt,
                                                    Walk walk) {
         RuleReadingSource source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
-        InParts<ObservedValue> bare = walk.taken.at(at, () -> {
+        TypeView view = source.viewOf(type);
+        InParts<ObservedValue> bare = walk.taken.at(at, view, () -> {
             InParts<ObservedValue> every =
                     bareOf(view, at, atThePlace, reading, most, numbersAt, walk);
             return (every == null || view.shape() instanceof Shape.Scalar) ? every
@@ -253,8 +254,7 @@ final class ValuesOfAnElement {
                     if (!kept.contains(each)) {
                         continue;
                     }
-                    boolean oneValue = TypeView.of(Type.ref(each), source.inners(),
-                            source.symbols(), source.kinds(), source.sums()).shape()
+                    boolean oneValue = source.viewOf(Type.ref(each)).shape()
                             instanceof Shape.Unit;
                     InParts<ObservedValue> ofTheCase = valuesOf(Type.ref(each),
                             at.refine(Refinement.of(new Case.SumCase(each, oneValue))),

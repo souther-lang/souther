@@ -7,6 +7,7 @@ import souther.compiler.inputs.TermPath;
 import souther.compiler.numeric.Place;
 import souther.compiler.observe.AnswerObservation;
 import souther.compiler.observe.ObservedValue;
+import souther.compiler.observe.WhichValue;
 import souther.compiler.types.Type;
 
 import java.util.ArrayList;
@@ -66,7 +67,7 @@ final class ElementValues {
                             ElementRules ofElements, Predicate<TermPath> asked,
                             BiFunction<TermPath, TypeView, InParts<ObservedValue>> numbersAt) {
         return of(container, element, reading, ofElements, asked, numbersAt,
-                (_, every) -> every.get());
+                (_, _, every) -> every.get());
     }
 
     /** The same, holding at each place what {@code taken} takes of the values there. */
@@ -154,6 +155,11 @@ final class ElementValues {
             return within.fixedAt(term);
         }
 
+        @Override
+        public WhichValue whichStandsAt(TermPath path, ObservedValue observed) {
+            return within.whichStandsAt(path, observed);
+        }
+
         /** This one, as the one element of the outer container; the rest as the row holds, each
          *  read the same way. */
         @Override
@@ -209,6 +215,12 @@ final class ElementValues {
         public WalkResult<List<ObservedValue>> everyValueAt(TermPath path) {
             TermPath inside = inside(path);
             return inside == null ? WalkResult.couldNotWalk() : within.everyValueAt(inside);
+        }
+
+        @Override
+        public WhichValue whichStandsAt(TermPath path, ObservedValue observed) {
+            TermPath inside = inside(path);
+            return inside == null ? WhichValue.of(observed) : within.whichStandsAt(inside, observed);
         }
 
         /** Nothing is fixed beside a part read alone: the part is all it holds. */

@@ -9,6 +9,7 @@ import souther.compiler.numeric.Rel;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -92,6 +93,28 @@ class ASumOfCountsAgainstNoughtIsWhetherAnyOfThemIsAboveItTest {
         assertEquals(new Proposition.Always(false),
                 stated(LinearForm.weighing(X, ExactRatio.of(2)), Rel.EQ, 3));
         assertInstanceOf(Proposition.Compared.class, stated(LinearForm.atom(X), Rel.GE, 2));
+    }
+
+    /** Counted once for each value they hold, or in several containers, elements are none exactly
+     *  where none meets what is counted all the same. */
+    @Test
+    void aCountOfValuesOrAcrossContainersIsNoneExactlyWhereNoElementMeetsIt() {
+        Proposition.Truth on = new Proposition.Truth(
+                new DecisionSubject.AnInput(XS.element().then("on")), true);
+        Quantity.HowMany values = new Quantity.HowMany(
+                new Quantity.Elements.OfOne(new DecisionSubject.AnInput(XS)), on,
+                Optional.of(new Quantity.TheValue.AtAPlace(
+                        new DecisionSubject.AnInput(XS.element().then("k")))));
+        assertEquals(Quantity.HowMany.meeting(new DecisionSubject.AnInput(XS), on).someMeets()
+                .denied(), stated(LinearForm.atom(values), Rel.EQ, 0));
+
+        DecisionSubject inner = new DecisionSubject.AnInput(XS.element().then("vs"));
+        Proposition.Truth inside = new Proposition.Truth(inner.element(), true);
+        Quantity.HowMany across = new Quantity.HowMany(new Quantity.Elements.OfAllInside(
+                new DecisionSubject.AnInput(XS), inner), inside, Optional.empty());
+        assertEquals(new Proposition.Some(new DecisionSubject.AnInput(XS),
+                        new Proposition.Some(inner, inside, true), true),
+                stated(LinearForm.atom(across), Rel.GE, 1));
     }
 
     /** What is written as some element meeting what is counted is never kept as the relation. */

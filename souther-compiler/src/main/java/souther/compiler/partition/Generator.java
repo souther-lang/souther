@@ -7259,7 +7259,7 @@ public final class Generator {
         // And what the way asks the elements of its containers to be, which the elements are
         // written as. Where that is two things at one position inside an element, the elements are
         // written alike and no row is — which is this composer's answer and not the model's.
-        ElementWrites elements = ElementWrites.of(reaching.composing());
+        ElementWrites elements = ElementWrites.of(reaching);
         Requirements rowIs;
         switch (elements.requiredBeside(reaching.requirements())) {
             case Requirements.Merge.Merged(Requirements both) -> rowIs = both;
@@ -13695,8 +13695,7 @@ public final class Generator {
         // other or beside the classes, the elements are written alike and no row is — which is
         // this composer's answer and not the model's.
         ElementWrites elements = holding.reaching() == null
-                ? ElementWrites.of(List.of())
-                : ElementWrites.of(holding.reaching().composing());
+                ? ElementWrites.NONE : ElementWrites.of(holding.reaching());
         switch (elements.requiredBeside(withTheWay)) {
             case Requirements.Merge.Merged(Requirements both) -> withTheWay = both;
             case Requirements.Merge.Conflict conflict -> {

@@ -22,7 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * Which methods take every name off a value one at a time.
  *
  * <p>Three ways do it: the walk itself ({@code TypeOps#newtypeSpine}), the names it took off
- * ({@code TypeOps#newtypeChain}), and a position read whole ({@code TypeView#of}). Each asks what
+ * ({@code TypeOps#newtypeChain}), and a position read whole ({@code TypeView#of}, or the same kept
+ * for the declarations it is read under, {@code RuleReadingSource#viewOf}). Each asks what
  * every name wraps, so over a chain of names each costs the chain — and a reader that wanted only
  * what is under the names, or only whether one is worn, pays that for an answer the compilation
  * already holds ({@code NewtypeInners#terminal}) or a step that is one name long
@@ -46,6 +47,8 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
     private static final String TYPE_OPS = CHECK + "TypeOps";
 
     private static final String TYPE_VIEW = CHECK + "TypeView";
+
+    private static final String RULE_READING_SOURCE = CHECK + "RuleReadingSource";
 
     private static final CompiledOutputs COMPILED = CompiledOutputs.ofWhatThisRepositoryPublishes();
 
@@ -100,6 +103,9 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
      * written at each name, or tell what a value is written under: every one of them reads
      * {@code TypeView#wrappers} whole, directly or through what it hands the position to.
      *
+     * <p>The fields of a record, which is under no name: the position kept for the declarations is
+     * the one worked out already.
+     *
      * <p>How many values a type has that differ: a count is given only where the rules written at
      * each name it wears are shown to leave every value, so each name is asked.
      *
@@ -146,12 +152,21 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
             row(CHECK + "NewtypeInners", "terminal", "(" + TYPE + ")" + TYPE, THE_SPINE),
             row(CHECK + "PlacesTheRulesRead", "readsOf",
                     "(" + TYPE + SOURCE + ")Ljava/util/List;", THE_POSITION),
+            row(CHECK + "RuleReadingSource", "fieldsOf",
+                    "(Lsouther/compiler/types/TypeSymbol;)Ljava/util/Map;", THE_POSITION),
+            row(CHECK + "RuleReadingSource", "viewed", "(" + TYPE + ")L" + TYPE_VIEW + ";",
+                    THE_POSITION),
+            row(CHECK + "RuleReadingSource", "whichValue",
+                    "(Lsouther/compiler/observe/ObservedValue;" + TYPE
+                            + ")Lsouther/compiler/observe/WhichValue;",
+                    THE_POSITION),
             row(CHECK + "SidesBalanced", "elementsStandAlone",
                     "(Lsouther/compiler/types/TypeSymbol$AtModule;L" + CHECK + "RuleKey;" + SOURCE
                             + ")Z",
                     THE_POSITION),
-            row(CHECK + "TypeCardinality", "viewOf",
-                    "(" + TYPE + CONTEXT + ")L" + TYPE_VIEW + ";", THE_POSITION),
+            row(CHECK + "TypeCardinality", "standingApart",
+                    "(" + TYPE + TYPE + "Ljava/util/List;" + CONTEXT + ")Ljava/util/List;",
+                    THE_POSITION),
             row(TYPE_OPS, "newtypeChain", "(" + TYPE + INNERS + ")Ljava/util/List;", THE_SPINE),
             row(TYPE_VIEW, "asWritten",
                     "(" + TYPE + SYMBOLS + KINDS + SUMS + ")L" + TYPE_VIEW + ";",
@@ -183,7 +198,7 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
                     "(L" + INPUTS + "TermPath;" + TYPE + "Ljava/util/Set;L" + PARTITION
                             + "AValueOfTheInput$Lists;L" + INPUTS
                             + "InputReading;Ljava/util/Map;Ljava/util/List;)I", THE_POSITION),
-            row(PARTITION + "BehaviorInputs", "view", "(" + TYPE + ")L" + TYPE_VIEW + ";",
+            row(PARTITION + "BehaviorInputs", "viewOf", "(" + TYPE + ")L" + TYPE_VIEW + ";",
                     THE_POSITION),
             row(PARTITION + "CardinalityComposer", "compose",
                     "(" + TYPE + "L" + PARTITION + "ElementRules;L" + INPUTS
@@ -455,8 +470,10 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
     private static Optional<String> aWayToWalk(String owner, String name) {
         boolean theWalk = TYPE_OPS.equals(owner)
                 && (name.equals("newtypeSpine") || name.equals("newtypeChain"));
-        boolean aPositionReadWhole = TYPE_VIEW.equals(owner) && name.equals("of");
-        return theWalk || aPositionReadWhole ? Optional.of(owner + "#" + name) : Optional.empty();
+        boolean aPositionReadWhole = (TYPE_VIEW.equals(owner) && name.equals("of"))
+                || (RULE_READING_SOURCE.equals(owner) && name.equals("viewOf"));
+        return theWalk ? Optional.of(owner + "#" + name)
+                : aPositionReadWhole ? Optional.of(THE_POSITION) : Optional.empty();
     }
 
     private static List<Instruction> instructionsOf(MethodModel method) {

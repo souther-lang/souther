@@ -101,8 +101,7 @@ final class ElementsOfAType {
      */
     static Proposals withOneElement(Type type, RuleReadingContext reading) {
         RuleReadingSource source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         if (!(view.shape() instanceof Shape.Sequence)
                 || !(WornNames.of(view.wrappers(), source) instanceof WornNames.Spelled spelled)) {
             return Proposals.NONE;

@@ -2588,7 +2588,8 @@ public sealed interface Proposition {
      * is counted — or null where it says how many.
      *
      * <p>A count is never fewer than none and comes to none exactly where no element meets what is
-     * counted. So {@code count >= 1}, {@code count > 0} and {@code count /= 0} are some element
+     * counted, whether each element is counted or the different values they hold, and of one
+     * container or of several put end to end. So {@code count >= 1}, {@code count > 0} and {@code count /= 0} are some element
      * meeting it, {@code count == 0} and {@code count < 1} none doing so, and {@code count >= 0}
      * every row: one statement each, made one proposition whichever was written, and the same one
      * the element that witnesses a filter's answer holding something is read as. A relation that
@@ -2607,7 +2608,7 @@ public sealed interface Proposition {
         }
         ExactRatio least = null;
         for (Map.Entry<Quantity, ExactRatio> each : form.coefs().entrySet()) {
-            if (!(each.getKey() instanceof Quantity.HowMany count) || !count.eachOfOne()
+            if (!(each.getKey() instanceof Quantity.HowMany)
                     || each.getValue().signum() <= 0) {
                 return null;
             }

@@ -611,8 +611,7 @@ final class Witnesses {
             return null;
         }
         RuleReadingSource source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         if (!(view.shape() instanceof Shape.Scalar(Type.Prim prim))) {
             return null;
         }
@@ -654,8 +653,7 @@ final class Witnesses {
             return null;
         }
         RuleReadingSource source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         for (FixtureTemplate each : ofSize(view, many.intValue(), List.of(), reading, Set.of())
                 .values()) {
             return WornNames.under(view.wrappers(), each, source);
@@ -731,8 +729,7 @@ final class Witnesses {
         }
         // Read whole, since the record composed is written under every name the position wears.
         RuleReadingSource source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         if (!(view.shape() instanceof Shape.Product record)
                 || !(record.name() instanceof TypeSymbol.AtModule named)) {
             return Proposals.NONE;
@@ -1456,8 +1453,7 @@ final class Witnesses {
     private static Proposals differing(Type type, int many, FieldDomains.Held held,
                                        RuleReadingContext reading, Set<TypeSymbol> expanding) {
         RuleReadingSource source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         Set<TypeSymbol> inside = new LinkedHashSet<>(expanding);
         for (TypeSymbol wears : view.wrappers()) {
             if (!inside.add(wears)) {
@@ -1921,8 +1917,7 @@ final class Witnesses {
     static Placed placed(Type type, AdmissibleSet atThePlace, RuleReadingContext reading,
                          Set<TypeSymbol> expanding, Partitions.RulesAround around) {
         RuleReadingSource source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         Proposals.Gathering out = Proposals.Gathering.inOrder();
         if (view.shape() instanceof Shape.Scalar scalar && scalar.prim() == Type.Prim.STRING) {
             for (String each : atThePlace.approximation().stringsItNames()) {
@@ -2031,8 +2026,7 @@ final class Witnesses {
     private static IntFunction<Proposals> varied(Type type, ChosenIn within,
                                                  RuleReadingContext reading) {
         RuleReadingSource ruleSource = reading.source();
-        TypeView view = TypeView.of(type, ruleSource.inners(), ruleSource.symbols(),
-                ruleSource.kinds(), ruleSource.sums());
+        TypeView view = ruleSource.viewOf(type);
         if (view.shape() instanceof Shape.Scalar scalar && scalar.prim() == Type.Prim.STRING) {
             // The floor asked first, so that a floor past the figure is not added to.
             int least = Math.max(1, Partitions.leastHeld(view, reading));

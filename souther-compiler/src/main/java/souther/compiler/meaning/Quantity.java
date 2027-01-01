@@ -1750,11 +1750,19 @@ public sealed interface Quantity permits DecisionAtom, Quantity.OfABinding,
         }
 
         /**
-         * That some element meets what one is counted for: the count being one or more, where each
-         * element of one container is counted, which is what it is wherever such a count is held
-         * against nought ({@link Proposition#compared}).
+         * That some element meets what one is counted for: the count being one or more, whatever
+         * makes two of them one, which is what it is wherever a count is held against nought
+         * ({@link Proposition#compared}).
          */
         public Proposition someMeets() {
+            Proposition inOne = someOfOneContainerMeets();
+            return of instanceof Elements.OfAllInside(DecisionSubject outer, var _)
+                    ? new Proposition.Some(outer, inOne, true) : inOne;
+        }
+
+        /** That some element of one of the containers the elements stand in meets what it is
+         *  counted for. */
+        public Proposition someOfOneContainerMeets() {
             return new Proposition.Some(of.container(), meeting, true);
         }
 

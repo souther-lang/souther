@@ -1197,7 +1197,7 @@ final class TermReading {
     static boolean keysCanBeTold(List<TermOrders.KeyedEntry> first,
                                  List<TermOrders.KeyedEntry> second) {
         return Stream.concat(first.stream(), second.stream())
-                .map(each -> WhichValue.of(each.key()))
+                .map(TermOrders.KeyedEntry::key)
                 .allMatch(key -> key != null && key.isTold());
     }
 
@@ -1218,9 +1218,9 @@ final class TermReading {
                     + " their observations, which the caller asks first ("
                     + "TermOrders#canTellTheKeysApart)");
         }
-        List<WhichValue> keys = second.stream().map(each -> WhichValue.of(each.key())).toList();
+        List<WhichValue> keys = second.stream().map(TermOrders.KeyedEntry::key).toList();
         for (TermOrders.KeyedEntry one : first) {
-            WhichValue key = WhichValue.of(one.key());
+            WhichValue key = one.key();
             for (int at = 0; at < keys.size(); at++) {
                 if (!key.equals(keys.get(at))) {
                     continue;

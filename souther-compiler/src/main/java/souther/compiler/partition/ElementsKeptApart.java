@@ -50,8 +50,7 @@ final class ElementsKeptApart {
         }
         ElementsApart.ReadOff off = ElementsApart.readOff(list, source.newtypes());
         List<List<String>> held = heldUnder(off.holder().type(), off.path(), reading);
-        TypeView view = TypeView.of(list.type(), source.inners(), source.symbols(),
-                source.kinds(), source.sums());
+        TypeView view = source.viewOf(list.type());
         return !ElementsApart.covers(ElementsApart.at(view, held, reading), run);
     }
 

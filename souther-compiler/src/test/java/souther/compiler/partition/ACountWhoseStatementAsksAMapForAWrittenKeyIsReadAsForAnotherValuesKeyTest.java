@@ -71,9 +71,9 @@ class ACountWhoseStatementAsksAMapForAWrittenKeyIsReadAsForAnotherValuesKeyTest 
                     + " == k", true),
             new Case("List.length(List.filter(l -> Map.containsKey(Code(\"USD\"), l.coded),"
                     + " lines)) == k", true),
-            // A key made of a value of the row is worked out of it and is no value written.
+            // A key made of a value of the row by the name its type wears is that value.
             new Case("List.length(List.filter(l -> Map.containsKey(Code(l.code), l.coded),"
-                    + " lines)) == k", false),
+                    + " lines)) == k", true),
             // The same of the elements a list or a set holds, of any kind of value written.
             new Case("List.length(List.filter(l -> List.contains(\"K\", l.tags), lines)) == k",
                     true),

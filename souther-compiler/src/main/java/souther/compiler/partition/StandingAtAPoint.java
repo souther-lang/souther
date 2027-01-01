@@ -16,6 +16,7 @@ import souther.compiler.observe.ObservedValue;
 import souther.compiler.observe.WhichValue;
 import souther.compiler.observe.WorkFigure;
 import souther.compiler.partition.BorderQuantity.Lastness;
+import souther.compiler.types.Type;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -1064,7 +1065,7 @@ public final class StandingAtAPoint {
                             : byElement.descendingMap()).entrySet()) {
                 ObservedValue held = element.getValue().getLast();
                 ReadingGap ownNotRead = ReadingGap.ofAComparisonOf(held);
-                WhichValue own = ownNotRead != null ? null : WhichValue.of(held);
+                WhichValue own = ownNotRead != null ? null : walk.which(position, held);
                 // One after it that was read and is equal settles it, whatever else was not.
                 out.put(element.getKey(), own == null ? new Lastness.CouldNotTell(ownNotRead)
                         : surelyAfter.contains(own.surely()) ? new Lastness.NotLast()
@@ -1076,7 +1077,7 @@ public final class StandingAtAPoint {
                 for (ObservedValue value : element.getValue()) {
                     ReadingGap notRead = ReadingGap.ofAComparisonOf(value);
                     if (notRead == null) {
-                        WhichValue which = WhichValue.of(value);
+                        WhichValue which = walk.which(position, value);
                         surelyAfter.add(which.surely());
                         perhapsAfter.add(which.perhaps());
                     } else if (firstNotReadHere == null) {
@@ -1129,6 +1130,11 @@ public final class StandingAtAPoint {
         @Override
         public final <T> T keptOf(BorderQuantity.ReadAlike<T> asked) {
             return walk.kept(asked, this, () -> asked.readAt(this));
+        }
+
+        @Override
+        public final WhichValue whichStandsAt(TermPath path, ObservedValue observed) {
+            return walk.which(path, observed);
         }
 
         /** Nothing is fixed beside a row: every number of it is read off what it wrote. */
@@ -1395,6 +1401,12 @@ public final class StandingAtAPoint {
             return readTheOtherWay.contains(order);
         }
 
+        /** Which value {@code value}, standing at {@code path}, is as what is declared there tells
+         *  values apart. */
+        WhichValue which(TermPath path, ObservedValue value) {
+            return where.whichValue(value, at(path).declared());
+        }
+
         /** What the row wrote at {@code path}. */
         Written at(TermPath path) {
             Written known = written.get(path);
@@ -1641,6 +1653,13 @@ public final class StandingAtAPoint {
         /** What the walk to the path came to. */
         WalkResult<List<BehaviorInputs.Occurrence>> found() {
             return found;
+        }
+
+        /** What the values found are declared as, or null where none was found that was read: one
+         *  nothing could read is carried down the path as it stands above. */
+        Type declared() {
+            return !walked() ? null : values().stream().filter(each -> each.value().unread() == null)
+                    .map(BehaviorInputs.Occurrence::declared).findFirst().orElse(null);
         }
 
         /** Whether the walk reached the path. */

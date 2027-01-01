@@ -2,6 +2,7 @@ package souther.compiler.partition;
 
 import souther.compiler.diag.msg.SearchMessage;
 import souther.compiler.inputs.Requirements;
+import souther.compiler.inputs.SearchRegion;
 import souther.compiler.inputs.TermPath;
 
 import java.util.ArrayList;
@@ -36,11 +37,17 @@ record ElementWrites(List<RowDemand.ATruth> truths, List<RowDemand.InCases> case
         cases = List.copyOf(cases);
     }
 
-    /** What {@code way} asks of the elements of its containers. */
-    static ElementWrites of(List<OnTheWay.TakenIn> way) {
+    /** Nothing asked of any element. */
+    static final ElementWrites NONE = new ElementWrites(List.of(), List.of());
+
+    /**
+     * What the way {@code reaching} takes asks of the elements of its containers. What every
+     * element meets is asked of none where the way leaves the container none.
+     */
+    static ElementWrites of(Reachability.Reaching reaching) {
         List<RowDemand.ATruth> truths = new ArrayList<>();
         List<RowDemand.InCases> cases = new ArrayList<>();
-        for (OnTheWay.TakenIn each : way) {
+        for (OnTheWay.TakenIn each : reaching.composing()) {
             // One an element meets several ways is written once one of them is chosen, and
             // until then asks nothing of an element written alike.
             if (!RowDemand.writtenAlikeAsItStands(each.demand())) {
@@ -48,7 +55,8 @@ record ElementWrites(List<RowDemand.ATruth> truths, List<RowDemand.InCases> case
             }
             List<RowDemand.OfAnElement> asked = switch (each.demand()) {
                 case RowDemand.Exists exists -> exists.ofAnElement().theWay();
-                case RowDemand.ForAll every -> every.ofEachElement().theWay();
+                case RowDemand.ForAll every -> holdsNone(every, reaching.region()) ? List.of()
+                        : every.ofEachElement().theWay();
                 case RowDemand.Relational _, RowDemand.ATruth _, RowDemand.SoMany _,
                      RowDemand.OnARemainder _, RowDemand.OneValueAtBoth _,
                      RowDemand.ForTheRun _ -> List.of();
@@ -63,6 +71,12 @@ record ElementWrites(List<RowDemand.ATruth> truths, List<RowDemand.InCases> case
             }
         }
         return new ElementWrites(truths, cases);
+    }
+
+    /** Whether the container {@code every} is over holds none wherever {@code region} says. */
+    private static boolean holdsNone(RowDemand.ForAll every, SearchRegion region) {
+        return every.holdingNone().constraint() instanceof TakenConstraint.Affine none
+                && TakenConstraint.holdsOverTheRunsOf(none.form(), none.rel(), region);
     }
 
     /**

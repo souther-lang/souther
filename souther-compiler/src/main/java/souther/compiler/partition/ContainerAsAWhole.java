@@ -122,7 +122,6 @@ final class ContainerAsAWhole {
     /** What an element is declared as, which says how a place inside it is read and written. */
     private final Type declared;
     private final BehaviorInputs walks;
-    private final Function<Type, TypeView> views;
     private final List<OneNumber> numbers;
     /** What the row asks the container to come to, which the container of none is held to as
      *  every container is. */
@@ -148,7 +147,6 @@ final class ContainerAsAWhole {
         this.container = container;
         this.declared = ((Shape.Container) view.shape()).element();
         this.walks = new BehaviorInputs(List.of(), List.of(), reading.source(), reading.policy());
-        this.views = walks.cachedViews();
         this.numbers = List.copyOf(numbers);
         this.asked = List.copyOf(asked);
         this.counted = counted;
@@ -1120,7 +1118,7 @@ final class ContainerAsAWhole {
     /** What {@code held}, an element, holds at {@code fields}, the names it wears there taken
      *  off, or null where it holds nothing there. */
     private ObservedValue valueAt(ObservedValue held, List<String> fields) {
-        return walks.readingAt(held, declared, fields, views);
+        return walks.readingAt(held, declared, fields);
     }
 
     /** The fields from an element of the container down to {@code place}, or null where fields alone
@@ -1174,6 +1172,6 @@ final class ContainerAsAWhole {
     /** {@code held}, an element, holding {@code value} at {@code fields}, under the names the
      *  place wears and with the rest of it as it was, or null where it has no such place. */
     private ObservedValue placedAt(ObservedValue held, List<String> fields, ObservedValue value) {
-        return walks.replacingAt(held, declared, fields, value, views);
+        return walks.replacingAt(held, declared, fields, value);
     }
 }
