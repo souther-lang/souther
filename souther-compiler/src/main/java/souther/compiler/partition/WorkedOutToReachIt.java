@@ -1647,8 +1647,8 @@ final class WorkedOutToReachIt {
      *  reads it. */
     private Attainments attainmentsOfAnOpenedElement(Core.Read name, InputReads at,
                                                      ArmsTaken arms) {
-        InputReads.ElementOpened opened = at.elementOpenedBy(name.binding());
-        if (opened == null || !(AnOperationApplied.of(Core.withoutStanding(opened.call().value()))
+        Denotation opened = at.elementOpenedBy(name.binding());
+        if (opened == null || !(AnOperationApplied.of(Core.withoutStanding(opened.value()))
                 instanceof AnOperationApplied answered)) {
             return Attainments.NONE;
         }
@@ -1660,7 +1660,7 @@ final class WorkedOutToReachIt {
         }
         BoundOperationFacts.Extremity extremity = facts.answersAnExtremeElementOf(
                 answered.operation());
-        return attainmentsOfAnElementOf(new Denotation(of, opened.call().at()), arms,
+        return attainmentsOfAnElementOf(new Denotation(of, opened.at()), arms,
                 extremity == null ? null : extremity.end());
     }
 
@@ -1917,15 +1917,14 @@ final class WorkedOutToReachIt {
      * is no such name, or those are not known.
      */
     private WhereAValueComesFrom originOfAnOpenedElement(Core.Read name, InputReads at, ArmsTaken arms) {
-        InputReads.ElementOpened opened = at.elementOpenedBy(name.binding());
-        if (opened == null || !(AnOperationApplied.of(Core.withoutStanding(opened.call().value()))
+        Denotation opened = at.elementOpenedBy(name.binding());
+        if (opened == null || !(AnOperationApplied.of(Core.withoutStanding(opened.value()))
                 instanceof AnOperationApplied answered)) {
             return null;
         }
         var container = DefaultBoundOperationFacts.get().answersAnElementOf(answered.operation());
         Core of = container == null ? null : answered.argument(container);
-        return of == null ? null : originOfAnElementOf(new Denotation(of, opened.call().at()),
-                arms);
+        return of == null ? null : originOfAnElementOf(new Denotation(of, opened.at()), arms);
     }
 
     /**

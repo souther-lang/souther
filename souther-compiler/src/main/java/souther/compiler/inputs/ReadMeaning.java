@@ -6,6 +6,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.OptionalInt;
+import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 /**
  * What a name a body reads stands for, said in terms of the behavior's input.
@@ -234,6 +236,23 @@ public sealed interface ReadMeaning {
             }
         }
 
+        /** The same, its value and what it was kept by read in what {@code where} makes of what
+         *  each is read in. */
+        Occurrence in(UnaryOperator<InputReads> where) {
+            return new Occurrence(value.in(where),
+                    keptWhere.stream().map(each -> each.in(where)).toList(),
+                    answered, within, written);
+        }
+
+        /** All of this in one order, with what {@code as} makes of it for each value in it. */
+        List<Object> saidWith(Function<Denotation, Object> as) {
+            return List.of(as.apply(value), keptWhere.stream().map(each -> switch (each) {
+                case Kept.ATruth(var truth, var holds, var application) ->
+                        List.of(as.apply(truth), holds, application);
+                case Kept.AnArm(var fork, var part) -> List.of(as.apply(fork), part);
+            }).toList(), answered, within, written);
+        }
+
         /** The {@code written}th element of its container, which nothing keeps out. */
         public static Occurrence always(Denotation value, int written) {
             return new Occurrence(value, List.of(), OptionalInt.empty(), List.of(), written);
@@ -269,6 +288,15 @@ public sealed interface ReadMeaning {
                 public AnArm {
                     Objects.requireNonNull(fork, "an arm is an arm of some fork");
                 }
+            }
+
+            /** The same, what was asked read in what {@code where} makes of what it is read in. */
+            private Kept in(UnaryOperator<InputReads> where) {
+                return switch (this) {
+                    case ATruth(var truth, var holds, var application) ->
+                            new ATruth(truth.in(where), holds, application);
+                    case AnArm(var fork, var part) -> new AnArm(fork.in(where), part);
+                };
             }
         }
     }

@@ -2,6 +2,9 @@ package souther.compiler.inputs;
 
 import souther.compiler.core.Core;
 
+import java.util.Objects;
+import java.util.function.UnaryOperator;
+
 /**
  * A value a name stands for, and what that value is read in.
  *
@@ -16,15 +19,62 @@ import souther.compiler.core.Core;
  * the environment would be the pairing holding for one value and not for several — which is the
  * distinction being made by how many there happen to be.
  *
- * <p>Today the two environments cannot be told apart and a caller hands back the one it was given.
- * What makes that one fact rather than a coincidence repeated at each caller is that it is carried
- * here.
+ * <p>What was bound after the name is not in what the value is read in, and what was taken of the
+ * choices on the way to the read is ({@link ChoicesTaken}): the first cannot answer for the value,
+ * and the second holds of whatever is read under it.
  */
 public record Denotation(Core value, InputReads at) {
 
     public Denotation {
-        java.util.Objects.requireNonNull(value, "a name stands for a value");
-        java.util.Objects.requireNonNull(at, "and the value is read in something");
+        Objects.requireNonNull(value, "a name stands for a value");
+        Objects.requireNonNull(at, "and the value is read in something");
+    }
+
+    /** The same value in the same names, with {@code choices} for what is taken there. */
+    Denotation on(ChoicesTaken choices) {
+        return in(at -> at.on(choices));
+    }
+
+    /** The same value, read in what {@code where} makes of what it is read in. */
+    Denotation in(UnaryOperator<InputReads> where) {
+        InputReads there = where.apply(at);
+        return there == at ? this : new Denotation(value, there);
+    }
+
+    /** Which value this is ({@link ValueRead}), whatever else the names it stands in hold and
+     *  whatever is taken of a choice there. */
+    ValueRead what() {
+        return at.names().valueOf(value);
+    }
+
+    /**
+     * Whether what {@code that} is read to is what this is: the readings are one but for what was
+     * handed on the way to them ({@link InputReads#butForWhatIsHanded}), and the two are one value
+     * ({@link #what}), whatever was handed to a name either reads being among what it is.
+     *
+     * <p>Three relations. Equal, two of these are one value read in equal names with equal choices
+     * taken. Read as one another, they are one value with equal choices taken, in names that differ
+     * at most in what was handed to ones the value does not read. Of one value ({@link #what}),
+     * they are all that a choice is taken of. Each of the first two says the third, so a choice
+     * taken of the one is taken of the other, as the same.
+     *
+     * <p>The first does not say the second. What a reading is but for what was handed is told by
+     * where on the way the last value was handed, which equal readings may have come to apart
+     * ({@link BindingEnvironment#butForWhatIsHanded}). So two that are equal may be said not to be
+     * read as one another, and the value is read again where it need not be: this is for what may
+     * be taken again, and asks for no more than that what it says so of may be.
+     *
+     * <p>Said of what the two are and not of what reading one of them asked after, so an answer
+     * kept by it is right whether or not the reading that made it was itself given kept answers.
+     */
+    public boolean isReadAs(Denotation that) {
+        return at.butForWhatIsHanded().equals(that.at.butForWhatIsHanded())
+                && what().equals(that.what());
+    }
+
+    /** A number that is the same for any two {@link #isReadAs} calls the same. */
+    public int readAsHash() {
+        return at.butForWhatIsHanded().hashCode();
     }
 
     /** Asked wherever the names a value is read in are a key, so it does not walk the value. */

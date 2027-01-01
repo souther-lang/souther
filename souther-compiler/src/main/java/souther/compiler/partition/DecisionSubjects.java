@@ -15,6 +15,7 @@ import souther.compiler.inputs.ElementProjection;
 import souther.compiler.inputs.InputDomain;
 import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.InputTruth;
+import souther.compiler.inputs.NameMet;
 import souther.compiler.inputs.ReadMeaning;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.inputs.TraversalDirection;
@@ -26,7 +27,6 @@ import souther.compiler.meaning.InjectedAnswer;
 import souther.compiler.meaning.Quantity;
 import souther.compiler.meaning.ReadThroughNames;
 import souther.compiler.meaning.ValueIdentity;
-import souther.compiler.types.BindingId;
 import souther.compiler.types.Type;
 
 import java.util.ArrayList;
@@ -253,7 +253,7 @@ record DecisionSubjects(InputDomain inputs, Symbols symbols, DeclarationAccess d
      * @param met the bindings already read through on the way here, so a name that came round to
      *            itself is written as itself
      */
-    private String workedOut(Core standing, InputReads at, Set<BindingId> met) {
+    private String workedOut(Core standing, InputReads at, Set<NameMet> met) {
         Core e = Core.withoutStanding(standing);
         DecisionSubject subject = of(e, at);
         if (subject != null) {
@@ -264,7 +264,7 @@ record DecisionSubjects(InputDomain inputs, Symbols symbols, DeclarationAccess d
             return workedOut(taken.value(), taken.at(), met);
         }
         return switch (e) {
-            case Core.Read name when met.add(name.binding()) ->
+            case Core.Read name when met.add(at.met(name.binding())) ->
                     switch (at.meaningOf(name, symbols, newtypes)) {
                         case ReadMeaning.Through(Denotation denotes) ->
                                 workedOut(denotes.value(), denotes.at(), met);

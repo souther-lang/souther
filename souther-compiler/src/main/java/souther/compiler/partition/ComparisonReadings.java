@@ -1428,7 +1428,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
             ClosureUses.Application applied = uses == null || uses.usedElsewhere() ? null
                     : uses.applications().stream()
                             .filter(one -> Core.withoutStanding(one.call())
-                                    == Core.withoutStanding(each.call()))
+                                    .equals(Core.withoutStanding(each.call())))
                             .findFirst().orElse(null);
             if (applied == null || !EACH_IN_TURN.contains(applied.applied())) {
                 return Optional.empty();
@@ -2238,7 +2238,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         Proposition onward = WhereAnApplicationIsMade.alongOneOf(goesOn);
         return new Recursion(recursion.body().body(), walk.some().body(), called, step,
                 new ClosureApplications.Each(List.of(new ClosureApplications.Application(step,
-                        WhereAnApplicationIsMade.nothingAsked(), Map.of(),
+                        WhereAnApplicationIsMade.nothingAsked(), WalksCarryingIn.NONE,
                         metOn.madeWhere(made.stated()).stoppingIn(list, onward.denied()),
                         List.of(), List.of(), ClosureApplications.MadeOnEvery.NOT_SHOWN,
                         List.of(), Optional.empty()))));

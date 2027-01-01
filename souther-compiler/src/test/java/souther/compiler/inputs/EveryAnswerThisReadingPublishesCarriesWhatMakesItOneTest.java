@@ -205,7 +205,8 @@ class EveryAnswerThisReadingPublishesCarriesWhatMakesItOneTest {
             return new InputReads.ContainerOf.AtAPosition(TermPath.of("x"));
         }
         if (type == InputReads.EntryLookedUp.class) {
-            return new InputReads.EntryLookedUp(TermPath.of("x"), SOMETHING);
+            return new InputReads.EntryLookedUp(TermPath.of("x"),
+                    new Denotation(SOMETHING, NOWHERE));
         }
         if (type == InputReads.AnAnswerAt.class) {
             return new InputReads.AnAnswerAt(Evaluations.of(new ValueName.Behavior("example", "f"),

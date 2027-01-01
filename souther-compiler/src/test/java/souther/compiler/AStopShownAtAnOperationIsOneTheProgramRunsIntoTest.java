@@ -165,6 +165,9 @@ class AStopShownAtAnOperationIsOneTheProgramRunsIntoTest {
                         + " >= 2"));
         NOT_SHOWN.put("aConstructionOfWhatAFoldCarried",
                 Set.of(WhyAConstructionStopIsNotShown.REACH_NOT_SHOWN));
+        // what a fold carries into an application is carried by every name the step gave it
+        FORMS.put("aNameForWhatAFoldCarried", new Form("e == e",
+                "List.fold((a, x) -> { let b = a\n q + b }, 1, [e]) >= 2"));
         // one closure applied to two elements stops on the second: a run that gets to it on the
         // first gets past it
         FORMS.put("oneSiteOnTwoApplications", new Form("e == e",

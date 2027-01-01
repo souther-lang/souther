@@ -46,7 +46,7 @@ final class DecisionRulesTheSearchLeftUnsettled {
 
     private static List<DecisionRule> settledAs(Predicate<RuleRequirement> kind, String model,
                                                 String module) {
-        Compilation compilation = Compilation.ofSource(model, "Main");
+        Compilation compilation = Compilation.ofSource(model, "Main").writtenOn(TestDay.DATE);
         compilation.measure(Adequacy.Asked.fullReport());
         ACompiledModel.compiles(compilation);
         List<DecisionRule> unsettled = new ArrayList<>();

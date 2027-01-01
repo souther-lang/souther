@@ -1910,11 +1910,8 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                 LinearForm<NumericTerm> so = seed;
                 try {
                     for (Core element : list.elements()) {
-                        InputReads handing = at.handingTheElement(walk.step(), walk.container(),
+                        InputReads handing = at.handing(walk.element().binding(),
                                 new Denotation(element, listAt), ruleSource.newtypes());
-                        if (handing == null) {
-                            return new Attempt.NotApplicable();
-                        }
                         carried.put(accumulator, so);
                         told.after(accumulator);
                         Attempt stepped = Attempt.ofAPart(

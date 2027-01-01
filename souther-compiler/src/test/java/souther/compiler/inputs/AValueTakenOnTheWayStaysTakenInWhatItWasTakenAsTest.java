@@ -6,11 +6,13 @@ import souther.compiler.core.Core;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.types.Type;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * What a reading took a value as is read with everything the reading had taken on the way there.
@@ -40,13 +42,37 @@ class AValueTakenOnTheWayStaysTakenInWhatItWasTakenAsTest {
         Core second = node(2);
         Denotation firstArm = new Denotation(node(10), top());
         Denotation secondArm = new Denotation(node(20), top());
-        InputReads reads = top().taking(first, firstArm, 2).taking(second, secondArm, 2);
+        InputReads reads = top().taking(new Denotation(first, top()), firstArm, 2)
+                .taking(new Denotation(second, top()), secondArm, 2);
 
         Denotation inTheSecond = reads.taken(second);
         assertNotNull(inTheSecond);
         Denotation firstThere = inTheSecond.at().taken(first);
         assertNotNull(firstThere, "the arm of the second is read with the first taken");
         assertSame(firstArm.value(), firstThere.value());
+    }
+
+    /**
+     * Readings that are equal answer every question alike: one value written out twice is taken in
+     * whichever of the two the second choice was taken as, and whichever of the readings of one
+     * environment was made first.
+     */
+    @Test
+    void oneValueWrittenTwiceIsTakenInWhicheverOfTheTwoAChoiceWasTakenAs() {
+        Core value = node(1);
+        Core writtenAgain = node(1);
+        Core second = node(2);
+        InputReads top = top();
+        InputReads onTheFirst = top.taking(new Denotation(value, top),
+                new Denotation(node(10), top), 2);
+
+        for (Core as : List.of(writtenAgain, value)) {
+            InputReads reads = onTheFirst.taking(new Denotation(second, top),
+                    new Denotation(as, top), 2);
+
+            assertTrue(reads.takes(reads.taken(second)));
+            assertTrue(new Denotation(value, reads).isReadAs(new Denotation(as, reads)));
+        }
     }
 
     /**
@@ -60,9 +86,10 @@ class AValueTakenOnTheWayStaysTakenInWhatItWasTakenAsTest {
     void whatIsCarriedTwiceIsTheSameReading() {
         Core first = node(1);
         Core second = node(2);
-        InputReads onTheFirst = top().taking(first, new Denotation(node(10), top()), 2);
+        InputReads onTheFirst = top().taking(new Denotation(first, top()),
+                new Denotation(node(10), top()), 2);
         Denotation secondArm = new Denotation(node(20), onTheFirst);
-        InputReads reads = onTheFirst.taking(second, secondArm, 2);
+        InputReads reads = onTheFirst.taking(new Denotation(second, onTheFirst), secondArm, 2);
 
         InputReads once = reads.taken(second).at();
         InputReads twice = once.taken(second).at();

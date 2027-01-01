@@ -1,8 +1,10 @@
 package souther.compiler.check;
 
 import souther.compiler.core.Core;
+import souther.compiler.semantics.Combinator;
 import souther.compiler.semantics.OperationFact;
 import souther.compiler.types.BinOp;
+import souther.compiler.types.BindingId;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
@@ -226,6 +228,25 @@ public record AnOperationApplied(ValueName operation, List<Core> args) {
         Core value = argument(declared.value());
         Core into = argument(declared.into());
         return key == null || value == null || into == null ? null : new Put(key, value, into);
+    }
+
+    /**
+     * The parameter of {@code step}, the closure it is handed where {@code closure} stands, that an
+     * element of what it is handed where {@code container} stands arrives on — or null where it
+     * hands that closure no element of that.
+     *
+     * <p>Said by the operation and not found from the container: one closure may be handed to
+     * several operations, each of which hands it the elements on a parameter of its own.
+     */
+    public BindingId parameterHandedAnElement(DeclaredArgument container, DeclaredArgument closure,
+                                              Core.Block step) {
+        Combinator rule = Combinators.of(operation);
+        if (rule == null || CallArguments.positionOf(container, operation) != rule.containerArg()
+                || CallArguments.positionOf(closure, operation) != rule.closureArg()) {
+            return null;
+        }
+        Combinators.Handed handed = Combinators.handedTo(operation, args, _ -> step);
+        return (handed == null || handed.element() == null) ? null : handed.element().binding();
     }
 
     /** What it passes where {@code which} stands, or null where it passes nothing there. */

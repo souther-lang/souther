@@ -29,8 +29,8 @@ class TheApplicationsARunMakesInTurnStopAtTheFirstMadeOnlyOnSomeRowsTest {
     /** The {@code place}-th application, made where {@code made} holds. */
     private static ClosureApplications.Application made(int place, Proposition made) {
         return new ClosureApplications.Application(
-                InputReads.ofWhatIsDeclared(Map.of(), DeclaredInput.NONE), made, Map.of(),
-                ElementsMetOn.EVERY, List.of(), List.of(place),
+                InputReads.ofWhatIsDeclared(Map.of(), DeclaredInput.NONE), made,
+                WalksCarryingIn.NONE, ElementsMetOn.EVERY, List.of(), List.of(place),
                 ClosureApplications.MadeOnEvery.NOT_SHOWN, List.of(), Optional.of(made));
     }
 
