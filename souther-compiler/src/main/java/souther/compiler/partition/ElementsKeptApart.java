@@ -8,12 +8,18 @@ import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.Shape;
 import souther.compiler.check.TypeView;
 import souther.compiler.core.Core;
+import souther.compiler.inputs.InputReading;
+import souther.compiler.inputs.Position;
+import souther.compiler.inputs.TermPath;
+import souther.compiler.meaning.DecisionSubject;
+import souther.compiler.meaning.Quantity;
 import souther.compiler.revision.RevisionKnowledge;
 import souther.compiler.revision.RevisionWork;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -59,6 +65,43 @@ final class ElementsKeptApart {
         TypeView view = TypeView.of(list.type(), source.inners(), source.symbols(),
                 source.kinds(), source.sums());
         return !ElementsApart.covers(at(view, held, reading), run);
+    }
+
+    /**
+     * The places the rules keep the elements of {@code container} apart at, each the end of a run
+     * of fields from the element, or null where the container is no position here.
+     *
+     * <p>The rules are of the value holding the container by fields alone: the parameter it is
+     * in, or the element of the nearest container around it.
+     */
+    static List<TermPath> placesAt(TermPath container, InputReading read) {
+        Position at = read.domain().at(container.position());
+        List<TermPath> around = container.containersHoldingIt();
+        TermPath holder = around.isEmpty() ? TermPath.of(container.head())
+                : around.getLast().element();
+        Type root = read.domain().typeAt(holder, read.rules());
+        if (at == null || root == null) {
+            return null;
+        }
+        RuleReadingContext reading = read.ruleReading();
+        List<TermPath> out = new ArrayList<>();
+        for (List<String> run : at(at.view(),
+                heldUnder(root, container.ruleKeyUnder(holder), reading), reading)) {
+            out.add(container.element().then(run));
+        }
+        return Collections.unmodifiableList(out);
+    }
+
+    /**
+     * Whether no two elements of {@code container} hold one value at {@code value}: two kept apart
+     * at a place are apart at every value holding it, so taking the value of each of them makes
+     * no two of them one.
+     */
+    static boolean tellsApart(TermPath container, Quantity.TheValue value, InputReading read) {
+        List<TermPath> places = placesAt(container, read);
+        return places != null && value instanceof Quantity.TheValue.AtAPlace(
+                        DecisionSubject.AnInput(TermPath at, var _))
+                && places.stream().anyMatch(each -> each.isAtOrUnder(at));
     }
 
     /** The same, of a position read as the names it wears and the shape under them. */

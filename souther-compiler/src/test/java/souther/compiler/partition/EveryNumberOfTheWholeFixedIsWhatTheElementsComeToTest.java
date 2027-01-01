@@ -103,9 +103,15 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
                 read.measuring().ordersOf(term));
     }
 
+    /** Elements nothing keeps apart. */
+    private static ElementsSideBySide anyBesideAny(RuleReadingContext reading) {
+        return new ElementsSideBySide(Type.INT, List.of(), reading);
+    }
+
     private static ContainerAsAWhole whole(Read read, List<ContainerAsAWhole.ATotal> totals,
                                            long many) {
-        ContainerAsAWhole whole = ContainerAsAWhole.of(read.xs(), read.view(), List.of(), totals,
+        ContainerAsAWhole whole = ContainerAsAWhole.of(read.xs(), read.view(), true, List.of(),
+                totals,
                 Map.of(), new NumericSet.At(Count.of(many)), read.measuring(),
                 read.measuring().region(), read.reading());
         assertNotNull(whole, "whole numbers are fixed");
@@ -119,7 +125,8 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
                                               List<List<ObservedValue>> alike, int variant,
                                               List<ExactRatio> turns) {
         return fixed.holding(region, drawn.size()).spread(drawn, alike, variant, _ -> turns,
-                List.of(read.xs().element()), List.of(), EnumSet.noneOf(CompositionBudget.class),
+                List.of(read.xs().element()), anyBesideAny(read.reading()),
+                EnumSet.noneOf(CompositionBudget.class),
                 EnumSet.noneOf(CompositionRepertoire.class));
     }
 
@@ -231,7 +238,8 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
                 null, 0, List.of());
         assertNotNull(together, "the control: alike, they come to nought");
         List<ObservedValue> apart = fixed.holding(read.measuring().region(), 2).spread(drawn, null,
-                0, _ -> List.of(), List.of(read.xs().element()), List.of(List.of()),
+                0, _ -> List.of(), List.of(read.xs().element()),
+                new ElementsSideBySide(Type.INT, List.of(List.of()), read.reading()),
                 EnumSet.noneOf(CompositionBudget.class),
                 EnumSet.noneOf(CompositionRepertoire.class));
         assertNotNull(apart, "two numbers apart come to nought");
@@ -268,7 +276,7 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
                 .ofNone();
         assertNotNull(none, "where nought is asked, it does");
         assertTrue(none.holding(read.measuring().region(), 0).admits(List.of(), List.of(),
-                List.of()), "and the region leaves it");
+                anyBesideAny(read.reading())), "and the region leaves it");
     }
 
     /**
@@ -302,7 +310,7 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
                 ys.element().then("q")), Type.INT, rules.inners(), rules.symbols());
         Type lines = input.typeAt(ys, rules);
         ContainerAsAWhole whole = ContainerAsAWhole.of(ys, TypeView.of(lines, rules.inners(),
-                        rules.symbols(), rules.kinds(), rules.sums()), List.of(),
+                        rules.symbols(), rules.kinds(), rules.sums()), true, List.of(),
                 List.of(new ContainerAsAWhole.ATotal(ofA, new NumericSet.At(Count.of(0)),
                                 Count.of(0), measuring.ordersOf(ofA)),
                         new ContainerAsAWhole.ATotal(ofQ, new NumericSet.At(Count.of(2)),
@@ -316,7 +324,8 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
         List<ObservedValue> values = fixed.holding(measuring.region(), 2).spread(
                 List.of(nought, element(1, 0)),
                 List.of(List.of(nought, five), List.of(element(1, 0))), 0, _ -> List.of(),
-                List.of(ys.element().then("a"), ys.element().then("q")), List.of(),
+                List.of(ys.element().then("a"), ys.element().then("q")),
+                new ElementsSideBySide(input.typeAt(ys.element(), rules), List.of(), reading),
                 EnumSet.noneOf(CompositionBudget.class),
                 EnumSet.noneOf(CompositionRepertoire.class));
         assertNotNull(values, "two elements come to nought at a and two at q");

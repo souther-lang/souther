@@ -79,7 +79,7 @@ record AggregateRelation(TermPath container, SequencedMap<WhatIsCounted, ExactRa
         for (Map.Entry<Quantity, ExactRatio> each : affine.form().coefs().entrySet()) {
             WhatIsCounted count = WhatIsCounted.of(each.getKey());
             if (count != null) {
-                if (!count.askable() || count.across().isPresent()
+                if (!count.askable() || !(count.of() instanceof WhatIsCounted.Elements.OfOne)
                         || (container != null && !container.equals(count.container()))
                         || counts.putIfAbsent(count, each.getValue()) != null) {
                     return null;

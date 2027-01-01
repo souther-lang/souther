@@ -26,25 +26,51 @@ import java.util.Optional;
  * <p>Every element, each counted, is how many the container holds, which is a number of the input
  * and no count made of its elements, so that is none of these.
  *
- * @param in          where the elements counted stand: the container, or the container inside each
- *                    element of {@code across}
+ * @param of          which elements there are to count
  * @param meeting     what an element is counted for meeting
  * @param differentAt where the value each element holds stands, where elements holding one value
  *                    are counted once
- * @param across      the container whose elements each hold one {@code in}, where the elements
- *                    counted are those of all of them put end to end rather than of the one a
- *                    reading chose
  */
-record WhatIsCounted(DecisionSubject in, Proposition meeting,
-                     Optional<Quantity.TheValue> differentAt, Optional<DecisionSubject> across) {
+record WhatIsCounted(Elements of, Proposition meeting, Optional<Quantity.TheValue> differentAt) {
+
+    /**
+     * The elements there are to count.
+     *
+     * <p>What holds of one container's elements holds of no several containers' put end to end:
+     * how many one holds is not how many they hold between them, and two elements it keeps apart
+     * may be alike in two of them. So a reader of what the container holds says which it has.
+     */
+    sealed interface Elements {
+
+        /** Where the elements stand: the one container, or the one inside each element of the
+         *  outer. */
+        DecisionSubject container();
+
+        /** The elements of one container. */
+        record OfOne(DecisionSubject container) implements Elements {
+
+            public OfOne {
+                Objects.requireNonNull(container, "a count is of the elements of some container");
+            }
+        }
+
+        /** The elements of the container inside each element of the one at {@code outer}, all of
+         *  them put end to end. */
+        record OfAllInside(DecisionSubject outer, DecisionSubject container) implements Elements {
+
+            public OfAllInside {
+                Objects.requireNonNull(outer, "the containers are inside the elements of one");
+                Objects.requireNonNull(container, "a count is of the elements of some container");
+            }
+        }
+    }
 
     WhatIsCounted {
-        Objects.requireNonNull(in, "a count is of the elements of some container");
+        Objects.requireNonNull(of, "a count is of the elements of some container");
         Objects.requireNonNull(meeting, "an element is counted for meeting something");
         Objects.requireNonNull(differentAt, "the value counted once stands somewhere, or nowhere");
-        Objects.requireNonNull(across, "the containers are inside another, or there is one");
         if (everyElement(meeting) && differentAt.isEmpty()) {
-            throw new IllegalArgumentException("every element of " + in + ", each counted, is how"
+            throw new IllegalArgumentException("every element of " + of + ", each counted, is how"
                     + " many it holds");
         }
     }
@@ -59,14 +85,15 @@ record WhatIsCounted(DecisionSubject in, Proposition meeting,
     static WhatIsCounted of(Quantity quantity) {
         return switch (quantity) {
             case Quantity.CountedOverAContainer count -> ofElements(count);
-            case Quantity.HowManyMeetAcross count -> new WhatIsCounted(count.inner(),
-                    count.ofTheElement(), Optional.empty(), Optional.of(count.container()));
+            case Quantity.HowManyMeetAcross count -> new WhatIsCounted(
+                    new Elements.OfAllInside(count.container(), count.inner()),
+                    count.ofTheElement(), Optional.empty());
             case Quantity.HowManyDifferentAcross count
                     when count.ofTheOccurrence() instanceof DecisionSubject.AnInput each ->
-                    new WhatIsCounted(new DecisionSubject.AnInput(
-                            each.inputPosition().containersHoldingIt().getLast()),
-                            count.statement(), Optional.of(new Quantity.TheValue.AtAPlace(each)),
-                            Optional.of(count.container()));
+                    new WhatIsCounted(new Elements.OfAllInside(count.container(),
+                            new DecisionSubject.AnInput(
+                                    each.inputPosition().containersHoldingIt().getLast())),
+                            count.statement(), Optional.of(new Quantity.TheValue.AtAPlace(each)));
             default -> null;
         };
     }
@@ -74,40 +101,49 @@ record WhatIsCounted(DecisionSubject in, Proposition meeting,
     /** What {@code counted} counts, which is always elements of a container. */
     static WhatIsCounted ofElements(Quantity.CountedOverAContainer counted) {
         return switch (counted) {
-            case Quantity.HowManyMeet count -> new WhatIsCounted(count.container(),
-                    count.statement(), Optional.empty(), Optional.empty());
-            case Quantity.HowManyDifferent count -> new WhatIsCounted(count.container(),
-                    count.statement(), Optional.of(count.ofTheElement()), Optional.empty());
-            case Quantity.HowManyDifferentMeet count -> new WhatIsCounted(count.occurrences(),
-                    count.statement(), Optional.of(count.ofTheElement()),
-                    count.across() ? Optional.of(count.container()) : Optional.empty());
+            case Quantity.HowManyMeet count -> new WhatIsCounted(
+                    new Elements.OfOne(count.container()), count.statement(), Optional.empty());
+            case Quantity.HowManyDifferent count -> new WhatIsCounted(
+                    new Elements.OfOne(count.container()), count.statement(),
+                    Optional.of(count.ofTheElement()));
+            case Quantity.HowManyDifferentMeet count -> new WhatIsCounted(
+                    count.across()
+                            ? new Elements.OfAllInside(count.container(), count.occurrences())
+                            : new Elements.OfOne(count.occurrences()),
+                    count.statement(), Optional.of(count.ofTheElement()));
         };
     }
 
     /** What is counted, as the quantity a relation weighs, its statement asked of each element. */
     Quantity quantity() {
-        if (differentAt.isEmpty()) {
-            return across.<Quantity>map(outer -> new Quantity.HowManyMeetAcross(outer, in, meeting))
-                    .orElseGet(() -> new Quantity.HowManyMeet(in, meeting));
-        }
-        if (everyElement()) {
-            return across.<Quantity>map(outer -> new Quantity.HowManyDifferentAcross(outer,
-                            differentAt.get().where()))
-                    .orElseGet(() -> new Quantity.HowManyDifferent(in, differentAt.get()));
-        }
-        return new Quantity.HowManyDifferentMeet(across.orElse(in), differentAt.get(),
+        Quantity.TheValue at = differentAt.orElse(null);
+        return switch (of) {
+            case Elements.OfOne(DecisionSubject in) -> at == null
+                    ? new Quantity.HowManyMeet(in, meeting)
+                    : everyElement() ? new Quantity.HowManyDifferent(in, at)
+                    : differentMeeting(in, at);
+            case Elements.OfAllInside(DecisionSubject outer, DecisionSubject in) -> at == null
+                    ? new Quantity.HowManyMeetAcross(outer, in, meeting)
+                    : everyElement() ? new Quantity.HowManyDifferentAcross(outer, at.where())
+                    : differentMeeting(outer, at);
+        };
+    }
+
+    private Quantity differentMeeting(DecisionSubject container, Quantity.TheValue at) {
+        return new Quantity.HowManyDifferentMeet(container, at,
                 new Quantity.HowManyDifferentMeet.Selection.OfEachElement(meeting));
     }
 
     /** The position the elements counted stand in. */
     TermPath container() {
-        return in.inputPosition();
+        return of.container().inputPosition();
     }
 
     /** The position of the container whose elements each hold one {@link #container}, where they
      *  are counted across all of them. */
     Optional<TermPath> acrossAt() {
-        return across.map(DecisionSubject::inputPosition);
+        return of instanceof Elements.OfAllInside(DecisionSubject outer, var _)
+                ? Optional.of(outer.inputPosition()) : Optional.empty();
     }
 
     /** Whether every element is counted, none being kept out. */
@@ -124,7 +160,7 @@ record WhatIsCounted(DecisionSubject in, Proposition meeting,
      * are ones a row writes, and a row's own numbers answer the statement.
      */
     boolean askable() {
-        return in instanceof DecisionSubject.AnInput(TermPath at, var _)
+        return of.container() instanceof DecisionSubject.AnInput(TermPath at, var _)
                 && differentAt.stream().allMatch(value -> value.where()
                         instanceof DecisionSubject.AnInput(TermPath where, var _)
                         && where.isAtOrUnder(at.element()))

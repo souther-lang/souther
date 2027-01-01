@@ -216,79 +216,114 @@ final class NestedContainersAddingUp {
     }
 
     /**
-     * Containers inside the elements of a container, the innermost of them holding
-     * {@code elements} between them in the order they are listed: one row for each grouping of
-     * them the counts of the levels allow, the widest first.
-     *
-     * <p>The elements are whole values, each written as it is, so what is chosen of them is the
-     * caller's; here only which container each falls in. Widest, so that elements next to one
-     * another in the listing — the ones holding one value, say — fall in different containers,
-     * and a number across the containers is told apart from a number inside one.
-     *
-     * @param room how many rows may be offered at most: a row past it is not built, and the figure
-     *             that turned it away is said in the shortfall
+     * The containers of {@code container} the run is inside of, as elements chosen for all the
+     * innermost of them are written in. What each level is, is worked out here once, however many
+     * choices of elements are then written in them.
      */
-    TermRealizations.Realization holdingThe(Type container, List<List<String>> keptApart,
-                                            List<ObservedValue> elements, SearchRegion within,
-                                            RuleReadingContext reading, int room) {
+    Written writtenIn(Type container, List<List<String>> keptApart, SearchRegion within,
+                      RuleReadingContext reading) {
         ContainersAddingUp.WhatWasLeft left = new ContainersAddingUp.WhatWasLeft();
         Levels made = levelsOf(container, keptApart, within, reading, null, DemandsInside.NOTHING,
                 left);
         if (made.refused() != null) {
-            return made.refused();
+            return new Written(run, made, List.of(), null, left.shortfall(), reading);
         }
-        List<Level> levels = made.levels();
-        List<DeclaredBounds.CountRange> counts = levels.stream().map(Level::howMany).toList();
-        CompositionBudget figure = CompositionBudget.ELEMENTS_A_TOTAL_IS_SPREAD_OVER;
-        Groupings groupings = groupingsOf(counts, elements.size(), null, figure.maximum());
-        if (groupings.refused()) {
-            left.refused(figure);
+        Level holds = made.levels().getLast();
+        return new Written(run, made, made.levels().stream().map(Level::howMany).toList(),
+                new ElementsSideBySide(holds.holding().element(),
+                        ElementsKeptApart.at(holds.view(), holds.held(), reading), reading),
+                left.shortfall(), reading);
+    }
+
+    /**
+     * Containers that whole elements are shared out over.
+     *
+     * @param run   where the elements are
+     * @param stand which elements the innermost of them may hold beside which, null where the
+     *              levels were refused
+     * @param met   what working the levels out met
+     */
+    record Written(TermPath run, Levels made, List<DeclaredBounds.CountRange> counts,
+                   ElementsSideBySide stand, CompositionShortfall met, RuleReadingContext reading) {
+
+        /** The most elements the innermost containers hold between them; no end is said where
+         *  the levels were refused, which is said where elements are written. */
+        long most() {
+            return made.refused() != null ? Long.MAX_VALUE : leaves(counts, 0, true);
         }
-        List<Layout> layouts = new ArrayList<>();
-        Layout widest = widest(counts, 0, elements.size(), figure.maximum());
-        if (widest != null) {
-            layouts.add(widest);
-        }
-        groupings.made().stream().filter(each -> !layouts.contains(each)).forEach(layouts::add);
-        int ways = levels.stream().mapToInt(each -> each.ways().filled().size()).max().orElse(0);
-        List<FixtureTemplate> rows = new ArrayList<>();
-        offering:
-        for (Layout layout : layouts) {
-            for (int way = 0; way < ways; way++) {
-                Deque<ObservedValue> next = new ArrayDeque<>(elements);
-                Proposals one = built(levels, 0, layout, (level, filling, innermost) -> {
-                    List<ObservedValue> mine = new ArrayList<>();
-                    for (int i = 0; i < innermost.leaves(); i++) {
-                        mine.add(next.removeFirst());
+
+        /**
+         * Containers inside the elements of a container, the innermost of them holding
+         * {@code elements} between them in the order they are listed: one row for each grouping of
+         * them the counts of the levels allow, the widest first.
+         *
+         * <p>The elements are whole values, each written as it is, so what is chosen of them is the
+         * caller's; here only which container each falls in. Widest, so that elements next to one
+         * another in the listing — the ones holding one value, say — fall in different containers,
+         * and a number across the containers is told apart from a number inside one.
+         *
+         * <p>Two elements the rules of one innermost container keep apart fall in two of them, and a
+         * grouping that leaves no room for that is none ({@link ElementsSideBySide#sharedOver}).
+         *
+         * @param room how many rows may be offered at most: a row past it is not built, and the figure
+         *             that turned it away is said in the shortfall
+         */
+        TermRealizations.Realization holding(List<ObservedValue> elements, int room) {
+            if (made.refused() != null) {
+                return made.refused();
+            }
+            ContainersAddingUp.WhatWasLeft left = new ContainersAddingUp.WhatWasLeft();
+            left.met(met);
+            List<Level> levels = made.levels();
+            CompositionBudget figure = CompositionBudget.ELEMENTS_A_TOTAL_IS_SPREAD_OVER;
+            Groupings groupings = groupingsOf(counts, elements.size(), null, figure.maximum());
+            if (groupings.refused()) {
+                left.refused(figure);
+            }
+            List<Layout> layouts = new ArrayList<>();
+            Layout widest = widest(counts, 0, elements.size(), figure.maximum());
+            if (widest != null) {
+                layouts.add(widest);
+            }
+            groupings.made().stream().filter(each -> !layouts.contains(each)).forEach(layouts::add);
+            int ways = levels.stream().mapToInt(each -> each.ways().filled().size()).max().orElse(0);
+            List<FixtureTemplate> rows = new ArrayList<>();
+            offering:
+            for (Layout layout : layouts) {
+                List<Integer> sizes = new ArrayList<>();
+                innermost(layout, sizes);
+                List<List<ObservedValue>> shares = stand.sharedOver(sizes, elements);
+                if (shares == null) {
+                    continue;
+                }
+                for (int way = 0; way < ways; way++) {
+                    Deque<List<ObservedValue>> next = new ArrayDeque<>(shares);
+                    Proposals one = built(levels, 0, layout, (level, filling, innermost) ->
+                            Proposals.ofNullable(ElementsSideBySide.written(
+                                    next.removeFirst(), level.view(), reading)), way, reading);
+                    left.met(one.met());
+                    for (FixtureTemplate each : one.values()) {
+                        // One more to offer than the room leaves: it is not kept, and what stopped it
+                        // is said.
+                        if (rows.size() >= room) {
+                            left.refused(CompositionBudget.CONTAINERS_A_COUNT_IS_OFFERED);
+                            break offering;
+                        }
+                        rows.add(each);
                     }
-                    return ObservedFixtures.of(new ObservedValue.Sequence(mine),
-                            level.view().declared(), reading)
-                            instanceof ObservedFixtures.Writing.Written<FixtureTemplate>(
-                                    FixtureTemplate written)
-                            ? Proposals.ofNullable(written) : Proposals.NONE;
-                }, way, reading);
-                left.met(one.met());
-                for (FixtureTemplate each : one.values()) {
-                    // One more to offer than the room leaves: it is not kept, and what stopped it
-                    // is said.
-                    if (rows.size() >= room) {
-                        left.refused(CompositionBudget.CONTAINERS_A_COUNT_IS_OFFERED);
-                        break offering;
-                    }
-                    rows.add(each);
                 }
             }
+            left.notAllOf(CompositionRepertoire.WAYS_A_TOTAL_IS_SPREAD);
+            if (!rows.isEmpty()) {
+                return new TermRealizations.Realization.Built(rows, left.shortfall());
+            }
+            CompositionShortfall met = left.shortfall();
+            if (!met.figures().isEmpty()) {
+                return new TermRealizations.Realization.Stopped(met);
+            }
+            return new TermRealizations.Realization.Unexhausted(met,
+                    new SearchMessage.NoGroupingOfTheElementsMetTheCounts(String.valueOf(run)));
         }
-        left.notAllOf(CompositionRepertoire.WAYS_A_TOTAL_IS_SPREAD);
-        if (!rows.isEmpty()) {
-            return new TermRealizations.Realization.Built(rows, left.shortfall());
-        }
-        CompositionShortfall met = left.shortfall();
-        if (!met.figures().isEmpty()) {
-            return new TermRealizations.Realization.Stopped(met);
-        }
-        return new TermRealizations.Realization.Unexhausted(met,
-                new SearchMessage.NoGroupingOfTheElementsMetTheCounts(String.valueOf(run)));
     }
 
     /**
@@ -535,7 +570,7 @@ final class NestedContainersAddingUp {
      * nothing — so every product of capacities is taken here, and the answer saturates upward,
      * which is the way a capacity is only ever compared.
      */
-    private static long times(long one, long other) {
+    static long times(long one, long other) {
         return one == 0 || other == 0 ? 0 : one > Long.MAX_VALUE / other ? Long.MAX_VALUE
                 : one * other;
     }
@@ -824,7 +859,9 @@ final class NestedContainersAddingUp {
                         // they are.
                         if (standing == null) {
                             return Witnesses.ofSize(level.view(), innermost.leaves(),
-                                    level.held(), reading, Set.of());
+                                    level.held(), reading, Set.of()).map(bare ->
+                                            WornNames.under(level.view().wrappers(), bare,
+                                                    reading.source()));
                         }
                         List<BigDecimal> mine = new ArrayList<>();
                         for (int i = 0; i < innermost.leaves(); i++) {
@@ -842,7 +879,7 @@ final class NestedContainersAddingUp {
     }
 
     /** How the innermost container is written, given the plan for its elements and the leaves its
-     *  layout says it holds. */
+     *  layout says it holds: whole, under the names its type wears. */
     private interface Leaves {
 
         Proposals into(Level level, ContainersAddingUp.Filling filling, Layout innermost);
@@ -881,6 +918,8 @@ final class NestedContainersAddingUp {
             }
             Map<TermPath, FixtureTemplate> beside = new LinkedHashMap<>(own);
             beside.putAll(filling.beside());
+            // The container inside is written whole, under the names its type wears already.
+            beside.put(filling.fixed(), inner.values().getFirst());
             Proposals one = PlanComposer.compose(filling.plan().root(),
                     new ValuesCarryingANumber(filling.fixed(), inner.values().getFirst(),
                             Map.of(), beside, filling.narrowed(), reading),

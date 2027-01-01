@@ -28,7 +28,6 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -191,17 +190,21 @@ final class ContainerAsAWhole {
      * at what the rules and the region leave it ({@link ContainersAddingUp#howMany}) and the row
      * asks of it ({@code size}). Both are asked of the owner every other search asks, so a number
      * the rules refuse is never one a container is composed to come to.
+     *
+     * @param oneContainer whether the elements are those of one container standing at
+     *                     {@code container}; those of several put end to end are not what the
+     *                     number the rules count one by says, so nothing counts them
      */
-    static ContainerAsAWhole of(TermPath container, TypeView view,
+    static ContainerAsAWhole of(TermPath container, TypeView view, boolean oneContainer,
                                 List<CardinalityComposer.Asked> asked, List<ATotal> totals,
                                 Map<NumericTerm, Place> beside, NumericSet size,
                                 Quantities measuring, SearchRegion within,
                                 RuleReadingContext reading) {
         Map<NumericTerm, OneNumber> out = new LinkedHashMap<>();
         boolean howManyIsRead = false;
-        NumericTerm.FromOnePosition counted = ContainersAddingUp.countTaken(view, container,
-                reading);
-        SearchRegion composable = composableIn(view, container, within, reading);
+        NumericTerm.FromOnePosition counted = !oneContainer ? null
+                : ContainersAddingUp.countTaken(view, container, reading);
+        SearchRegion composable = composableIn(counted, within);
         for (ATotal each : totals) {
             NumbersOfTheWhole.AddedUp added = NumbersOfTheWhole.addedUp(each.term());
             Carrier carrier = carrierAt(added, measuring);
@@ -267,10 +270,8 @@ final class ContainerAsAWhole {
      * here comes to, and a total chosen there is one no elements are drawn for. The region as it
      * is where nothing counts the container, or it cannot carry the bound.
      */
-    private static SearchRegion composableIn(TypeView view, TermPath container,
-                                             SearchRegion within, RuleReadingContext reading) {
-        NumericTerm.FromOnePosition counted =
-                ContainersAddingUp.countTaken(view, container, reading);
+    private static SearchRegion composableIn(NumericTerm.FromOnePosition counted,
+                                             SearchRegion within) {
         return counted != null && within.assuming(new LinearForm<>(
                         ExactRatio.of(-MOST_ELEMENTS), Map.of(counted, ExactRatio.ONE)), Rel.LE)
                 instanceof SearchRegion.Assumption.Taken(SearchRegion taken) ? taken : within;
@@ -578,17 +579,17 @@ final class ContainerAsAWhole {
         /**
          * Whether {@code elements} are a container the row and the region leave: as many as this
          * holds, coming to every total fixed, each element one the region leaves with its numbers
-         * standing beside these, and no two alike at a place {@code apart} keeps them apart at.
+         * standing beside these, and all of them ones that {@code stand} together.
          *
          * <p>The one question every container is offered on, the container of none's included —
          * what any reading on the way did not see, a class or a hole or a rule tying a number of
          * an element to another, the region answers here.
          *
          * @param parts where inside an element the numbers the region is asked at stand
-         * @param apart the fields the elements are kept apart at, the whole element for a set
+         * @param stand which elements the container may hold beside which
          */
         boolean admits(List<ObservedValue> elements, List<TermPath> parts,
-                       List<List<String>> apart) {
+                       ElementsSideBySide stand) {
             if (elements.size() != held || !fixed.comeToEvery(elements) || !leavesSomething()) {
                 return false;
             }
@@ -602,7 +603,7 @@ final class ContainerAsAWhole {
                     return false;
                 }
             }
-            return keptApart(elements, apart);
+            return stand.standTogether(elements);
         }
 
         /**
@@ -631,12 +632,12 @@ final class ContainerAsAWhole {
          *                whole standing where it is fixed; null at a place where that could not be
          *                worked out, which leaves the elements where they were listed
          * @param parts   where inside an element the numbers the region is asked at stand
-         * @param apart   the fields the elements are kept apart at, the whole element for a set,
-         *                which no element is moved to hold what another holds at
+         * @param stand   which elements the container may hold beside which, which no element is
+         *                moved to be against
          */
         List<ObservedValue> spread(List<ObservedValue> drawn, List<List<ObservedValue>> alike,
                                    int variant, Function<TermPath, List<ExactRatio>> turns,
-                                   List<TermPath> parts, List<List<String>> apart,
+                                   List<TermPath> parts, ElementsSideBySide stand,
                                    Set<CompositionBudget> refused,
                                    Set<CompositionRepertoire> unnamed) {
             List<ObservedValue> out = new ArrayList<>(drawn);
@@ -689,7 +690,7 @@ final class ContainerAsAWhole {
                 // from another — turns every value away: some of the ways were walked, or the
                 // figure stopped the walk.
                 if (!placing(out.size() - 1, one.target(), options, reach, variant, one, turns,
-                        parts, moved, apart, placed, tries)) {
+                        parts, moved, stand, placed, tries)) {
                     if (tries.cutShort()) {
                         refused.add(CompositionBudget.VALUES_AN_ELEMENT_IS_MOVED_TO_TRIED);
                     } else {
@@ -815,15 +816,15 @@ final class ContainerAsAWhole {
          * Whether the elements up to the {@code each}-th can be moved to come to {@code left},
          * each placed in {@code placed} where they can: the {@code each}-th to a value of its run
          * that leaves the rest a number they can come to ({@code reach}), with what a rule ties to
-         * that value moved with it ({@link #realized}) and kept apart from the elements after it
-         * where {@code apart} keeps them apart — the value nearest where it started first, of the
+         * that value moved with it ({@link #realized}) and one that may stand beside the elements
+         * after it ({@code stand}) — the value nearest where it started first, of the
          * first start from the {@code variant}-th, and the next one where the elements before it
          * cannot then be placed. No more values are tried in all than {@code tries} holds.
          */
         private boolean placing(int each, BigInteger left, List<List<Option>> options,
                                 List<List<Span>> reach, int variant, Owed one,
                                 Function<TermPath, List<ExactRatio>> turns, List<TermPath> parts,
-                                List<TermPath> moved, List<List<String>> apart,
+                                List<TermPath> moved, ElementsSideBySide stand,
                                 ObservedValue[] placed, Tries tries) {
             if (each < 0) {
                 return true;
@@ -839,12 +840,12 @@ final class ContainerAsAWhole {
                     }
                     ObservedValue element = realized(option, at, one, turns, parts, moved,
                             tries);
-                    if (element == null || !keptApartFrom(element, after, apart)) {
+                    if (element == null || !stand.standsBeside(element, after)) {
                         continue;
                     }
                     placed[each] = element;
                     if (placing(each - 1, left.subtract(at), options, reach, variant, one, turns,
-                            parts, moved, apart, placed, tries)) {
+                            parts, moved, stand, placed, tries)) {
                         return true;
                     }
                 }
@@ -1114,35 +1115,6 @@ final class ContainerAsAWhole {
             out.add(left);
         }
         return Collections.unmodifiableList(out);
-    }
-
-    /** Whether no two of {@code elements} hold one value at any of the fields of {@code apart}. */
-    private boolean keptApart(List<ObservedValue> elements, List<List<String>> apart) {
-        for (List<String> fields : apart) {
-            Set<ObservedValue> seen = new HashSet<>();
-            for (ObservedValue each : elements) {
-                ObservedValue at = valueAt(each, fields);
-                if (at != null && !seen.add(at)) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
-    /** Whether {@code element} holds what none of {@code others} holds at each of the fields of
-     *  {@code apart}. */
-    private boolean keptApartFrom(ObservedValue element, List<ObservedValue> others,
-                                         List<List<String>> apart) {
-        for (List<String> fields : apart) {
-            ObservedValue at = valueAt(element, fields);
-            for (ObservedValue other : others) {
-                if (at != null && at.equals(valueAt(other, fields))) {
-                    return false;
-                }
-            }
-        }
-        return true;
     }
 
     /** What {@code held}, an element, holds at {@code fields}, the names it wears there taken

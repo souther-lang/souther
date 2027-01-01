@@ -13,7 +13,6 @@ import souther.compiler.check.PartId;
 import souther.compiler.check.ProjectionEvidence;
 import souther.compiler.check.PublishedRules;
 import souther.compiler.check.RuleKey;
-import souther.compiler.check.RuleReadingContext;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.RuleRef;
 import souther.compiler.check.Shape;
@@ -7900,7 +7899,7 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
                 Quantity.TheValue.AtAPlace(DecisionSubject.AnInput(TermPath place, var _)))) {
             return null;
         }
-        List<TermPath> apart = keptApartAt(container, read);
+        List<TermPath> apart = ElementsKeptApart.placesAt(container, read);
         Position at = read.domain().at(place.position());
         if (apart == null || !apart.isEmpty() || at == null) {
             return null;
@@ -13941,7 +13940,7 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
      * not counted here.
      */
     private static int writtenApart(TermPath container, InputReading read, int wanted) {
-        List<TermPath> keys = keptApartAt(container, read);
+        List<TermPath> keys = ElementsKeptApart.placesAt(container, read);
         if (wanted <= 1 || keys == null || keys.isEmpty()) {
             return 1;
         }
@@ -13989,7 +13988,7 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
      */
     private static boolean keptApartBeside(TermPath container, TermPath place,
                                            InputReading read) {
-        List<TermPath> keys = keptApartAt(container, read);
+        List<TermPath> keys = ElementsKeptApart.placesAt(container, read);
         if (keys == null || keys.isEmpty()) {
             return true;
         }
@@ -13999,23 +13998,6 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
             }
         }
         return false;
-    }
-
-    /** The places the rules keep the elements of {@code container} apart at, each the end of a
-     *  run of fields from the element, or null where the container is no position here. */
-    private static List<TermPath> keptApartAt(TermPath container, InputReading read) {
-        Position at = read.domain().at(container.position());
-        Type root = read.domain().typeAt(TermPath.of(container.head()), read.rules());
-        if (at == null || root == null) {
-            return null;
-        }
-        RuleReadingContext reading = read.ruleReading();
-        List<TermPath> out = new ArrayList<>();
-        for (List<String> run : ElementsKeptApart.at(at.view(),
-                ElementsKeptApart.heldUnder(root, container.ruleKey(), reading), reading)) {
-            out.add(container.element().then(run));
-        }
-        return out;
     }
 
     /**

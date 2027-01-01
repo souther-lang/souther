@@ -113,18 +113,17 @@ class AnAcrossCompositionIsOfferedOnlyForWhatDoesNotTurnOnTheListTest {
         TypeSymbol forecast = TypeSymbols.declared(new TypeKey("g", "Forecast"));
         List<ObservedValue> elements = List.of(forecastOf(forecast, "USD", 1),
                 forecastOf(forecast, "EUR", 2));
-        NestedContainersAddingUp nesting = new NestedContainersAddingUp(FORECASTS.element());
+        NestedContainersAddingUp.Written desks = new NestedContainersAddingUp(FORECASTS.element())
+                .writtenIn(read.desks(), List.of(), read.measuring().region(), read.reading());
 
-        TermRealizations.Realization roomy = nesting.holdingThe(read.desks(), List.of(),
-                elements, read.measuring().region(), read.reading(), 4);
+        TermRealizations.Realization roomy = desks.holding(elements, 4);
         int wanted = assertInstanceOf(TermRealizations.Realization.Built.class, roomy)
                 .values().size();
         assertTrue(wanted > 1, "two elements are shared out over the desks in more than one way");
         assertFalse(roomy.shortfall().figures()
                 .contains(CompositionBudget.CONTAINERS_A_COUNT_IS_OFFERED));
 
-        TermRealizations.Realization tight = nesting.holdingThe(read.desks(), List.of(),
-                elements, read.measuring().region(), read.reading(), 1);
+        TermRealizations.Realization tight = desks.holding(elements, 1);
         assertEquals(1, assertInstanceOf(TermRealizations.Realization.Built.class, tight)
                 .values().size());
         assertTrue(tight.shortfall().figures()

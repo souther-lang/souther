@@ -202,7 +202,8 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + " of the whole away"),
             Map.entry("souther.compiler.partition.ContainerAsAWhole$Sized#spread("
                             + "Ljava/util/List;Ljava/util/List;ILjava/util/function/Function;"
-                            + "Ljava/util/List;Ljava/util/List;Ljava/util/Set;Ljava/util/Set;)"
+                            + "Ljava/util/List;Lsouther/compiler/partition/ElementsSideBySide;"
+                            + "Ljava/util/Set;Ljava/util/Set;)"
                             + "Ljava/util/List;",
                     "stops at the runs kept of what the elements can come to, or at the values"
                             + " an element is tried moved to, and puts that figure in the set it is"
@@ -258,7 +259,7 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + "Ljava/util/function/Function;"
                             + "Lsouther/compiler/inputs/TermPath;"
                             + "Lsouther/compiler/meaning/Quantity$TheValue;"
-                            + "Ljava/util/List;ZZLjava/util/Set;)"
+                            + "Ljava/util/List;ZLjava/util/Set;)"
                             + "Lsouther/compiler/partition/CardinalityComposer$UnderEachValue;",
                     "stops listing the groups of elements under one value at the values an element"
                             + " is chosen among, and puts that figure in the set it is handed"),
@@ -450,11 +451,8 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                     "has no room for a grouping of the leaves past as many elements as a row"
                             + " carries, nor for more rows than it is given room for, and hands"
                             + " the figures over in the shortfall it comes back with"),
-            Map.entry("souther.compiler.partition.NestedContainersAddingUp#holdingThe("
-                            + "Lsouther/compiler/types/Type;Ljava/util/List;"
-                            + "Ljava/util/List;"
-                            + "Lsouther/compiler/inputs/SearchRegion;"
-                            + "Lsouther/compiler/check/RuleReadingContext;I)"
+            Map.entry("souther.compiler.partition.NestedContainersAddingUp$Written#holding("
+                            + "Ljava/util/List;I)"
                             + "Lsouther/compiler/partition/TermRealizations$Realization;",
                     "has no room for a grouping of the elements past as many elements as a row"
                             + " carries, nor for more rows than it is given room for, and hands"

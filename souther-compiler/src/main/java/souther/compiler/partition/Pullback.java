@@ -6443,8 +6443,7 @@ final class Pullback {
         if (whole != null && seed.equals(LinearForm.constant(ExactRatio.ZERO))
                 && keyChosenByCase(whole) instanceof ChosenKey chosen) {
             Quantity different = chosen.keptBy().isEmpty()
-                    ? new Quantity.HowManyDifferent(
-                            new DecisionSubject.AnInput(chosen.container()), chosen.value())
+                    ? everyDifferent(chosen.container(), chosen.value())
                     : differentAmongTheKept(chosen.container(), chosen.value(), chosen.keptBy());
             return different == null ? null : new Sized.AsAForm(LinearForm.atom(different));
         }
@@ -6689,9 +6688,7 @@ final class Pullback {
                 case InputReads.Occurrences.OfOneContainer(TermPath container, var _, var _) ->
                         Quantity.HowManyDifferent.oneOfEach(
                                 new DecisionSubject.AnInput(container), at)
-                                ? new Quantity.HowManyDifferent(
-                                        new DecisionSubject.AnInput(container),
-                                        new Quantity.TheValue.AtAPlace(at))
+                                ? everyDifferent(container, new Quantity.TheValue.AtAPlace(at))
                                 : null;
                 // Every occurrence of the place, which stands in the lists inside the elements of
                 // the container they were put end to end from: the values inside those elements,
@@ -9392,9 +9389,8 @@ final class Pullback {
                         new WhyUnread.AtNoPosition(WhyUnread.AtNoPosition.Place.SUBJECT));
             }
             return located.kept().isEmpty()
-                    ? new Sized.AsAForm(LinearForm.atom(new Quantity.HowManyDifferent(
-                            new DecisionSubject.AnInput(held), new Quantity.TheValue.AtAPlace(
-                                    new DecisionSubject.AnInput(each)))))
+                    ? new Sized.AsAForm(LinearForm.atom(everyDifferent(held,
+                            new Quantity.TheValue.AtAPlace(new DecisionSubject.AnInput(each)))))
                     : differentAmongTheKept(new DecisionSubject.AnInput(held),
                             new DecisionSubject.AnInput(each), located);
         }
@@ -10083,7 +10079,7 @@ final class Pullback {
                 }
                 if (Quantity.HowManyDifferent.oneOfEach(held, at)) {
                     return new Sized.AsAForm(LinearForm.atom(
-                            new Quantity.HowManyDifferent(held, at)));
+                            everyDifferent(held.inputPosition(), at)));
                 }
                 return at instanceof Quantity.TheValue.AtAPlace(DecisionSubject place)
                         ? new Sized.AsAForm(LinearForm.atom(
@@ -10093,16 +10089,9 @@ final class Pullback {
             if (Proposition.Some.quantifiesOver(held, stated)) {
                 return new Sized.NotSized(new WhyUnread.TwoElementsOfOneContainer());
             }
-            Quantity.HowManyDifferentMeet different = Quantity.HowManyDifferentMeet.of(held, at,
-                    ofEachValue ? new Quantity.HowManyDifferentMeet.Selection.OfEachValue(stated)
-                            : new Quantity.HowManyDifferentMeet.Selection.OfEachElement(stated));
-            if (different == null) {
-                return new Sized.NotSized(new WhyUnread.NotArithmetic());
-            }
-            counting.get().putIfAbsent(different, new Derivation.AComparisonRead.Counted(held, meeting,
-                    Optional.of(new Derivation.AComparisonRead.Counted.Different(at,
-                            ofEachValue))));
-            return new Sized.AsAForm(LinearForm.atom(different));
+            Quantity different = differentMeet(held, at, stated, meeting, ofEachValue);
+            return different == null ? new Sized.NotSized(new WhyUnread.NotArithmetic())
+                    : new Sized.AsAForm(LinearForm.atom(different));
         }
     }
 
@@ -12053,15 +12042,50 @@ final class Pullback {
         Derivation keeping = each.size() == 1 ? each.getFirst()
                 : new Derivation.OfWhatWasKept(each.getFirst(), each.subList(1, each.size()));
         DecisionSubject.AnInput counted = new DecisionSubject.AnInput(container);
+        Proposition stated = Proposition.whereItHolds(tried(keeping));
         Quantity.HowManyDifferentMeet different = Quantity.HowManyDifferentMeet.of(counted, at,
-                new Quantity.HowManyDifferentMeet.Selection.OfEachElement(
-                        Proposition.whereItHolds(tried(keeping))));
-        if (different == null || !heldAt.equals(different.occurrences())) {
+                new Quantity.HowManyDifferentMeet.Selection.OfEachElement(stated));
+        return (different == null || !heldAt.equals(different.occurrences())) ? null
+                : differentMeet(counted, at, stated, keeping, false);
+    }
+
+    /**
+     * How many different values stand at {@code at} over the elements of the container at
+     * {@code container}: how many elements it holds where no two of them hold one value there
+     * ({@link ElementsKeptApart#tellsApart}).
+     *
+     * <p>A number is one quantity however it is written, and this is where a count of different
+     * values is made one: taking a value of each element that no other shares counts the elements,
+     * so {@code Set.size(Set.map(x -> x, xs))} is the {@code Set.size(xs)} it is held against.
+     */
+    private Quantity everyDifferent(TermPath container, Quantity.TheValue at) {
+        NumericTerm.TakenOf size = ElementsKeptApart.tellsApart(container, at, read)
+                ? sizeAt(container) : null;
+        return size == null
+                ? new Quantity.HowManyDifferent(new DecisionSubject.AnInput(container), at)
+                : new DecisionAtom.OfTheInput(size);
+    }
+
+    /**
+     * The same of the elements meeting {@code stated}, held as how the count was read
+     * ({@link Derivation.AComparisonRead.Counted}): how many elements meet it where no two hold one
+     * value at {@code at}. What is said of what the elements under one value come to is then
+     * said of the one element under it. Null where it is no such number
+     * ({@link Quantity.HowManyDifferentMeet#of}).
+     */
+    private Quantity differentMeet(DecisionSubject.AnInput held, Quantity.TheValue at,
+                                   Proposition stated, Derivation meeting, boolean ofEachValue) {
+        Quantity.HowManyDifferentMeet values = Quantity.HowManyDifferentMeet.of(held, at,
+                ofEachValue ? new Quantity.HowManyDifferentMeet.Selection.OfEachValue(stated)
+                        : new Quantity.HowManyDifferentMeet.Selection.OfEachElement(stated));
+        if (values == null) {
             return null;
         }
-        counting.get().putIfAbsent(different, new Derivation.AComparisonRead.Counted(
-                counted, keeping, Optional.of(
-                        new Derivation.AComparisonRead.Counted.Different(at, false))));
+        boolean each = ElementsKeptApart.tellsApart(held.inputPosition(), at, read);
+        Quantity different = each ? new Quantity.HowManyMeet(held, stated) : values;
+        counting.get().putIfAbsent(different, new Derivation.AComparisonRead.Counted(held, meeting,
+                each ? Optional.empty() : Optional.of(
+                        new Derivation.AComparisonRead.Counted.Different(at, ofEachValue))));
         return different;
     }
 

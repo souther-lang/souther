@@ -90,6 +90,8 @@ class ANameARuleWritesIsMadeWhereOneIsReadTest {
      * <p>{@code NestedContainersAddingUp} asks it of the container one level down, under the
      * element of the level above, so that the rules of that element's record about the container
      * are read where the container is built — the name handed on, as every caller here does.
+     * {@code ElementsKeptApart} asks it of a container of the input, under the element of the
+     * nearest container around it, for the same rules read where its elements are counted.
      */
     @Test
     void aPlaceBecomesANameInOnePlace() {
@@ -100,6 +102,7 @@ class ANameARuleWritesIsMadeWhereOneIsReadTest {
         assertEquals(List.of("souther.compiler.inputs.PlacedRules",
                         "souther.compiler.inputs.ReadQuantities$Roots",
                         "souther.compiler.inputs.RuleAddress",
+                        "souther.compiler.partition.ElementsKeptApart",
                         "souther.compiler.partition.NestedContainersAddingUp"),
                 callersOf(souther.compiler.inputs.TermPath.class, "ruleKeyUnder"),
                 "a position becomes what a rule calls it here, and is handed on as that");

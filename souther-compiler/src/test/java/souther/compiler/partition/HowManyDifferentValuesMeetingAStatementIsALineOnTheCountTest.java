@@ -22,6 +22,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -936,6 +937,44 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
     private static JsonNode only(List<JsonNode> lines) {
         assertEquals(1, lines.size(), () -> "one line on the count: " + lines);
         return lines.getFirst();
+    }
+
+    /** There are no more different values than values the place has, nor than elements counted:
+     *  of two boxes of one each, two, though no box holds more than one. */
+    @Test
+    void theValuesAPlaceHasAndTheElementsCountedAreTheMostThereAre() {
+        assertEquals(List.of(PointRole.OFF, PointRole.OUT), notOwedIn(countIn("""
+                module probe
+
+                data Item = { on: Bool, n: Int }
+
+                behavior f : (xs: List<Item>) -> Bool
+                let f (xs) = Set.size(Set.fromList(List.map(.on, xs))) == 2
+                """)));
+        assertEquals(List.of(PointRole.IN), notOwedIn(countIn("""
+                module probe
+
+                data Box = { ks: List<Int> }
+                    invariant List.length(ks) <= 1
+
+                data Boxes = List<Box>
+                    invariant List.length(value) <= 2
+
+                behavior f : (xs: Boxes) -> Bool
+                let f (xs) = Set.size(Set.fromList(List.flatMap(x -> x.ks, xs.value))) >= 2
+                """)));
+    }
+
+    /** The points of {@code count} no row can stand at, each by its role. */
+    private static List<PointRole> notOwedIn(BorderAssessment count) {
+        List<PointRole> out = new ArrayList<>();
+        for (BorderAssessment.Point point : count.points()) {
+            if (point.item() instanceof ItemAssessment.NotOwed) {
+                out.add(point.role());
+            }
+        }
+        out.sort(null);
+        return Collections.unmodifiableList(out);
     }
 
     /** The one line {@code source} draws on a count of different values, read against the examples

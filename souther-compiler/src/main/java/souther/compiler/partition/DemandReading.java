@@ -1657,7 +1657,8 @@ final class DemandReading {
             return new AnElementMeeting(Optional.of(List.of()), Optional.empty());
         }
         List<Read> reads = asked(
-                new Quantity.HowManyMeet(count.in(), count.meeting()).someMeets(), read);
+                new Quantity.HowManyMeet(count.of().container(), count.meeting()).someMeets(),
+                read);
         if (reads.size() != 1
                 || !(reads.getFirst() instanceof Read.Demands(RowDemand.Exists exists, var _))) {
             return AnElementMeeting.UNREAD;

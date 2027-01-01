@@ -661,8 +661,8 @@ final class AStatementAtARow {
      *  different values they hold. */
     private static Spelling keyOf(WhatIsCounted count) {
         return Spelling.of(count.differentAt().map(at -> "different " + at + " of ").orElse("")
-                + count.across().map(outer -> "across " + outer + " ").orElse("")
-                + count.in() + " [", count.meeting().spelling(), "]");
+                + count.acrossAt().map(outer -> "across " + outer + " ").orElse("")
+                + count.container() + " [", count.meeting().spelling(), "]");
     }
 
     /**
@@ -1835,7 +1835,8 @@ final class AStatementAtARow {
                     case Proposition.Compared compared
                             when compared.relation() instanceof Relation.Affine affine
                             && countIn(affine) instanceof WhatIsCounted count
-                            && count.differentAt().isEmpty() && count.across().isEmpty()
+                            && count.differentAt().isEmpty()
+                            && count.of() instanceof WhatIsCounted.Elements.OfOne
                             && of.elements.get(keyOf(count)) instanceof OverTheElements over
                             && over.container().equals(container)
                             && index.containsKey(keyOf(count)) ->

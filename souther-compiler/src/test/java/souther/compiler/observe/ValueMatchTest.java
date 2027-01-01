@@ -269,6 +269,13 @@ class ValueMatchTest {
                         new ObservedValue.Temporal("2026-07-25"), Type.Prim.named("Date")).reason());
     }
 
+    /** A moment is one value whichever of its spellings was read. */
+    @Test
+    void aTimeIsTheMomentHoweverItWasSpelled() {
+        holds(new ObservedValue.Temporal("16:00"), new ObservedValue.Temporal("16:00:00"),
+                Type.Prim.named("Time"));
+    }
+
     @Test
     void anAbsentValueIsNotAPresentOne() {
         assertEquals(Mismatch.Reason.ABSENCE,

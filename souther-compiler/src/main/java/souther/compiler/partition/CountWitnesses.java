@@ -112,8 +112,8 @@ public final class CountWitnesses {
         boolean ofEachValue = count instanceof Quantity.HowManyDifferentMeet different
                 && different.meeting()
                         instanceof Quantity.HowManyDifferentMeet.Selection.OfEachValue;
-        return (!ofEachValue && counted.across().isEmpty()
-                && counted.in() instanceof DecisionSubject.AnInput(TermPath container, var _)
+        return (!ofEachValue && counted.of() instanceof WhatIsCounted.Elements.OfOne(
+                        DecisionSubject.AnInput(TermPath container, var _))
                 && container.steps().isEmpty()) ? counted : null;
     }
 
