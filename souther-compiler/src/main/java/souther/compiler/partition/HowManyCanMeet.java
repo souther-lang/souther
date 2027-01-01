@@ -188,7 +188,8 @@ final class HowManyCanMeet {
         }
         Quantities quantities = read.quantities();
         ElementValues values = ElementValues.of(counted.container(), element, read.ruleReading(),
-                ElementRules.NONE, (at, _) -> everyValueAt(at, quantities));
+                ElementRules.NONE, counted.perElement()::turnsOnTheValueAt,
+                (at, _) -> everyValueAt(at, quantities));
         if (values == null || !values.listed().all()) {
             return Long.MAX_VALUE;
         }

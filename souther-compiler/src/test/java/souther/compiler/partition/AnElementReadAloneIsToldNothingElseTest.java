@@ -69,7 +69,7 @@ class AnElementReadAloneIsToldNothingElseTest {
         RuleReadingContext reading = RuleReadingContext.unshared(
                 RuleReadings.of(compilation, "p"), ReadAs.THE_COMPILATION_DOES, TestDay.TODAY);
         ElementValues values = ElementValues.of(ITEMS, Type.ref(FLAGS), reading,
-                ElementRules.NONE, (_, _) -> null);
+                ElementRules.NONE, _ -> true, (_, _) -> null);
         assertNotNull(values, "every part of the element is listed");
         return values.alone(value);
     }

@@ -28,6 +28,10 @@ class AnElementOnEitherSideOfWhatIsTakenOfItIsFoundWhateverTheDayTest {
                 data Deal = { on: Date, n: Int }
                 data Late = Date
                     invariant Date.day(value) >= 15
+                data InDecember = Date
+                    invariant Date.month(value) == 12
+                data First = Date
+                    invariant Date.day(value) == 1
                 data Stay = { from: Date, to: Date }
                     invariant Date.day(from) >= 10 && Date.day(to) >= 11
                 data Seen = { active: Bool, n: Int }
@@ -123,5 +127,15 @@ class AnElementOnEitherSideOfWhatIsTakenOfItIsFoundWhateverTheDayTest {
     void theRemainderOfEveryElement() {
         everyRuleIsTaken(TestDay.DATE, "xs: List<Int>", "xs",
                 counted("Int.floorMod(x, 3) == 0") + " < List.length(xs)");
+    }
+
+    /** The type holds the month to the last there is, and the day to the first: an end of what the
+     *  number may be, which no other value of it meets. */
+    @Test
+    void theElementsATypeHoldsToAnEndOfWhatIsTakenOfThem() {
+        everyRuleIsTaken(IN_JANUARY, "xs: List<InDecember>", "xs",
+                counted("Date.day(x.value) > 15") + " == 1");
+        everyRuleIsTaken(IN_JANUARY, "xs: Set<First>", "xs",
+                "Set.size(Set.filter(x -> Date.month(x.value) == 6, xs)) == 2");
     }
 }

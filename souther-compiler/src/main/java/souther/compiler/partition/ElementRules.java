@@ -11,6 +11,7 @@ import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.Proposition;
 import souther.compiler.meaning.Quantity;
+import souther.compiler.observe.ObservedValue;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.Type;
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * What the declarations hold the elements of a container to, for whoever chooses them: what no two
@@ -50,8 +52,31 @@ record ElementRules(List<List<String>> keptApart, Map<TermPath, List<AStatementA
      * there refuses nothing.
      */
     boolean refuse(TermPath place, BorderQuantity.Observation alone) {
-        return byPlace.getOrDefault(place, List.of()).stream()
-                .anyMatch(each -> each.at(alone) instanceof AStatementAtARow.Answer.Fails);
+        return byPlace.getOrDefault(place, List.of()).stream().anyMatch(each -> fails(each, alone));
+    }
+
+    /**
+     * Those of {@code values}, each standing at {@code place} and read alone as {@code alone}
+     * says, that no clause of the value there refuses.
+     *
+     * <p>A clause relating numbers of two places tells values apart by where the one stands to the
+     * other, which neither number is parted by. So what it refuses of a part stands for nothing
+     * else of the part, and leaves the part with what it has where it refuses all of it.
+     */
+    InParts<ObservedValue> leave(TermPath place, InParts<ObservedValue> values,
+                                 Function<ObservedValue, BorderQuantity.Observation> alone) {
+        List<AStatementAtARow> parting = new ArrayList<>();
+        List<AStatementAtARow> relating = new ArrayList<>();
+        byPlace.getOrDefault(place, List.of()).forEach(each ->
+                (each.relatesPlaces() ? relating : parting).add(each));
+        InParts<ObservedValue> left = parting.isEmpty() ? values : values.only(value ->
+                parting.stream().noneMatch(each -> fails(each, alone.apply(value))));
+        return relating.isEmpty() ? left : left.onlyWhereSomeAre(value ->
+                relating.stream().noneMatch(each -> fails(each, alone.apply(value))));
+    }
+
+    private static boolean fails(AStatementAtARow clause, BorderQuantity.Observation row) {
+        return clause.at(row) instanceof AStatementAtARow.Answer.Fails;
     }
 
     /** Whether some value standing at {@code place} has a clause of its own. */
@@ -69,6 +94,15 @@ record ElementRules(List<List<String>> keptApart, Map<TermPath, List<AStatementA
             }
         });
         return Collections.unmodifiableList(out);
+    }
+
+    /** Whether a clause of a value {@code of} is a part of turns on which value stands at
+     *  {@code place} ({@link AStatementAtARow#turnsOnTheValueAt}). */
+    boolean askedAroundOf(TermPath of, TermPath place) {
+        return byPlace.entrySet().stream()
+                .filter(each -> !each.getKey().equals(of) && of.isAtOrUnder(each.getKey()))
+                .anyMatch(each -> each.getValue().stream()
+                        .anyMatch(one -> one.turnsOnTheValueAt(place)));
     }
 
     /**

@@ -419,7 +419,7 @@ final class ContainerAsAWhole {
         private final Integer many;
 
         private Fixed(Map<NumericTerm, Place> fixed, Integer many) {
-            this.fixed = Map.copyOf(fixed);
+            this.fixed = Collections.unmodifiableMap(new LinkedHashMap<>(fixed));
             this.many = many;
         }
 

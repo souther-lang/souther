@@ -626,7 +626,7 @@ final class CardinalityComposer {
                         unheld, unnamed, refused, reading.today(), part, reading);
             };
             ListedByValue byValue = listedByValue(container, holding.element(), reading,
-                    ofElements, apartAt, numbers, (at, part) -> {
+                    ofElements, apartAt, turnsOn(asked, totals, apartAt), numbers, (at, part) -> {
                         listedAt.add(at);
                         return numbersAt(at, OfTheType.manyOf(part, reading), asked, ofElements,
                                 apartAt, measuring, within, beside, MOST_ELEMENTS, unheld,
@@ -1117,9 +1117,9 @@ final class CardinalityComposer {
      * turns, over a group of so many elements, where the number stands at that share of the place
      * ({@link #turningWith}): those shares are where an element is chosen too.
      *
-     * <p>And each place inside that run a clause of the element turns over at, without the values
-     * the clauses refuse ({@link ElementRules}): the values of a part stand for one another only
-     * where they are all ones an element may hold.
+     * <p>And each place a clause of the element tells values of that run apart at, without the
+     * values the clauses refuse ({@link ElementRules}): the values of a part stand for one another
+     * only where they are all ones an element may hold.
      */
     static InParts<ObservedValue> numbersAt(TermPath at, OfTheType part, List<Asked> asked,
                                             ElementRules ofElements, Quantity.TheValue apartAt,
@@ -1182,12 +1182,15 @@ final class CardinalityComposer {
                 }
             }
             for (AStatementAtARow clause : clauses) {
-                turns.addAll(turnsInside(run, clause.turnsAt(term, beside)).orElse(List.of()));
+                List<ExactRatio> where = clause.turnsInside(run, term, beside);
+                if (where != null) {
+                    turns.addAll(where);
+                }
             }
             List<Place> along = valuesAlong(carrier, run, turns, each,
                     UsualPlaces.of(term, carrier, today), unheld, unnamed);
             parts = partsAlong(carrier, run, turns, unheld);
-            places = new InParts<>(parts.stream()
+            places = InParts.of(parts.stream()
                     .map(one -> along.stream().filter(one::admits).toList()).toList());
         } else {
             List<Place> turns = new ArrayList<>();
@@ -1201,46 +1204,25 @@ final class CardinalityComposer {
                 }
             }
             for (AStatementAtARow clause : clauses) {
-                List<Place> where = clause.placesTurnedAt(term, beside);
+                List<Place> where = clause.placesTurnedInside(run, term, beside);
                 if (where != null) {
-                    where.stream().filter(turn -> !anEndOf(run, turn)).forEach(turns::add);
+                    turns.addAll(where);
                 }
             }
             places = valuesAlongAnOrder(carrier, run, turns, each, part, unnamed);
         }
-        InParts<ObservedValue> ofItself = places.map(carrier::valueOf);
-        Set<ObservedValue> listed = new HashSet<>(ofItself.values());
-        InParts<ObservedValue> every = InParts.together(List.of(ofItself,
-                valuesByWhatIsTaken(at, view, asked, clauses, carrier, parts, each, measuring,
-                        within, beside, unheld, unnamed, refused, reading)
-                        .only(value -> !listed.contains(value))));
+        // A value is of the part that says the most of it: what is taken of it stands where the
+        // statements turn there, which the run its own number lies in does not say. The runs hold
+        // the rest: every value where nothing taken is read, and otherwise those whose part of
+        // what is taken no value was asked for in.
+        InParts<ObservedValue> byWhatIsTaken = valuesByWhatIsTaken(at, view, asked, clauses,
+                carrier, parts, each, measuring, within, beside, unheld, unnamed, refused, reading);
+        Set<ObservedValue> told = new HashSet<>(byWhatIsTaken.values());
+        InParts<ObservedValue> every = InParts.together(List.of(
+                places.map(carrier::valueOf).only(value -> !told.contains(value)), byWhatIsTaken));
         return (howMany || !ofElements.sayAnythingOf(at)) ? every
                 : every.only(value -> !ofElements.refuse(at, new AnElementRead(
                         at.containersHoldingIt().getLast(), at, List.of(value))));
-    }
-
-    /** Whether {@code run} ends at {@code place}, on either side. */
-    private static boolean anEndOf(NumericDomain.Bounds run, Place place) {
-        return (run.min() != null && run.min().at().sameAs(place))
-                || (run.max() != null && run.max().at().sameAs(place));
-    }
-
-    /**
-     * The places in {@code turns} strictly inside {@code run}, or nothing where {@code turns} is
-     * null. A clause turning at an end of what the rules leave is what the run ends at, so both
-     * sides of it are told apart already.
-     */
-    private static Optional<List<ExactRatio>> turnsInside(NumericDomain.Bounds run,
-                                                          List<ExactRatio> turns) {
-        if (turns == null) {
-            return Optional.empty();
-        }
-        ExactRatio low = run.min() == null ? null : Count.number(run.min().at()).exactly();
-        ExactRatio high = run.max() == null ? null : Count.number(run.max().at()).exactly();
-        return Optional.of(turns.stream()
-                .filter(turn -> (low == null || low.compareTo(turn) < 0)
-                        && (high == null || high.compareTo(turn) > 0))
-                .toList());
     }
 
     /**
@@ -1339,7 +1321,8 @@ final class CardinalityComposer {
                 numbers.addAll(takenOf(at, perElement));
             }
         }
-        Set<NumericTerm.FromOnePosition> ofAStatement = Set.copyOf(numbers);
+        Set<NumericTerm.FromOnePosition> ofAStatement =
+                Collections.unmodifiableSet(new LinkedHashSet<>(numbers));
         clauses.forEach(clause -> numbers.addAll(takenOf(at, clause)));
         List<Taken> taken = new ArrayList<>();
         for (NumericTerm.FromOnePosition number : numbers) {
@@ -1351,8 +1334,7 @@ final class CardinalityComposer {
             }
             Taken one = new Taken(number, orders == null ? null : orders.answered(), run);
             if (ofAStatement.contains(number) || clauses.stream().anyMatch(clause ->
-                    !turnsInside(run, clause.turnsAt(number, beside))
-                            .equals(Optional.of(List.of())))) {
+                    !List.of().equals(clause.turnsInside(run, number, beside)))) {
                 taken.add(one);
             }
         }
@@ -1487,7 +1469,7 @@ final class CardinalityComposer {
             }
             open = still;
         }
-        return new InParts<>(out);
+        return InParts.of(out);
     }
 
     /** The values of one choice of the numbers taken of a value that lie in one part of the
@@ -1566,7 +1548,7 @@ final class CardinalityComposer {
                 new ArrayList<>();
         asked.forEach(one -> turning.add(one::turnsAt));
         clauses.forEach(one -> turning.add((term, standing) ->
-                turnsInside(number.run(), one.turnsAt(term, standing)).orElse(null)));
+                one.turnsInside(number.run(), term, standing)));
         List<ExactRatio> turns = new ArrayList<>();
         for (BiFunction<NumericTerm, Map<NumericTerm, Place>, List<ExactRatio>> one : turning) {
             List<ExactRatio> where = one.apply(number.number(), beside);
@@ -1807,7 +1789,7 @@ final class CardinalityComposer {
         List<List<String>> apart = ElementsKeptApart.at(view, ofElements.keptApart(), reading);
         Quantity.TheValue value = new Quantity.TheValue.AtAPlace(new DecisionSubject.AnInput(place));
         ListedByValue byValue = listedByValue(container, holding.element(), reading, ofElements,
-                value,
+                value, turnsOn(asked, List.of(), value),
                 (at, part) -> numbersAt(at, OfTheType.of(part, reading), asked, ofElements, null,
                         measuring, within, beside, apart.isEmpty() ? 1 : MOST_ELEMENTS, unheld,
                         unnamed, refused, reading.today(), part, reading),
@@ -2357,6 +2339,11 @@ final class CardinalityComposer {
         /** Whether what an element of {@code container} answers of this may turn on which value
          *  stands at {@code at} inside it ({@link AStatementAtARow#readsTheValueAt}). */
         boolean readsTheValueAt(TermPath container, Quantity.TheValue at);
+
+        /** Whether what an element answers of this may turn on which value stands at {@code at}
+         *  in it ({@link AStatementAtARow#turnsOnTheValueAt}). */
+        boolean turnsOnTheValueAt(TermPath at);
+
         /** What an element of {@code container} answers of this turns on, the elements held as
          *  groups under one value at {@code under}, or each on its own where it is null
          *  ({@link AStatementAtARow#turnsOnAmong}). */
@@ -2398,6 +2385,13 @@ final class CardinalityComposer {
             public boolean readsTheValueAt(TermPath container, Quantity.TheValue at) {
                 return perElement.readsTheValueAt(container, at, across);
             }
+
+            @Override
+            public boolean turnsOnTheValueAt(TermPath at) {
+                return perElement.turnsOnTheValueAt(at) || differentAt
+                        .filter(value -> AStatementAtARow.readAt(value.places(), at)).isPresent();
+            }
+
             @Override
             public AStatementAtARow.TurnsOn turnsOnAmong(TermPath container,
                                                          Quantity.TheValue under) {
@@ -2502,6 +2496,12 @@ final class CardinalityComposer {
             public boolean readsTheValueAt(TermPath container, Quantity.TheValue place) {
                 return place.isReadAlong(at);
             }
+
+            @Override
+            public boolean turnsOnTheValueAt(TermPath place) {
+                return at.standsAtOrUnder(place);
+            }
+
             /** A number at one place inside the element. */
             @Override
             public AStatementAtARow.TurnsOn turnsOnAmong(TermPath container,
@@ -2582,26 +2582,39 @@ final class CardinalityComposer {
         }
     }
 
+    /** Whether which value stands at a place in an element is anything to what is asked of the
+     *  elements: to one of {@code asked}, to a total of them, or to which value is told from
+     *  which at {@code apartAt}, where that is not null. */
+    private static Predicate<TermPath> turnsOn(List<Asked> asked,
+                                               List<ContainerAsAWhole.ATotal> totals,
+                                               Quantity.TheValue apartAt) {
+        return at -> asked.stream().anyMatch(each -> each.turnsOnTheValueAt(at))
+                || totals.stream().anyMatch(each ->
+                        AStatementAtARow.readAt(each.term().placesReadOff(), at))
+                || (apartAt != null && AStatementAtARow.readAt(apartAt.places(), at));
+    }
+
     /**
      * The values of the element of {@code container}, of type {@code element}, listed holding one
      * value at {@code place} at a time — or null where some part has no values to choose among.
      *
      * <p>Each part is chosen at what {@code numbers} says, and {@code place} at what
-     * {@code valuesThere} says, one value of it for each listing. The listings are alike but for
-     * that one value, so an element of one stands where the same element of another does — but
-     * where a clause ties that value to the rest of the element, which leaves each listing elements
-     * of its own. Where the element's case chooses the place, the value is held at the place of each case, so an
+     * {@code valuesThere} says, one value of it for each listing; the elements of each are in parts
+     * by the places {@code asked} says something turns on. The listings are alike but for that one
+     * value, so an element of one stands where the same element of another does — but where a
+     * clause ties that value to the rest of the element, which leaves each listing elements of its
+     * own. Where the element's case chooses the place, the value is held at the place of each case, so an
      * element of every case is listed holding it; the values are those the first such place is
      * chosen at.
      */
     private static ListedByValue listedByValue(
             TermPath container, Type element, RuleReadingContext reading, ElementRules ofElements,
-            Quantity.TheValue place,
+            Quantity.TheValue place, Predicate<TermPath> asked,
             BiFunction<TermPath, TypeView, InParts<ObservedValue>> numbers,
             BiFunction<TermPath, TypeView, InParts<ObservedValue>> valuesThere) {
         List<TermPath> heldAt = place == null ? List.of() : place.heldAt();
         List<List<ObservedValue>> valuesAt = new ArrayList<>();
-        ElementValues first = ElementValues.of(container, element, reading, ofElements,
+        ElementValues first = ElementValues.of(container, element, reading, ofElements, asked,
                 (at, part) -> {
                     if (!heldAt.contains(at)) {
                         return numbers.apply(at, part);
@@ -2624,6 +2637,7 @@ final class CardinalityComposer {
                 return first.listed().values();
             }
             ElementValues holdingIt = ElementValues.of(container, element, reading, ofElements,
+                    asked,
                     (at, part) -> heldAt.contains(at)
                             ? InParts.eachOfItsOwn(List.of(values.get(value)))
                             : numbers.apply(at, part));
@@ -3179,7 +3193,7 @@ final class CardinalityComposer {
             from = Endpoint.exclusive(turn);
         }
         out.add(admitted(carrier, from, run.max(), each, element, unnamed));
-        return new InParts<>(out);
+        return InParts.of(out);
     }
 
     /**

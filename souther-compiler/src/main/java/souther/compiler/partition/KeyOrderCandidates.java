@@ -404,10 +404,10 @@ public final class KeyOrderCandidates {
         // The first of every case, then the second of every case that has one: the order the
         // rounds take the values in, so that the case the decoder refused the first value of is
         // stood in for after each case has been given its first.
-        return new InParts<>(sum.reaches().cases().stream()
+        return InParts.of(sum.reaches().cases().stream()
                 .limit(MOST_CASES_OF_A_SUM)
                 .map(leaf -> ValuesOfAnElement.of(Type.ref(leaf), inCase, pool.reading(),
-                        MOST_VALUES_OF_A_CASE, ElementRules.NONE,
+                        MOST_VALUES_OF_A_CASE, ElementRules.NONE, _ -> true,
                         (_, held) -> held.shape() instanceof Shape.Scalar scalar
                                 ? InParts.eachOfItsOwn(scalarValues(scalar, pool, List.of()))
                                 : null))

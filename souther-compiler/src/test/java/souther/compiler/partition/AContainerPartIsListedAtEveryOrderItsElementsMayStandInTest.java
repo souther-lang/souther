@@ -34,7 +34,7 @@ class AContainerPartIsListedAtEveryOrderItsElementsMayStandInTest {
     private static final TermPath AT = TermPath.of("o");
 
     private static ValuesOfAnElement.Listed listed(Type type, int most, int size) {
-        return ValuesOfAnElement.of(type, AT, READING, most, ElementRules.NONE, (at, view) ->
+        return ValuesOfAnElement.of(type, AT, READING, most, ElementRules.NONE, _ -> true, (at, view) ->
                 view.shape() instanceof Shape.Sequence
                         ? InParts.eachOfItsOwn(List.of(new ObservedValue.Integer(size))) : null);
     }

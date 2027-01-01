@@ -12,6 +12,7 @@ import souther.compiler.types.Type;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiFunction;
+import java.util.function.Predicate;
 
 /**
  * The values an element of a container is listed at, and the two ways each is read: as part of a
@@ -57,14 +58,15 @@ final class ElementValues {
      * nothing here lists values of.
      *
      * @param ofElements what the element is held to, whose clauses leave out what they refuse
+     * @param asked     whether what is asked of the element turns on which value stands at a place
      * @param numbersAt the values a number standing at a position, of the type read there, is
      *                  read at, or null where none are chosen there
      */
     static ElementValues of(TermPath container, Type element, RuleReadingContext reading,
-                            ElementRules ofElements,
+                            ElementRules ofElements, Predicate<TermPath> asked,
                             BiFunction<TermPath, TypeView, InParts<ObservedValue>> numbersAt) {
         ValuesOfAnElement.Listed listed = ValuesOfAnElement.of(element, container.element(),
-                reading, MOST_VALUES, ofElements, numbersAt);
+                reading, MOST_VALUES, ofElements, asked, numbersAt);
         return listed == null ? null : new ElementValues(container, element, reading, listed);
     }
 
