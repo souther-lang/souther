@@ -483,10 +483,17 @@ final class TermRealizations {
         // What may stand there is what the place's own demand admits, and a number taken of one of
         // those values is what reading that value comes to — so the candidates are that demand's
         // and the rest of the group is read off each of them.
+        //
+        // Of a date and its parts the candidates are the calendar's instead: which day is asked for
+        // is a condition on the days as each part is, and the days are searched for them together.
         if (itself != null) {
             RealizationTarget.OfANumber stands = itself;
             List<RealizationTarget> owned = new ArrayList<>(takenOfIt);
             owned.add(stands);
+            if (!dates.isEmpty() && dates.size() == takenOfIt.size()) {
+                return wholly(targets, owned,
+                        () -> new JointBuilder.OnThoseDateParts(dates, moved, stands));
+            }
             return wholly(targets, owned,
                     () -> new JointBuilder.ItsOwnValueAndWhatIsTakenOfIt(stands, takenOfIt));
         }
@@ -557,7 +564,7 @@ final class TermRealizations {
         // that is not moved is one moved by nothing: every part asked is a condition on the days
         // the date comes from, so the group is one search over the days.
         return wholly(targets, times.isEmpty() ? dates.keySet() : times.keySet(),
-                () -> times.isEmpty() ? new JointBuilder.OnThoseDateParts(dates, moved)
+                () -> times.isEmpty() ? new JointBuilder.OnThoseDateParts(dates, moved, null)
                         : new JointBuilder.AtThoseTimeParts(times));
     }
 
@@ -1038,10 +1045,13 @@ final class TermRealizations {
          * for among the days, where every number asked is a condition on the date itself
          * ({@link #onMovedDates}). That holds of the parts of a date nobody moved as well, so they
          * are looked for the same way and there is one search for a date and not two.
+         *
+         * @param itself the date asked for beside its parts, or null where only they are
          */
         record OnThoseDateParts(
                 SequencedMap<RealizationTarget.OfANumber, TakenAs.DatePart> parts,
-                SequencedMap<RealizationTarget.OfANumber, DateTranslation> moved)
+                SequencedMap<RealizationTarget.OfANumber, DateTranslation> moved,
+                RealizationTarget.OfANumber itself)
                 implements JointBuilder {
 
             public OnThoseDateParts {
@@ -1065,7 +1075,9 @@ final class TermRealizations {
                     asks.add(new DatePartAsk(each.getValue(), moved.get(each.getKey()),
                             demands.get(each.getKey()).walking()));
                 }
-                return onMovedDates(asks, sourceType, rootOf(parts.keySet(), measuring), reading);
+                return onMovedDates(asks, parts.firstEntry().getKey().term(),
+                        itself == null ? null : demands.get(itself).walking(), sourceType,
+                        rootOf(parts.keySet(), measuring), within, reading);
             }
         }
 
@@ -2228,7 +2240,7 @@ final class TermRealizations {
             // nothing.
             case TakenAs.PartOfDate taken -> onMovedDates(
                     List.of(new DatePartAsk(taken.part(), from.translation(), wanted)),
-                    sourceType, orders.observed(), reading);
+                    orders.term(), null, sourceType, orders.observed(), within, reading);
             // And this one multiplies back. What a quotient is taken of is a whole number and what
             // it answers is one, so both ends are the order the value is written on.
             case TakenAs.TheTruncatingQuotient taken ->
@@ -5152,15 +5164,26 @@ final class TermRealizations {
      * ask is answered otherwise than on the day before: between two cuts nothing the group asks
      * changes, so the first day of each is every day of it. What this walks is therefore every
      * combination there is, and an answer of nothing is a statement about the calendar.
+     *
+     * @param taking a number of the date, which says where the date stands
+     * @param days   the days the date itself is asked to be one of, or null where only its parts
+     *               are asked
      */
-    private static Realization onMovedDates(List<DatePartAsk> asks, Type sourceType,
-                                            Carrier observed, RuleReadingContext reading) {
+    private static Realization onMovedDates(List<DatePartAsk> asks, NumericTerm taking,
+                                            NumericSet days, Type sourceType,
+                                            Carrier observed, SearchRegion within,
+                                            RuleReadingContext reading) {
         if (observed == null) {
             return new Realization.None(
                     Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE);
         }
+        if (days instanceof NumericSet.InTheNumbers) {
+            return new Realization.Unexhausted(CompositionShortfall.writing(Set.of(
+                    CompositionRepertoire.VALUES_THAT_ANSWER_SEVERAL_OF_THEIR_NUMBERS)), null);
+        }
         RuleReadingSource ruleSource = reading.source();
-        Search found = dateAnsweringMovedParts(asks, observed, reading.today());
+        Search found = dateInside(runsOfDays(taking, (NumericSet.OfRuns) days, observed, within),
+                asks, observed, reading.today());
         if (found.on() == null) {
             return found.everyOne()
                     ? new Realization.None(
@@ -5180,12 +5203,73 @@ final class TermRealizations {
                 : Realization.Built.whole(List.of(standing));
     }
 
+    /** The runs of days the date {@code taking} is a number of may be in: where the rules leave it,
+     *  and in {@code days} where it is not null. */
+    private static List<NumericDomain.Bounds> runsOfDays(NumericTerm taking, NumericSet.OfRuns days,
+                                                         Carrier observed, SearchRegion within) {
+        NumericDomain.Bounds left = NumericDomain.FormProjection.runLeftBy(
+                valueOfThePlace(taking, within));
+        if (left == null) {
+            return List.of();
+        }
+        List<NumericDomain.Bounds> runs =
+                (within != null && taking instanceof NumericTerm.TakenOf of)
+                        ? LevelRealizer.runsOf(left, new NumericTerm.ValueOf(of.position()), within)
+                        : List.of(left);
+        if (days == null) {
+            return runs;
+        }
+        List<NumericDomain.Bounds> out = new ArrayList<>();
+        for (NumericDomain.Bounds run : runs) {
+            for (LevelInterval look : Criterion.Within.runsInside(days.region(observed), observed,
+                    run.min(), run.max())) {
+                OrderedInterval inside = LevelRealizer.runOf(look, observed);
+                if (inside != null) {
+                    out.add(new NumericDomain.Bounds(inside.low(), inside.high()));
+                }
+            }
+        }
+        return Collections.unmodifiableList(out);
+    }
+
+    /** The date in one of {@code runs} that every one of {@code asks} admits: what the search of
+     *  each run comes to, and of those the nearest {@code today}. */
+    private static Search dateInside(List<NumericDomain.Bounds> runs, List<DatePartAsk> asks,
+                                     Carrier observed, Today today) {
+        LocalDate nearest = null;
+        boolean everyOne = true;
+        for (NumericDomain.Bounds run : runs) {
+            List<DatePartAsk> inside = new ArrayList<>();
+            for (DatePartAsk each : asks) {
+                DateTranslation moved = each.moved().definedOnlyWithin(run);
+                if (moved != null) {
+                    inside.add(new DatePartAsk(each.part(), moved, each.wanted()));
+                }
+            }
+            if (inside.size() < asks.size()) {
+                continue;
+            }
+            Search found = dateAnsweringMovedParts(inside, observed, today);
+            everyOne &= found.everyOne();
+            if (found.on() != null && (nearest == null
+                    || awayFrom(today, found.on()) < awayFrom(today, nearest))) {
+                nearest = found.on();
+            }
+        }
+        return new Search(nearest, everyOne);
+    }
+
+    private static long awayFrom(Today today, LocalDate date) {
+        return Math.abs(date.toEpochDay() - today.date().toEpochDay());
+    }
+
     /**
      * The date nearest {@code today} that every one of {@code asks} admits, counted in years and
      * then in days.
      *
      * <p>Where a year is asked for, the years the first such ask leaves are walked outward from
-     * today's, and the dates whose moved date is in one of them are a run of days.
+     * today's, among those its moved date can be in, and the dates whose moved date is in one of
+     * them are a run of days.
      *
      * <p>Where none is, one cycle of the calendar is walked outward from today's year. The
      * Gregorian calendar repeats every
@@ -5206,7 +5290,7 @@ final class TermRealizations {
             return new Search(dateInOneCycle(put, today), true);
         }
         Tried years = wholeNumbers(lead.wanted(), observed,
-                TakenAs.DatePart.YEAR.least(), TakenAs.DatePart.YEAR.greatest(),
+                lead.moved().firstMoved().getYear(), lead.moved().lastMoved().getYear(),
                 CompositionBudget.NUMBERS_OF_A_SET_TRIED.maximum(), UsualPlaces.ofAYear(today));
         boolean everyOne = years.rest() instanceof Remainder.Exhausted;
         for (Place year : years.numbers()) {

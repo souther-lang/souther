@@ -291,13 +291,14 @@ final class ValuesOfAnElement {
     }
 
     /** Up to {@code most} records of {@code product}: every field at each of its values, the
-     *  first field changing slowest, and each field at the values the record's rules leave it. */
+     *  first field changing slowest, and each field at the values the record's rules leave it.
+     *  Where those are more, the ones of the values listed earliest for each field
+     *  ({@link EarliestOfEach}). */
     private static List<ObservedValue> recordsOf(Shape.Product product, TermPath at,
                                                  RuleReadingContext reading, int most,
                                                  BiFunction<TermPath, TypeView, List<ObservedValue>> numbersAt,
                                                  Walk walk) {
-        List<Map<String, ObservedValue>> made = new ArrayList<>();
-        made.add(new LinkedHashMap<>());
+        List<Map<String, ObservedValue>> made = List.of(new LinkedHashMap<>());
         for (Map.Entry<String, Type> field : product.fields().entrySet()) {
             // A record no module declared writes no rule, and leaves the field what its type does.
             AdmissibleSet atTheField = product.name() instanceof TypeSymbol.AtModule record
@@ -307,18 +308,11 @@ final class ValuesOfAnElement {
             if (values == null) {
                 return null;
             }
-            List<Map<String, ObservedValue>> wider = new ArrayList<>();
-            for (Map<String, ObservedValue> before : made) {
-                for (ObservedValue each : values) {
-                    if (wider.size() == most) {
-                        break;
-                    }
-                    Map<String, ObservedValue> with = new LinkedHashMap<>(before);
-                    with.put(field.getKey(), each);
-                    wider.add(with);
-                }
-            }
-            made = wider;
+            made = EarliestOfEach.paired(made, _ -> values, most, (before, each) -> {
+                Map<String, ObservedValue> with = new LinkedHashMap<>(before);
+                with.put(field.getKey(), each);
+                return with;
+            });
         }
         List<ObservedValue> out = new ArrayList<>();
         for (Map<String, ObservedValue> fields : made) {

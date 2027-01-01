@@ -274,12 +274,8 @@ final class ContainerAsAWhole {
             return null;
         }
         Set<CompositionRepertoire> unnamed = EnumSet.noneOf(CompositionRepertoire.class);
-        NumericDomain.Bounds run = switch (within.projectionOf(term)) {
-            case NumericDomain.FormProjection.Within(NumericDomain.Bounds held) ->
-                    held == null ? NumericDomain.Bounds.OPEN : held;
-            case NumericDomain.FormProjection.NothingIsLeft _ -> null;
-            case null -> NumericDomain.Bounds.OPEN;
-        };
+        NumericDomain.Bounds run =
+                NumericDomain.FormProjection.runLeftBy(within.projectionOf(term));
         if (run == null) {
             return new TermRealizations.Tried(List.of(),
                     new TermRealizations.Remainder.Exhausted());
@@ -1088,14 +1084,10 @@ final class ContainerAsAWhole {
      *  where an end of what it leaves is no number. */
     private static List<WholeNumbersLeft> leftAt(SearchRegion region, TermPath place) {
         NumericTerm.ValueOf term = new NumericTerm.ValueOf(place);
-        NumericDomain.Bounds around;
-        switch (region.projectionOf(term)) {
-            case NumericDomain.FormProjection.Within(NumericDomain.Bounds bounds) ->
-                    around = bounds == null ? NumericDomain.Bounds.OPEN : bounds;
-            case NumericDomain.FormProjection.NothingIsLeft _ -> {
-                return List.of();
-            }
-            case null -> around = NumericDomain.Bounds.OPEN;
+        NumericDomain.Bounds around =
+                NumericDomain.FormProjection.runLeftBy(region.projectionOf(term));
+        if (around == null) {
+            return List.of();
         }
         List<WholeNumbersLeft> out = new ArrayList<>();
         for (NumericDomain.Bounds run : LevelRealizer.runsOf(around, term, region)) {

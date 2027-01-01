@@ -205,9 +205,6 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
                             + "Quantities;L" + INPUTS + "SearchRegion;" + CONTEXT + ")"
                             + REALIZATION,
                     THE_POSITION),
-            row(PARTITION + "CardinalityComposer$OfTheType", "of",
-                    "(" + TYPE + CONTEXT + ")L" + PARTITION + "CardinalityComposer$OfTheType;",
-                    THE_POSITION),
             row(PARTITION + "CardinalityComposer$Standing$WhereItIsWritten", "written",
                     "(Ljava/util/List;I)" + REALIZATION, THE_POSITION),
             row(PARTITION + "ConstructionPlan", "applying",
@@ -260,6 +257,9 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
                             + PARTITION + "ContainersAddingUp$HowManyIsAskedFor;L" + PARTITION
                             + "DemandsInside;L" + PARTITION + "ContainersAddingUp$WhatWasLeft;)L"
                             + PARTITION + "NestedContainersAddingUp$Levels;",
+                    THE_POSITION),
+            row(PARTITION + "NestedContainersAddingUp", "ofTheLeaves",
+                    "(" + TYPE + "L" + INPUTS + "TermPath;" + CONTEXT + ")L" + TYPE_VIEW + ";",
                     THE_POSITION),
             row(PARTITION + "NestedContainersAddingUp", "typeAlong",
                     "(" + TYPE + "L" + INPUTS + "TermPath;L" + INPUTS + "TermPath;" + CONTEXT
@@ -341,8 +341,9 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
             row(PARTITION + "TermRealizations", "namesOf",
                     "(" + TYPE + SOURCE + ")L" + PARTITION + "WornNames;", THE_POSITION),
             row(PARTITION + "TermRealizations", "onMovedDates",
-                    "(Ljava/util/List;" + TYPE + "L" + CHECK + "Carrier;" + CONTEXT + ")"
-                            + REALIZATION,
+                    "(Ljava/util/List;L" + INPUTS + "NumericTerm;L" + PARTITION + "NumericSet;"
+                            + TYPE + "L" + CHECK + "Carrier;L" + INPUTS + "SearchRegion;" + CONTEXT
+                            + ")" + REALIZATION,
                     THE_POSITION),
             row(PARTITION + "TermRealizations", "oneValue",
                     "(L" + PARTITION + "FixtureTemplate;" + TYPE + SOURCE + ")" + REALIZATION,

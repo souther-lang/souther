@@ -1698,6 +1698,18 @@ public final class NumericDomain<A> {
 
         /** The rules admit no assignment at all, so the form is at no value rather than at any. */
         record NothingIsLeft() implements FormProjection {}
+
+        /**
+         * The run {@code said} leaves values in, for a reader choosing one: open where nothing is
+         * said or no edge is placed, and null where no value is left.
+         */
+        static Bounds runLeftBy(FormProjection said) {
+            return switch (said) {
+                case Within(Bounds held) -> held == null ? Bounds.OPEN : held;
+                case NothingIsLeft _ -> null;
+                case null -> Bounds.OPEN;
+            };
+        }
     }
 
     /**
@@ -2569,6 +2581,12 @@ public final class NumericDomain<A> {
          */
         public boolean holdsAValue() {
             return Endpoint.someValueLiesBetween(min, max);
+        }
+
+        /** The one place both ends are written at and keep, or null where the ends are not that. */
+        public Place onePlace() {
+            return (min != null && max != null && min.inclusive() && max.inclusive()
+                    && min.at().sameAs(max.at())) ? min.at() : null;
         }
 
         /**

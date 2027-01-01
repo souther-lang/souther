@@ -288,13 +288,15 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + "Lsouther/compiler/check/RuleReadingContext;)Ljava/util/List;",
                     "lists the sizes of a container no statement reads the size of, and puts that"
                             + " figure in the set it is handed"),
-            Map.entry("souther.compiler.partition.CardinalityComposer#whereWhatIsTakenTurns("
+            Map.entry("souther.compiler.partition.CardinalityComposer#valuesByWhatIsTaken("
                             + "Lsouther/compiler/inputs/TermPath;Lsouther/compiler/check/TypeView;"
-                            + "Ljava/util/List;Lsouther/compiler/inputs/Quantities;"
+                            + "Ljava/util/List;Lsouther/compiler/check/Carrier;"
+                            + "Ljava/util/List;ILsouther/compiler/inputs/Quantities;"
                             + "Lsouther/compiler/inputs/SearchRegion;Ljava/util/Map;"
                             + "Ljava/util/Set;Ljava/util/Set;Ljava/util/Set;"
-                            + "Lsouther/compiler/check/RuleReadingContext;)Ljava/util/List;",
-                    "stops at the combinations of places the numbers taken of one value are built"
+                            + "Lsouther/compiler/check/RuleReadingContext;)"
+                            + "Lsouther/compiler/partition/CardinalityComposer$ByWhatIsTaken;",
+                    "stops at the combinations of parts the numbers taken of one value are built"
                             + " for, and puts the figure in the set it is handed, with what the"
                             + " realizations it asked came back short of"),
             Map.entry("souther.compiler.partition.ValuesOfAnElement#<clinit>()V",
@@ -1280,8 +1282,10 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                     "how many numbers of the run the demands leave are tried, and whether they"
                             + " were all of it"),
             Map.entry("souther.compiler.partition.TermRealizations#onMovedDates("
-                            + "Ljava/util/List;Lsouther/compiler/types/Type;"
+                            + "Ljava/util/List;Lsouther/compiler/inputs/NumericTerm;"
+                            + "Lsouther/compiler/partition/NumericSet;Lsouther/compiler/types/Type;"
                             + "Lsouther/compiler/check/Carrier;"
+                            + "Lsouther/compiler/inputs/SearchRegion;"
                             + "Lsouther/compiler/check/RuleReadingContext;)"
                             + "Lsouther/compiler/partition/TermRealizations$Realization;",
                     "names the figure where no date was found and the years were not all walked"),
