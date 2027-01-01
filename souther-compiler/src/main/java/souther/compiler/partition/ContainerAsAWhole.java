@@ -631,7 +631,7 @@ final class ContainerAsAWhole {
          * in lists for it: they answer every statement the same, and the run one of them stands in
          * may reach where another's does not. Each start is moved inside the run of the place it
          * answers alike over and the region leaves it, with its other numbers held to theirs
-         * ({@link #optionsOf}). What the elements can come to over all of those is worked out run
+         * ({@link Move#optionsOf}). What the elements can come to over all of those is worked out run
          * by run ({@link #reachOf}), and they are moved from the last back to come to the number
          * owed, each to the value of its run nearest where it started that leaves the ones before
          * it a number they can come to, and what a rule ties to it moved with it.
