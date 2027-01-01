@@ -19,6 +19,7 @@ import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Place;
 import souther.compiler.numeric.Rel;
+import souther.compiler.numeric.UnheldNumber;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.types.Type;
 
@@ -39,6 +40,7 @@ import java.util.SequencedMap;
 import java.util.SequencedSet;
 import java.util.Set;
 import java.util.function.BiPredicate;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -617,11 +619,11 @@ final class ContainerAsAWhole {
          * @param parts where inside an element the numbers the region is asked at stand
          * @param stand which elements the container may hold beside which, which no element is
          *              moved to be against
+         * @param met   told what kept this from looking at every choice, where it found none
          */
         List<ObservedValue> spread(Drawn drawn, Function<TermPath, List<ExactRatio>> turns,
                                    List<TermPath> parts, ElementsSideBySide stand,
-                                   Set<CompositionBudget> refused,
-                                   Set<CompositionRepertoire> unnamed) {
+                                   Consumer<CompositionShortfall> met) {
             Map<TermPath, BigInteger> owed = fixed.owedAtEachPlace(drawn.holds());
             if (owed == null || owed.keySet().stream().anyMatch(at -> fieldsInside(at) == null)) {
                 return null;
@@ -629,10 +631,7 @@ final class ContainerAsAWhole {
             Moving moving = new Moving(drawn, owed, turns, parts, stand);
             List<ObservedValue> out = moving.found();
             if (out == null) {
-                refused.addAll(moving.stoppedAt());
-            }
-            if (out == null && moving.stoppedAt().isEmpty() && moving.someWereLeft) {
-                unnamed.add(CompositionRepertoire.ELEMENTS_CHOSEN_FOR_A_COUNT);
+                met.accept(moving.met());
             }
             return out;
         }
@@ -676,8 +675,8 @@ final class ContainerAsAWhole {
             /** Whether some numbers met every bound, so that what turned the elements away is
              *  something the bounds do not say. */
             private boolean someWereLeft;
-            /** Whether an elimination stopped short at the pairs it was allowed. */
-            private boolean pastThePairs;
+            /** What stopped a part of the choosing short, but for the values tried running out. */
+            private CompositionShortfall eliminating = CompositionShortfall.NONE;
 
             Moving(Drawn drawn, Map<TermPath, BigInteger> owed,
                    Function<TermPath, List<ExactRatio>> turns, List<TermPath> parts,
@@ -700,16 +699,15 @@ final class ContainerAsAWhole {
                         .map(this::reachOfEach).toList())).toList();
             }
 
-            /** The figures that stopped this before every choice was looked at. */
-            private Set<CompositionBudget> stoppedAt() {
-                Set<CompositionBudget> out = EnumSet.noneOf(CompositionBudget.class);
-                if (tries.cutShort()) {
-                    out.add(CompositionBudget.VALUES_AN_ELEMENT_IS_MOVED_TO_TRIED);
-                }
-                if (pastThePairs) {
-                    out.add(CompositionBudget.PAIRS_OF_BOUNDS_ON_A_COUNTS_ELEMENTS);
-                }
-                return Collections.unmodifiableSet(out);
+            /** What kept this from looking at every choice: what stopped it, or, where nothing
+             *  did and some numbers met every bound, that it looks at some of the elements there
+             *  are. */
+            private CompositionShortfall met() {
+                CompositionShortfall out = !tries.cutShort() ? eliminating
+                        : eliminating.and(CompositionShortfall.of(Set.of(
+                                CompositionBudget.VALUES_AN_ELEMENT_IS_MOVED_TO_TRIED)));
+                return (!out.nothing() || !someWereLeft) ? out : CompositionShortfall.writing(
+                        Set.of(CompositionRepertoire.ELEMENTS_CHOSEN_FOR_A_COUNT));
             }
 
             /** {@code these}, every place a chain of the rules ties to one of them, and every one
@@ -728,7 +726,6 @@ final class ContainerAsAWhole {
                                         && wholeCarrierAt(part) != null
                                         && (drawn.holdsTheValueAt(part)
                                         || tied.contains(new NumericTerm.ValueOf(part)))))
-                        .sorted(Comparator.comparing(each -> !drawn.holdsTheValueAt(each)))
                         .toList();
             }
 
@@ -852,8 +849,11 @@ final class ContainerAsAWhole {
                 private final List<Start> taken;
                 /** Which element the group of each starts at. */
                 private final int[] group;
-                /** The run each number is chosen in, in the order they are chosen. */
+                /** The run each number is chosen in, those of one element beside each other. */
                 private final SequencedMap<Unknown, Span> runs = new LinkedHashMap<>();
+                /** The order they are chosen in. Two groups holding one value is the one thing
+                 *  the bounds do not say, so the numbers a value is read at come first: with
+                 *  those held apart, what is left is bounds alone. */
                 private final List<Unknown> order;
                 private final Map<Unknown, BigInteger> chosen = new HashMap<>();
                 private final List<ObservedValue> made = new ArrayList<>();
@@ -861,19 +861,13 @@ final class ContainerAsAWhole {
                 Numbers(List<Start> taken) {
                     this.taken = taken;
                     this.group = drawn.groupOfEach();
-                    places.stream().filter(drawn::holdsTheValueAt).forEach(place -> {
-                        for (int each = 0; each < taken.size(); each++) {
-                            runAt(each, place);
-                        }
-                    });
                     for (int each = 0; each < taken.size(); each++) {
                         for (TermPath place : places) {
-                            if (!drawn.holdsTheValueAt(place)) {
-                                runAt(each, place);
-                            }
+                            runAt(each, place);
                         }
                     }
-                    this.order = List.copyOf(runs.keySet());
+                    this.order = runs.keySet().stream().sorted(Comparator.comparing(
+                            each -> !drawn.holdsTheValueAt(each.place()))).toList();
                 }
 
                 private void runAt(int element, TermPath place) {
@@ -893,19 +887,7 @@ final class ContainerAsAWhole {
                  *  at are. */
                 List<ObservedValue> chosen() {
                     List<LaterNumbersEliminated.Bound<Unknown>> bounds = bounds();
-                    if (bounds == null) {
-                        return null;
-                    }
-                    LaterNumbersEliminated<Unknown> eliminated =
-                            LaterNumbersEliminated.of(bounds, order, MOST_PAIRS);
-                    List<List<LaterNumbersEliminated.Bound<Unknown>>> levels =
-                            LevelRealizer.levelsOf(eliminated);
-                    if (levels == null) {
-                        return null;
-                    }
-                    pastThePairs |= eliminated instanceof LaterNumbersEliminated.StoppedShort;
-                    someWereLeft = true;
-                    return from(0, levels) ? List.copyOf(made) : null;
+                    return (bounds != null && from(0, List.of(bounds))) ? List.copyOf(made) : null;
                 }
 
                 /** What the numbers are held to: each to its run, those of an element to what the
@@ -976,10 +958,16 @@ final class ContainerAsAWhole {
                     return form.over(numbers::get);
                 }
 
-                /** Whether the numbers from the {@code next}-th on are chosen, and the elements
-                 *  made with them. */
+                /**
+                 * Whether the numbers from the {@code next}-th on are chosen, and the elements
+                 * made with them.
+                 *
+                 * @param left what those chosen before leave the rest: after a number that no value
+                 *             is read at, what each of them is left once the ones after it are
+                 *             eliminated; until then, all the bounds together
+                 */
                 private boolean from(int next,
-                                     List<List<LaterNumbersEliminated.Bound<Unknown>>> levels) {
+                                     List<List<LaterNumbersEliminated.Bound<Unknown>>> left) {
                     int had = made.size();
                     if (!makesThoseDone(next)) {
                         made.subList(had, made.size()).clear();
@@ -990,15 +978,25 @@ final class ContainerAsAWhole {
                     }
                     Unknown number = order.get(next);
                     NumericTerm.ValueOf term = new NumericTerm.ValueOf(number.place());
-                    Span left = leftTo(number, levels.get(next));
-                    if (left != null && !left.isEmpty()) {
-                        for (BigInteger at : heldNear(left, left.nearest(whereItStarts(number)),
+                    boolean together = next == 0
+                            || drawn.holdsTheValueAt(order.get(next - 1).place());
+                    List<List<LaterNumbersEliminated.Bound<Unknown>>> levels =
+                            together ? levelsFrom(number, left.getFirst()) : left;
+                    someWereLeft |= levels != null;
+                    Span within = levels == null ? null : leftTo(number, levels.getFirst());
+                    if (within != null && !within.isEmpty()) {
+                        List<List<LaterNumbersEliminated.Bound<Unknown>>> rest =
+                                drawn.holdsTheValueAt(number.place()) ? left
+                                        : levels.subList(1, levels.size());
+                        for (BigInteger at : heldNear(within, within.nearest(whereItStarts(number)),
                                 one -> heldAt(region, term, one), tries)) {
                             if (!tries.spend()) {
                                 break;
                             }
                             chosen.put(number, at);
-                            if (from(next + 1, levels)) {
+                            List<List<LaterNumbersEliminated.Bound<Unknown>>> then =
+                                    with(number, ExactRatio.of(at), rest);
+                            if (then != null && from(next + 1, then)) {
                                 return true;
                             }
                         }
@@ -1008,24 +1006,83 @@ final class ContainerAsAWhole {
                     return false;
                 }
 
+                /** {@code bounds} with {@code number} at {@code at}, or null where the arithmetic
+                 *  cannot hold one of them, which is said to have stopped this. */
+                private List<List<LaterNumbersEliminated.Bound<Unknown>>> with(
+                        Unknown number, ExactRatio at,
+                        List<List<LaterNumbersEliminated.Bound<Unknown>>> bounds) {
+                    List<List<LaterNumbersEliminated.Bound<Unknown>>> out = new ArrayList<>();
+                    for (List<LaterNumbersEliminated.Bound<Unknown>> level : bounds) {
+                        List<LaterNumbersEliminated.Bound<Unknown>> said = new ArrayList<>();
+                        for (LaterNumbersEliminated.Bound<Unknown> each : level) {
+                            Map<Unknown, ExactRatio> weights =
+                                    new LinkedHashMap<>(each.form().coefs());
+                            ExactRatio weight = weights.remove(number);
+                            switch (weight == null ? ExactAnswer.held(each.form().constant())
+                                    : weight.times(at).flatMap(each.form().constant()::plus)) {
+                                case ExactAnswer.Held<ExactRatio>(ExactRatio constant) -> said.add(
+                                        new LaterNumbersEliminated.Bound<>(
+                                                new LinearForm<>(constant, weights),
+                                                each.strict()));
+                                case ExactAnswer.Unheld<ExactRatio>(UnheldNumber why) -> {
+                                    stoppedBy(new LaterNumbersEliminated.Why.Arithmetic(why));
+                                    return null;
+                                }
+                            }
+                        }
+                        out.add(Collections.unmodifiableList(said));
+                    }
+                    return Collections.unmodifiableList(out);
+                }
+
                 private BigInteger whereItStarts(Unknown number) {
                     return wholeAt(taken.get(number.of()).elements().getFirst(),
                             fieldsInside(number.place()), wholeCarrierAt(number.place()));
                 }
 
-                /** Where {@code bounds} leave {@code number} with the ones before it chosen, or
-                 *  null where the arithmetic cannot say. */
+                /**
+                 * What {@code bounds} leave {@code number}, and then each of the others not chosen
+                 * yet, once the ones after it are eliminated — or null where they leave nothing.
+                 *
+                 * <p>The others come in an order of their own, and not the one they are chosen in:
+                 * those of one element after each other, so that the rules of an element are done
+                 * with in it and are not carried into every other through what the elements come to
+                 * together. Once no number a value is read at is left the two orders are one, and
+                 * what this leaves each is where it is chosen.
+                 */
+                private List<List<LaterNumbersEliminated.Bound<Unknown>>> levelsFrom(
+                        Unknown number, List<LaterNumbersEliminated.Bound<Unknown>> bounds) {
+                    List<Unknown> numbers = Stream.concat(Stream.of(number), runs.keySet().stream()
+                            .filter(one -> !one.equals(number) && !chosen.containsKey(one)))
+                            .toList();
+                    LaterNumbersEliminated<Unknown> eliminated =
+                            LaterNumbersEliminated.of(bounds, numbers, MOST_PAIRS);
+                    if (eliminated instanceof LaterNumbersEliminated.StoppedShort<Unknown> stopped) {
+                        stoppedBy(stopped.why());
+                    }
+                    return LevelRealizer.levelsOf(eliminated);
+                }
+
+                private void stoppedBy(LaterNumbersEliminated.Why why) {
+                    eliminating = eliminating.and(switch (why) {
+                        case LaterNumbersEliminated.Why.Pairs _ -> CompositionShortfall.of(
+                                Set.of(CompositionBudget.PAIRS_OF_BOUNDS_ON_A_COUNTS_ELEMENTS));
+                        case LaterNumbersEliminated.Why.Arithmetic(UnheldNumber unheld) ->
+                                CompositionShortfall.of(Set.of(), Set.of(),
+                                        Set.of(new CompositionCapacity(CompositionCapacity
+                                                .Where.VALUES_A_TOTAL_IS_SPREAD_OVER, unheld)));
+                    });
+                }
+
+                /** Where {@code bounds}, of {@code number} alone, leave it, or null where the
+                 *  arithmetic cannot say. */
                 private Span leftTo(Unknown number,
                                     List<LaterNumbersEliminated.Bound<Unknown>> bounds) {
                     Span run = runs.get(number);
                     WholeNumbersLeft left = new WholeNumbersLeft(run.low(), run.high(), Set.of());
                     for (LaterNumbersEliminated.Bound<Unknown> each : bounds) {
-                        LinearForm<Unknown> alone = each.form().over(one -> one.equals(number)
-                                ? LinearForm.atom(one)
-                                : LinearForm.constant(ExactRatio.of(chosen.get(one))));
-                        left = (alone == null || left == null) ? null : left.meeting(
-                                alone.coefs().get(number), alone.constant(),
-                                each.strict() ? Rel.LT : Rel.LE);
+                        left = left == null ? null : left.meeting(each.form().coefs().get(number),
+                                each.form().constant(), each.strict() ? Rel.LT : Rel.LE);
                     }
                     return left == null ? null : new Span(left.least(), left.most());
                 }

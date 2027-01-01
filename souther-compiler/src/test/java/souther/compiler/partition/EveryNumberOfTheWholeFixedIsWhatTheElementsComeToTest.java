@@ -39,7 +39,6 @@ import souther.compiler.types.TypeSymbols;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 
@@ -140,8 +139,7 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
                                               List<ExactRatio> turns) {
         return fixed.holding(region, drawn.holds()).spread(drawn, _ -> turns,
                 List.of(read.xs().element()), anyBesideAny(read.reading()),
-                EnumSet.noneOf(CompositionBudget.class),
-                EnumSet.noneOf(CompositionRepertoire.class));
+                _ -> { });
     }
 
     private static long totalOf(List<ObservedValue> values, long eachAdds) {
@@ -254,8 +252,7 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
         List<ObservedValue> apart = fixed.holding(read.measuring().region(), 2).spread(drawn,
                 _ -> List.of(), List.of(read.xs().element()),
                 new ElementsSideBySide(Type.INT, List.of(List.of()), read.reading()),
-                EnumSet.noneOf(CompositionBudget.class),
-                EnumSet.noneOf(CompositionRepertoire.class));
+                _ -> { });
         assertNotNull(apart, "two numbers apart come to nought");
         assertEquals(0, totalOf(apart, 0), "what they come to, read back: " + apart);
         assertTrue(!apart.get(0).equals(apart.get(1)), "and they are apart: " + apart);
@@ -340,8 +337,7 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
                         List.of(List.of(nought, five), List.of(element(1, 0)))), _ -> List.of(),
                 List.of(ys.element().then("a"), ys.element().then("q")),
                 new ElementsSideBySide(input.typeAt(ys.element(), rules), List.of(), reading),
-                EnumSet.noneOf(CompositionBudget.class),
-                EnumSet.noneOf(CompositionRepertoire.class));
+                _ -> { });
         assertNotNull(values, "two elements come to nought at a and two at q");
         long a = 0;
         long q = 0;

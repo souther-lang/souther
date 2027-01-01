@@ -215,7 +215,6 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
-import java.util.stream.Stream;
 
 /**
  * What a condition states about the subjects it is finally about, read off the tree where the
@@ -5363,12 +5362,23 @@ final class Pullback {
      * What a container is made of beneath the operations that kept or reordered its elements:
      * what they were handed, and what each kept them by, read where that operation was called.
      */
-    private record Beneath(Denotation at, List<Kept> kept) {
+    private record Beneath(Denotation at, Kept last, Beneath further) {
 
-        /** This, and what {@link #at} is made of beneath {@code further}. */
+        /** This, and what {@link #at} is made of beneath {@code further}, which is held as it is:
+         *  the containers made along the way share what lies beneath them all. */
         Beneath and(Beneath further) {
-            return new Beneath(further.at, kept.isEmpty() ? further.kept
-                    : Stream.concat(kept.stream(), further.kept.stream()).toList());
+            return new Beneath(further.at, last, further);
+        }
+
+        /** What each operation kept the elements by, the last of them first. */
+        List<Kept> kept() {
+            List<Kept> out = new ArrayList<>();
+            for (Beneath each = this; each != null; each = each.further) {
+                if (each.last != null) {
+                    out.add(each.last);
+                }
+            }
+            return Collections.unmodifiableList(out);
         }
     }
 
@@ -5817,7 +5827,7 @@ final class Pullback {
         }
         return from == null ? null : new Beneath(container.at().standing(
                 call.args().get(from.position()), read.rules().symbols(), read.rules().newtypes()),
-                kept == null ? List.of() : List.of(kept));
+                kept, null);
     }
 
     /**

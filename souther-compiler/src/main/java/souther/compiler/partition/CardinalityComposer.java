@@ -814,7 +814,7 @@ final class CardinalityComposer {
                                                 each -> valueAt(ofTheElement.alone(each), apartAt),
                                                 mayBe),
                                         place -> turnsOf(place, asked, beside), parts, stand,
-                                        refused, unnamed);
+                                        met -> note(met, refused, unnamed, unheld));
                         if (values == null) {
                             return true;
                         }
@@ -846,9 +846,7 @@ final class CardinalityComposer {
         // Where no choice was tried at all, nothing was learned of an element, and every choice
         // not tried is left as the walk of them left it.
         if (anElementCanBe || choices.each().isEmpty()) {
-            refused.addAll(choices.rest().figures());
-            unnamed.addAll(choices.rest().populations());
-            unheld.addAll(choices.rest().unheld());
+            note(choices.rest(), refused, unnamed, unheld);
         }
         CompositionShortfall rest = CompositionShortfall.of(refused, unnamed, unheld);
         if (!built.isEmpty()) {
@@ -906,7 +904,13 @@ final class CardinalityComposer {
         if (rows instanceof TermRealizations.Realization.Built made) {
             made.values().forEach(built::add);
         }
-        CompositionShortfall met = rows.shortfall();
+        note(rows.shortfall(), refused, unnamed, unheld);
+    }
+
+    /** Adds what {@code met} holds to what is kept of each kind. */
+    private static void note(CompositionShortfall met, Set<CompositionBudget> refused,
+                             Set<CompositionRepertoire> unnamed,
+                             Set<CompositionCapacity> unheld) {
         refused.addAll(met.figures());
         unnamed.addAll(met.populations());
         unheld.addAll(met.unheld());
@@ -1636,10 +1640,7 @@ final class CardinalityComposer {
         if (realized == null) {
             return List.of();
         }
-        CompositionShortfall met = realized.shortfall();
-        refused.addAll(met.figures());
-        unnamed.addAll(met.populations());
-        unheld.addAll(met.unheld());
+        note(realized.shortfall(), refused, unnamed, unheld);
         List<ObservedValue> out = new ArrayList<>();
         if (realized instanceof TermRealizations.Realization.Built built) {
             for (FixtureTemplate each : built.values()) {

@@ -61,7 +61,7 @@ class ASearchGivesAPositionOnlyWhatTheBoundsReachingItLeaveTest {
         LaterNumbersEliminated.Bound<String> onZ = bound(0, Map.of("z", 1L));
         List<List<LaterNumbersEliminated.Bound<String>>> stopped = LevelRealizer.levelsOf(
                 new LaterNumbersEliminated.StoppedShort<>(2, List.of(List.of(onZ)),
-                        LaterNumbersEliminated.Why.PAIRS, 0));
+                        new LaterNumbersEliminated.Why.Pairs(), 0));
         assertNotNull(stopped, "an elimination stopped short proves nothing is left of nothing");
         assertEquals(List.of(List.of(), List.of(), List.of(onZ)), stopped);
     }

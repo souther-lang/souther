@@ -62,6 +62,15 @@ public record CompositionAccount(List<ReachabilityGap> onTheWay,
         takenUpByAnAnswer = Set.copyOf(takenUpByAnAnswer);
     }
 
+    /** What of this compiler's stopped the walks for the positions of the conditions the search
+     *  could not compose against, all of them together. */
+    CompositionShortfall metOnTheWay() {
+        return onTheWay.stream().map(gap -> gap instanceof ReachabilityGap.Uncomposed(var _,
+                        ReachabilityGap.Why.TheWalkForItsPositionsWasStopped stopped)
+                        ? stopped.met() : CompositionShortfall.NONE)
+                .reduce(CompositionShortfall.NONE, CompositionShortfall::and);
+    }
+
     /** One of a search whose way asked nothing of any answer. */
     public static CompositionAccount ofTheInput(List<ReachabilityGap> onTheWay) {
         return onTheWay.isEmpty() ? NOTHING

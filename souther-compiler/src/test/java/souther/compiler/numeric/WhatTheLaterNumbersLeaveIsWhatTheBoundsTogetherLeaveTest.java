@@ -100,15 +100,20 @@ class WhatTheLaterNumbersLeaveIsWhatTheBoundsTogetherLeaveTest {
      *  says so, and says nothing of {@code w}. */
     @Test
     void anEliminationTakingMorePairsThanAllowedStopsBeforeIt() {
+        List<LaterNumbersEliminated.Bound<String>> bounds = List.of(
+                atMost(0, Map.of("z", -1L, "w", -1L), false),
+                atMost(-2, Map.of("z", 1L, "w", 1L), false),
+                atMost(-1, Map.of("z", -1L, "w", 1L), false),
+                atMost(-1, Map.of("z", 1L, "w", -1L), false));
         LaterNumbersEliminated.StoppedShort<?> stopped = assertInstanceOf(
                 LaterNumbersEliminated.StoppedShort.class,
-                LaterNumbersEliminated.of(AT_ONE_EACH, List.of("w", "z"), 3));
-        assertEquals(LaterNumbersEliminated.Why.PAIRS, stopped.why());
+                LaterNumbersEliminated.of(bounds, List.of("w", "z"), 3));
+        assertEquals(new LaterNumbersEliminated.Why.Pairs(), stopped.why());
         assertEquals(1, stopped.place());
         assertEquals(1, stopped.reached().size());
         assertEquals(4, stopped.reached().getFirst().size());
         assertEquals(0, stopped.pairsCombined());
-        assertEquals(4, LaterNumbersEliminated.of(AT_ONE_EACH, List.of("w", "z"), 4)
+        assertEquals(4, LaterNumbersEliminated.of(bounds, List.of("w", "z"), 4)
                 .pairsCombined());
     }
 
@@ -269,7 +274,7 @@ class WhatTheLaterNumbersLeaveIsWhatTheBoundsTogetherLeaveTest {
                         LaterNumbersEliminated.of(bounds, order, allowed);
                 assertTrue(cut.pairsCombined() <= allowed, said);
                 if (cut instanceof LaterNumbersEliminated.StoppedShort<String> reached) {
-                    assertEquals(LaterNumbersEliminated.Why.PAIRS, reached.why(), said);
+                    assertEquals(new LaterNumbersEliminated.Why.Pairs(), reached.why(), said);
                     assertEquals(levels.subList(reached.place(), levels.size()), reached.reached(),
                             said);
                     stopped++;
@@ -319,17 +324,17 @@ class WhatTheLaterNumbersLeaveIsWhatTheBoundsTogetherLeaveTest {
                         new LaterNumbersEliminated.Bound<>(
                                 new LinearForm<>(near, Map.of("z", far)), false)),
                         List.of("w", "z"), 0));
-        assertEquals(LaterNumbersEliminated.Why.ARITHMETIC, stopped.why());
+        assertInstanceOf(LaterNumbersEliminated.Why.Arithmetic.class, stopped.why());
         assertEquals(1, stopped.place());
     }
 
     /**
-     * The pairs put together are the pairs of which at least one is not of the number alone, and
-     * those are all that are counted: three of the number alone each way and two bounds of other
-     * numbers above it and one below take three, six and two.
+     * Of bounds weighing the numbers alike only the tightest is put together with others, and a
+     * pair of the number alone is not counted: three of the number alone each way are one each way,
+     * and with two bounds of other numbers above it and one below take one, two and two.
      */
     @Test
-    void theOnlyPairsPutTogetherAreThoseNotBothOfTheNumberAlone() {
+    void onlyTheTightestOfBoundsWeighingTheNumbersAlikeIsPutTogether() {
         List<LaterNumbersEliminated.Bound<String>> bounds = List.of(
                 atMost(-10, Map.of("z", 1L), false), atMost(-11, Map.of("z", 1L), false),
                 atMost(-12, Map.of("z", 1L), false), atMost(-10, Map.of("z", -1L), false),
@@ -337,10 +342,27 @@ class WhatTheLaterNumbersLeaveIsWhatTheBoundsTogetherLeaveTest {
                 atMost(-5, Map.of("z", 1L, "w", 1L), false),
                 atMost(-9, Map.of("z", 1L, "w", 2L), false),
                 atMost(-3, Map.of("z", -1L, "w", 1L), false));
-        assertEquals(11, LaterNumbersEliminated.of(bounds, List.of("w", "z"), 11).pairsCombined());
-        assertEquals(LaterNumbersEliminated.Why.PAIRS, assertInstanceOf(
+        assertEquals(5, LaterNumbersEliminated.of(bounds, List.of("w", "z"), 5).pairsCombined());
+        assertEquals(new LaterNumbersEliminated.Why.Pairs(), assertInstanceOf(
                 LaterNumbersEliminated.StoppedShort.class,
-                LaterNumbersEliminated.of(bounds, List.of("w", "z"), 10)).why());
+                LaterNumbersEliminated.of(bounds, List.of("w", "z"), 4)).why());
+    }
+
+    /** A number held equal to something is read as that in each of the others: with
+     *  {@code z == w + 1}, {@code 0 <= z <= 5} and {@code z + w <= 9} take three pairs, and the
+     *  two above {@code z} are not put with the one below. */
+    @Test
+    void aNumberHeldEqualToSomethingIsReadAsItInEveryOther() {
+        LaterNumbersEliminated<String> eliminated = LaterNumbersEliminated.of(List.of(
+                atMost(-1, Map.of("z", 1L, "w", -1L), false),
+                atMost(1, Map.of("z", -1L, "w", 1L), false),
+                atMost(0, Map.of("z", -1L), false), atMost(-5, Map.of("z", 1L), false),
+                atMost(-9, Map.of("z", 1L, "w", 1L), false)), List.of("w", "z"), 3);
+        assertEquals(3, eliminated.pairsCombined());
+        for (long w = -2; w <= 5; w++) {
+            assertEquals(w >= -1 && w <= 4, holdAt(levels(eliminated).getFirst(),
+                    Map.of("w", ExactRatio.of(w))), "w = " + w);
+        }
     }
 
     @Test

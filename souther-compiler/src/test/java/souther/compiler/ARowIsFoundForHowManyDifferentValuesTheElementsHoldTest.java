@@ -342,6 +342,28 @@ class ARowIsFoundForHowManyDifferentValuesTheElementsHoldTest {
                 + " && List.length(xs) == 2 && List.sum(List.map(.q, xs)) == 3");
     }
 
+    /** What a rule ties inside an element is done with inside it, however many elements come to a
+     *  total together. */
+    @Test
+    void besideATotalOfManyNumbersEachTiedToAValueOfItsOwn() {
+        everyRuleIsTakenOf("""
+                data V = { k: Int, q: Int }
+                    invariant q == k + 1
+                """, "List<V>", "Set.size(Set.fromList(List.map(.k, xs))) == 6"
+                + " && List.length(xs) == 6 && List.sum(List.map(.q, xs)) == 12");
+    }
+
+    /** That no two groups hold one value is no bound on what the elements come to, so the values
+     *  are chosen before the numbers a rule ties to them. */
+    @Test
+    void besideATotalThatLeavesFewValuesToHoldApart() {
+        everyRuleIsTakenOf("""
+                data V = { k: Int, q: Int }
+                    invariant k + q <= 3 && k >= 0 - 1 && q >= 0 - 1
+                """, "List<V>", "Set.size(Set.fromList(List.map(.k, xs))) == 5"
+                + " && List.length(xs) == 5 && List.sum(List.map(.q, xs)) == 7");
+    }
+
     /** A list the elements share is no one number of theirs, whatever numbers it holds. */
     @Test
     void besideATotalWhereTheValueIsAList() {

@@ -49,14 +49,14 @@ class AWitnessApartIsGivenValuesWhereTheBoundsTogetherLeaveThemTest {
     @Test
     void numbersBoundedTogetherAreGivenTheValuesTheBoundsTogetherLeave() {
         assertEquals(new WholeValuesMeeting.Witness.Found(
-                Map.of(Z, ExactRatio.ONE, W, ExactRatio.ONE), 4), sought(AT_ONE_EACH, 4));
+                Map.of(Z, ExactRatio.ONE, W, ExactRatio.ONE), 2), sought(AT_ONE_EACH, 2));
     }
 
     /** One pair short, {@code w} is given a value where nothing puts it, which leaves {@code z}
      *  none, and the figure is said to be why that may be. */
     @Test
     void anEliminationStoppedShortSaysSo() {
-        assertEquals(new WholeValuesMeeting.Witness.NotShown(true, 0), sought(AT_ONE_EACH, 3));
+        assertEquals(new WholeValuesMeeting.Witness.NotShown(true, 0), sought(AT_ONE_EACH, 1));
     }
 
     private static final NumericTerm A = new NumericTerm.ValueOf(TermPath.of("a"));

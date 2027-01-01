@@ -6708,9 +6708,14 @@ public final class Generator {
              * not something the search met, and is held apart from what it did meet: the word of
              * a search over a plan cut short is that search's own answer about less than the
              * point had, and the word of one nothing was planned for says no search was made.
+             *
+             * <p>Looking for values that meet a condition on the way is part of the search, so
+             * what stopped that is met by it as well, and is said with what stopped the composing
+             * of the row without that condition. A proof stays one: what leaves no value without
+             * a condition leaves none with it.
              */
             default CameToNothing came() {
-                return switch (this) {
+                CameToNothing ofTheRow = switch (this) {
                     case Unresolved it -> CameToNothing.metNothing(it.why());
                     case Stopped it -> new CameToNothing(it.why(), it.met(), Set.of());
                     case Unexhausted it -> new CameToNothing(it.why(), it.met(), Set.of());
@@ -6719,6 +6724,8 @@ public final class Generator {
                     case Unplanned it ->
                             new CameToNothing(it.why(), CompositionShortfall.NONE, it.by());
                 };
+                return ofTheRow.proves() ? ofTheRow
+                        : ofTheRow.alsoMet(unrepresented().metOnTheWay());
             }
         }
 

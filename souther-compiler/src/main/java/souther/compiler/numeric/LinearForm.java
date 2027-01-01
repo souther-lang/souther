@@ -327,7 +327,8 @@ public record LinearForm<A>(ExactRatio constant, Map<A, ExactRatio> coefs) {
         if (k.isZero()) {
             return ExactAnswer.held(constant(ExactRatio.ZERO));
         }
-        return scaledBy(coef -> coef.times(k), constant.times(k));
+        return k.equals(ExactRatio.ONE) ? ExactAnswer.held(this)
+                : scaledBy(coef -> coef.times(k), constant.times(k));
     }
 
     /**
@@ -354,7 +355,8 @@ public record LinearForm<A>(ExactRatio constant, Map<A, ExactRatio> coefs) {
      * @throws ArithmeticException where {@code k} is zero
      */
     public ExactAnswer<LinearForm<A>> dividedBy(ExactRatio k) {
-        return scaledBy(coef -> coef.dividedBy(k), constant.dividedBy(k));
+        return k.equals(ExactRatio.ONE) ? ExactAnswer.held(this)
+                : scaledBy(coef -> coef.dividedBy(k), constant.dividedBy(k));
     }
 
     /**

@@ -200,11 +200,15 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                     "puts the most elements a container is composed with in what the choices"
                             + " fell short of, where holding the container to it took a number"
                             + " of the whole away"),
-            Map.entry("souther.compiler.partition.ContainerAsAWhole$Sized$Moving#stoppedAt()"
-                            + "Ljava/util/Set;",
-                    "names the values an element is tried moved to and the pairs of bounds put"
-                            + " together, each where it stopped the choosing, for the set the"
-                            + " spread hands over where no container was found"),
+            Map.entry("souther.compiler.partition.ContainerAsAWhole$Sized$Moving#met()"
+                            + "Lsouther/compiler/partition/CompositionShortfall;",
+                    "names the values an element is tried moved to, where they ran out, in what"
+                            + " the spread hands over where no container was found"),
+            Map.entry("souther.compiler.partition.ContainerAsAWhole$Sized$Moving$Numbers"
+                            + "#stoppedBy(Lsouther/compiler/numeric/LaterNumbersEliminated$Why;)V",
+                    "names the pairs of bounds put together, where an elimination stopped at"
+                            + " them, in what the spread hands over where no container was"
+                            + " found"),
             Map.entry("souther.compiler.partition.NumbersAskedFor#ofTheClass("
                             + "Lsouther/compiler/partition/NumericSet$InTheNumbers;"
                             + "Lsouther/compiler/check/Carrier;)"

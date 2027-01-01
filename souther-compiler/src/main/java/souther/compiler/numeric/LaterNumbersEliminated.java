@@ -1,7 +1,9 @@
 package souther.compiler.numeric;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -24,15 +26,20 @@ import java.util.Set;
  * <p>Not some whole value. {@code a} between one and two with {@code 2b == a} leaves {@code a}
  * both, and only two leaves {@code b} a whole number.
  *
+ * <p>Of bounds that weigh the numbers alike and differ in how far they reach, only the tightest
+ * is put together with others: what it leaves, the others do. So how many bounds there are to put
+ * together turns on how many ways they weigh the numbers, and not on how many ends the numbers
+ * before were eliminated between.
+ *
  * <p>A bound below a number and one above it that are both of that number alone put together no
- * bound of another, only one of no number that holds or fails. They are not put together pair by
- * pair: the tightest below is set beside the tightest above, which fails exactly where any pair
- * would, and no pair is counted for it. Numbers no bound holds together are eliminated with no
- * pairs at all.
+ * bound of another, only one of no number that holds or fails, and no pair is counted for it.
+ * Numbers no bound holds together are eliminated with no pairs at all.
  *
  * <p>Every other pair of a bound below a number and one above it is a bound, so the bounds may
- * multiply with each number eliminated. The pairs are counted as they are put together, and the
- * elimination stops before a number that would take more than are allowed ({@link StoppedShort}).
+ * multiply with each number eliminated. A number the bounds hold equal to something multiplies
+ * none: it is read as what it equals in every other. The pairs are counted as they are put
+ * together, and the elimination stops before a number that would take more than are allowed
+ * ({@link StoppedShort}).
  *
  * @param <A> what a number is called
  */
@@ -45,7 +52,7 @@ public sealed interface LaterNumbersEliminated<A> {
      * Every number eliminated after the first.
      *
      * @param levels for each number, at its place in the order, the bounds weighing it that are of
-     *               it and of the numbers before it
+     *               it and of the numbers before it, the tightest in each direction
      */
     record Eliminated<A>(List<List<Bound<A>>> levels, long pairsCombined)
             implements LaterNumbersEliminated<A> {
@@ -78,13 +85,13 @@ public sealed interface LaterNumbersEliminated<A> {
     }
 
     /** What stopped an elimination short. */
-    enum Why {
+    sealed interface Why {
 
         /** The number would have taken more pairs than were allowed. */
-        PAIRS,
+        record Pairs() implements Why {}
 
         /** The exact arithmetic could not hold a bound put together. */
-        ARITHMETIC
+        record Arithmetic(UnheldNumber unheld) implements Why {}
     }
 
     /**
@@ -134,75 +141,44 @@ public sealed interface LaterNumbersEliminated<A> {
         long combined = 0;
         for (int place = order.size() - 1; place >= 0; place--) {
             A number = order.get(place);
-            List<Bound<A>> below = new ArrayList<>();
-            List<Bound<A>> above = new ArrayList<>();
+            List<Bound<A>> ofIt = new ArrayList<>();
             Set<Bound<A>> rest = new LinkedHashSet<>();
-            for (Bound<A> each : left) {
-                ExactRatio weight = each.form().coefs().get(number);
-                if (weight == null) {
-                    rest.add(each);
-                } else {
-                    (weight.signum() > 0 ? above : below).add(each);
-                }
-            }
-            List<Bound<A>> level = new ArrayList<>(below);
-            level.addAll(above);
-            levels.set(place, List.copyOf(level));
-            // The bounds of the number alone are kept apart, so that no loop runs over a pair of
-            // them: they are asked of their tightest two, and every pair a loop runs over is one
-            // that is counted.
-            List<Bound<A>> aloneBelow = new ArrayList<>();
-            List<Bound<A>> otherBelow = new ArrayList<>();
-            List<Bound<A>> aloneAbove = new ArrayList<>();
-            List<Bound<A>> otherAbove = new ArrayList<>();
-            below.forEach(each -> (each.form().coefs().size() == 1 ? aloneBelow : otherBelow)
+            left.forEach(each -> (each.form().coefs().containsKey(number) ? ofIt : rest)
                     .add(each));
-            above.forEach(each -> (each.form().coefs().size() == 1 ? aloneAbove : otherAbove)
-                    .add(each));
-            List<Bound<A>> floor = tightest(aloneBelow, number);
-            List<Bound<A>> ceiling = tightest(aloneAbove, number);
-            if (floor == null || ceiling == null) {
-                return new StoppedShort<>(place, levels.subList(place, levels.size()),
-                        Why.ARITHMETIC, combined);
-            }
-            if (!floor.isEmpty() && !ceiling.isEmpty()) {
-                LinearForm<A> between = between(ceiling.getFirst().form(),
-                        floor.getFirst().form(), number);
-                if (between == null) {
-                    return new StoppedShort<>(place, levels.subList(place, levels.size()),
-                            Why.ARITHMETIC, combined);
-                }
-                if (!taken(new Bound<>(between,
-                        floor.getFirst().strict() || ceiling.getFirst().strict()), placeOf,
-                        rest)) {
-                    return new NoneLeft<>(combined);
+            List<Bound<A>> level;
+            switch (tightestEachWay(ofIt, number)) {
+                case ExactAnswer.Held<List<Bound<A>>>(List<Bound<A>> tightest) -> level = tightest;
+                case ExactAnswer.Unheld<List<Bound<A>>>(UnheldNumber why) -> {
+                    levels.set(place, ofIt);
+                    return stopped(place, levels, new Why.Arithmetic(why), combined);
                 }
             }
-            if (place == 0) {
-                break;
-            }
-            List<List<List<Bound<A>>>> groups = List.of(List.of(aloneAbove, otherBelow),
-                    List.of(otherAbove, aloneBelow), List.of(otherAbove, otherBelow));
+            levels.set(place, level);
+            List<Map.Entry<List<Bound<A>>, List<Bound<A>>>> together = putTogether(level, number);
             long these = 0;
-            for (List<List<Bound<A>>> group : groups) {
-                these += (long) group.get(0).size() * group.get(1).size();
+            for (Map.Entry<List<Bound<A>>, List<Bound<A>>> each : together) {
+                these += (long) each.getKey().size() * each.getValue().size()
+                        - each.getKey().stream().filter(LaterNumbersEliminated::ofOneNumber).count()
+                        * each.getValue().stream().filter(LaterNumbersEliminated::ofOneNumber)
+                                .count();
             }
             if (these > pairs - combined) {
-                return new StoppedShort<>(place, levels.subList(place, levels.size()), Why.PAIRS,
-                        combined);
+                return stopped(place, levels, new Why.Pairs(), combined);
             }
-            for (List<List<Bound<A>>> group : groups) {
-                for (Bound<A> up : group.get(0)) {
-                    for (Bound<A> down : group.get(1)) {
-                        combined++;
-                        LinearForm<A> between = between(up.form(), down.form(), number);
-                        if (between == null) {
-                            return new StoppedShort<>(place, levels.subList(place, levels.size()),
-                                    Why.ARITHMETIC, combined);
-                        }
-                        if (!taken(new Bound<>(between, up.strict() || down.strict()), placeOf,
-                                rest)) {
-                            return new NoneLeft<>(combined);
+            for (Map.Entry<List<Bound<A>>, List<Bound<A>>> each : together) {
+                for (Bound<A> up : each.getKey()) {
+                    for (Bound<A> down : each.getValue()) {
+                        combined += (ofOneNumber(up) && ofOneNumber(down)) ? 0 : 1;
+                        switch (between(up.form(), down.form(), number)) {
+                            case ExactAnswer.Held<LinearForm<A>>(LinearForm<A> between) -> {
+                                if (!taken(new Bound<>(between, up.strict() || down.strict()),
+                                        placeOf, rest)) {
+                                    return new NoneLeft<>(combined);
+                                }
+                            }
+                            case ExactAnswer.Unheld<LinearForm<A>>(UnheldNumber why) -> {
+                                return stopped(place, levels, new Why.Arithmetic(why), combined);
+                            }
                         }
                     }
                 }
@@ -212,47 +188,96 @@ public sealed interface LaterNumbersEliminated<A> {
         return new Eliminated<>(levels, combined);
     }
 
+    private static <A> StoppedShort<A> stopped(int place, List<List<Bound<A>>> levels, Why why,
+                                               long combined) {
+        return new StoppedShort<>(place, levels.subList(place, levels.size()), why, combined);
+    }
+
+    private static <A> boolean ofOneNumber(Bound<A> bound) {
+        return bound.form().coefs().size() == 1;
+    }
+
     /**
-     * Of bounds {@code c + k·n} of one number {@code n} alone, all weighing it below nought or all
-     * above, the one that leaves it the least room — in a list, empty where there are none — or
-     * null where the exact arithmetic cannot say which: {@code n} is at most or at least
-     * {@code -c/k} in turn, so it is the greater {@code c/|k|}, and of two at the same, the strict
-     * one. Two are set beside each other as they are written, {@code c·|k'|} against
-     * {@code c'·|k|}, and not as they would be divided through, so what the arithmetic cannot say
-     * is one answer and not a bound taken as it stands.
+     * Which bounds of {@code level} are put together to eliminate {@code number}, each of the
+     * first ones of an entry, which are above it, with each of the second, which are below:
+     * everyone with everyone — or, where two hold the number equal to something, every other with
+     * those alone. Each of the others then says of what the number equals what it said of the
+     * number, and what two of them would say together follows from that.
      */
-    private static <A> List<Bound<A>> tightest(List<Bound<A>> alone, A number) {
-        Bound<A> tightest = null;
-        for (Bound<A> each : alone) {
-            if (tightest == null) {
-                tightest = each;
+    private static <A> List<Map.Entry<List<Bound<A>>, List<Bound<A>>>> putTogether(
+            List<Bound<A>> level, A number) {
+        List<Bound<A>> above = new ArrayList<>();
+        List<Bound<A>> below = new ArrayList<>();
+        for (Bound<A> each : level) {
+            (each.form().coefs().get(number).signum() > 0 ? above : below).add(each);
+        }
+        Set<Bound<A>> under = Set.copyOf(below);
+        Bound<A> equal = above.stream()
+                .filter(each -> !each.strict() && under.contains(turned(each)))
+                .min(Comparator.comparingInt(each -> each.form().coefs().size())).orElse(null);
+        if (equal == null) {
+            return List.of(Map.entry(above, below));
+        }
+        above.remove(equal);
+        below.remove(turned(equal));
+        return List.of(Map.entry(List.of(equal), below),
+                Map.entry(above, List.of(turned(equal))));
+    }
+
+    /** The bound holding the form at or above nought that {@code bound} holds at or below it. */
+    private static <A> Bound<A> turned(Bound<A> bound) {
+        return new Bound<>(bound.form().negate(), bound.strict());
+    }
+
+    /**
+     * Of {@code bounds}, each weighing {@code number}, the one in each direction that leaves the
+     * least room — or why the exact arithmetic cannot say which. Bounds whose weights are one the
+     * other's scaled are one direction, and of {@code c + k·n + …} and {@code c' + k'·n + …} in
+     * one the tighter has the greater {@code c/|k|}, and of two at the same, the strict one holds.
+     * Two are set beside each other as they are written, {@code c·|k'|} against {@code c'·|k|},
+     * and not as they would be divided through, so what the arithmetic cannot say is one answer
+     * and not a bound taken as it stands.
+     */
+    private static <A> ExactAnswer<List<Bound<A>>> tightestEachWay(List<Bound<A>> bounds,
+                                                                  A number) {
+        Map<Map<A, ExactRatio>, Bound<A>> out = new LinkedHashMap<>();
+        for (Bound<A> each : bounds) {
+            ExactRatio weight = each.form().coefs().get(number).abs();
+            Map<A, ExactRatio> way = each.form().coefs();
+            if (!weight.equals(ExactRatio.ONE)) {
+                LinearForm<A> scaled = new LinearForm<>(ExactRatio.ZERO, way).dividedBy(weight)
+                        .orNull();
+                way = scaled == null ? way : scaled.coefs();
+            }
+            Bound<A> had = out.putIfAbsent(way, each);
+            if (had == null) {
                 continue;
             }
-            ExactRatio held = tightest.form().constant()
-                    .times(each.form().coefs().get(number).abs()).orNull();
-            ExactRatio other = each.form().constant()
-                    .times(tightest.form().coefs().get(number).abs()).orNull();
-            if (held == null || other == null) {
-                return null;
+            switch (each.form().constant().times(had.form().coefs().get(number).abs())
+                    .flatMap(other -> had.form().constant().times(weight).map(other::compareTo))) {
+                case ExactAnswer.Held<Integer>(Integer by) -> {
+                    if (by > 0 || (by == 0 && each.strict())) {
+                        out.put(way, each);
+                    }
+                }
+                case ExactAnswer.Unheld<Integer>(UnheldNumber why) -> {
+                    return ExactAnswer.unheld(why);
+                }
             }
-            int by = held.compareTo(other);
-            tightest = by != 0 ? by > 0 ? tightest : each : each.strict() ? each : tightest;
         }
-        return tightest == null ? List.of() : List.of(tightest);
+        return ExactAnswer.held(List.copyOf(out.values()));
     }
 
     /**
      * What {@code up}, weighing {@code number} above nought, and {@code down}, weighing it below,
      * leave without it: each scaled by the other's weight so the two weights cancel, and added — or
-     * null where the exact arithmetic cannot hold that.
+     * why the exact arithmetic cannot hold that.
      */
-    private static <A> LinearForm<A> between(LinearForm<A> up, LinearForm<A> down, A number) {
+    private static <A> ExactAnswer<LinearForm<A>> between(LinearForm<A> up, LinearForm<A> down,
+                                                          A number) {
         ExactRatio above = up.coefs().get(number);
         ExactRatio below = down.coefs().get(number).negated();
-        LinearForm<A> upScaled = up.times(below).orNull();
-        LinearForm<A> downScaled = down.times(above).orNull();
-        return upScaled == null || downScaled == null ? null
-                : upScaled.plus(downScaled).orNull();
+        return up.times(below).flatMap(upScaled -> down.times(above).flatMap(upScaled::plus));
     }
 
     /**

@@ -139,10 +139,8 @@ public sealed interface ReachabilityGap {
         boolean twoAtOneLocation = false;
         for (ReachabilityGap each : ways) {
             switch (each) {
-                case Uncomposed(var _, Why.TheWalkForItsPositionsWasStopped(
-                        var by, var writes, var unheld)) ->
-                        met = met.and(CompositionShortfall.of(by.written(), writes.written(),
-                                unheld.written()));
+                case Uncomposed(var _, Why.TheWalkForItsPositionsWasStopped stopped) ->
+                        met = met.and(stopped.met());
                 case Uncomposed(var _, Why.TwoNumbersAtOneLocation _) -> twoAtOneLocation = true;
                 case Uncomposed(var _, Why.NoValueComposedForItsPositions _),
                      Uncomposed(var _, Why.ElementsWrittenAlike _),
@@ -222,6 +220,11 @@ public sealed interface ReachabilityGap {
                             + " stopped it: a budget, a population it writes some of, or a value"
                             + " it could not hold");
                 }
+            }
+
+            /** What the walk met, as every search carries it. */
+            CompositionShortfall met() {
+                return CompositionShortfall.of(by.written(), writes.written(), unheld.written());
             }
 
             /** What a walk met, every vocabulary of it, in the order a report says it. */
