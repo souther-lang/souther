@@ -779,9 +779,7 @@ public final class CountWitnesses {
             return RowSearch.upTo(withWhatItReadsDiffering(out, element, slot.root(), held, asked,
                     reading, stopped), stopped);
         }
-        BorderQuantity.Observation row = new StandingAtAPoint.DiscoveringRow(
-                new StandingAtAPoint.RowWalk(inputs, new ObservedInputs(built,
-                        new Generator.Watched.NotRun(), new AnswerObservation.NotAnswered())));
+        Function<Type, TypeView> views = inputs.cachedViews();
         making:
         for (FixtureTemplate base : standing) {
             ObservedValue each = builtAlone(base, slot, partner, held, reading, building);
@@ -789,12 +787,18 @@ public final class CountWitnesses {
                 continue;
             }
             for (Map.Entry<List<String>, TermPath> place : alike.entrySet()) {
-                if (!(row.everyValueAt(place.getValue())
-                        instanceof WalkResult.Reached<List<ObservedValue>>(var there))) {
+                int at = inputs.parameters().indexOf(place.getValue().head());
+                if (at < 0 || !(inputs.observedAt(built.get(at), place.getValue())
+                        instanceof WalkResult.Reached<List<BehaviorInputs.ObservedAt>>(
+                                var there))) {
                     continue;
                 }
-                for (ObservedValue value : there) {
-                    ObservedValue moved = withAt(each, place.getKey(), value);
+                for (BehaviorInputs.ObservedAt one : there) {
+                    // The two places hold one value, each under the names of its own.
+                    ObservedValue value = ObservedValue.wearing(
+                            views.apply(one.type()).wrappers(), one.value());
+                    ObservedValue moved = value == null ? null
+                            : inputs.replacingAt(each, element, place.getKey(), value, views);
                     if (moved != null && ObservedFixtures.of(moved, element, reading)
                             instanceof ObservedFixtures.Writing.Written<FixtureTemplate>(
                                     FixtureTemplate written)) {
@@ -850,7 +854,7 @@ public final class CountWitnesses {
                     && place.steps().getLast() instanceof TermPath.Step.Element
                     ? place.prefix(place.steps().size() - 1) : null;
             List<String> fieldsToIt =
-                    collection == null ? null : fieldsBelow(root, collection);
+                    collection == null ? null : BehaviorInputs.fieldsBelow(root, collection);
             // A collection is one inside what is tried at the root. The keys of the container
             // being counted, and its elements, are no such collection: a place that is the root
             // itself is read as the place it is, below.
@@ -869,7 +873,7 @@ public final class CountWitnesses {
                 }
                 continue;
             }
-            List<String> fields = fieldsBelow(root, place);
+            List<String> fields = BehaviorInputs.fieldsBelow(root, place);
             Type type = fields == null ? null : Witnesses.typeAt(element, fields, reading);
             if (type == null) {
                 continue;
@@ -1157,8 +1161,8 @@ public final class CountWitnesses {
      *  value. */
     private static void sameValueAt(TermPath one, TermPath other, TermPath element,
                                     Map<List<String>, TermPath> into) {
-        List<String> inOne = fieldsBelow(element, one);
-        List<String> inOther = fieldsBelow(element, other);
+        List<String> inOne = BehaviorInputs.fieldsBelow(element, one);
+        List<String> inOther = BehaviorInputs.fieldsBelow(element, other);
         // Outside only where shown apart from the element as the value is reached: a
         // place narrowed to another reach of the element may be inside it on some row.
         if (inOne != null && inOther == null && !other.standsAtUnderOrAround(element)) {
@@ -1172,42 +1176,6 @@ public final class CountWitnesses {
     private static TermPath placeOf(Quantity quantity) {
         return quantity instanceof DecisionAtom.OfTheInput(NumericTerm.ValueOf(TermPath place),
                 var _) ? place : null;
-    }
-
-    /** The fields from {@code element} down to {@code place} — none where it is the element
-     *  itself — or null where it is not under it by fields alone. */
-    private static List<String> fieldsBelow(TermPath element, TermPath place) {
-        if (!place.isAtOrUnder(element)) {
-            return null;
-        }
-        List<String> out = new ArrayList<>();
-        for (TermPath.Step step : place.steps().subList(element.steps().size(),
-                place.steps().size())) {
-            if (!(step instanceof TermPath.Step.Field(String name))) {
-                return null;
-            }
-            out.add(name);
-        }
-        return out;
-    }
-
-    /** {@code value} with {@code at}, a field and the fields of what is there, holding
-     *  {@code put} — or null where it holds no such field. */
-    private static ObservedValue withAt(ObservedValue value, List<String> at, ObservedValue put) {
-        if (at.isEmpty()) {
-            return put;
-        }
-        if (!(value instanceof ObservedValue.Constructed(var type, Map<String, ObservedValue> fields))
-                || !fields.containsKey(at.getFirst())) {
-            return null;
-        }
-        ObservedValue inner = withAt(fields.get(at.getFirst()), at.subList(1, at.size()), put);
-        if (inner == null) {
-            return null;
-        }
-        Map<String, ObservedValue> moved = new LinkedHashMap<>(fields);
-        moved.put(at.getFirst(), inner);
-        return new ObservedValue.Constructed(type, moved);
     }
 
     /** What the boundary builds of {@code base} at {@code slot}, an element of the container or,

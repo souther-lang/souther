@@ -523,7 +523,7 @@ final class ContainersAddingUp {
             Ways ways = planning.apply(inside);
             if (ways.narrowingBeyondTheFirst()) {
                 return severalTotalsNotComposed(
-                        new SearchMessage.WhichCaseTheOtherTotalsAreUnderIsNotChosen());
+                        new SearchMessage.WhichCaseAnotherFieldIsUnderIsNotChosen());
             }
             // Nothing to fill a container along, so there is no count of one or more and no shape
             // of one to try; the container of none is built along no way, and is the one left.
@@ -2532,8 +2532,8 @@ final class ContainersAddingUp {
      *
      * @param filled  one per way that planned, in the order they were reached
      * @param cutBy   the figures the planning stopped at, which are this compiler's
-     * @param narrowingBeyondTheFirst whether a case was to be stated at a position only the
-     *                shares of the other totals stand under
+     * @param narrowingBeyondTheFirst whether a case was to be stated at a position the
+     *                first total's share does not stand under, only another field given a value
      */
     record Ways(List<Filling> filled, Set<CompositionBudget> cutBy,
                         List<TermPath> nothingStandsAt, boolean narrowingBeyondTheFirst) {
@@ -2647,9 +2647,10 @@ final class ContainersAddingUp {
                 // planned around: a second narrowing may stand under the first, and which one that
                 // is depends on the case this settled on.
                 // And a case the element's own rules want stated because one of them names a field
-                // under it: stated the same way, each in turn.
+                // under it: stated the same way, each in turn, and as little where the total's own
+                // field does not stand under it.
                 case ConstructionPlan.Result.UnderEachCase(TermPath where, List<Refinement> cases) -> {
-                    if (!alsoAt.isEmpty() && !fixed.isAtOrUnder(where)) {
+                    if (!fixed.isAtOrUnder(where)) {
                         narrowingBeyondTheFirst = true;
                         continue;
                     }
@@ -2664,10 +2665,11 @@ final class ContainersAddingUp {
                     if (narrowings.isEmpty()) {
                         nothingStandsAt.add(where);
                     }
-                    // A case to state at a position the other totals' shares stand under and the
-                    // first's does not: the narrowings are stated along the first total's path
-                    // alone, so which case those shares are of is a choice nothing here makes.
-                    if (!alsoAt.isEmpty() && !fixed.isAtOrUnder(where)) {
+                    // A case to state at a position the first total's share does not stand under,
+                    // for another total's share or a field the elements are kept apart at: the
+                    // narrowings are stated along the first total's path alone, so which case that
+                    // field is of is a choice nothing here makes.
+                    if (!fixed.isAtOrUnder(where)) {
                         narrowingBeyondTheFirst = true;
                         continue;
                     }
@@ -2952,17 +2954,7 @@ final class ContainersAddingUp {
      * would be fixed at a position the plan has none of.
      */
     private static TermPath narrowed(TermPath demand, TermPath where, Refinement narrowing) {
-        TermPath out = where.refine(narrowing);
-        for (TermPath.Step step
-                : demand.steps().subList(where.steps().size(), demand.steps().size())) {
-            out = switch (step) {
-                case TermPath.Step.Field(String name) -> out.then(name);
-                case TermPath.Step.Element _ -> out.element();
-                case TermPath.Step.Key _ -> out.key();
-                case TermPath.Step.Refine(CasesLeft already) -> out.refine(already);
-            };
-        }
-        return out;
+        return demand.movedFrom(where, where.refine(narrowing));
     }
 
     /**

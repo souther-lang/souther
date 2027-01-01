@@ -3,6 +3,7 @@ package souther.compiler.partition;
 import souther.compiler.check.DeclarationKinds;
 import souther.compiler.check.NewtypeInners;
 import souther.compiler.check.ReadableFields;
+import souther.compiler.check.RuleKey;
 import souther.compiler.check.Shape;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.SumCases;
@@ -16,7 +17,6 @@ import souther.compiler.observe.ObservedValue;
 import souther.compiler.types.Type;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -402,21 +402,24 @@ public record BehaviorInputs(List<String> parameters, List<Type> types, RuleRead
         return ObservedValue.wearing(views.apply(standing.type()).wrappers(), standing.value());
     }
 
+    /**
+     * {@code value}, a value of {@code type}, with {@code replacement} at the fields {@code names}
+     * below it: what {@link #readingAt} then reads there, the names the position wears put on it
+     * and the rest kept — or null where the walk cannot be made.
+     *
+     * <p>One value and not several, since a field leads to one place.
+     */
+    ObservedValue replacingAt(ObservedValue value, Type type, List<String> names,
+                              ObservedValue replacement, Function<Type, TypeView> views) {
+        return rewritingBelow(value, type, fieldSteps(names),
+                (_, _, _) -> Stream.of(replacement), views).findFirst().orElse(null);
+    }
+
     /** The fields from a value at {@code above} down to {@code position}, none where that is the
      *  value itself, or null where {@code position} is not reached from it by fields alone. */
     static List<String> fieldsBelow(TermPath above, TermPath position) {
-        if (!position.isAtOrUnder(above)) {
-            return null;
-        }
-        List<String> fields = new ArrayList<>();
-        for (TermPath.Step each : position.steps().subList(above.steps().size(),
-                position.steps().size())) {
-            if (!(each instanceof TermPath.Step.Field(String name))) {
-                return null;
-            }
-            fields.add(name);
-        }
-        return Collections.unmodifiableList(fields);
+        RuleKey key = position.ruleKeyUnder(above);
+        return key == null ? null : key.steps();
     }
 
     /** The steps {@code names}, each a field of the one before, lead down. */

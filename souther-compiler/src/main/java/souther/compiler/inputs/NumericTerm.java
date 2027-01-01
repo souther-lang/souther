@@ -2987,12 +2987,7 @@ public sealed interface NumericTerm
     /** Whether {@code place} is reached from an element of {@code container} by fields alone, and
      *  so is one value of each element. */
     private static boolean fieldsBelowAnElement(TermPath container, TermPath place) {
-        if (!place.isAtOrUnder(container.element())) {
-            return false;
-        }
-        List<TermPath.Step> steps = place.steps();
-        return steps.subList(container.element().steps().size(), steps.size()).stream()
-                .allMatch(TermPath.Step.Field.class::isInstance);
+        return place.ruleKeyUnder(container.element()) != null;
     }
 
     /** The way from an element of {@code container} to {@code place}, which

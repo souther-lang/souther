@@ -881,8 +881,7 @@ public final class KeyOrderCandidates {
      *  where there is no such place in it. */
     private ObservedValue with(ObservedValue element, List<String> names,
                                ObservedValue replacement) {
-        return inputs.rewritingBelow(element, plan.element(), BehaviorInputs.fieldSteps(names),
-                (_, _, _) -> Stream.of(replacement), views).findFirst().orElse(null);
+        return inputs.replacingAt(element, plan.element(), names, replacement, views);
     }
 
     /**

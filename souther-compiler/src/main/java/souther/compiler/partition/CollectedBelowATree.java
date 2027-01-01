@@ -15,7 +15,6 @@ import souther.compiler.inputs.ValuesAt;
 import souther.compiler.meaning.WrittenOfANode;
 import souther.compiler.types.BindingId;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -204,22 +203,18 @@ final class CollectedBelowATree {
         private boolean lookup(Core key, Core from, InputReads here) {
             if (!(here.pathOf(key, newtypes) instanceof ValuesAt.At(TermPath keyed))
                     || !(here.pathOf(from, newtypes) instanceof ValuesAt.At(TermPath in))
-                    || !keyed.isAtOrUnder(root) || keyed.equals(root)) {
+                    || keyed.equals(root)) {
                 return false;
             }
-            List<String> fields = new ArrayList<>();
-            for (TermPath.Step step : keyed.steps().subList(root.steps().size(),
-                    keyed.steps().size())) {
-                if (!(step instanceof TermPath.Step.Field(String name))) {
-                    return false;
-                }
-                fields.add(name);
+            List<String> fields = BehaviorInputs.fieldsBelow(root, keyed);
+            if (fields == null) {
+                return false;
             }
             if (map != null && (!map.equals(in) || !keyAt.equals(fields))) {
                 return false;
             }
             map = in;
-            keyAt = List.copyOf(fields);
+            keyAt = fields;
             return true;
         }
 

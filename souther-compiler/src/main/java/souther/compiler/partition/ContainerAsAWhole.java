@@ -1202,7 +1202,6 @@ final class ContainerAsAWhole {
     /** {@code held}, an element, holding {@code value} at {@code fields}, under the names the
      *  place wears and with the rest of it as it was, or null where it has no such place. */
     private ObservedValue placedAt(ObservedValue held, List<String> fields, ObservedValue value) {
-        return walks.rewritingBelow(held, declared, BehaviorInputs.fieldSteps(fields),
-                (_, _, _) -> Stream.of(value), views).findFirst().orElse(null);
+        return walks.replacingAt(held, declared, fields, value, views);
     }
 }

@@ -2,6 +2,7 @@ package souther.compiler.inputs;
 
 import souther.compiler.check.DeclarationNewtypes;
 import souther.compiler.check.Location;
+import souther.compiler.check.RuleKey;
 import souther.compiler.core.ConstructionProjection;
 import souther.compiler.core.Core;
 import souther.compiler.inputs.OnePerElement.ReadOff;
@@ -88,14 +89,8 @@ public record ElementProjection(List<TermPath.Step> steps) {
     /** The names of the fields this goes through, where it goes through fields alone, or null where
      *  a narrowing is on the way. */
     public List<String> fields() {
-        List<String> names = new ArrayList<>();
-        for (TermPath.Step step : steps) {
-            if (!(step instanceof TermPath.Step.Field field)) {
-                return null;
-            }
-            names.add(field.name());
-        }
-        return List.copyOf(names);
+        RuleKey key = TermPath.ruleKeyOf(steps);
+        return key == null ? null : key.steps();
     }
 
     /** The same way, one field further in. */
