@@ -402,6 +402,24 @@ public record BehaviorInputs(List<String> parameters, List<Type> types, RuleRead
     }
 
     /**
+     * {@code value}, a value of {@code type}, with {@code replacement} at the fields {@code names}
+     * below it: what {@link #readingAt} then reads there, the names the position wears put on it
+     * and the rest kept — or null where the walk cannot be made.
+     *
+     * <p>One value and not several, since a field leads to one place.
+     */
+    ObservedValue replacingAt(ObservedValue value, Type type, List<String> names,
+                              ObservedValue replacement, Function<Type, TypeView> views) {
+        return rewritingBelow(value, type, fieldSteps(names),
+                (_, _, _) -> Stream.of(replacement), views).findFirst().orElse(null);
+    }
+
+    /** The steps {@code names}, each a field of the one before, lead down. */
+    static List<TermPath.Step> fieldSteps(List<String> names) {
+        return names.stream().<TermPath.Step>map(TermPath.Step.Field::new).toList();
+    }
+
+    /**
      * What a value at the end of {@code steps} below a value of {@code type} is declared as, or
      * null where the reading does not expose a step or a rewrite does not go through it.
      *

@@ -184,7 +184,8 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
             row(PARTITION + "BehaviorInputs", "view", "(" + TYPE + ")L" + TYPE_VIEW + ";",
                     THE_POSITION),
             row(PARTITION + "CardinalityComposer", "compose",
-                    "(" + TYPE + "Ljava/util/List;L" + INPUTS + "TermPath;Ljava/util/List;"
+                    "(" + TYPE + "L" + PARTITION + "ElementRules;L" + INPUTS
+                            + "TermPath;Ljava/util/List;"
                             + "Ljava/util/List;Ljava/util/List;Ljava/util/SequencedMap;L" + PARTITION
                             + "RealizationTarget$OfANumber;Ljava/util/List;Ljava/util/List;L"
                             + INPUTS + "Quantities;L" + INPUTS + "SearchRegion;" + CONTEXT + ")"
@@ -194,19 +195,18 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
                     "(Ljava/util/List;Ljava/util/List;Ljava/util/SequencedMap;L" + INPUTS
                             + "TermPath;L" + INPUTS + "TermPath;L" + PARTITION + "NumericSet;"
                             + "Ljava/util/List;" + TYPE
-                            + "Ljava/util/List;Lsouther/compiler/meaning/Quantity$TheValue;L"
+                            + "L" + PARTITION
+                            + "ElementRules;Lsouther/compiler/meaning/Quantity$TheValue;L"
                             + INPUTS + "Quantities;L" + INPUTS + "SearchRegion;"
                             + CONTEXT + ")" + REALIZATION,
                     THE_POSITION),
             row(PARTITION + "CardinalityComposer", "composeAlike",
-                    "(" + TYPE + "Ljava/util/List;L" + PARTITION + "RealizationTarget$OfANumber;L"
+                    "(" + TYPE + "L" + PARTITION + "ElementRules;L" + PARTITION
+                            + "RealizationTarget$OfANumber;L"
                             + PARTITION
                             + "RealizationTarget$OfANumber;Ljava/util/SequencedMap;L" + INPUTS
                             + "Quantities;L" + INPUTS + "SearchRegion;" + CONTEXT + ")"
                             + REALIZATION,
-                    THE_POSITION),
-            row(PARTITION + "CardinalityComposer$OfTheType", "of",
-                    "(" + TYPE + CONTEXT + ")L" + PARTITION + "CardinalityComposer$OfTheType;",
                     THE_POSITION),
             row(PARTITION + "CardinalityComposer$Standing$WhereItIsWritten", "written",
                     "(Ljava/util/List;I)" + REALIZATION, THE_POSITION),
@@ -235,6 +235,9 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
                             + "Lsouther/compiler/check/DeclaredBounds$CountRange;" + CONTEXT
                             + "Ljava/util/Set;)Ljava/util/List;",
                     THE_POSITION),
+            row(PARTITION + "ElementRules$Clauses", "ofTheValueAt",
+                    "(L" + INPUTS + "TermPath;" + TYPE + ")V",
+                    THE_POSITION),
             row(PARTITION + "ElementsKeptApart", "keysMayRepeat",
                     "(Lsouther/compiler/core/Core;Lsouther/compiler/core/Core$Block;" + CONTEXT
                             + ")Z",
@@ -260,6 +263,9 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
                             + PARTITION + "ContainersAddingUp$HowManyIsAskedFor;L" + PARTITION
                             + "DemandsInside;L" + PARTITION + "ContainersAddingUp$WhatWasLeft;)L"
                             + PARTITION + "NestedContainersAddingUp$Levels;",
+                    THE_POSITION),
+            row(PARTITION + "NestedContainersAddingUp", "ofTheLeaves",
+                    "(" + TYPE + "L" + INPUTS + "TermPath;" + CONTEXT + ")L" + TYPE_VIEW + ";",
                     THE_POSITION),
             row(PARTITION + "NestedContainersAddingUp", "typeAlong",
                     "(" + TYPE + "L" + INPUTS + "TermPath;L" + INPUTS + "TermPath;" + CONTEXT
@@ -340,10 +346,6 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
                     THE_POSITION),
             row(PARTITION + "TermRealizations", "namesOf",
                     "(" + TYPE + SOURCE + ")L" + PARTITION + "WornNames;", THE_POSITION),
-            row(PARTITION + "TermRealizations", "onMovedDates",
-                    "(Ljava/util/List;" + TYPE + "L" + CHECK + "Carrier;" + CONTEXT + ")"
-                            + REALIZATION,
-                    THE_POSITION),
             row(PARTITION + "TermRealizations", "oneValue",
                     "(L" + PARTITION + "FixtureTemplate;" + TYPE + SOURCE + ")" + REALIZATION,
                     THE_POSITION),
@@ -357,13 +359,15 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
                             + "Lsouther/compiler/inputs/SearchRegion;" + CONTEXT + ")"
                             + REALIZATION,
                     THE_POSITION),
+            row(PARTITION + "TermRealizations$MovedDates", "get", "()" + REALIZATION,
+                    THE_POSITION),
             row(PARTITION + "ValuesCarryingANumber", "at",
                     "(L" + PARTITION + "ConstructionPlan$Slot;)" + PROPOSALS,
                     THE_POSITION),
             row(PARTITION + "ValuesOfAnElement", "valuesOf",
                     "(" + TYPE + "L" + INPUTS + "TermPath;" + ADMITTED + CONTEXT
                             + "ILjava/util/function/BiFunction;L" + PARTITION
-                            + "ValuesOfAnElement$Walk;)Ljava/util/List;",
+                            + "ValuesOfAnElement$Walk;)L" + PARTITION + "InParts;",
                     THE_POSITION),
             row(PARTITION + "Witnesses", "differing",
                     "(" + TYPE + "I" + HELD + CONTEXT + "Ljava/util/Set;)" + PROPOSALS,

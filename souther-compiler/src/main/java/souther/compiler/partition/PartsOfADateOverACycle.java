@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.IntPredicate;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 
@@ -72,6 +73,22 @@ final class PartsOfADateOverACycle {
      *  each. */
     static List<Given> of(List<Moved> parts) {
         return GIVEN.computeIfAbsent(List.copyOf(parts), PartsOfADateOverACycle::worked);
+    }
+
+    /** The years of the cycle, by the year modulo four hundred, with a day at which each of
+     *  {@code parts} comes to a number the one of {@code leaves} at its place takes. */
+    static BitSet yearsLeftBy(List<Moved> parts, List<IntPredicate> leaves) {
+        BitSet out = new BitSet(YEARS_OF_A_CYCLE);
+        for (Given each : of(parts)) {
+            boolean taken = true;
+            for (int i = 0; taken && i < leaves.size(); i++) {
+                taken = leaves.get(i).test(each.values.get(i));
+            }
+            if (taken) {
+                out.or(each.years);
+            }
+        }
+        return out;
     }
 
     /** Answers by what was asked, which is all there is to them: the calendar and what the moves

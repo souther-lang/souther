@@ -88,14 +88,7 @@ public record ElementProjection(List<TermPath.Step> steps) {
     /** The names of the fields this goes through, where it goes through fields alone, or null where
      *  a narrowing is on the way. */
     public List<String> fields() {
-        List<String> names = new ArrayList<>();
-        for (TermPath.Step step : steps) {
-            if (!(step instanceof TermPath.Step.Field field)) {
-                return null;
-            }
-            names.add(field.name());
-        }
-        return List.copyOf(names);
+        return TermPath.fieldsOf(steps);
     }
 
     /** The same way, one field further in. */

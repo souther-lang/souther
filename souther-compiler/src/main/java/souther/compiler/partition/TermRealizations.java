@@ -483,10 +483,17 @@ final class TermRealizations {
         // What may stand there is what the place's own demand admits, and a number taken of one of
         // those values is what reading that value comes to — so the candidates are that demand's
         // and the rest of the group is read off each of them.
+        //
+        // Of a date and its parts the candidates are the calendar's instead: which day is asked for
+        // is a condition on the days as each part is, and the days are searched for them together.
         if (itself != null) {
             RealizationTarget.OfANumber stands = itself;
             List<RealizationTarget> owned = new ArrayList<>(takenOfIt);
             owned.add(stands);
+            if (!dates.isEmpty() && dates.size() == takenOfIt.size()) {
+                return wholly(targets, owned,
+                        () -> new JointBuilder.OnThoseDateParts(dates, moved, stands));
+            }
             return wholly(targets, owned,
                     () -> new JointBuilder.ItsOwnValueAndWhatIsTakenOfIt(stands, takenOfIt));
         }
@@ -557,7 +564,7 @@ final class TermRealizations {
         // that is not moved is one moved by nothing: every part asked is a condition on the days
         // the date comes from, so the group is one search over the days.
         return wholly(targets, times.isEmpty() ? dates.keySet() : times.keySet(),
-                () -> times.isEmpty() ? new JointBuilder.OnThoseDateParts(dates, moved)
+                () -> times.isEmpty() ? new JointBuilder.OnThoseDateParts(dates, moved, null)
                         : new JointBuilder.AtThoseTimeParts(times));
     }
 
@@ -908,18 +915,47 @@ final class TermRealizations {
         /**
          * The values to write at the group's location, answering every number it asks.
          *
-         * @param keptApart what the rules of the value holding the location keep the elements of a
-         *                  container written there apart at ({@link ElementsKeptApart#heldUnder}),
-         *                  which a way writing a container element by element keeps beside what
-         *                  the container's own names keep
+         * @param ofElements what the elements of a container written there are held to: what the
+         *                   rules of the value holding the location keep them apart at, which a way
+         *                   writing a container element by element keeps beside what the container's
+         *                   own names keep, and what each of them has to meet
          * @param inside what the value is asked to hold at positions inside it, which only a way
          *               that composes a value element by element can take
          *               ({@link #composesWhatIsInside})
          */
-        Realization from(Type sourceType, List<List<String>> keptApart,
+        Realization from(Type sourceType, ElementRules ofElements,
                          SequencedMap<RealizationTarget, AskedAt> demands,
                          Quantities measuring, SearchRegion within, RuleReadingContext reading,
                          DemandsInside inside);
+
+        /**
+         * Values for {@code demands} whose own place is in {@code run} and none of {@code had},
+         * one each time it is asked. The caller adds the place of each value to {@code had} before
+         * it asks for the next.
+         *
+         * <p>A search that can go on from where it stopped is the one to say so here. The rest
+         * look again, with what was had taken out.
+         *
+         * @param itself the value's own number, which this group asks for beside {@code demands}
+         */
+        default Supplier<Realization> oneAfterAnother(
+                Type sourceType, SequencedMap<RealizationTarget, AskedAt> demands,
+                RealizationTarget.OfANumber itself, NumericDomain.Bounds run, List<Place> had,
+                Carrier along, Quantities measuring, SearchRegion within,
+                RuleReadingContext reading) {
+            return () -> from(sourceType, ElementRules.NONE,
+                    withItself(demands, itself, run, had, along), measuring, within, reading,
+                    DemandsInside.NOTHING);
+        }
+
+        private static SequencedMap<RealizationTarget, AskedAt> withItself(
+                SequencedMap<RealizationTarget, AskedAt> demands,
+                RealizationTarget.OfANumber itself, NumericDomain.Bounds run, List<Place> had,
+                Carrier along) {
+            SequencedMap<RealizationTarget, AskedAt> out = new LinkedHashMap<>(demands);
+            out.put(itself, AskedAt.theClass(NumericSet.ofTheRunExcept(run, had, along), along));
+            return Collections.unmodifiableSequencedMap(out);
+        }
 
         /**
          * One number, whose value is what every other reader of this file asks for.
@@ -932,11 +968,12 @@ final class TermRealizations {
         record OneNumberOnItsOwn(RealizationTarget.OfANumber number) implements JointBuilder {
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
-                return satisfying(sourceType, keptApart, measuring.ordersOf(number.term()),
+                return satisfying(sourceType, ofElements.keptApart(),
+                        measuring.ordersOf(number.term()),
                         demands.get(number), within, reading, inside);
             }
         }
@@ -952,7 +989,7 @@ final class TermRealizations {
         record ALineToTheValue(RealizationTarget.OfANumber number) implements JointBuilder {
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
@@ -985,7 +1022,7 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
@@ -1014,7 +1051,7 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
@@ -1038,10 +1075,13 @@ final class TermRealizations {
          * for among the days, where every number asked is a condition on the date itself
          * ({@link #onMovedDates}). That holds of the parts of a date nobody moved as well, so they
          * are looked for the same way and there is one search for a date and not two.
+         *
+         * @param itself the date asked for beside its parts, or null where only they are
          */
         record OnThoseDateParts(
                 SequencedMap<RealizationTarget.OfANumber, TakenAs.DatePart> parts,
-                SequencedMap<RealizationTarget.OfANumber, DateTranslation> moved)
+                SequencedMap<RealizationTarget.OfANumber, DateTranslation> moved,
+                RealizationTarget.OfANumber itself)
                 implements JointBuilder {
 
             public OnThoseDateParts {
@@ -1054,18 +1094,38 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
                 nothingInside(inside);
+                return dates(sourceType, demands, measuring, within, reading).get();
+            }
+
+            /** One search, which goes on past the date it gave last ({@link MovedDates}). */
+            @Override
+            public Supplier<Realization> oneAfterAnother(
+                    Type sourceType, SequencedMap<RealizationTarget, AskedAt> demands,
+                    RealizationTarget.OfANumber itself, NumericDomain.Bounds run, List<Place> had,
+                    Carrier along, Quantities measuring, SearchRegion within,
+                    RuleReadingContext reading) {
+                return dates(sourceType, JointBuilder.withItself(demands, itself, run, had, along),
+                        measuring, within, reading);
+            }
+
+            private Supplier<Realization> dates(Type sourceType,
+                                                SequencedMap<RealizationTarget, AskedAt> demands,
+                                                Quantities measuring, SearchRegion within,
+                                                RuleReadingContext reading) {
                 List<DatePartAsk> asks = new ArrayList<>();
                 for (Map.Entry<RealizationTarget.OfANumber, TakenAs.DatePart> each
                         : parts.entrySet()) {
                     asks.add(new DatePartAsk(each.getValue(), moved.get(each.getKey()),
                             demands.get(each.getKey()).walking()));
                 }
-                return onMovedDates(asks, sourceType, rootOf(parts.keySet(), measuring), reading);
+                return onMovedDates(asks, parts.firstEntry().getKey().term(),
+                        itself == null ? null : demands.get(itself).walking(), sourceType,
+                        rootOf(parts.keySet(), measuring), within, reading);
             }
         }
 
@@ -1099,7 +1159,7 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
@@ -1171,7 +1231,7 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
@@ -1243,7 +1303,7 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
@@ -1327,7 +1387,7 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
@@ -1368,8 +1428,8 @@ final class TermRealizations {
                 Together together = Together.of(candidates);
                 return firstThatBuilds(walkIsOfTheWholeQuestion(demands.values()),
                         together.each(), together.rest(),
-                        at -> ContainersAddingUp.to(at.getFirst(), sourceType, keptApart,
-                                adding.getFirst(), within, reading, sizes,
+                        at -> ContainersAddingUp.to(at.getFirst(), sourceType,
+                                ofElements.keptApart(), adding.getFirst(), within, reading, sizes,
                                 alsoAddingUp(adding, at), inside));
             }
 
@@ -1423,7 +1483,7 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
@@ -1442,7 +1502,7 @@ final class TermRealizations {
                     asked.add(new ContainerAsAWhole.ATotal(each.term(), total, comesToAt.named(),
                             adds));
                 }
-                return CardinalityComposer.compose(sourceType, keptApart, container, counts,
+                return CardinalityComposer.compose(sourceType, ofElements, container, counts,
                         together, related, demands, manyItHolds, standingAt, asked, measuring,
                         within, reading);
             }
@@ -1464,12 +1524,12 @@ final class TermRealizations {
                 implements JointBuilder {
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
                 nothingInside(inside);
-                return CardinalityComposer.composeAlike(sourceType, keptApart, alike, manyItHolds,
+                return CardinalityComposer.composeAlike(sourceType, ofElements, alike, manyItHolds,
                         demands, measuring, within, reading);
             }
         }
@@ -1484,12 +1544,12 @@ final class TermRealizations {
                 implements JointBuilder {
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
                 nothingInside(inside);
-                return CardinalityComposer.composeAcrossContainers(sourceType, keptApart, alike,
+                return CardinalityComposer.composeAcrossContainers(sourceType, ofElements, alike,
                         demands, measuring, within, reading);
             }
         }
@@ -1509,13 +1569,13 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
                 nothingInside(inside);
                 return CardinalityComposer.composeAcrossContainersEqualToAKey(sourceType,
-                        keptApart, asked, demands, measuring, within, reading);
+                        ofElements, asked, demands, measuring, within, reading);
             }
         }
 
@@ -1549,7 +1609,7 @@ final class TermRealizations {
             }
 
             @Override
-            public Realization from(Type sourceType, List<List<String>> keptApart,
+            public Realization from(Type sourceType, ElementRules ofElements,
                                     SequencedMap<RealizationTarget, AskedAt> demands,
                                     Quantities measuring, SearchRegion within,
                                     RuleReadingContext reading, DemandsInside inside) {
@@ -1654,7 +1714,7 @@ final class TermRealizations {
                             })) {
                         continue;
                     }
-                    Realization one = underAKey(sourceType, keptApart,
+                    Realization one = underAKey(sourceType, ofElements.keptApart(),
                             measuring.ordersOf(ofEachKey.get(each).term()),
                             askedOfEachKey.get(each), within, reading, inside, howMany,
                             keys.get(each));
@@ -1772,21 +1832,21 @@ final class TermRealizations {
                                      Quantities measuring,
                                      SearchRegion within,
                                      RuleReadingContext reading) {
-        return allSatisfying(sourceType, List.of(), demands, measuring, within, reading,
+        return allSatisfying(sourceType, ElementRules.NONE, demands, measuring, within, reading,
                 DemandsInside.NOTHING);
     }
 
     /**
      * The same, with the value asked to hold {@code inside} at positions inside it as well, and
-     * held by a value whose rules keep the elements of a container written there apart at
-     * {@code keptApart} ({@link JointBuilder#from}).
+     * the elements of a container written there held to {@code ofElements}
+     * ({@link JointBuilder#from}).
      *
      * <p>Only for a group whose value is composed rather than read ({@link #composesWhatIsInside}).
      * A value written as one number — a literal, a moment spelled in parts — has no positions
      * inside it to hold anything, and a caller handing demands to one has asked for a value nothing
      * here writes.
      */
-    static Realization allSatisfying(Type sourceType, List<List<String>> keptApart,
+    static Realization allSatisfying(Type sourceType, ElementRules ofElements,
                                      SequencedMap<RealizationTarget, AskedAt> demands,
                                      Quantities measuring,
                                      SearchRegion within,
@@ -1815,7 +1875,7 @@ final class TermRealizations {
             case JointRealization.Missing(CompositionRepertoire notAllOf) ->
                     new Realization.Unexhausted(CompositionShortfall.writing(Set.of(notAllOf)), null);
             case JointRealization.Supported(JointBuilder builder) ->
-                    builder.from(sourceType, keptApart, demands, measuring, within, reading,
+                    builder.from(sourceType, ofElements, demands, measuring, within, reading,
                             inside);
         };
     }
@@ -2228,7 +2288,7 @@ final class TermRealizations {
             // nothing.
             case TakenAs.PartOfDate taken -> onMovedDates(
                     List.of(new DatePartAsk(taken.part(), from.translation(), wanted)),
-                    sourceType, orders.observed(), reading);
+                    orders.term(), null, sourceType, orders.observed(), within, reading).get();
             // And this one multiplies back. What a quotient is taken of is a whole number and what
             // it answers is one, so both ends are the order the value is written on.
             case TakenAs.TheTruncatingQuotient taken ->
@@ -5011,6 +5071,13 @@ final class TermRealizations {
             return new PutToTheDays(ask, left::get, left.isEmpty(), List.copyOf(turns));
         }
 
+        /** The same of the date moved by {@code moved}: what the numbers are asked is not about the
+         *  move. */
+        PutToTheDays movedBy(DateTranslation moved) {
+            return new PutToTheDays(new DatePartAsk(ask.part(), moved, ask.wanted()), leaves,
+                    leavesNothing, turns);
+        }
+
         /** Whether the date {@code day} counts to is one this admits: one the move is defined at,
          *  whose moved date has a part the rules leave. */
         boolean admits(long day) {
@@ -5152,32 +5219,158 @@ final class TermRealizations {
      * ask is answered otherwise than on the day before: between two cuts nothing the group asks
      * changes, so the first day of each is every day of it. What this walks is therefore every
      * combination there is, and an answer of nothing is a statement about the calendar.
+     *
+     * @param taking a number of the date, which says where the date stands
+     * @param days   the days the date itself is asked to be one of, or null where only its parts
+     *               are asked
      */
-    private static Realization onMovedDates(List<DatePartAsk> asks, Type sourceType,
-                                            Carrier observed, RuleReadingContext reading) {
+    private static Supplier<Realization> onMovedDates(List<DatePartAsk> asks, NumericTerm taking,
+                                                      NumericSet days, Type sourceType,
+                                                      Carrier observed, SearchRegion within,
+                                                      RuleReadingContext reading) {
         if (observed == null) {
-            return new Realization.None(
+            return () -> new Realization.None(
                     Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE);
         }
-        RuleReadingSource ruleSource = reading.source();
-        Search found = dateAnsweringMovedParts(asks, observed, reading.today());
-        if (found.on() == null) {
-            return found.everyOne()
+        if (days instanceof NumericSet.InTheNumbers) {
+            return () -> new Realization.Unexhausted(CompositionShortfall.writing(Set.of(
+                    CompositionRepertoire.VALUES_THAT_ANSWER_SEVERAL_OF_THEIR_NUMBERS)), null);
+        }
+        return new MovedDates(asks.stream().map(each -> each.putToTheDays(observed)).toList(),
+                runsOfDays(taking, (NumericSet.OfRuns) days, observed, within), sourceType,
+                observed, reading);
+    }
+
+    /** The runs of days the date {@code taking} is a number of may be in: where the rules leave it,
+     *  and in {@code days} where it is not null. */
+    private static List<NumericDomain.Bounds> runsOfDays(NumericTerm taking, NumericSet.OfRuns days,
+                                                         Carrier observed, SearchRegion within) {
+        NumericDomain.Bounds left = NumericDomain.FormProjection.runLeftBy(
+                valueOfThePlace(taking, within));
+        if (left == null) {
+            return List.of();
+        }
+        List<NumericDomain.Bounds> runs =
+                (within != null && taking instanceof NumericTerm.TakenOf of)
+                        ? LevelRealizer.runsOf(left, new NumericTerm.ValueOf(of.position()), within)
+                        : List.of(left);
+        if (days == null) {
+            return runs;
+        }
+        List<NumericDomain.Bounds> out = new ArrayList<>();
+        for (NumericDomain.Bounds run : runs) {
+            for (LevelInterval look : Criterion.Within.runsInside(days.region(observed), observed,
+                    run.min(), run.max())) {
+                OrderedInterval inside = LevelRealizer.runOf(look, observed);
+                if (inside != null) {
+                    out.add(new NumericDomain.Bounds(inside.low(), inside.high()));
+                }
+            }
+        }
+        return Collections.unmodifiableList(out);
+    }
+
+    /**
+     * The dates in some runs of days that every ask admits, the nearest today of those the search of
+     * each run comes to first, and each once.
+     *
+     * <p>A date given leaves its run as the days before it and the days after it, and what the other
+     * runs came to is still what they come to. So only those two are searched for the next one, and
+     * what each ask makes of a month or a day is worked out once for all of them.
+     */
+    private static final class MovedDates implements Supplier<Realization> {
+
+        /** A run of days, and what the search of it came to. */
+        private record Searched(NumericDomain.Bounds run, Search found) {}
+
+        private final List<PutToTheDays> asks;
+        private final Type sourceType;
+        private final Carrier observed;
+        private final RuleReadingContext reading;
+        /** The runs searched that no date was given of, lowest first. */
+        private final List<Searched> searched = new ArrayList<>();
+        /** The runs to search before the next date is given, which come at {@link #at}. */
+        private List<NumericDomain.Bounds> toSearch;
+        private int at;
+
+        MovedDates(List<PutToTheDays> asks, List<NumericDomain.Bounds> runs, Type sourceType,
+                   Carrier observed, RuleReadingContext reading) {
+            this.asks = asks;
+            this.toSearch = runs;
+            this.sourceType = sourceType;
+            this.observed = observed;
+            this.reading = reading;
+        }
+
+        @Override
+        public Realization get() {
+            Search found = next();
+            if (found.on() == null) {
+                return found.everyOne()
+                        ? new Realization.None(
+                                Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE)
+                        : new Realization.Stopped(CompositionShortfall.of(
+                                Set.of(CompositionBudget.NUMBERS_OF_A_SET_TRIED)));
+            }
+            RuleReadingSource ruleSource = reading.source();
+            FixtureTemplate standing = WornNames.under(
+                    TypeView.of(sourceType, ruleSource.inners(), ruleSource.symbols(),
+                            ruleSource.kinds(), ruleSource.sums()).wrappers(),
+                    FixtureTemplate.on(observed, Dates.dayOf(found.on()),
+                            ruleSource.symbols().scope()::reach),
+                    ruleSource);
+            return standing == null
                     ? new Realization.None(
                             Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE)
-                    : new Realization.Stopped(CompositionShortfall.of(
-                            Set.of(CompositionBudget.NUMBERS_OF_A_SET_TRIED)));
+                    : Realization.Built.whole(List.of(standing));
         }
-        FixtureTemplate standing = WornNames.under(
-                TypeView.of(sourceType, ruleSource.inners(), ruleSource.symbols(),
-                        ruleSource.kinds(), ruleSource.sums()).wrappers(),
-                FixtureTemplate.on(observed, Dates.dayOf(found.on()),
-                        ruleSource.symbols().scope()::reach),
-                ruleSource);
-        return standing == null
-                ? new Realization.None(
-                        Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE)
-                : Realization.Built.whole(List.of(standing));
+
+        private Search next() {
+            for (NumericDomain.Bounds run : toSearch) {
+                Search found = dateIn(run);
+                if (found != null) {
+                    searched.add(at++, new Searched(run, found));
+                }
+            }
+            toSearch = List.of();
+            Searched nearest = null;
+            boolean everyOne = true;
+            for (Searched each : searched) {
+                everyOne &= each.found().everyOne();
+                LocalDate on = each.found().on();
+                if (on != null && (nearest == null || awayFrom(reading.today(), on)
+                        < awayFrom(reading.today(), nearest.found().on()))) {
+                    nearest = each;
+                }
+            }
+            if (nearest == null) {
+                return new Search(null, everyOne);
+            }
+            at = searched.indexOf(nearest);
+            searched.remove(at);
+            Endpoint given = Endpoint.exclusive(Dates.dayOf(nearest.found().on()));
+            toSearch = List.of(new NumericDomain.Bounds(nearest.run().min(), given),
+                    new NumericDomain.Bounds(given, nearest.run().max()));
+            return new Search(nearest.found().on(), everyOne);
+        }
+
+        /** What the search of {@code run} comes to, or null where some ask is defined at no day
+         *  of it. */
+        private Search dateIn(NumericDomain.Bounds run) {
+            List<PutToTheDays> inside = new ArrayList<>();
+            for (PutToTheDays each : asks) {
+                DateTranslation moved = each.ask().moved().definedOnlyWithin(run);
+                if (moved == null) {
+                    return null;
+                }
+                inside.add(each.movedBy(moved));
+            }
+            return dateAnswering(inside, observed, reading.today());
+        }
+    }
+
+    private static long awayFrom(Today today, LocalDate date) {
+        return Math.abs(date.toEpochDay() - today.date().toEpochDay());
     }
 
     /**
@@ -5185,7 +5378,8 @@ final class TermRealizations {
      * then in days.
      *
      * <p>Where a year is asked for, the years the first such ask leaves are walked outward from
-     * today's, and the dates whose moved date is in one of them are a run of days.
+     * today's, among those its moved date can be in, and the dates whose moved date is in one of
+     * them are a run of days.
      *
      * <p>Where none is, one cycle of the calendar is walked outward from today's year. The
      * Gregorian calendar repeats every
@@ -5196,17 +5390,23 @@ final class TermRealizations {
      * is.
      */
     static Search dateAnsweringMovedParts(List<DatePartAsk> asks, Carrier observed, Today today) {
-        List<PutToTheDays> put = asks.stream().map(each -> each.putToTheDays(observed)).toList();
+        return dateAnswering(asks.stream().map(each -> each.putToTheDays(observed)).toList(),
+                observed, today);
+    }
+
+    /** The same of asks made ready to be put to the days. */
+    private static Search dateAnswering(List<PutToTheDays> put, Carrier observed, Today today) {
         if (put.stream().anyMatch(PutToTheDays::leavesNothing)) {
             return new Search(null, true);
         }
-        DatePartAsk lead = asks.stream().filter(each -> each.part() == TakenAs.DatePart.YEAR)
+        DatePartAsk lead = put.stream().map(PutToTheDays::ask)
+                .filter(each -> each.part() == TakenAs.DatePart.YEAR)
                 .findFirst().orElse(null);
         if (lead == null) {
             return new Search(dateInOneCycle(put, today), true);
         }
         Tried years = wholeNumbers(lead.wanted(), observed,
-                TakenAs.DatePart.YEAR.least(), TakenAs.DatePart.YEAR.greatest(),
+                lead.moved().firstMoved().getYear(), lead.moved().lastMoved().getYear(),
                 CompositionBudget.NUMBERS_OF_A_SET_TRIED.maximum(), UsualPlaces.ofAYear(today));
         boolean everyOne = years.rest() instanceof Remainder.Exhausted;
         for (Place year : years.numbers()) {
@@ -5242,7 +5442,10 @@ final class TermRealizations {
      * the one after before the one before, as every outward walk here takes them: so a date the
      * asks meet in today's year is found there however near the end of the calendar today is, and
      * a twenty-ninth of February in the leap year nearest it. Each year is walked a year of the
-     * date at a time, so that a date found early is found without cutting the rest of the cycle.
+     * date at a time, so that a date found early is found without cutting the rest of the cycle;
+     * and past today's, only the years the calendar has such a date in
+     * ({@link #yearsOfTheCycleAnswering}), so that months and days no date has together are not
+     * looked for in every year.
      */
     private static LocalDate dateInOneCycle(List<PutToTheDays> asks, Today today) {
         long first = asks.stream().mapToLong(each -> each.ask().moved().first()).max()
@@ -5260,20 +5463,43 @@ final class TermRealizations {
         int earliest = LocalDate.ofEpochDay(from).getYear();
         int latest = LocalDate.ofEpochDay(to).getYear();
         int centre = Math.max(earliest, Math.min(latest, today.year()));
-        for (int away = 0; centre + away <= latest || centre - away >= earliest; away++) {
-            for (int year : away == 0 ? List.of(centre) : List.of(centre + away, centre - away)) {
-                if (year < earliest || year > latest) {
+        LocalDate inTheCentre = firstOfTheYearAdmittedIn(centre, from, to, asks);
+        if (inTheCentre != null) {
+            return inTheCentre;
+        }
+        BitSet answering = yearsOfTheCycleAnswering(asks);
+        if (answering.isEmpty()) {
+            return null;
+        }
+        for (int away = 1; centre + away <= latest || centre - away >= earliest; away++) {
+            for (int year : List.of(centre + away, centre - away)) {
+                if (year < earliest || year > latest || !answering.get(
+                        Math.floorMod(year, PartsOfADateOverACycle.YEARS_OF_A_CYCLE))) {
                     continue;
                 }
-                long start = Math.max(from, LocalDate.of(year, 1, 1).toEpochDay());
-                long end = Math.min(to, LocalDate.of(year, 12, 31).toEpochDay());
-                LocalDate found = firstAdmittedIn(start, end, asks);
+                LocalDate found = firstOfTheYearAdmittedIn(year, from, to, asks);
                 if (found != null) {
                     return found;
                 }
             }
         }
         return null;
+    }
+
+    private static LocalDate firstOfTheYearAdmittedIn(int year, long from, long to,
+                                                      List<PutToTheDays> asks) {
+        return firstAdmittedIn(Math.max(from, LocalDate.of(year, 1, 1).toEpochDay()),
+                Math.min(to, LocalDate.of(year, 12, 31).toEpochDay()), asks);
+    }
+
+    /** The years of the calendar's cycle, by the year modulo it, with a day whose months and days
+     *  every one of {@code asks} leaves, wherever the moves are defined: no date of another year
+     *  is one they admit. */
+    private static BitSet yearsOfTheCycleAnswering(List<PutToTheDays> asks) {
+        return PartsOfADateOverACycle.yearsLeftBy(asks.stream()
+                .map(one -> new PartsOfADateOverACycle.Moved(one.ask().part(),
+                        one.ask().moved().offsetDays())).toList(),
+                asks.stream().map(PutToTheDays::leaves).toList());
     }
 
     /** The first date from {@code from} to {@code to} that every one of {@code asks} admits, or

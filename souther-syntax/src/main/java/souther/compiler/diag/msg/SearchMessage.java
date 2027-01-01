@@ -207,7 +207,7 @@ public sealed interface SearchMessage extends Message {
     record AskedForAValueWhereEachElementHoldsItsShare(String asked)
             implements SearchMessage, Prose {}
 
-    record WhichCaseTheOtherTotalsAreUnderIsNotChosen() implements SearchMessage, Prose {}
+    record WhichCaseAnotherFieldIsUnderIsNotChosen() implements SearchMessage, Prose {}
 
     record TheTotalsAreNotOfOneContainer() implements SearchMessage, Prose {}
 

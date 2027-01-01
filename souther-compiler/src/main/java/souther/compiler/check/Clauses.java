@@ -185,12 +185,32 @@ final class Clauses {
             case ClauseMeaning.Stated it when !everyFieldRead(given, named, it.fieldsRead()) ->
                     new ClausesInOrder.OneClause.Unread(it.ref(),
                             ClausesInOrder.WhyAClauseIsUnread.A_FIELD_LEFT_OUT);
-            case ClauseMeaning.Stated it -> {
-                Core term = it.states().termForClauseReading();
-                yield new ClausesInOrder.OneClause.Stated(it.ref(), term, given, it.parts(),
-                        ElementBindings.of(term, ElementProvenance.NONE, source.newtypes()));
-            }
+            case ClauseMeaning.Stated it -> statedOver(it, given);
         };
+    }
+
+    private ClausesInOrder.OneClause statedOver(ClauseMeaning.Stated clause,
+                                                Map<BindingId, Core> given) {
+        Core term = clause.states().termForClauseReading();
+        return new ClausesInOrder.OneClause.Stated(clause.ref(), term, given, clause.parts(),
+                ElementBindings.of(term, ElementProvenance.NONE, source.newtypes()));
+    }
+
+    /**
+     * Every clause of {@code named} in the order a construction checks them, each over the fields
+     * of a value that is there already and is handed nothing.
+     */
+    ClausesInOrder ofAValueOf(TypeSymbol.AtModule named) {
+        PublishedRules rules = of(named);
+        List<ClausesInOrder.OneClause> out = new ArrayList<>();
+        for (ClauseMeaning clause : rules.reached()) {
+            out.add(switch (clause) {
+                case ClauseMeaning.Stopped stopped -> new ClausesInOrder.OneClause.Unread(
+                        stopped.ref(), ClausesInOrder.WhyAClauseIsUnread.NO_FORM);
+                case ClauseMeaning.Stated it -> statedOver(it, Map.of());
+            });
+        }
+        return new ClausesInOrder(out, rules.everyRuleReached());
     }
 
     /**

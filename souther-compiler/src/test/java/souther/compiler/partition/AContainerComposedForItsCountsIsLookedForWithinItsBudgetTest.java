@@ -173,7 +173,7 @@ class AContainerComposedForItsCountsIsLookedForWithinItsBudgetTest {
             demands.put(count, AskedAt.oneNumberOf(NumbersAskedFor.of(LevelRegion.point(
                     new Level.OfTheQuantity(ExactRatio.of(asked[i])))), Count.of(asked[i])));
         }
-        return CardinalityComposer.compose(new Type.ListOf(Type.INT), List.of(),
+        return CardinalityComposer.compose(new Type.ListOf(Type.INT), ElementRules.NONE,
                 counts.getFirst().count().container(), counts, List.of(), List.of(), demands, null,
                 List.of(), List.of(), measuring, measuring.region(), read.reading());
     }

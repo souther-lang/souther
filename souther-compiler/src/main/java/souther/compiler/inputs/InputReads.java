@@ -2272,6 +2272,10 @@ public final class InputReads {
                     into.add(stood);
                 } else if (names.givenWhereItStands(name) instanceof Denotation given) {
                     readHere(given).at().stoodForIn(given.value(), newtypes, followed, into);
+                } else {
+                    // Given nothing, it is itself the name of the one value it stands at, which is
+                    // a place of one element.
+                    filedAt(name, path, into);
                 }
             }
             // A name only given another is that one, so that the same element met under two names

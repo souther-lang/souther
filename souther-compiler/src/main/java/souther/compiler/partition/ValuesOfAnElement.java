@@ -16,13 +16,14 @@ import souther.compiler.values.ValueSet;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.Predicate;
 
 /**
  * The values an element is chosen among, where what is asked of it is read of each whole: every
@@ -40,9 +41,12 @@ import java.util.function.BiFunction;
  * row holding it would be read as: a name the type wears around another is a construction holding
  * the value under {@code value}, and a case of a sum is its own construction.
  *
- * <p>Nothing here asks whether a value is one the rules admit. What a newtype accepts is the
- * decoder's to say where the row is built, as for every value a composer proposes
- * ({@link Witnesses}).
+ * <p>A value a clause of its own is shown to fail of is left out where it is made, before anything
+ * is made of it ({@link ElementRules#leave}): one value of a part stands for the rest of them, and
+ * one no row can hold stands for none. A clause that could not be read refuses nothing, and what
+ * it accepts is the decoder's to say where the row is built, as for every value a composer proposes
+ * ({@link Witnesses}). The values a number is read at are {@code numbersAt}'s, which leaves out
+ * what the clauses of that place refuse itself.
  */
 final class ValuesOfAnElement {
 
@@ -52,7 +56,7 @@ final class ValuesOfAnElement {
     /**
      * The values listed, and whether they are every value the parts were read at.
      *
-     * @param values the values, in the order the declarations write their cases and fields
+     * @param values the values, one of each part before a second of any ({@link InParts#values})
      * @param all    whether they are every one; false where {@code most} stopped the listing
      */
     record Listed(List<ObservedValue> values, boolean all) {
@@ -66,30 +70,58 @@ final class ValuesOfAnElement {
      * As many as {@code most} values of {@code type} standing at {@code at}; null where some part
      * of it is one nothing here chooses values of.
      *
+     * @param ofElements the clauses of the values standing at {@code at} and inside it
+     * @param asked      whether what is asked of the whole turns on which value stands at a place,
+     *                   which is what the values listed are in parts by
      * @param numbersAt the values a number standing at a position, of the type read there, is
      *                  read at, or null where none are chosen there
      */
     static Listed of(Type type, TermPath at, RuleReadingContext reading, int most,
-                     BiFunction<TermPath, TypeView, List<ObservedValue>> numbersAt) {
-        Walk walk = new Walk();
-        List<ObservedValue> out = valuesOf(type, at, NO_RULE_HERE, reading, most + 1, numbersAt,
+                     ElementRules ofElements, Predicate<TermPath> asked,
+                     BiFunction<TermPath, TypeView, InParts<ObservedValue>> numbersAt) {
+        Walk walk = new Walk(ofElements, asked);
+        InParts<ObservedValue> out = valuesOf(type, at, NO_RULE_HERE, reading, most + 1, numbersAt,
                 walk);
         if (out == null) {
             return null;
         }
-        return out.size() > most ? new Listed(out.subList(0, most), false)
-                : new Listed(out, !walk.left);
+        return out.size() > most ? new Listed(out.upTo(most).values(), false)
+                : new Listed(out.values(), !walk.left);
     }
 
     /**
-     * What one listing carries down the type it walks: the records it is inside, which a type
-     * written in terms of itself would walk for ever, and whether a container of a size it was
-     * asked for was left out.
+     * What one listing carries down the type it walks: the clauses of what it meets and what is
+     * asked of the whole, the records it is inside, which a type written in terms of itself would
+     * walk for ever, and whether something was left out — a container of a size it was asked for,
+     * or what there was no room for.
      */
     private static final class Walk {
 
+        private final ElementRules ofElements;
+        private final Predicate<TermPath> asked;
+        private final Map<TermPath, Boolean> askedAt = new HashMap<>();
         private final Set<TypeSymbol> expanding = new HashSet<>();
         private boolean left;
+
+        private Walk(ElementRules ofElements, Predicate<TermPath> asked) {
+            this.ofElements = ofElements;
+            this.asked = asked;
+        }
+
+        /** Whether something still to be asked of the value made at {@code of} turns on which
+         *  value stands at {@code place} in it: what is asked of the whole, or a clause of a
+         *  value it is a part of. Its own clauses have been asked. */
+        private boolean stillAsked(TermPath of, TermPath place) {
+            return askedAt.computeIfAbsent(place, asked::test)
+                    || ofElements.askedAroundOf(of, place);
+        }
+
+        /** {@code values}, {@code most} of them at the most. What is left out is said here, since
+         *  how many come of the rest may be fewer than there was room for. */
+        private InParts<ObservedValue> upTo(InParts<ObservedValue> values, int most) {
+            left |= values.size() > most;
+            return values.upTo(most);
+        }
     }
 
     /** What a place no rule is written about admits: every value, read in full. */
@@ -99,8 +131,11 @@ final class ValuesOfAnElement {
      * Up to {@code most} values of {@code type} standing at {@code at}, or null where some part of
      * it is one nothing here chooses values of, or a type written in terms of itself.
      *
-     * <p>None where there is no room for one: what holds this part has used its room up, and the
-     * listing above it is the one that says it stopped.
+     * <p>In parts that are told apart where something still to be asked tells them apart: what
+     * stands at a place — a truth, a case, a named value, a run of numbers, containers of one make
+     * — is a difference there, and every difference nothing asks about any more is let go of once
+     * the value's own clauses have been asked ({@link Walk#stillAsked}). A place nothing reads
+     * leaves one part however many values it has, whatever its type and however deep it stands.
      *
      * <p>Of what the place divides into under its rules ({@link PartitionClasses#casesAt}) — the
      * truths, cases and named values the rules of the names it wears and of the record it is a
@@ -109,18 +144,15 @@ final class ValuesOfAnElement {
      *
      * @param atThePlace which values the rules of the record this is a field of admit here
      */
-    private static List<ObservedValue> valuesOf(Type type, TermPath at, AdmissibleSet atThePlace,
-                                                RuleReadingContext reading, int most,
-                                                BiFunction<TermPath, TypeView, List<ObservedValue>> numbersAt,
-                                                Walk walk) {
-        if (most <= 0) {
-            return List.of();
-        }
+    private static InParts<ObservedValue> valuesOf(Type type, TermPath at, AdmissibleSet atThePlace,
+                                                   RuleReadingContext reading, int most,
+                                                   BiFunction<TermPath, TypeView, InParts<ObservedValue>> numbersAt,
+                                                   Walk walk) {
         RuleReadingSource source = reading.source();
         TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
                 source.sums());
         List<Case> left = PartitionClasses.casesAt(view, atThePlace, reading);
-        List<ObservedValue> bare = switch (view.shape()) {
+        InParts<ObservedValue> bare = switch (view.shape()) {
             // The truths or the named values the place is left, where every one of them can be
             // written as a row reads it; otherwise what the statements part the values at.
             case Shape.Scalar scalar when scalar.prim() == Type.Prim.BOOL -> {
@@ -130,7 +162,7 @@ final class ValuesOfAnElement {
                         truths.add(new ObservedValue.Bool(each));
                     }
                 }
-                yield truths;
+                yield InParts.eachOfItsOwn(truths).at(at);
             }
             case Shape.Scalar scalar -> {
                 List<ObservedValue> named = new ArrayList<>();
@@ -147,14 +179,17 @@ final class ValuesOfAnElement {
                         named.add(one);
                     }
                 }
-                yield whole && !named.isEmpty() ? named : numbersAt.apply(at, view);
+                InParts<ObservedValue> those = (whole && !named.isEmpty())
+                        ? InParts.eachOfItsOwn(named) : numbersAt.apply(at, view);
+                yield those == null ? null : those.at(at);
             }
-            case Shape.Unit unit -> List.of(new ObservedValue.Unit(unit.name()));
+            case Shape.Unit unit ->
+                    InParts.eachOfItsOwn(List.of(new ObservedValue.Unit(unit.name())));
             case Shape.Product product -> {
                 if (!walk.expanding.add(product.name())) {
                     yield null;
                 }
-                List<ObservedValue> made = recordsOf(product, at, reading, most, numbersAt,
+                InParts<ObservedValue> made = recordsOf(product, at, reading, most, numbersAt,
                         walk);
                 walk.expanding.remove(product.name());
                 yield made;
@@ -162,7 +197,7 @@ final class ValuesOfAnElement {
             // Each case where it stands under the narrowing to it, which is where what is read
             // of a field of the case is read.
             case Shape.Sum sum -> {
-                List<ObservedValue> made = new ArrayList<>();
+                List<InParts<ObservedValue>> made = new ArrayList<>();
                 Set<TypeSymbol> kept = new HashSet<>();
                 left.forEach(each -> {
                     if (each instanceof Case.SumCase one) {
@@ -176,40 +211,33 @@ final class ValuesOfAnElement {
                     boolean oneValue = TypeView.of(Type.ref(each), source.inners(),
                             source.symbols(), source.kinds(), source.sums()).shape()
                             instanceof Shape.Unit;
-                    List<ObservedValue> ofTheCase = valuesOf(Type.ref(each),
+                    InParts<ObservedValue> ofTheCase = valuesOf(Type.ref(each),
                             at.refine(Refinement.of(new Case.SumCase(each, oneValue))),
-                            NO_RULE_HERE, reading, most - made.size(), numbersAt, walk);
+                            NO_RULE_HERE, reading, most, numbersAt, walk);
                     if (ofTheCase == null) {
                         yield null;
                     }
-                    made.addAll(ofTheCase);
-                    if (made.size() >= most) {
-                        break;
-                    }
+                    made.add(ofTheCase);
                 }
-                yield made;
+                yield walk.upTo(InParts.eitherAt(at, made), most);
             }
             case Shape.Optional optional -> {
-                List<ObservedValue> held = valuesOf(optional.element(),
+                InParts<ObservedValue> held = valuesOf(optional.element(),
                         at.refine(Refinement.of(new Case.Presence(true))), NO_RULE_HERE, reading,
-                        most - 1, numbersAt, walk);
-                if (held == null) {
-                    yield null;
-                }
-                List<ObservedValue> made = new ArrayList<>();
-                made.add(new ObservedValue.Absent());
-                made.addAll(held);
-                yield made;
+                        most, numbersAt, walk);
+                yield held == null ? null : walk.upTo(InParts.eitherAt(at, List.of(
+                        InParts.eachOfItsOwn(List.of(new ObservedValue.Absent())), held)), most);
             }
             // The number standing at a container is how many it holds, so its values are the
             // containers of each of those sizes, over the values of an element.
             case Shape.Sequence sequence -> {
-                List<ObservedValue> sizes = numbersAt.apply(at, view);
-                List<ObservedValue> elements = sizes == null ? null
+                InParts<ObservedValue> sizes = numbersAt.apply(at, view);
+                InParts<ObservedValue> elements = sizes == null ? null
                         : valuesOf(sequence.element(), at.element(), NO_RULE_HERE, reading, most,
                                 numbersAt, walk);
                 yield elements == null ? null
-                        : containersOf(sequence.kind(), sizes, elements, most, walk);
+                        : containersOf(sequence.kind(), sizes.values(), elements, most, walk)
+                                .at(at);
             }
             case Shape.Mapping _, Shape.Unresolved _, Shape.Cases _,
                  Shape.Tuple _, Shape.Function _, Shape.Uninhabited _, Shape.Bottom _,
@@ -219,28 +247,36 @@ final class ValuesOfAnElement {
             return null;
         }
         // The names the type wears, the outermost around the rest.
-        List<ObservedValue> out = new ArrayList<>();
-        for (ObservedValue each : bare) {
-            ObservedValue worn = each;
-            List<TypeSymbol> names = view.wrappers();
-            for (int name = names.size() - 1; name >= 0; name--) {
-                worn = new ObservedValue.Constructed(names.get(name), Map.of("value", worn));
-            }
-            out.add(worn);
-        }
-        return Collections.unmodifiableList(out);
+        InParts<ObservedValue> worn =
+                bare.map(each -> ObservedValue.wrapped(view.wrappers(), each));
+        InParts<ObservedValue> held = view.shape() instanceof Shape.Scalar ? worn
+                : walk.ofElements.leave(at, worn,
+                        value -> ElementValues.alone(at, type, value, reading));
+        return held.toldApartAt(place -> walk.stillAsked(at, place));
     }
 
     /**
      * Up to {@code most} containers, those of each of {@code sizes} in turn: of a list, every
      * element at every position, so each order the elements may stand in, which a statement may
      * read; of a set, each choice of that many distinct elements once, since it has no order.
+     * Containers are of one part where their elements are of the same parts: in the same places for
+     * a list, and as many of each for a set.
      */
-    private static List<ObservedValue> containersOf(Shape.Sequence.Kind kind,
-                                                    List<ObservedValue> sizes,
-                                                    List<ObservedValue> elements, int most,
-                                                    Walk walk) {
-        List<ObservedValue> out = new ArrayList<>();
+    private static InParts<ObservedValue> containersOf(Shape.Sequence.Kind kind,
+                                                       List<ObservedValue> sizes,
+                                                       InParts<ObservedValue> elements, int most,
+                                                       Walk walk) {
+        List<Of> every = new ArrayList<>();
+        Map<ObservedValue, Integer> partOf = new HashMap<>();
+        for (int part = 0; part < elements.parts().size(); part++) {
+            for (ObservedValue each : elements.parts().get(part).values()) {
+                partOf.putIfAbsent(each, part);
+            }
+        }
+        elements.values().forEach(each -> every.add(new Of(partOf.get(each), each)));
+        boolean distinct = kind == Shape.Sequence.Kind.SET;
+        Map<List<Integer>, List<ObservedValue>> out = new LinkedHashMap<>();
+        int made = 0;
         for (ObservedValue size : sizes) {
             if (!(size instanceof ObservedValue.Integer(long held)) || held < 0) {
                 continue;
@@ -251,11 +287,22 @@ final class ValuesOfAnElement {
                 walk.left = true;
                 continue;
             }
-            takenFrom(kind == Shape.Sequence.Kind.SET, (int) held, 0, elements,
-                    new ArrayList<>(), most, out);
+            List<List<Of>> ofThisSize = new ArrayList<>();
+            takenFrom(distinct, (int) held, 0, every, new ArrayList<>(), most - made, ofThisSize);
+            made += ofThisSize.size();
+            for (List<Of> each : ofThisSize) {
+                List<Integer> parts = (distinct ? each.stream().map(Of::part).sorted()
+                        : each.stream().map(Of::part)).toList();
+                out.computeIfAbsent(parts, _ -> new ArrayList<>()).add(
+                        new ObservedValue.Sequence(each.stream().map(Of::value).toList()));
+            }
         }
-        return out;
+        walk.left |= made >= most;
+        return InParts.of(List.copyOf(out.values()));
     }
+
+    /** An element, and the part it is of. */
+    private record Of(int part, ObservedValue value) {}
 
     /** The most elements a container of the listing holds. */
     private static final int MOST_HELD =
@@ -272,13 +319,13 @@ final class ValuesOfAnElement {
      * them a container the bound counts.
      */
     private static void takenFrom(boolean distinct, int left, int from,
-                                  List<ObservedValue> elements, List<ObservedValue> taken, int most,
-                                  List<ObservedValue> out) {
+                                  List<Of> elements, List<Of> taken, int most,
+                                  List<List<Of>> out) {
         if (out.size() >= most || (distinct && elements.size() - from < left)) {
             return;
         }
         if (left == 0) {
-            out.add(new ObservedValue.Sequence(taken));
+            out.add(List.copyOf(taken));
             return;
         }
         for (int each = from; each < elements.size(); each++) {
@@ -290,41 +337,31 @@ final class ValuesOfAnElement {
         }
     }
 
-    /** Up to {@code most} records of {@code product}: every field at each of its values, the
-     *  first field changing slowest, and each field at the values the record's rules leave it. */
-    private static List<ObservedValue> recordsOf(Shape.Product product, TermPath at,
-                                                 RuleReadingContext reading, int most,
-                                                 BiFunction<TermPath, TypeView, List<ObservedValue>> numbersAt,
-                                                 Walk walk) {
-        List<Map<String, ObservedValue>> made = new ArrayList<>();
-        made.add(new LinkedHashMap<>());
+    /** Up to {@code most} records of {@code product}, each field at the values the record's rules
+     *  leave it, in a part for each choice of a part for every field. */
+    private static InParts<ObservedValue> recordsOf(Shape.Product product, TermPath at,
+                                                    RuleReadingContext reading, int most,
+                                                    BiFunction<TermPath, TypeView, InParts<ObservedValue>> numbersAt,
+                                                    Walk walk) {
+        InParts<Map<String, ObservedValue>> made =
+                InParts.eachOfItsOwn(List.of(new LinkedHashMap<>()));
         for (Map.Entry<String, Type> field : product.fields().entrySet()) {
             // A record no module declared writes no rule, and leaves the field what its type does.
             AdmissibleSet atTheField = product.name() instanceof TypeSymbol.AtModule record
                     ? Partitions.admittedAt(record, field.getKey(), reading) : NO_RULE_HERE;
-            List<ObservedValue> values = valuesOf(field.getValue(), at.then(field.getKey()),
+            InParts<ObservedValue> values = valuesOf(field.getValue(), at.then(field.getKey()),
                     atTheField, reading, most, numbersAt, walk);
             if (values == null) {
                 return null;
             }
-            List<Map<String, ObservedValue>> wider = new ArrayList<>();
-            for (Map<String, ObservedValue> before : made) {
-                for (ObservedValue each : values) {
-                    if (wider.size() == most) {
-                        break;
-                    }
-                    Map<String, ObservedValue> with = new LinkedHashMap<>(before);
-                    with.put(field.getKey(), each);
-                    wider.add(with);
-                }
-            }
-            made = wider;
+            walk.left |= (long) made.size() * values.size() > most;
+            made = made.with(values, most, (before, each) -> {
+                Map<String, ObservedValue> with = new LinkedHashMap<>(before);
+                with.put(field.getKey(), each);
+                return with;
+            });
         }
-        List<ObservedValue> out = new ArrayList<>();
-        for (Map<String, ObservedValue> fields : made) {
-            out.add(new ObservedValue.Constructed(product.name(), fields));
-        }
-        return out;
+        return made.map(fields -> new ObservedValue.Constructed(product.name(), fields));
     }
 
     /**

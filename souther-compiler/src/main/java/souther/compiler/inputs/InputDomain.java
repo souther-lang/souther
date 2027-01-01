@@ -1449,9 +1449,7 @@ public final class InputDomain {
                 || below.stream().anyMatch(TermPath.Step.Refine.class::isInstance)) {
             return null;
         }
-        List<TermPath.Step> steps = new ArrayList<>(sum.steps());
-        steps.addAll(below);
-        return TermPath.of(sum.head(), steps);
+        return under.movedFrom(narrowed, sum);
     }
 
     /** The container an element opened at {@code element} is an element of: the path without the

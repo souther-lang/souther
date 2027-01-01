@@ -15238,12 +15238,8 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
      *  of it. */
     private static boolean readsOnlyFieldsOfTheElement(TermPath place, TermPath read) {
         List<TermPath.Step> steps = place.steps();
-        if (steps.isEmpty() || !(steps.getLast() instanceof TermPath.Step.Element)
-                || !read.isAtOrUnder(place)) {
-            return false;
-        }
-        return read.steps().subList(steps.size(), read.steps().size()).stream()
-                .allMatch(step -> step instanceof TermPath.Step.Field);
+        return !steps.isEmpty() && steps.getLast() instanceof TermPath.Step.Element
+                && read.fieldsUnder(place) != null;
     }
 
     /** Whether a rule the clause cannot be true without, that holds the elements of a container

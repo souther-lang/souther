@@ -15769,21 +15769,14 @@ final class Pullback {
                     || !ValueTransformation.NONE.equals(taken.transformation())) {
                 return null;
             }
-            List<String> fields = new ArrayList<>();
-            TermPath at = taken.position();
-            if (!at.isAtOrUnder(node) || at.steps().size() == node.steps().size()) {
+            List<String> fields = taken.position().fieldsUnder(node);
+            if (fields == null || fields.isEmpty()) {
                 return null;
-            }
-            for (TermPath.Step step : at.steps().subList(node.steps().size(), at.steps().size())) {
-                if (!(step instanceof TermPath.Step.Field(String name))) {
-                    return null;
-                }
-                fields.add(name);
             }
             if (through.contains(fields.getFirst())) {
                 return null;
             }
-            weights.put(List.copyOf(fields), part.getValue());
+            weights.put(fields, part.getValue());
         }
         return weights;
     }

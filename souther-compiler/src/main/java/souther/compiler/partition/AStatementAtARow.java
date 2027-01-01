@@ -27,6 +27,7 @@ import souther.compiler.numeric.Endpoint;
 import souther.compiler.numeric.ExactAnswer;
 import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.LinearForm;
+import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Place;
 import souther.compiler.numeric.Rel;
 import souther.compiler.numeric.UnheldNumber;
@@ -40,6 +41,7 @@ import souther.compiler.values.WrittenValues;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -53,6 +55,8 @@ import java.util.OptionalLong;
 import java.util.SequencedSet;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 
 /**
  * A statement over a row's own numbers, put to rows: each relation it is over, read as the quantity
@@ -102,6 +106,9 @@ final class AStatementAtARow {
     private final Map<Spelling,OverTheElements> elements;
     /** The positions a part asks of their own value: whether it is true, whether there is one. */
     private final Set<TermPath> positions;
+    /** Those of them asked as a whole, everything inside included: whether one is the value
+     *  another holds. */
+    private final Set<TermPath> wholes;
     /**
      * Whether {@code stated} holds one value at each element's position, as a row does. One that
      * holds two at one is no statement of a row, which hands each position one value, and is not
@@ -114,7 +121,8 @@ final class AStatementAtARow {
     private volatile PartsOfTheStatement parts;
 
     private AStatementAtARow(Proposition stated, Map<Relation, OneRelation> relations,
-                             Map<Spelling,OverTheElements> elements, Set<TermPath> positions) {
+                             Map<Spelling,OverTheElements> elements, Set<TermPath> positions,
+                             Set<TermPath> wholes) {
         this.stated = stated;
         this.ofARow = ReadThroughNames.holdsOneValueAtEachElement(stated);
         // In the order the relations were met, which is the order their containers are found in
@@ -122,6 +130,7 @@ final class AStatementAtARow {
         this.relations = Collections.unmodifiableMap(new LinkedHashMap<>(relations));
         this.elements = Collections.unmodifiableMap(new LinkedHashMap<>(elements));
         this.positions = Collections.unmodifiableSet(new LinkedHashSet<>(positions));
+        this.wholes = Collections.unmodifiableSet(new LinkedHashSet<>(wholes));
     }
 
     /**
@@ -514,8 +523,9 @@ final class AStatementAtARow {
         Map<Relation, OneRelation> relations = new LinkedHashMap<>();
         Map<Spelling,OverTheElements> elements = new LinkedHashMap<>();
         Set<TermPath> positions = new LinkedHashSet<>();
-        gather(stated, behavior, quantities, read, relations, elements, positions);
-        return new AStatementAtARow(stated, relations, elements, positions);
+        Set<TermPath> wholes = new LinkedHashSet<>();
+        gather(stated, behavior, quantities, read, relations, elements, positions, wholes);
+        return new AStatementAtARow(stated, relations, elements, positions, wholes);
     }
 
     /**
@@ -567,19 +577,24 @@ final class AStatementAtARow {
     private static void gather(Proposition stated, String behavior, Quantities quantities,
                                Map<RelationRead, OneRelation> reading,
                                Map<Relation, OneRelation> into,
-                               Map<Spelling,OverTheElements> elements, Set<TermPath> positions) {
+                               Map<Spelling,OverTheElements> elements, Set<TermPath> positions,
+                               Set<TermPath> wholes) {
         StatementReading.<Boolean>over((each, again) -> gatherAt(each, behavior, quantities,
-                reading, into, elements, positions, again)).read(stated);
+                reading, into, elements, positions, wholes, again)).read(stated);
     }
 
     private static boolean gatherAt(Proposition stated, String behavior, Quantities quantities,
                                     Map<RelationRead, OneRelation> reading,
                                     Map<Relation, OneRelation> into,
                                     Map<Spelling,OverTheElements> elements,
-                                    Set<TermPath> positions, StatementReading<Boolean> again) {
+                                    Set<TermPath> positions, Set<TermPath> wholes,
+                                    StatementReading<Boolean> again) {
         List<TermPath> asked = positionsAskedBy(stated);
         if (asked != null) {
             positions.addAll(asked);
+            if (stated instanceof Proposition.SameValue) {
+                wholes.addAll(asked);
+            }
             return true;
         }
         switch (stated) {
@@ -844,6 +859,29 @@ final class AStatementAtARow {
         }
         return elements.values().stream()
                 .anyMatch(each -> each.ofTheElement().readsTheValueAt(container, at, across));
+    }
+
+    /**
+     * Whether what this answers may turn on which value stands at {@code at}: something it reads
+     * stands there or inside it, or is a value holding it that is read as a whole.
+     *
+     * <p>What is read at a place and not as a whole is which truth, number or case stands there,
+     * whether anything does, or how many it holds, and none of those is told by what stands
+     * further in. So a statement asking whether an optional is there asks nothing of which value
+     * it holds.
+     */
+    boolean turnsOnTheValueAt(TermPath at) {
+        return Proposition.saysTheLastToHold(stated)
+                || relations.values().stream().anyMatch(each -> each.terms().stream()
+                        .anyMatch(term -> readAt(term.placesReadOff(), at)))
+                || readAt(positions, at)
+                || wholes.stream().anyMatch(at::standsAtOrUnder)
+                || elements.values().stream().anyMatch(each -> each.turnsOnTheValueAt(at));
+    }
+
+    /** Whether some of {@code places} stands at {@code at} or inside it. */
+    static boolean readAt(Collection<TermPath> places, TermPath at) {
+        return places.stream().anyMatch(each -> each.standsAtOrUnder(at));
     }
 
     /**
@@ -2247,10 +2285,67 @@ final class AStatementAtARow {
      *         value chosen from a run could answer it either way
      */
     List<ExactRatio> turnsAt(NumericTerm term, Map<NumericTerm, Place> beside) {
-        List<ExactRatio> out = new ArrayList<>();
+        return wherever(turnsOf(term, beside), _ -> true);
+    }
+
+    /**
+     * Those of {@link #turnsAt} that tell some value of {@code run} from another: a clause that
+     * says of every value of the run what it says of one parts it nowhere. What the rules leave a
+     * number is often what a clause says of it, and then the end it stops at is such a place — but
+     * not for being an end: a clause that only the end meets tells it from the rest.
+     *
+     * @return null where {@link #turnsAt} is
+     */
+    List<ExactRatio> turnsInside(NumericDomain.Bounds run, NumericTerm term,
+                                 Map<NumericTerm, Place> beside) {
+        return wherever(turnsOf(term, beside), turn -> turn.parts(run,
+                place -> Count.number(place).exactly().compareTo(turn.at())));
+    }
+
+    /** The same of {@link #placesTurnedAt}. */
+    List<Place> placesTurnedInside(NumericDomain.Bounds run, NumericTerm term,
+                                   Map<NumericTerm, Place> beside) {
+        return wherever(placesTurned(term, beside),
+                turn -> turn.parts(run, place -> place.compareTo(turn.at())));
+    }
+
+    private static <T> List<T> wherever(List<Turn<T>> turns, Predicate<Turn<T>> kept) {
+        return turns == null ? null : turns.stream().filter(kept).map(Turn::at).toList();
+    }
+
+    /**
+     * Where a relation turns over along a term, and how a value of the term stands to that place
+     * where the relation holds.
+     */
+    private record Turn<T>(T at, Rel holding) {
+
+        /** Whether the relation answers two values of {@code run} differently, {@code against}
+         *  being which way a place stands to this one. */
+        boolean parts(NumericDomain.Bounds run, ToIntFunction<Place> against) {
+            int low = run.min() == null ? -1 : against.applyAsInt(run.min().at());
+            int high = run.max() == null ? 1 : against.applyAsInt(run.max().at());
+            Set<Boolean> answers = new HashSet<>();
+            if (low < 0) {
+                answers.add(holding.holds(-1));
+            }
+            if ((low < 0 || (low == 0 && run.min().inclusive()))
+                    && (high > 0 || (high == 0 && run.max().inclusive()))) {
+                answers.add(holding.holds(0));
+            }
+            if (high > 0) {
+                answers.add(holding.holds(1));
+            }
+            return answers.size() > 1;
+        }
+    }
+
+    /** {@link #turnsAt}, each with the relation that turns there. */
+    private List<Turn<ExactRatio>> turnsOf(NumericTerm term, Map<NumericTerm, Place> beside) {
+        List<Turn<ExactRatio>> out = new ArrayList<>();
         for (OneRelation each : relations.values()) {
             switch (each) {
-                case OneRelation.OfAForm(LinearQuantity _, LinearForm<NumericTerm> form, Rel _) -> {
+                case OneRelation.OfAForm(LinearQuantity _, LinearForm<NumericTerm> form,
+                                         Rel rel) -> {
                     ExactRatio weight = form.coefs().get(term);
                     if (weight == null) {
                         continue;
@@ -2272,11 +2367,11 @@ final class AStatementAtARow {
                             instanceof ExactAnswer.Held<ExactRatio>(ExactRatio at))) {
                         return null;
                     }
-                    out.add(at);
+                    out.add(new Turn<>(at, rel.scaledBySign(weight.signum())));
                 }
-                case OneRelation.OnAnOrder(LinearQuantity _, NumericTerm on, Place at, Rel _) -> {
+                case OneRelation.OnAnOrder(LinearQuantity _, NumericTerm on, Place at, Rel rel) -> {
                     if (on.equals(term)) {
-                        out.add(Count.number(at).exactly());
+                        out.add(new Turn<>(Count.number(at).exactly(), rel));
                     }
                 }
                 // Over one factor, a product is the other factor's multiple of it: it turns at the
@@ -2296,19 +2391,21 @@ final class AStatementAtARow {
                     if (by.signum() == 0) {
                         continue;
                     }
-                    if (!(product.weight().times(by).flatMap(weighed -> product.constant()
-                            .negated().dividedBy(weighed))
+                    if (!(product.weight().times(by)
+                            instanceof ExactAnswer.Held<ExactRatio>(ExactRatio weighed))
+                            || !(product.constant().negated().dividedBy(weighed)
                             instanceof ExactAnswer.Held<ExactRatio>(ExactRatio level))) {
                         return null;
                     }
-                    out.add(level);
+                    out.add(new Turn<>(level, product.rel().scaledBySign(weighed.signum())));
                     for (Endpoint end : List.of(Carrier.WHOLE.extent().low(),
                             Carrier.WHOLE.extent().high())) {
                         if (!(end.at() instanceof Count count) || !(count.exactly().dividedBy(by)
                                 instanceof ExactAnswer.Held<ExactRatio>(ExactRatio past))) {
                             return null;
                         }
-                        out.add(past);
+                        // Past it the product is no value, whatever the relation says of one.
+                        out.add(new Turn<>(past, Rel.EQ));
                     }
                 }
                 // What one number leaves of another turns at no place of either: the values it
@@ -2356,11 +2453,16 @@ final class AStatementAtARow {
      *         it, which a value chosen from a run could answer either way
      */
     List<Place> placesTurnedAt(NumericTerm term, Map<NumericTerm, Place> beside) {
-        List<Place> out = new ArrayList<>();
+        return wherever(placesTurned(term, beside), _ -> true);
+    }
+
+    /** {@link #placesTurnedAt}, each with the relation that turns there. */
+    private List<Turn<Place>> placesTurned(NumericTerm term, Map<NumericTerm, Place> beside) {
+        List<Turn<Place>> out = new ArrayList<>();
         for (OneRelation each : relations.values()) {
             switch (each) {
                 case OneRelation.OfAForm(LinearQuantity over, LinearForm<NumericTerm> form,
-                                         Rel _) -> {
+                                         Rel rel) -> {
                     if (!form.coefs().containsKey(term)) {
                         continue;
                     }
@@ -2368,11 +2470,12 @@ final class AStatementAtARow {
                     if (level == null) {
                         return null;
                     }
-                    out.add(level);
+                    out.add(new Turn<>(level,
+                            rel.scaledBySign(form.coefs().get(term).signum())));
                 }
-                case OneRelation.OnAnOrder(LinearQuantity _, NumericTerm on, Place at, Rel _) -> {
+                case OneRelation.OnAnOrder(LinearQuantity _, NumericTerm on, Place at, Rel rel) -> {
                     if (on.equals(term)) {
-                        out.add(at);
+                        out.add(new Turn<>(at, rel));
                     }
                 }
                 case OneRelation.OnAProduct product -> {
@@ -2413,6 +2516,14 @@ final class AStatementAtARow {
     private record OverTheElements(TermPath container, AStatementAtARow ofTheElement,
                                    Optional<Quantity.TheValue> differentAt,
                                    Optional<TermPath> across) {
+
+        /** Whether it may turn on which value stands at {@code at}: the container, where the
+         *  values counted stand, or what each element is asked. */
+        boolean turnsOnTheValueAt(TermPath at) {
+            return readAt(List.of(container), at)
+                    || differentAt.filter(value -> readAt(value.places(), at)).isPresent()
+                    || ofTheElement.turnsOnTheValueAt(at);
+        }
 
         /** How many elements meet what each is asked at {@code row}, or how many different values
          *  they hold; null where the walk could not reach the container. */

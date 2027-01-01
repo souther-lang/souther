@@ -1131,9 +1131,8 @@ class AFoldThatFilesACounterUnderEachKeyAnswersHowOftenTheKeyOccursTest {
     }
 
     /**
-     * A statement on the value a nested count is composed of is put to the value it picks, or the
-     * count says it was not composed: a row never writes a value as often as asked that the
-     * filter drops.
+     * A statement on the value a nested count is composed of is put to the value it picks: a row
+     * writes a value the filter keeps as often as asked, and never only ones it drops.
      */
     @Test
     void aCountAmongKeptValuesIsNotComposedOfValuesTheFilterDrops() {
@@ -1146,7 +1145,9 @@ class AFoldThatFilesACounterUnderEachKeyAnswersHowOftenTheKeyOccursTest {
                         && occurrencesAcross(row).entrySet().stream()
                                 .filter(e -> e.getValue() >= 2).allMatch(e -> e.getKey().length() < 2)),
                 () -> "a row repeats only values the filter drops: " + rows);
-        assertTrue(report(compilation).contains("to repeat that"), () -> report(compilation));
+        assertTrue(rows.stream().anyMatch(row -> occurrencesAcross(row).entrySet().stream()
+                        .anyMatch(e -> e.getValue() >= 2 && e.getKey().length() > 1)),
+                () -> "a row repeats a value the filter keeps: " + rows);
     }
 
     /**

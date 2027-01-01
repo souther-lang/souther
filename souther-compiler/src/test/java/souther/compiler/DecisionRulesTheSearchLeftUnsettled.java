@@ -6,6 +6,7 @@ import souther.compiler.query.Compilation;
 import souther.compiler.query.DecisionEvidence;
 import souther.compiler.query.RuleRequirement;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -40,13 +41,23 @@ final class DecisionRulesTheSearchLeftUnsettled {
     /** The rules of the model that no run took: those left unsettled and those excluded. For a
      *  model whose every rule some row takes, none. The model is analysed once. */
     static List<DecisionRule> notShownIn(String model, String module) {
+        return notShownIn(model, module, TestDay.DATE);
+    }
+
+    /** The same, of the rows written on {@code day}. */
+    static List<DecisionRule> notShownIn(String model, String module, LocalDate day) {
         return settledAs(each -> each instanceof RuleRequirement.Unsettled
-                || each instanceof RuleRequirement.Excluded, model, module);
+                || each instanceof RuleRequirement.Excluded, model, module, day);
     }
 
     private static List<DecisionRule> settledAs(Predicate<RuleRequirement> kind, String model,
                                                 String module) {
-        Compilation compilation = Compilation.ofSource(model, "Main").writtenOn(TestDay.DATE);
+        return settledAs(kind, model, module, TestDay.DATE);
+    }
+
+    private static List<DecisionRule> settledAs(Predicate<RuleRequirement> kind, String model,
+                                                String module, LocalDate day) {
+        Compilation compilation = Compilation.ofSource(model, "Main").writtenOn(day);
         compilation.measure(Adequacy.Asked.fullReport());
         ACompiledModel.compiles(compilation);
         List<DecisionRule> unsettled = new ArrayList<>();

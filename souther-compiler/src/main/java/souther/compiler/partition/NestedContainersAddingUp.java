@@ -3,6 +3,7 @@ package souther.compiler.partition;
 import souther.compiler.check.Carrier;
 import souther.compiler.check.DeclaredBounds;
 import souther.compiler.check.RuleReadingContext;
+import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.Shape;
 import souther.compiler.check.TypeView;
 import souther.compiler.diag.msg.SearchMessage;
@@ -474,19 +475,20 @@ final class NestedContainersAddingUp {
      * being the type of the outermost — or null where a container on the way is no list or set, or
      * the way from one to the next is not fields all the way.
      */
-    static Type ofTheLeaves(Type container, TermPath leaf, RuleReadingContext reading) {
+    static TypeView ofTheLeaves(Type container, TermPath leaf, RuleReadingContext reading) {
         List<TermPath> chain = leaf.containersHoldingIt();
+        RuleReadingSource source = reading.source();
         Type type = container;
         for (int at = 0; at < chain.size() && type != null; at++) {
-            if (!(TypeView.shapeOf(type, reading.source().inners(), reading.source().symbols(),
-                    reading.source().kinds(), reading.source().sums())
-                    instanceof Shape.Sequence holding)) {
+            if (!(TypeView.shapeOf(type, source.inners(), source.symbols(), source.kinds(),
+                    source.sums()) instanceof Shape.Sequence holding)) {
                 return null;
             }
             type = at == chain.size() - 1 ? holding.element()
                     : typeAlong(holding.element(), chain.get(at), chain.get(at + 1), reading);
         }
-        return type;
+        return type == null ? null : TypeView.of(type, source.inners(), source.symbols(),
+                source.kinds(), source.sums());
     }
 
     /**

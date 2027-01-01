@@ -1644,15 +1644,10 @@ public final class LevelRealizer {
             for (BigInteger divisor = divisors.next(); divisor != null;
                     divisor = divisors.next()) {
                 Place divisorAt = Count.of(new BigDecimal(divisor));
-                NumericDomain.Bounds dividends = switch (within
+                NumericDomain.Bounds dividends = NumericDomain.FormProjection.runLeftBy(within
                         .given(Map.<NumericTerm, Place>of(over.divisor(), divisorAt))
-                        .projectionOf(over.dividend())) {
-                    case NumericDomain.FormProjection.Within(NumericDomain.Bounds held) ->
-                            held == null ? NumericDomain.Bounds.OPEN : held;
-                    // A divisor the rules leave the dividend nowhere beside is refused by a proof.
-                    case NumericDomain.FormProjection.NothingIsLeft _ -> null;
-                    case null -> NumericDomain.Bounds.OPEN;
-                };
+                        .projectionOf(over.dividend()));
+                // A divisor the rules leave the dividend nowhere beside is refused by a proof.
                 if (dividends == null) {
                     continue;
                 }

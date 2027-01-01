@@ -17,7 +17,6 @@ import souther.compiler.types.BinOp;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.Type;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -154,19 +153,15 @@ final class LineDownATree {
         private boolean sides(Core ofTheNode, Core handed, InputReads at) {
             if (!(at.pathOf(ofTheNode, newtypes) instanceof ValuesAt.At(TermPath held))
                     || !(at.pathOf(handed, newtypes) instanceof ValuesAt.At(TermPath sought))
-                    || !held.isAtOrUnder(root) || held.equals(root)
+                    || held.equals(root)
                     || !WrittenOfANode.apart(sought, root)) {
                 return false;
             }
-            List<String> fields = new ArrayList<>();
-            for (TermPath.Step step : held.steps().subList(root.steps().size(),
-                    held.steps().size())) {
-                if (!(step instanceof TermPath.Step.Field(String name))) {
-                    return false;
-                }
-                fields.add(name);
+            List<String> fields = held.fieldsUnder(root);
+            if (fields == null) {
+                return false;
             }
-            matchAt = List.copyOf(fields);
+            matchAt = fields;
             key = sought;
             matched = ofTheNode.type();
             return true;

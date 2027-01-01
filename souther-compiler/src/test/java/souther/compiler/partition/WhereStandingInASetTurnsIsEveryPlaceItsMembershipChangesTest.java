@@ -64,7 +64,8 @@ class WhereStandingInASetTurnsIsEveryPlaceItsMembershipChangesTest {
         Set<CompositionRepertoire> unnamed = EnumSet.noneOf(CompositionRepertoire.class);
 
         List<Place> chosen = CardinalityComposer.valuesAlongAnOrder(Carrier.TEXT,
-                NumericDomain.Bounds.OPEN, awayFromEmpty.turnsAt(), 1, OfTheType.ANY, unnamed);
+                NumericDomain.Bounds.OPEN, awayFromEmpty.turnsAt(), 1, OfTheType.ANY, unnamed)
+                .values();
 
         assertTrue(chosen.stream().anyMatch(each -> each.sameAs(Text.of(""))),
                 () -> "the place the set turns at is offered: " + chosen);

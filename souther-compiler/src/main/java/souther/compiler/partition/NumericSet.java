@@ -8,6 +8,7 @@ import souther.compiler.numeric.Granularity;
 import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Place;
 import souther.compiler.numeric.Rel;
+import souther.compiler.numeric.Towards;
 import souther.compiler.numeric.WholeNumberSet;
 
 import java.math.BigDecimal;
@@ -52,6 +53,27 @@ import java.util.List;
  * says what it does with the other kind, and no reader takes an outer run for the set.
  */
 public sealed interface NumericSet permits NumericSet.OfRuns, NumericSet.InTheNumbers {
+
+    /** The values of {@code run} on {@code on}'s order. */
+    static OfRuns ofTheRun(NumericDomain.Bounds run, Carrier on) {
+        Place one = run.onePlace();
+        return one != null ? new At(one) : new InARun(new Band(
+                Band.endAt(null, boundOf(run.min(), on), Towards.ABOVE),
+                Band.endAt(null, boundOf(run.max(), on), Towards.BELOW)));
+    }
+
+    /** The values of {@code run} on {@code on}'s order that are none of {@code taken}, each of
+     *  which is a value of it. {@code run} holds more than one value. */
+    static OfRuns ofTheRunExcept(NumericDomain.Bounds run, List<Place> taken, Carrier on) {
+        OfRuns whole = ofTheRun(run, on);
+        return (whole instanceof InARun(Band band) && !taken.isEmpty())
+                ? new InARunExcept(band, taken) : whole;
+    }
+
+    private static Bound boundOf(Endpoint end, Carrier on) {
+        return end == null ? null
+                : Bound.at(new Level.OnACarrier(on, end.at()), end.inclusive());
+    }
 
     /**
      * A set that is the runs of an order, possibly with values taken out of them: what a line or a
