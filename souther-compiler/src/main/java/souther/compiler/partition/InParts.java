@@ -157,26 +157,6 @@ record InParts<T>(List<Part<T>> parts) {
                 .map(part -> part.holding(part.values().stream().filter(kept).toList())).toList());
     }
 
-    /**
-     * {@link #only} where {@code kept} may answer differently of two values of one part: a part
-     * all of whose values are turned away is then not one with no value, since those it was given
-     * say nothing of the rest. It stays, behind the parts some value of which is kept.
-     */
-    InParts<T> onlyWhereSomeAre(Predicate<T> kept) {
-        List<Part<T>> some = new ArrayList<>();
-        List<Part<T>> none = new ArrayList<>();
-        for (Part<T> part : parts) {
-            Part<T> left = part.holding(part.values().stream().filter(kept).toList());
-            if (left.values().isEmpty()) {
-                none.add(part);
-            } else {
-                some.add(left);
-            }
-        }
-        some.addAll(none);
-        return new InParts<>(some);
-    }
-
     <R> InParts<R> map(Function<T, R> each) {
         return new InParts<>(parts.stream()
                 .map(part -> part.holding(part.values().stream().map(each).toList())).toList());

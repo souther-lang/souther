@@ -430,7 +430,18 @@ final class ContainerAsAWhole {
 
         /** Whether a total is fixed, which the elements are then moved to come to. */
         boolean movesTheElements() {
-            return numbers.stream().anyMatch(one -> one.added() != null);
+            return !placesMoved().isEmpty();
+        }
+
+        /** Where inside an element the numbers are that the elements are moved at. */
+        Set<TermPath> placesMoved() {
+            Set<TermPath> out = new LinkedHashSet<>();
+            for (OneNumber one : numbers) {
+                if (one.added() != null) {
+                    out.add(one.added().place());
+                }
+            }
+            return Collections.unmodifiableSet(out);
         }
 
         /**
@@ -715,8 +726,8 @@ final class ContainerAsAWhole {
             List<WholeNumbersLeft> left = leftAt(around, one.place());
             List<ExactRatio> where = turns.apply(one.place());
             // An end no whole number is read at leaves the element where it is.
-            Stream<Span> runs = (where == null || left == null) ?Stream.of(new Span(at, at))
-                    : left.stream().map(each -> runOf(at, where, each)).distinct();
+            Stream<Span> runs = (where == null || left == null) ? Stream.of(new Span(at, at))
+                    : left.stream().map(each -> runOf(at, where, each, one.carrier())).distinct();
             return runs.filter(run -> !run.isEmpty())
                     .map(run -> new Option(start, at, run, around)).toList();
         }
@@ -1049,7 +1060,7 @@ final class ContainerAsAWhole {
         List<TermPath.Step> steps = carrier == null ? null : stepsInside(part);
         BigInteger at = steps == null ? null : wholeAt(element, steps, carrier);
         List<ExactRatio> where = at == null ? null : turns.apply(part);
-        return where == null ? null : runOf(at, where, WholeNumbersLeft.EVERY);
+        return where == null ? null : runOf(at, where, WholeNumbersLeft.EVERY, carrier);
     }
 
     /** The order the numbers at {@code part} are written on, where it counts in whole numbers. */
@@ -1158,12 +1169,16 @@ final class ContainerAsAWhole {
     /**
      * The whole numbers {@code at} can be moved to and still answer as it does: between the
      * nearest number its place turns over at on either side, or at that number where it stands on
-     * one, and inside {@code left}.
+     * one, and inside {@code left} and what {@code carrier} holds.
      */
-    private static Span runOf(BigInteger at, List<ExactRatio> turns, WholeNumbersLeft left) {
+    private static Span runOf(BigInteger at, List<ExactRatio> turns, WholeNumbersLeft left,
+                              Carrier carrier) {
         ExactRatio here = ExactRatio.of(new BigDecimal(at));
-        BigInteger low = left.least();
-        BigInteger high = left.most();
+        WholeNumbersLeft written = WholeNumbersLeft.of(carrier.whereItStops());
+        Span inside = new Span(left.least(), left.most())
+                .meeting(new Span(written.least(), written.most()));
+        BigInteger low = inside.low();
+        BigInteger high = inside.high();
         for (ExactRatio turn : turns) {
             int side = turn.compareTo(here);
             if (side == 0) {

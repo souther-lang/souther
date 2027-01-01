@@ -12,6 +12,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  *
  * <p>Each element here has more values than are listed, and the field read stands where a listing
  * that took the others' values for differences would stop before reaching its second one.
+ *
+ * <p>Nor is a value a rule of the element refuses, which no row can hold: it is asked that rule once
+ * the numbers the rule reads are the ones the element is to have.
  */
 class AFieldNothingReadsLeavesRoomForTheOneReadTest {
 
@@ -86,6 +89,27 @@ class AFieldNothingReadsLeavesRoomForTheOneReadTest {
         everyRuleIsTakenOf("List", """
                 data Item = { on: Bool, n: Int, m: Int }
                     invariant n > m
+                """, "List.sum(List.map(x -> x.m, xs)) > 12"
+                + " && List.length(List.filter(x -> x.on, xs)) == 1");
+    }
+
+    /** A second value of one part that the rule between the fields refuses is no second element,
+     *  and the one it admits is not put behind it. */
+    @Test
+    void besideAValueARuleBetweenItsFieldsRefuses() {
+        everyRuleIsTakenOf("Set", """
+                data Item = { a: Date, b: Date }
+                    invariant Date.month(a) == Date.month(b)
+                """, "Set.size(Set.filter(x -> Date.month(x.a) == 1, xs)) == 2");
+    }
+
+    /** A number moved to come to a total stays one its type holds, and what a rule ties to it
+     *  with it. */
+    @Test
+    void besideATotalOfAFieldARuleTiesToAnother() {
+        everyRuleIsTakenOf("List", """
+                data Item = { on: Bool, n: Int, m: Int }
+                    invariant n == m + 1
                 """, "List.sum(List.map(x -> x.m, xs)) > 12"
                 + " && List.length(List.filter(x -> x.on, xs)) == 1");
     }

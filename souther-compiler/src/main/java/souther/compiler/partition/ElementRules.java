@@ -58,21 +58,39 @@ record ElementRules(List<List<String>> keptApart, Map<TermPath, List<AStatementA
     /**
      * Those of {@code values}, each standing at {@code place} and read alone as {@code alone}
      * says, that no clause of the value there refuses.
-     *
-     * <p>A clause relating numbers of two places tells values apart by where the one stands to the
-     * other, which neither number is parted by. So what it refuses of a part stands for nothing
-     * else of the part, and leaves the part with what it has where it refuses all of it.
      */
     InParts<ObservedValue> leave(TermPath place, InParts<ObservedValue> values,
                                  Function<ObservedValue, BorderQuantity.Observation> alone) {
-        List<AStatementAtARow> parting = new ArrayList<>();
-        List<AStatementAtARow> relating = new ArrayList<>();
-        byPlace.getOrDefault(place, List.of()).forEach(each ->
-                (each.relatesPlaces() ? relating : parting).add(each));
-        InParts<ObservedValue> left = parting.isEmpty() ? values : values.only(value ->
-                parting.stream().noneMatch(each -> fails(each, alone.apply(value))));
-        return relating.isEmpty() ? left : left.onlyWhereSomeAre(value ->
-                relating.stream().noneMatch(each -> fails(each, alone.apply(value))));
+        return sayAnythingOf(place) ? values.only(value -> !refuse(place, alone.apply(value)))
+                : values;
+    }
+
+    /**
+     * Those of these that can be asked of an element before the numbers standing at {@code moved}
+     * in it are: a clause is asked once what it reads is settled, and one relating such a number to
+     * another would be refusing an element for a number it is not to hold. A clause about one place
+     * alone answers alike over the whole run a number is moved in, so it is asked before.
+     */
+    ElementRules before(Set<TermPath> moved) {
+        if (moved.isEmpty()) {
+            return this;
+        }
+        Map<TermPath, List<AStatementAtARow>> out = new LinkedHashMap<>();
+        byPlace.forEach((place, clauses) -> {
+            List<AStatementAtARow> settled = clauses.stream()
+                    .filter(each -> !each.relatesToAnother(moved)).toList();
+            if (!settled.isEmpty()) {
+                out.put(place, settled);
+            }
+        });
+        return new ElementRules(keptApart, Collections.unmodifiableMap(out));
+    }
+
+    /** Whether a clause of the element at {@code element}, or of a value inside it, is shown to
+     *  fail, where {@code alone} is a row holding that element and no other. */
+    boolean refuseAnyOf(TermPath element, BorderQuantity.Observation alone) {
+        return byPlace.keySet().stream().anyMatch(each ->
+                each.isAtOrUnder(element) && refuse(each, alone));
     }
 
     private static boolean fails(AStatementAtARow clause, BorderQuantity.Observation row) {

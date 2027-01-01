@@ -626,7 +626,8 @@ final class CardinalityComposer {
                         unheld, unnamed, refused, reading.today(), part, reading);
             };
             ListedByValue byValue = listedByValue(container, holding.element(), reading,
-                    ofElements, apartAt, turnsOn(asked, totals, apartAt), numbers, (at, part) -> {
+                    ofElements.before(fixed.placesMoved()), apartAt,
+                    turnsOn(asked, totals, apartAt), numbers, (at, part) -> {
                         listedAt.add(at);
                         return numbersAt(at, OfTheType.manyOf(part, reading), asked, ofElements,
                                 apartAt, measuring, within, beside, MOST_ELEMENTS, unheld,
@@ -760,7 +761,11 @@ final class CardinalityComposer {
                         if (values == null || !offered.add(values)) {
                             continue;
                         }
-                        if (sized.admits(values, parts, apartByItsRules)) {
+                        // Where they were moved, what they are held to is asked of where to.
+                        if (sized.admits(values, parts, apartByItsRules)
+                                && !(fixed.movesTheElements() && values.stream().anyMatch(each ->
+                                        ofElements.refuseAnyOf(container.element(),
+                                                ofTheElement.alone(each))))) {
                             writtenIfAsked(values, holdingThem.apply(values), asked, container,
                                     sharing.holdsTogether(), together, standing, built, refused,
                                     unnamed, unheld);
@@ -2598,7 +2603,7 @@ final class CardinalityComposer {
      * The values of the element of {@code container}, of type {@code element}, listed holding one
      * value at {@code place} at a time — or null where some part has no values to choose among.
      *
-     * <p>Each part is chosen at what {@code numbers} says, and {@code place} at what
+     * <p>Each part is chosen at what {@code chosenAt} says, and {@code place} at what
      * {@code valuesThere} says, one value of it for each listing; the elements of each are in parts
      * by the places {@code asked} says something turns on. The listings are alike but for that one
      * value, so an element of one stands where the same element of another does — but where a
@@ -2610,10 +2615,20 @@ final class CardinalityComposer {
     private static ListedByValue listedByValue(
             TermPath container, Type element, RuleReadingContext reading, ElementRules ofElements,
             Quantity.TheValue place, Predicate<TermPath> asked,
-            BiFunction<TermPath, TypeView, InParts<ObservedValue>> numbers,
+            BiFunction<TermPath, TypeView, InParts<ObservedValue>> chosenAt,
             BiFunction<TermPath, TypeView, InParts<ObservedValue>> valuesThere) {
         List<TermPath> heldAt = place == null ? List.of() : place.heldAt();
         List<List<ObservedValue>> valuesAt = new ArrayList<>();
+        // What a part is chosen at is the same whichever listing it is for, and is worked out once.
+        Map<TermPath, Optional<InParts<ObservedValue>>> chosen = new HashMap<>();
+        BiFunction<TermPath, TypeView, InParts<ObservedValue>> numbers = (at, part) -> {
+            Optional<InParts<ObservedValue>> known = chosen.get(at);
+            if (known == null) {
+                known = Optional.ofNullable(chosenAt.apply(at, part));
+                chosen.put(at, known);
+            }
+            return known.orElse(null);
+        };
         ElementValues first = ElementValues.of(container, element, reading, ofElements, asked,
                 (at, part) -> {
                     if (!heldAt.contains(at)) {
@@ -2637,8 +2652,7 @@ final class CardinalityComposer {
                 return first.listed().values();
             }
             ElementValues holdingIt = ElementValues.of(container, element, reading, ofElements,
-                    asked,
-                    (at, part) -> heldAt.contains(at)
+                    asked, (at, part) -> heldAt.contains(at)
                             ? InParts.eachOfItsOwn(List.of(values.get(value)))
                             : numbers.apply(at, part));
             return holdingIt == null ? List.of() : holdingIt.listed().values();

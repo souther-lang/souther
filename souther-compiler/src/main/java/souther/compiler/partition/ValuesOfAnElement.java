@@ -56,14 +56,13 @@ final class ValuesOfAnElement {
     /**
      * The values listed, and whether they are every value the parts were read at.
      *
-     * @param inParts the values, by the part of what they were read at each is of
-     * @param all     whether they are every one; false where {@code most} stopped the listing
+     * @param values the values, one of each part before a second of any ({@link InParts#values})
+     * @param all    whether they are every one; false where {@code most} stopped the listing
      */
-    record Listed(InParts<ObservedValue> inParts, boolean all) {
+    record Listed(List<ObservedValue> values, boolean all) {
 
-        /** One value of each part before a second of any ({@link InParts#values}). */
-        List<ObservedValue> values() {
-            return inParts.values();
+        Listed {
+            values = List.copyOf(values);
         }
     }
 
@@ -86,8 +85,8 @@ final class ValuesOfAnElement {
         if (out == null) {
             return null;
         }
-        return out.size() > most ? new Listed(out.upTo(most), false)
-                : new Listed(out, !walk.left);
+        return out.size() > most ? new Listed(out.upTo(most).values(), false)
+                : new Listed(out.values(), !walk.left);
     }
 
     /**
