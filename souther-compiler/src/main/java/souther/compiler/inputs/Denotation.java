@@ -52,11 +52,17 @@ public record Denotation(Core value, InputReads at) {
      * handed on the way to them ({@link InputReads#butForWhatIsHanded}), and the two are one value
      * ({@link #what}), whatever was handed to a name either reads being among what it is.
      *
-     * <p>Three relations, each following from the one before. Equal, two of these are one value
-     * read in equal names with equal choices taken. Read as one another, they are one value with equal
-     * choices taken, in names that differ at most in what was handed to ones the value does not
-     * read. Of one value ({@link #what}), they are all that a choice is taken of: so where two are
-     * read as one another, a choice taken of the one is taken of the other, as the same.
+     * <p>Three relations. Equal, two of these are one value read in equal names with equal choices
+     * taken. Read as one another, they are one value with equal choices taken, in names that differ
+     * at most in what was handed to ones the value does not read. Of one value ({@link #what}),
+     * they are all that a choice is taken of. Each of the first two says the third, so a choice
+     * taken of the one is taken of the other, as the same.
+     *
+     * <p>The first does not say the second. What a reading is but for what was handed is told by
+     * where on the way the last value was handed, which equal readings may have come to apart
+     * ({@link BindingEnvironment#butForWhatIsHanded}). So two that are equal may be said not to be
+     * read as one another, and the value is read again where it need not be: this is for what may
+     * be taken again, and asks for no more than that what it says so of may be.
      *
      * <p>Said of what the two are and not of what reading one of them asked after, so an answer
      * kept by it is right whether or not the reading that made it was itself given kept answers.

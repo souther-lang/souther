@@ -197,7 +197,7 @@ final class WhatARunWorksOutBeforeACount {
             }
             ClosureUses.Application applied = uses.theOnlyApplication().get();
             return applied.applied() == HowAClosureIsApplied.TO_EVERY_ELEMENT
-                    && applied.call() == e
+                    && applied.call().equals(e)
                     && applied.madeByTheApplicationsBefore().isEmpty()
                     && offTheParameter(applied.container(), parameter);
         }

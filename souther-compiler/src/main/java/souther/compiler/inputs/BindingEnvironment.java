@@ -172,8 +172,15 @@ final class BindingEnvironment {
     }
 
     /**
-     * What this is but for the values handed on the way to it: a value like any other, equal to
-     * another's where the two are the same but for those.
+     * What this is but for the values handed on the way to it: where two of these are equal, the
+     * two they are of are the same but for those.
+     *
+     * <p>The other way round is not said. Which bindings are read without what was handed is told
+     * by where on the way the last value was ({@link #isHandedWhat}), and two equal environments
+     * may have come to be what they are on ways that differ there: a parameter handed again what
+     * it holds already is one. So this is no question an environment answers as its equal does,
+     * and a reader may take from it that two are the same but for what was handed and never that
+     * they are not.
      *
      * <p>To be compared and not to be read in. A value that is the same in two environments
      * ({@link #valueOf}) is read to the same in both where these are equal, whatever else either

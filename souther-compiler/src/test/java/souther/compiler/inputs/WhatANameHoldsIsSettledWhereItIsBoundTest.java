@@ -226,7 +226,7 @@ class WhatANameHoldsIsSettledWhereItIsBoundTest {
 
     /**
      * What readings are but for what was handed, compared in every order and with what they share
-     * shared: whether two are the same is decided by what the two hold, so it is what it is for two
+     * shared: whether two are the same is decided by the two alone, so it is what it is for two
      * made apart that nothing was compared with, and two that are each the same as a third are the
      * same.
      */
@@ -334,13 +334,27 @@ class WhatANameHoldsIsSettledWhereItIsBoundTest {
      *  in another order are other names where that order is. */
     @Test
     void namesAreTheSameOnlyWhereTheEntriesAreFoundInOneOrder() {
-        WhatANameIs entry = WhatANameIs.NOTHING_SAID.ofTheEntry(new InputReads.EntryLookedUp(
-                TermPath.of("n").element(), new Denotation(read(N), top())));
+        WhatANameIs entry = anEntry();
 
         assertNotEquals(NothingBound.yet().binding(X, entry).binding(Y, entry),
                 NothingBound.yet().binding(Y, entry).binding(X, entry));
         assertEquals(NothingBound.yet().binding(X, entry).binding(K, WhatANameIs.NOTHING_SAID),
                 NothingBound.yet().binding(K, WhatANameIs.NOTHING_SAID).binding(X, entry));
+    }
+
+    /** And that order is the one each name was last bound in: a name bound again to the very entry
+     *  it held is where that binding is, as one bound there alone is. */
+    @Test
+    void aNameBoundAgainIsFoundWhereItWasBoundLast() {
+        WhatANameIs entry = anEntry();
+
+        assertEquals(NothingBound.yet().binding(Y, entry).binding(X, entry),
+                NothingBound.yet().binding(X, entry).binding(Y, entry).binding(X, entry));
+    }
+
+    private static WhatANameIs anEntry() {
+        return WhatANameIs.NOTHING_SAID.ofTheEntry(new InputReads.EntryLookedUp(
+                TermPath.of("n").element(), new Denotation(read(N), top())));
     }
 
     /** How long a chain of names is, is a model's to say: a value at the end of one is made and

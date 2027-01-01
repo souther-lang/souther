@@ -294,6 +294,10 @@ class OnlyTheBinderReadsTheAuthoringVocabularyTest {
             new Reader("souther.compiler.check.ClosureEntries",
                     "which container a call applies its closure over, for what enters a closure"
                             + " that only operations apply"),
+            new Reader("souther.compiler.check.AnOperationApplied",
+                    "which parameter of the closure at one bound argument an element of what is at"
+                            + " another arrives on, for a law read on the application handing it"
+                            + " that element: the arguments are settled before this is asked"),
             new Reader("souther.compiler.check.Reductions",
                     "what a call hands its closure, for a walk from a seed"),
             new Reader("souther.compiler.check.OrderOfElements",

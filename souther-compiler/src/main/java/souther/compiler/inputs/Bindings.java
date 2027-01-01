@@ -123,14 +123,21 @@ final class Bindings {
         return all;
     }
 
-    /** The names that are looked for ({@link WhatANameIs#isLookedFor}), in the
-     *  order they were bound. Asked of those alone and not of every name in force. */
+    /**
+     * The names that are looked for ({@link WhatANameIs#isLookedFor}), in the order each was last
+     * bound. Asked of those alone and not of every name in force.
+     *
+     * <p>Come to newest first, so where a name is met first is where it was bound last, and what it
+     * is is what it is asked by name ({@link #of}). Whether two bindings hold one instance says
+     * nothing of which is the later.
+     */
     Map<BindingId, WhatANameIs> lookedFor() {
         LinkedHashMap<BindingId, WhatANameIs> out = new LinkedHashMap<>();
         Bindings at = lookedFor;
         while (at != null) {
-            if (of(at.name) == at.holding) {
-                out.putFirst(at.name, at.holding);
+            if (!out.containsKey(at.name) && of(at.name) instanceof WhatANameIs held
+                    && held.isLookedFor()) {
+                out.putFirst(at.name, held);
             }
             at = at.older == null ? null : at.older.lookedFor;
         }

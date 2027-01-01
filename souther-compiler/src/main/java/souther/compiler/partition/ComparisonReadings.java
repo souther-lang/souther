@@ -1428,7 +1428,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
             ClosureUses.Application applied = uses == null || uses.usedElsewhere() ? null
                     : uses.applications().stream()
                             .filter(one -> Core.withoutStanding(one.call())
-                                    == Core.withoutStanding(each.call()))
+                                    .equals(Core.withoutStanding(each.call())))
                             .findFirst().orElse(null);
             if (applied == null || !EACH_IN_TURN.contains(applied.applied())) {
                 return Optional.empty();

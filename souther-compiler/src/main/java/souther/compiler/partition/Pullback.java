@@ -8677,8 +8677,7 @@ final class Pullback {
                     if (!(Core.withoutStanding(closure.value()) instanceof Core.Block block)) {
                         return unread(e, reads, aClosureNotMet());
                     }
-                    InputReads handing = closure.at().handingTheElement(block,
-                            applied.argument(container), value, read.rules().newtypes());
+                    InputReads handing = handing(container, named, closure, block, value);
                     if (handing == null) {
                         return unread(e, reads, aClosureNotMet());
                     }
@@ -8689,6 +8688,20 @@ final class Pullback {
                 elements.remove(container);
                 application = outer;
             }
+        }
+
+        /**
+         * Where {@code block}, which {@code closure} is and the operation is handed at
+         * {@code named}, is read on the application handing it {@code value}, an element of what is
+         * at {@code container}: the parameter the operation hands the element on is that value, so
+         * a statement of the element and one of what the closure answers are of the same value.
+         * Null where it hands the closure no element of that container.
+         */
+        private InputReads handing(DeclaredArgument container, DeclaredArgument named,
+                                   Denotation closure, Core.Block block, Denotation value) {
+            BindingId element = applied.parameterHandedAnElement(container, named, block);
+            return element == null ? null
+                    : closure.at().handing(element, value, read.rules().newtypes());
         }
 
         /**
@@ -8815,8 +8828,7 @@ final class Pullback {
             try {
                 for (ReadMeaning.Occurrence occurrence : occurrences) {
                     Denotation value = occurrence.value();
-                    InputReads handing = closure.at().handingTheElement(block,
-                            applied.argument(container), value, read.rules().newtypes());
+                    InputReads handing = handing(container, closureIn(law), closure, block, value);
                     if (handing == null) {
                         return new WrittenOutRead.Stops(aClosureNotMet());
                     }
@@ -9626,8 +9638,7 @@ final class Pullback {
                     if (!(Core.withoutStanding(closure.value()) instanceof Core.Block block)) {
                         yield null;
                     }
-                    InputReads handing = closure.at().handingTheElement(block,
-                            applied.argument(at), value, read.rules().newtypes());
+                    InputReads handing = handing(at, named, closure, block, value);
                     yield handing == null ? null : new Denotation(block.body(), handing);
                 }
                 case LawSubject.KeyOf<DeclaredArgument> _,
@@ -9742,8 +9753,7 @@ final class Pullback {
             try {
                 for (Denotation value : values) {
                     if (block != null) {
-                        InputReads handing = closure.at().handingTheElement(block,
-                                applied.argument(at), value, read.rules().newtypes());
+                        InputReads handing = handing(at, named, closure, block, value);
                         if (handing == null) {
                             return new Sized.NotSized(aClosureNotMet());
                         }
@@ -13097,11 +13107,8 @@ final class Pullback {
         BindingId accumulator = walk.accumulator().binding();
         LinearForm<Quantity> carried = seed;
         for (ReadMeaning.Occurrence occurrence : occurrences) {
-            InputReads handing = call.at().handingTheElement(walk.step(), walk.container(),
-                    occurrence.value(), read.rules().newtypes());
-            if (handing == null) {
-                return null;
-            }
+            InputReads handing = call.at().handing(walk.element().binding(), occurrence.value(),
+                    read.rules().newtypes());
             try (Restore _ = carriedSoFar.binding(accumulator, carried)) {
                 if (!(AffineForms.outcome(walk.step().body(), handing, quantities())
                         instanceof AffineForms.Outcome.Composed<Quantity, InputReads>(
@@ -15308,12 +15315,8 @@ final class Pullback {
         }
         List<InputReads> applications = new ArrayList<>();
         for (ReadMeaning.Occurrence occurrence : occurrences) {
-            InputReads handing = call.at().handingTheElement(walk.step(), walk.container(),
-                    occurrence.value(), read.rules().newtypes());
-            if (handing == null) {
-                return null;
-            }
-            applications.add(handing);
+            applications.add(call.at().handing(walk.element().binding(), occurrence.value(),
+                    read.rules().newtypes()));
         }
         return new Inside.AFiniteSelection(call,
                 new Denotation(walk.seed(), call.at()), step, carried, applications);
@@ -16974,12 +16977,8 @@ final class Pullback {
         }
         List<Derivation> conditions = new ArrayList<>();
         for (ReadMeaning.Occurrence occurrence : occurrences) {
-            InputReads handing = call.at().handingTheElement(walk.step(), walk.container(),
-                    occurrence.value(), read.rules().newtypes());
-            if (handing == null) {
-                return null;
-            }
-            conditions.add(truth(chosen.condition(), handing));
+            conditions.add(truth(chosen.condition(), call.at().handing(walk.element().binding(),
+                    occurrence.value(), read.rules().newtypes())));
         }
         List<Derivation> picks = new ArrayList<>();
         List<Derivation> passes = new ArrayList<>();

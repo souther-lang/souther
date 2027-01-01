@@ -144,9 +144,10 @@ public final class InputReads {
     private Map<BindingId, ElementsNamed> namedThrough;
 
     /**
-     * What this reading is but for the values handed on the way to it: equal to another's where
-     * the two are the same reading but for those, and to nothing else. What a value comes to is the
-     * same in two readings that are, where it is one value in both ({@link Denotation#isReadAs}).
+     * What this reading is but for the values handed on the way to it: equal to another's only
+     * where the two are the same reading but for those, though not wherever they are
+     * ({@link BindingEnvironment#butForWhatIsHanded}). What a value comes to is the same in two
+     * readings that are, where it is one value in both ({@link Denotation#isReadAs}).
      */
     public ButForWhatIsHanded butForWhatIsHanded() {
         return new ButForWhatIsHanded(names.butForWhatIsHanded(), choices);
@@ -783,27 +784,6 @@ public final class InputReads {
             out.add(call.map(model -> new AnApplicationOfACall(model, each.written())));
         }
         return out;
-    }
-
-    /**
-     * The application of {@code block} that hands {@code value}, one of the values {@code container}
-     * was written with, to the parameter {@code block}'s elements of it arrive on — or null where no
-     * parameter of it takes the elements of {@code container}.
-     *
-     * <p>For a statement pairing an element of a container with what the closure answers of it: on
-     * that application the parameter is that value, and a statement about the element is about the
-     * same value.
-     */
-    public InputReads handingTheElement(Core.Block block, Core container, Denotation value,
-                                        DeclarationNewtypes newtypes) {
-        for (Core.Binder param : block.params()) {
-            if (param != null && param.binding() != null
-                    && names.roleOf(param.binding()) instanceof BindingRole.Element(var held)
-                    && held.part() == HeldIn.Part.ELEMENT && held.container() == container) {
-                return handing(param.binding(), value, newtypes);
-            }
-        }
-        return null;
     }
 
     /**
