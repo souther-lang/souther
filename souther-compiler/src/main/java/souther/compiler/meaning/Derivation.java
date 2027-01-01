@@ -1548,15 +1548,12 @@ public sealed interface Derivation {
                     case LawNumber.HowManyDifferent<DeclaredArgument>(var container, var each) -> {
                         TermPath at = positionOf(container);
                         TermPath element = positionOf(each);
-                        DecisionSubject.AnInput over = at == null ? null
-                                : new DecisionSubject.AnInput(at);
                         yield at == null || element == null
-                                || (Quantity.HowManyDifferent.oneOfEach(over,
-                                        new DecisionSubject.AnInput(element))
-                                && new Quantity.HowManyDifferent(over,
-                                        new Quantity.TheValue.AtAPlace(
-                                                new DecisionSubject.AnInput(element)))
-                                        .equals(atom));
+                                || atom.equals(Quantity.HowMany.of(new Quantity.Elements.OfOne(
+                                                new DecisionSubject.AnInput(at)),
+                                        new Proposition.Always(true),
+                                        Optional.of(new Quantity.TheValue.AtAPlace(
+                                                new DecisionSubject.AnInput(element)))));
                     }
                     // A sum is held spread over the numbers of each element and how many elements
                     // there are ({@link Quantity.SumOver#over}), so what each element adds is
@@ -1608,15 +1605,17 @@ public sealed interface Derivation {
             private boolean counts(LawProposition<DeclaredArgument> statement, TermPath at,
                                    LinearForm<Quantity> form, Quantity atom, ALawComparison leaf) {
                 Conclusion asked = new Conclusion(Optional.empty());
-                DecisionSubject container = new DecisionSubject.AnInput(at);
-                if (atom instanceof Quantity.HowManyMeet(DecisionSubject counted, var _)) {
-                    return counted.equals(container) && leaf.counts().stream().anyMatch(count ->
-                            ReadThroughNames.atThePositions(count.container()).equals(container)
+                Quantity.Elements container =
+                        new Quantity.Elements.OfOne(new DecisionSubject.AnInput(at));
+                if (atom instanceof Quantity.HowMany counted && counted.eachOfOne()) {
+                    return counted.of().equals(container) && leaf.counts().stream().anyMatch(
+                            count -> container.equals(count.of().toldAs(
+                                            ReadThroughNames::atThePositions))
                                     && atom.equals(ReadThroughNames.atThePositions(
                                             count.counted(asked)))
                                     && reads(statement, count.ofTheElement()));
                 }
-                return leaf.alike().stream().anyMatch(count -> count.container().equals(container)
+                return leaf.alike().stream().anyMatch(count -> count.of().equals(container)
                         && reads(statement, count.ofTheElement())
                         && count.ofTheElement().concludes(Optional.empty())
                         instanceof Proposition.Always(boolean all)
@@ -3788,8 +3787,7 @@ public sealed interface Derivation {
             counts.forEach(count -> read.add(count.counted(numbering)));
             List<Quantity> named = switch (relation) {
                 case Relation.Affine affine -> affine.form().coefs().keySet().stream()
-                        .filter(quantity -> quantity instanceof Quantity.HowManyMeet
-                                || quantity instanceof Quantity.HowManyDifferentMeet).toList();
+                        .filter(Quantity::countsSomeMeeting).toList();
                 case Relation.Ordered _ -> List.of();
             };
             if (!read.containsAll(named) || !named.containsAll(read)) {
@@ -3800,42 +3798,25 @@ public sealed interface Derivation {
         }
 
         /**
-         * How many elements of the container at {@code container} meet what {@code ofTheElement}
-         * was read as — or, where {@code different} says so, how many different values stand
-         * there over the elements meeting it ({@link Quantity.HowManyDifferentMeet}).
+         * How many of the elements {@code of} meet what {@code ofTheElement} was read as, or, where
+         * {@code differentAt} says so, how many different values stand there over them
+         * ({@link Quantity.HowMany}).
          */
-        public record Counted(DecisionSubject container, Derivation ofTheElement,
-                              Optional<Different> different) {
+        public record Counted(Quantity.Elements of, Derivation ofTheElement,
+                              Optional<Quantity.TheValue> differentAt) {
 
             public Counted {
-                Objects.requireNonNull(container, "a count is of a container");
+                Objects.requireNonNull(of, "a count is of a container's elements");
                 Objects.requireNonNull(ofTheElement, "of the elements meeting something");
-                Objects.requireNonNull(different, "each element is counted, or each value");
-            }
-
-            /**
-             * Where the values counted once each stand, and whether what {@code ofTheElement} was
-             * read as is asked of each value rather than of each element.
-             */
-            public record Different(Quantity.TheValue at, boolean ofEachValue) {
-
-                public Different {
-                    Objects.requireNonNull(at, "the values counted stand somewhere");
-                }
+                Objects.requireNonNull(differentAt, "each element is counted, or each value");
             }
 
             /** The count this reads: of the elements it holds on, which on a row every element
              *  answers on is how many meet it ({@link Derivation.WhereItIsAnswered}), or of their
              *  different values. */
             public Quantity counted(Conclusion numbering) {
-                Proposition meeting = Proposition.whereItHolds(
-                        numbering.askingRows().of(ofTheElement));
-                return different.<Quantity>map(values -> new Quantity.HowManyDifferentMeet(
-                        container, values.at(), values.ofEachValue()
-                                ? new Quantity.HowManyDifferentMeet.Selection.OfEachValue(meeting)
-                                : new Quantity.HowManyDifferentMeet.Selection.OfEachElement(
-                                        meeting)))
-                        .orElseGet(() -> new Quantity.HowManyMeet(container, meeting));
+                return new Quantity.HowMany(of, Proposition.whereItHolds(
+                        numbering.askingRows().of(ofTheElement)), differentAt);
             }
         }
     }

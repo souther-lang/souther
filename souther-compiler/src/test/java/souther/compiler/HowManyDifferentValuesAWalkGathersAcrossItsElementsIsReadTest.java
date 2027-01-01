@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * How many different values a walk ends with that adds to what it carried every element of a set
- * inside each element ({@link souther.compiler.meaning.Quantity.HowManyDifferentAcross}) is read
+ * inside each element ({@link souther.compiler.meaning.Quantity.Elements.OfAllInside}) is read
  * only where the step's operation has a law of how many its answer holds and a law of which
  * values those are. That the number read is what the language computes is held in {@code
  * partition.ANumberReadOffABodyIsWhatTheBodyComputesTest}.

@@ -37,7 +37,7 @@ import java.util.stream.Stream;
  * step to every element, handing it the element alone, with nothing carried from one application
  * to the next and nothing of the container read inside it: each application is of an element the
  * witness held, on what the witness held besides, and comes out as it did there, and what the walk
- * keeps is the count, never more than the container holds ({@link Quantity.HowManyMeet}). Which
+ * keeps is the count, never more than the container holds ({@link Quantity.HowMany}). Which
  * call that is, is the reading's to say, and it says so where it reads the count
  * ({@link Pullback.OnTheInput#readOff}): a count it names no call for is read off nothing here,
  * and nothing is shown of it. Anything else reading the container is worked out on a container
@@ -68,14 +68,14 @@ final class WhatARunWorksOutBeforeACount {
      * @param parameters the binding each parameter of the behavior is read on, by its name
      */
     static ComparisonWitnesses.AtAComparison past(WayToAStep way, InputReads reads,
-                                      Supplier<Map<Quantity.HowManyMeet, Core>> readOff,
+                                      Supplier<Map<Quantity.HowMany, Core>> readOff,
                                       Map<BindingId, String> parameters,
                                       ComparisonWitnesses.AtAComparison witnesses) {
-        Map<Quantity.CountedOverAContainer, Boolean> getsThrough = new HashMap<>();
+        Map<Quantity.HowMany, Boolean> getsThrough = new HashMap<>();
         List<Optional<List<Core>>> worked = new ArrayList<>(1);
         return new ComparisonWitnesses.AtAComparison() {
             @Override
-            public CountWitnesses.Sought of(Quantity.CountedOverAContainer count) {
+            public CountWitnesses.Sought of(Quantity.HowMany count) {
                 if (!way.isThere()) {
                     return CountWitnesses.Sought.NOTHING;
                 }
@@ -86,8 +86,7 @@ final class WhatARunWorksOutBeforeACount {
                 boolean through = worked.getFirst().isPresent()
                         && getsThrough.computeIfAbsent(count, asked -> getsThrough(
                                 worked.getFirst().get(), asked,
-                                asked instanceof Quantity.HowManyMeet meet
-                                        ? readOff.get().get(meet) : null,
+                                asked.eachOfOne() ? readOff.get().get(asked) : null,
                                 way.root(), reads, parameters));
                 return through ? witnesses.of(count) : CountWitnesses.Sought.NOTHING;
             }
@@ -113,11 +112,11 @@ final class WhatARunWorksOutBeforeACount {
      * them over the container: each part reading the container is then let through where nothing
      * under it, the closures written at it included, ends a run, whatever the container holds.
      */
-    private static boolean getsThrough(List<Core> parts, Quantity.CountedOverAContainer count,
+    private static boolean getsThrough(List<Core> parts, Quantity.HowMany count,
                                        Core counted, Core root, InputReads reads,
                                        Map<BindingId, String> parameters) {
-        if ((counted == null && count instanceof Quantity.HowManyMeet)
-                || !(count.container() instanceof DecisionSubject.AnInput(TermPath container,
+        if ((counted == null && count.eachOfOne())
+                || !(count.of().container() instanceof DecisionSubject.AnInput(TermPath container,
                         var _))) {
             return false;
         }

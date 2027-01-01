@@ -1611,8 +1611,8 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
         undividedBy.put(new Proposition.SameValue(currency,
                 new DecisionSubject.AnInput(deals), true), false);
         undividedBy.forEach((statement, expected) -> {
-            Quantity.HowManyMeet count =
-                    new Quantity.HowManyMeet(new DecisionSubject.AnInput(deals), statement);
+            Quantity.HowMany count =
+                    Quantity.HowMany.meeting(new DecisionSubject.AnInput(deals), statement);
             UndividedByARelation relation = UndividedByARelation.ofAForm(
                     new LinearForm<>(ExactRatio.ZERO, Map.of(count, ExactRatio.ONE,
                             new DecisionAtom.OfTheInput(length), ExactRatio.ONE.negated())),
@@ -1636,7 +1636,7 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
                 .reading(RuleReadings.of(compilation, "w1"));
         NumericTerm.TakenOf deals = lengthOf(TermPath.of("deals"), read);
         NumericTerm.TakenOf rates = lengthOf(TermPath.of("rates").then("rates"), read);
-        Quantity.HowManyMeet count = new Quantity.HowManyMeet(
+        Quantity.HowMany count = Quantity.HowMany.meeting(
                 new DecisionSubject.AnInput(TermPath.of("deals")),
                 new Proposition.SameValue(new DecisionSubject.AnInput(
                         TermPath.of("deals").element().then("currency")),
@@ -1735,7 +1735,7 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
             }
         }
         assertEquals(List.of(true), through, filtered);
-        Quantity.HowManyMeet namedNowhere = new Quantity.HowManyMeet(
+        Quantity.HowMany namedNowhere = Quantity.HowMany.meeting(
                 new DecisionSubject.AnInput(TermPath.of("xs")),
                 new Proposition.SameValue(new DecisionSubject.AnInput(TermPath.of("xs").element()),
                         new DecisionSubject.AnInput(TermPath.of("limit")), true));

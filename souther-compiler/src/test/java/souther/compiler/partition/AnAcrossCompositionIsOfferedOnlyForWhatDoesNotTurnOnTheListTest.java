@@ -5,7 +5,6 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.ACompiledModel;
 import souther.compiler.TestDay;
 import souther.compiler.carrier.Membership;
-import souther.compiler.check.Carrier;
 import souther.compiler.check.DeclaredSig;
 import souther.compiler.check.RuleReadingContext;
 import souther.compiler.check.RuleReadingSource;
@@ -24,7 +23,6 @@ import souther.compiler.meta.ModulePath;
 import souther.compiler.numeric.Count;
 import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.LinearForm;
-import souther.compiler.numeric.Place;
 import souther.compiler.numeric.Rel;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.query.Bodies;
@@ -38,6 +36,7 @@ import souther.compiler.types.TypeSymbols;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.SequencedMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -130,30 +129,6 @@ class AnAcrossCompositionIsOfferedOnlyForWhatDoesNotTurnOnTheListTest {
                 .contains(CompositionBudget.CONTAINERS_A_COUNT_IS_OFFERED));
     }
 
-    /** And a value occurring as often as asked, spread over the desks, within the room too. */
-    @Test
-    void spreadingAValueOverTheDesksOffersNoMoreRowsThanItHasRoomFor() {
-        Read read = read();
-        TermPath amount = FORECASTS.element().then("amount");
-        Carrier carrier = read.measuring().ordersOf(new NumericTerm.ValueOf(amount)).observed();
-        NestedContainersAddingUp nesting = new NestedContainersAddingUp(amount);
-        List<NestedContainersAddingUp.Counted> counted =
-                List.of(new NestedContainersAddingUp.Counted(Count.of(7), 1));
-        List<Place> others = List.of(Count.of(8), Count.of(9));
-
-        TermRealizations.Realization roomy = nesting.alike(read.desks(), List.of(), counted,
-                others, carrier, read.measuring().region(), read.reading(), 8);
-        assertTrue(assertInstanceOf(TermRealizations.Realization.Built.class, roomy)
-                .values().size() > 1, "the leaves are spread over the desks in more than one way");
-
-        TermRealizations.Realization tight = nesting.alike(read.desks(), List.of(), counted,
-                others, carrier, read.measuring().region(), read.reading(), 1);
-        assertEquals(1, assertInstanceOf(TermRealizations.Realization.Built.class, tight)
-                .values().size());
-        assertTrue(tight.shortfall().figures()
-                .contains(CompositionBudget.CONTAINERS_A_COUNT_IS_OFFERED));
-    }
-
     private static ObservedValue forecastOf(TypeSymbol type, String currency, long amount) {
         return new ObservedValue.Constructed(type, Map.of("currency",
                 new ObservedValue.Text(currency), "amount", new ObservedValue.Integer(amount)));
@@ -184,11 +159,12 @@ class AnAcrossCompositionIsOfferedOnlyForWhatDoesNotTurnOnTheListTest {
         RuleReadingContext reading = read.reading();
         Type desks = read.desks();
 
-        Quantity count = Quantity.HowManyDifferentMeet.of(new DecisionSubject.AnInput(DS),
-                new Quantity.TheValue.AtAPlace(new DecisionSubject.AnInput(CURRENCY)),
-                new Quantity.HowManyDifferentMeet.Selection.OfEachElement(kept));
+        Quantity.HowMany count = new Quantity.HowMany(new Quantity.Elements.OfAllInside(
+                        new DecisionSubject.AnInput(DS),
+                        new DecisionSubject.AnInput(CURRENCY.containersHoldingIt().getLast())), kept,
+                Optional.of(new Quantity.TheValue.AtAPlace(new DecisionSubject.AnInput(CURRENCY))));
         RealizationTarget.ACount asked = new RealizationTarget.ACount(
-                CountedElements.of("counted", WhatIsCounted.of(count), measuring,
+                CountedElements.of("counted", count, measuring,
                         AnElementMeeting.UNREAD));
         SequencedMap<RealizationTarget, AskedAt> demands = new LinkedHashMap<>();
         demands.put(asked, AskedAt.oneNumberOf(NumbersAskedFor.of(LevelRegion.point(

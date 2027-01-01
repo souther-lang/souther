@@ -617,47 +617,11 @@ public final class AnswerAsAnInput {
                                 inners, symbols);
                 yield term == null ? null : new DecisionAtom.OfTheInput(term);
             }
-            case Quantity.HowManyMeet count -> {
-                DecisionSubject container = subject(count.container());
-                Proposition each = proposition(count.ofTheElement());
-                yield container == null || each == null ? null
-                        : new Quantity.HowManyMeet(container, each);
-            }
-            case Quantity.HowManyMeetAcross count -> {
-                DecisionSubject container = subject(count.container());
-                DecisionSubject inner = subject(count.inner());
-                Proposition each = proposition(count.ofTheElement());
-                yield container == null || inner == null || each == null
-                        || !Quantity.HowManyMeetAcross.insideEach(container, inner) ? null
-                        : new Quantity.HowManyMeetAcross(container, inner, each);
-            }
+            case Quantity.HowMany count -> count.toldAs(this::subject, this::proposition,
+                    this::value);
             case Quantity.HowManyHold held -> {
                 List<Proposition> each = propositions(held.each());
                 yield each == null ? null : new Quantity.HowManyHold(each);
-            }
-            case Quantity.HowManyDifferent different -> {
-                DecisionSubject container = subject(different.container());
-                Quantity.TheValue each = value(different.ofTheElement());
-                yield container == null || each == null
-                        || !Quantity.HowManyDifferent.oneOfEach(container, each) ? null
-                        : new Quantity.HowManyDifferent(container, each);
-            }
-            case Quantity.HowManyDifferentMeet different -> {
-                DecisionSubject container = subject(different.container());
-                Quantity.TheValue each = value(different.ofTheElement());
-                Proposition stated = proposition(different.meeting().statement());
-                yield container == null || each == null || stated == null
-                        ? null : Quantity.HowManyDifferentMeet.of(container, each,
-                                different.meeting().askedAgainOf(stated));
-            }
-            case Quantity.HowManyDifferentAcross across -> {
-                DecisionSubject container = subject(across.container());
-                DecisionSubject each = subject(across.ofTheOccurrence());
-                yield container == null || each == null
-                        || !each.isAtOrUnder(container.element())
-                        || each.howManyContainersHoldIt()
-                                != container.howManyContainersHoldIt() + 2 ? null
-                        : new Quantity.HowManyDifferentAcross(container, each);
             }
             // What each element adds may be a number put at a value here, and a sum of a value is
             // that value times how many elements there are, which is no one quantity.

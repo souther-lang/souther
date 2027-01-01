@@ -27,9 +27,9 @@ class ASumOfCountsAgainstNoughtIsWhetherAnyOfThemIsAboveItTest {
 
     private static final TermPath YS = TermPath.of("ys");
 
-    private static final Quantity.HowManyMeet X = counted(XS);
+    private static final Quantity.HowMany X = counted(XS);
 
-    private static final Quantity.HowManyMeet Y = counted(YS);
+    private static final Quantity.HowMany Y = counted(YS);
 
     private static final Proposition EITHER = Proposition.any(List.of(X.someMeets(),
             Y.someMeets()));
@@ -102,8 +102,8 @@ class ASumOfCountsAgainstNoughtIsWhetherAnyOfThemIsAboveItTest {
                 new Relation.Affine(one.form(), one.proposition()), true));
     }
 
-    private static Quantity.HowManyMeet counted(TermPath container) {
-        return new Quantity.HowManyMeet(new DecisionSubject.AnInput(container),
+    private static Quantity.HowMany counted(TermPath container) {
+        return Quantity.HowMany.meeting(new DecisionSubject.AnInput(container),
                 new Proposition.Truth(new DecisionSubject.AnInput(container.element()), true));
     }
 

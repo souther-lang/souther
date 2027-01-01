@@ -24,18 +24,16 @@ import tools.jackson.databind.json.JsonMapper;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import souther.compiler.meaning.AlikeUnderAValue;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * How many different values the elements meeting a statement hold at one place of each is a
- * number a rule can draw a line on ({@link Quantity.HowManyDifferentMeet}), and a row stands on
+ * number a rule can draw a line on ({@link Quantity.HowMany}), and a row stands on
  * that line where that many values are held by elements meeting it.
  *
  * <p>Written over a filter, the statement is asked of each element: a value is counted where some
@@ -344,16 +342,11 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
         DecisionSubject.AnInput fs = new DecisionSubject.AnInput(TermPath.of("fs"));
         DecisionSubject.AnInput currency = new DecisionSubject.AnInput(
                 TermPath.of("fs").element().then("currency"));
-        Quantity.HowManyDifferentMeet.Selection last =
-                new Quantity.HowManyDifferentMeet.Selection.OfEachValue(
-                        new Proposition.LastToHold(fs, currency, true));
+        Quantity.Elements each = new Quantity.Elements.OfOne(fs);
         Quantity.TheValue value = new Quantity.TheValue.AtAPlace(currency);
-        assertThrows(IllegalArgumentException.class,
-                () -> new Quantity.HowManyDifferentMeet(fs, value, last));
-        assertNull(Quantity.HowManyDifferentMeet.of(fs, value, last));
-        assertNotNull(Quantity.HowManyDifferentMeet.of(fs, value,
-                new Quantity.HowManyDifferentMeet.Selection.OfEachValue(
-                        new Proposition.Present(currency, true))));
+        assertFalse(AlikeUnderAValue.answers(each, value,
+                new Proposition.LastToHold(fs, currency, true)));
+        assertTrue(AlikeUnderAValue.answers(each, value, new Proposition.Present(currency, true)));
     }
 
     /**
@@ -365,20 +358,16 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
     @Test
     void aStatementOfEachValueAcrossTheListsReadsNothingOfTheElementHoldingOne() {
         TermPath desk = TermPath.of("ds").element();
-        DecisionSubject.AnInput ds = new DecisionSubject.AnInput(TermPath.of("ds"));
         DecisionSubject.AnInput currency = new DecisionSubject.AnInput(
                 desk.then("forecasts").element().then("currency"));
-        Proposition present = new Proposition.Present(currency, true);
-        Quantity.HowManyDifferentMeet.Selection.OfEachValue alone =
-                new Quantity.HowManyDifferentMeet.Selection.OfEachValue(present);
+        Quantity.Elements each = new Quantity.Elements.OfAllInside(
+                new DecisionSubject.AnInput(TermPath.of("ds")),
+                new DecisionSubject.AnInput(desk.then("forecasts")));
         Quantity.TheValue value = new Quantity.TheValue.AtAPlace(currency);
-        assertNotNull(Quantity.HowManyDifferentMeet.of(ds, value, alone));
-        assertTrue(Quantity.HowManyDifferentMeet.of(ds, value, alone).across());
-        Quantity.HowManyDifferentMeet.Selection.OfEachValue withTheDesk =
-                new Quantity.HowManyDifferentMeet.Selection.OfEachValue(new Proposition.All(
-                        List.of(present, new Proposition.Present(new DecisionSubject.AnInput(
-                                desk.then("floor")), true))));
-        assertNull(Quantity.HowManyDifferentMeet.of(ds, value, withTheDesk));
+        Proposition present = new Proposition.Present(currency, true);
+        assertTrue(AlikeUnderAValue.answers(each, value, present));
+        assertFalse(AlikeUnderAValue.answers(each, value, new Proposition.All(List.of(present,
+                new Proposition.Present(new DecisionSubject.AnInput(desk.then("floor")), true)))));
     }
 
     /**

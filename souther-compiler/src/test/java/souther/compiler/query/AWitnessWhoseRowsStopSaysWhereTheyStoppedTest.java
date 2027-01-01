@@ -86,7 +86,7 @@ class AWitnessWhoseRowsStopSaysWhereTheyStoppedTest {
     private static final TermPath RATES = TermPath.of("rates");
 
     /** How many deals have a currency some key of the table is. */
-    private static final Quantity.HowManyMeet COUNT = new Quantity.HowManyMeet(
+    private static final Quantity.HowMany COUNT = Quantity.HowMany.meeting(
             new DecisionSubject.AnInput(DEALS),
             new Proposition.Some(new DecisionSubject.AnInput(RATES),
                     new Proposition.SameValue(new DecisionSubject.AnInput(RATES.key()),

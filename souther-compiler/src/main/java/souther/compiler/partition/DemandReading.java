@@ -1652,13 +1652,12 @@ final class DemandReading {
      * of several ways or by both at once. Every element meets what keeps none out, so that asks
      * nothing of it.
      */
-    static AnElementMeeting anElementMeeting(WhatIsCounted count, InputReading read) {
+    static AnElementMeeting anElementMeeting(Quantity.HowMany count, InputReading read) {
         if (count.everyElement()) {
             return new AnElementMeeting(Optional.of(List.of()), Optional.empty());
         }
         List<Read> reads = asked(
-                new Quantity.HowManyMeet(count.of().container(), count.meeting()).someMeets(),
-                read);
+                count.someMeets(), read);
         if (reads.size() != 1
                 || !(reads.getFirst() instanceof Read.Demands(RowDemand.Exists exists, var _))) {
             return AnElementMeeting.UNREAD;
@@ -2020,7 +2019,7 @@ final class DemandReading {
                     read));
         }
         List<AnElementsWay> ways = AnElementsWay.eachWhole(choices, read);
-        Optional<Quantity.HowManyMeet> counted = countOf(some);
+        Optional<Quantity.HowMany> counted = countOf(some);
         return everyElement ? everyElementMeeting(held, ways, read, counted, Optional.of(some))
                 : someElementMeeting(held, ways, read, counted, Optional.of(some));
     }
@@ -2029,12 +2028,13 @@ final class DemandReading {
      * How many elements meet what {@code some} states of one, where that is a count a row can be
      * composed for: a statement read through, about the element.
      */
-    private static Optional<Quantity.HowManyMeet> countOf(Proposition.Some some) {
+    private static Optional<Quantity.HowMany> countOf(Proposition.Some some) {
         Proposition statement = some.ofTheElement();
-        return statement.mayTurnOnAnElementOf(some.container())
+        return (statement.mayTurnOnAnElementOf(some.container())
                 && !Proposition.leavesSomethingUnread(statement)
-                && AStatementAtARow.askable(statement)
-                ? Optional.of(new Quantity.HowManyMeet(some.container(), statement))
+                && AStatementAtARow.askable(statement))
+                ? Optional.ofNullable(Quantity.HowMany.of(new Quantity.Elements.OfOne(
+                        some.container()), statement, Optional.empty()))
                 : Optional.empty();
     }
 
@@ -2522,9 +2522,9 @@ final class DemandReading {
     }
 
     /** {@code counted} held against {@code level} as {@code met} says, as the whole demand. */
-    private static List<Read> countedWhole(Quantity.HowManyMeet counted, Rel met,
+    private static List<Read> countedWhole(Quantity.HowMany counted, Rel met,
                                            ExactRatio level) {
-        return List.of(new Read.Demands(new RowDemand.SoMany(WhatIsCounted.of(counted), met, level,
+        return List.of(new Read.Demands(new RowDemand.SoMany(counted, met, level,
                 new LinearForm<>(ExactRatio.ZERO, Map.of()), AnElementMeeting.UNREAD)));
     }
 
@@ -2542,7 +2542,7 @@ final class DemandReading {
      */
     private static List<Read> someElementMeeting(TermPath held, List<AnElementsWay> ways,
                                                  InputReading read,
-                                                 Optional<Quantity.HowManyMeet> counted,
+                                                 Optional<Quantity.HowMany> counted,
                                                  Optional<Proposition> stated) {
         if (counted.isPresent() && readsACountWithinTheElement(ways)) {
             return countedWhole(counted.get(), Rel.GE, ExactRatio.ONE);
@@ -2602,7 +2602,7 @@ final class DemandReading {
      */
     private static List<Read> everyElementMeeting(TermPath held, List<AnElementsWay> ways,
                                                   InputReading read,
-                                                  Optional<Quantity.HowManyMeet> counted,
+                                                  Optional<Quantity.HowMany> counted,
                                                   Optional<Proposition> stated) {
         if (counted.isPresent() && readsACountWithinTheElement(ways)) {
             return countedWhole(counted.get(), Rel.EQ, ExactRatio.ZERO);
@@ -2733,8 +2733,8 @@ final class DemandReading {
             // writes and is composed for: the count is held against the one number the form
             // weighs it against, and its weight is above nought, as a relation's first weight is.
             case Relation.Affine affine
-                    when AStatementAtARow.countIn(affine) instanceof WhatIsCounted count
-                    && count.askable() -> {
+                    when AStatementAtARow.countIn(affine) instanceof Quantity.HowMany count
+                    && AStatementAtARow.askable(count) -> {
                 ExactRatio weight = affine.form().coefs().values().iterator().next();
                 yield affine.form().constant().negated().dividedBy(weight)
                         instanceof ExactAnswer.Held<ExactRatio>(ExactRatio level)
@@ -2804,14 +2804,14 @@ final class DemandReading {
      * relation: one count a row is composed for, and nothing but numbers a row writes at one place
      * each beside it.
      */
-    private static Quantity countAndNumbers(Relation.Affine affine, InputReading read) {
+    private static Quantity.HowMany countAndNumbers(Relation.Affine affine, InputReading read) {
         if (affine.form().coefs().size() < 2) {
             return null;
         }
-        Quantity count = null;
+        Quantity.HowMany count = null;
         for (Quantity each : affine.form().coefs().keySet()) {
-            if (WhatIsCounted.of(each) != null && count == null) {
-                count = each;
+            if (each instanceof Quantity.HowMany counted && count == null) {
+                count = counted;
             } else if (each instanceof DecisionAtom.OfTheInput(NumericTerm term, var _)
                     && term.atOnePosition() != null) {
                 TermOrders orders = read.quantities().ordersOf(term);
@@ -2823,7 +2823,7 @@ final class DemandReading {
                 return null;
             }
         }
-        return (count != null && WhatIsCounted.of(count).askable()) ? count : null;
+        return (count != null && AStatementAtARow.askable(count)) ? count : null;
     }
 
     /**
@@ -2833,7 +2833,7 @@ final class DemandReading {
      */
     private static Read soManyAgainstNumbers(Proposition.Compared compared,
                                              Relation.Affine affine, Rel met, InputReading read) {
-        Quantity count = countAndNumbers(affine, read);
+        Quantity.HowMany count = countAndNumbers(affine, read);
         if (!(affine.form().weighingOne(count, met)
                 instanceof ExactAnswer.Held<LinearForm.Stated<Quantity>>(var one))) {
             return forTheRun(compared, RowDemand.NoComposer.A_COUNT_AGAINST_A_NUMBER_NOT_HELD);
@@ -2844,11 +2844,10 @@ final class DemandReading {
                 added.put(term, by);
             }
         });
-        WhatIsCounted counted = WhatIsCounted.of(count);
-        return new Read.Demands(new RowDemand.SoMany(counted,
+        return new Read.Demands(new RowDemand.SoMany(count,
                 one.rel(), one.form().constant().negated(),
                 new LinearForm<>(ExactRatio.ZERO, added),
-                anElementMeeting(counted, read)));
+                anElementMeeting(count, read)));
     }
 
     /**
@@ -2894,7 +2893,7 @@ final class DemandReading {
             return null;
         }
         List<RowDemand.SoMany> counts = new ArrayList<>();
-        for (WhatIsCounted each : relation.counts().keySet()) {
+        for (Quantity.HowMany each : relation.counts().keySet()) {
             counts.add(new RowDemand.SoMany(each, Rel.GE, ExactRatio.ZERO,
                     new LinearForm<>(ExactRatio.ZERO, Map.of()), anElementMeeting(each, read)));
         }
@@ -2923,10 +2922,9 @@ final class DemandReading {
                      DecisionAtom.ComputedOverAnAnswer _ -> {
                     return anAnswerARowStandsIn(compared);
                 }
-                case Quantity.HowManyMeet _, Quantity.HowManyMeetAcross _,
-                     Quantity.HowManyHold _, Quantity.HowManyDifferentMeet _ -> counted = true;
-                case Quantity.HowManyDifferent _, Quantity.HowManyDifferentBelow _,
-                     Quantity.HowManyDifferentAcross _, Quantity.SumOver _,
+                case Quantity.HowMany count when count.countsSomeMeeting() -> counted = true;
+                case Quantity.HowManyHold _ -> counted = true;
+                case Quantity.HowMany _, Quantity.HowManyDifferentBelow _, Quantity.SumOver _,
                      Quantity.CodePointsOfAPiece _ -> overElements = true;
                 case Quantity.RemainderOfADividend _ -> remainder = true;
                 case Quantity.RemainderByAnInput _ -> remainderByAnInput = true;

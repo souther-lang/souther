@@ -22,7 +22,7 @@ public final class ComparisonWitnesses {
 
         /** What the search for a witness of {@code count} whose row gets to the comparison came
          *  to. */
-        CountWitnesses.Sought of(Quantity.CountedOverAContainer count);
+        CountWitnesses.Sought of(Quantity.HowMany count);
 
         /**
          * What the search for a row that gets to the comparison came to, the row looked for
@@ -54,7 +54,7 @@ public final class ComparisonWitnesses {
             AtAComparison found = this;
             return new AtAComparison() {
                 @Override
-                public CountWitnesses.Sought of(Quantity.CountedOverAContainer count) {
+                public CountWitnesses.Sought of(Quantity.HowMany count) {
                     return found.of(count);
                 }
 

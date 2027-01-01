@@ -9230,7 +9230,7 @@ public final class Generator {
 
     /** The count of elements meeting the statement {@code demand} is the whole of, where it is a
      *  quantifier that is one. */
-    private static Optional<Quantity.HowManyMeet> countedOf(RowDemand.OfACondition demand) {
+    private static Optional<Quantity.HowMany> countedOf(RowDemand.OfACondition demand) {
         return switch (demand) {
             case RowDemand.Exists exists -> exists.counted();
             case RowDemand.ForAll every -> every.counted();
@@ -9257,9 +9257,9 @@ public final class Generator {
      * element meeting its denial.
      */
     private static OnTheWay.TakenIn asACount(OnTheWay.TakenIn cut) {
-        Quantity.HowManyMeet counted = countedOf(cut.demand()).orElseThrow();
+        Quantity.HowMany counted = countedOf(cut.demand()).orElseThrow();
         boolean some = cut.demand() instanceof RowDemand.Exists;
-        return new OnTheWay.TakenIn(cut.anchor(), new RowDemand.SoMany(WhatIsCounted.of(counted),
+        return new OnTheWay.TakenIn(cut.anchor(), new RowDemand.SoMany(counted,
                 some ? Rel.GE : Rel.EQ, some ? ExactRatio.ONE : ExactRatio.ZERO,
                 new LinearForm<>(ExactRatio.ZERO, Map.of()), AnElementMeeting.UNREAD),
                 cut.named());

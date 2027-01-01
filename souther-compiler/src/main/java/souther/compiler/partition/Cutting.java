@@ -464,7 +464,7 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
                 || of instanceof BorderQuantity.RemainderOfAPair
                 || of instanceof BorderQuantity.ProductOfAPair) {
             for (Map.Entry<Quantity, ExactRatio> each : affine.form().coefs().entrySet()) {
-                if ((WhatIsCounted.of(each.getKey()) != null
+                if ((each.getKey() instanceof Quantity.HowMany
                         && of instanceof BorderQuantity.HowMany)
                         || (each.getKey() instanceof Quantity.RemainderOfADividend
                                 && of instanceof BorderQuantity.RemainderOfAForm)
@@ -1171,8 +1171,7 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
      */
     private static CountedElements countedAs(String behavior, Quantity quantity,
                                              InputReading read) {
-        WhatIsCounted counted = WhatIsCounted.of(quantity);
-        return (counted != null && counted.askable())
+        return (quantity instanceof Quantity.HowMany counted && AStatementAtARow.askable(counted))
                 ? CountedElements.of(behavior, counted, read.quantities(),
                         DemandReading.anElementMeeting(counted, read))
                 : null;
@@ -1373,7 +1372,7 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
                                            boolean holds, InputReading read) {
         Quantity count = null;
         for (Map.Entry<Quantity, ExactRatio> each : affine.form().coefs().entrySet()) {
-            if (WhatIsCounted.of(each.getKey()) != null) {
+            if (each.getKey() instanceof Quantity.HowMany) {
                 if (count != null) {
                     return null;
                 }
@@ -1924,11 +1923,8 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
                         beyondTheForm.add(NonAffineOperation.REMAINDER_BY_NON_CONSTANT_VALUE);
                 case DecisionAtom.OfTheInput _, DecisionAtom.OfAnAnswer _,
                      DecisionAtom.TakenOfAnAnswer _, DecisionAtom.ComputedOverAnAnswer _,
-                     Quantity.HowManyMeet _, Quantity.HowManyMeetAcross _,
-                     Quantity.HowManyHold _, Quantity.HowManyDifferent _,
-                     Quantity.HowManyDifferentMeet _,
-                     Quantity.HowManyDifferentBelow _, Quantity.HowManyDifferentAcross _,
-                     Quantity.SumOver _,
+                     Quantity.HowMany _, Quantity.HowManyHold _,
+                     Quantity.HowManyDifferentBelow _, Quantity.SumOver _,
                      Quantity.CodePointsOfAPiece _, Quantity.RemainderOfADividend _,
                      Quantity.WhatAnOperationAnswers _, Quantity.APieceOf _,
                      Quantity.ThePieceAt _, Quantity.IsAmongThePieces _ -> { }
@@ -1946,7 +1942,7 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
      *
      * <p>Two kinds of number are about that. How many elements of one container are, or are not,
      * one of the elements of another is what the size of a union, an intersection or a difference
-     * of two sets comes to ({@link Quantity.HowManyMeet} over a statement that two values are
+     * of two sets comes to ({@link Quantity.HowMany} over a statement that two values are
      * one); and how many different values a container holds is a number of the values against one
      * another and of none of them alone ({@link Quantity.HowManyDifferent}). One such count alone
      * is a line of its own, and never comes here; where a relation weighs it in any other way no
@@ -1964,16 +1960,19 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
         for (Quantity each : affine.form().coefs().keySet()) {
             switch (each) {
                 case DecisionAtom.OfTheInput(NumericTerm term, var _) -> input.add(term);
-                case Quantity.HowManyMeet count
-                        when valuesItRelates(count.ofTheElement()) instanceof List<FilingCoordinate>
-                        values -> related.addAll(values);
-                case Quantity.HowManyMeetAcross count
-                        when valuesItRelates(count.ofTheElement()) instanceof List<FilingCoordinate>
-                        values -> related.addAll(values);
-                case Quantity.HowManyDifferent different -> different.ofTheElement().heldAt()
-                        .forEach(at -> related.add(FilingCoordinate.at(at)));
-                case Quantity.HowManyDifferentAcross across -> related.add(
-                        FilingCoordinate.at(across.ofTheOccurrence().inputPosition()));
+                // The values an element is told apart by, and those its statement holds against
+                // one another: one that holds none against another draws its line on its own.
+                case Quantity.HowMany count -> {
+                    List<FilingCoordinate> values = valuesItRelates(count.meeting());
+                    if (values == null && !count.everyElement()) {
+                        return null;
+                    }
+                    if (values != null) {
+                        related.addAll(values);
+                    }
+                    count.differentAt().ifPresent(value -> value.heldAt()
+                            .forEach(at -> related.add(FilingCoordinate.at(at))));
+                }
                 // The values the nodes reached collect are the ones relating: the position of
                 // the key a node looks its entry up by, the key that entry is filed under, and the
                 // value taken of it. No coordinate of the map's own entries is claimed.
@@ -2476,14 +2475,13 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
                     .workingOut(working));
             for (Quantity each : affine.form().coefs().keySet()) {
                 switch (each) {
-                    case Quantity.HowManyMeet count -> relations.add(oneValue(count.ofTheElement()));
-                    case Quantity.HowManyMeetAcross count ->
-                            relations.add(oneValue(count.ofTheElement()));
-                    case Quantity.HowManyDifferent different -> different.ofTheElement().heldAt()
-                            .forEach(at -> relations.add(UndividedByARelation.amongTheValuesAt(at)));
-                    case Quantity.HowManyDifferentAcross across -> relations.add(
-                            UndividedByARelation.amongTheValuesAt(
-                                    across.ofTheOccurrence().inputPosition()));
+                    case Quantity.HowMany count -> {
+                        if (!count.everyElement()) {
+                            relations.add(oneValue(count.meeting()));
+                        }
+                        count.differentAt().ifPresent(value -> value.heldAt().forEach(at ->
+                                relations.add(UndividedByARelation.amongTheValuesAt(at))));
+                    }
                     // The values collected are held against one another, and so are the keys that
                     // pick them: a key is only asked to be, or not to be, the key of an entry.
                     // Neither is put in order, so no line is drawn on either, and no equality of

@@ -45,6 +45,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 /**
  * A number a comparison is written over, told apart by which value it is.
@@ -57,11 +58,8 @@ import java.util.function.Predicate;
  * and only the second leaves a comparison over it with nothing to say.
  */
 public sealed interface Quantity permits DecisionAtom, Quantity.OfABinding,
-        Quantity.HowManyMeet, Quantity.HowManyMeetAcross, Quantity.HowManyHold,
-        Quantity.HowManyDifferent,
-        Quantity.HowManyDifferentMeet, Quantity.HowManyDifferentBelow,
-        Quantity.HowManyDifferentAcross, Quantity.SumOver, Quantity.TheKeptTotal,
-        Quantity.CodePointsOfAPiece, Quantity.RemainderOfADividend,
+        Quantity.HowMany, Quantity.HowManyHold, Quantity.HowManyDifferentBelow,
+        Quantity.SumOver, Quantity.TheKeptTotal, Quantity.CodePointsOfAPiece, Quantity.RemainderOfADividend,
         Quantity.RemainderByAnInput, Quantity.ProductOfTwo, Quantity.WhatAnOperationAnswers,
         Quantity.HowManyCarried, Quantity.APieceOf, Quantity.ThePieceAt,
         Quantity.IsAmongThePieces, Quantity.OfACall {
@@ -81,6 +79,12 @@ public sealed interface Quantity permits DecisionAtom, Quantity.OfABinding,
      * between two that are.
      */
     boolean wholeOnEveryRow(Predicate<NumericTerm> measuredWhole);
+
+    /** Whether this counts the elements that meet some statement and leaves others out, so that a
+     *  relation over it is read with how the statement was. */
+    default boolean countsSomeMeeting() {
+        return this instanceof HowMany count && !count.everyElement();
+    }
 
     /**
      * What a recursion carries, whatever that is: how many what a walk carried into the step
@@ -117,8 +121,7 @@ public sealed interface Quantity permits DecisionAtom, Quantity.OfABinding,
                      DecisionAtom.ComputedOverAnAnswer _,
                      DecisionAtom.OfAnAnswer _, OfABinding _, OfACall _, CodePointsOfAPiece _,
                      RemainderOfADividend _, RemainderByAnInput _, ProductOfTwo _,
-                     HowManyDifferent _, HowManyDifferentBelow _, HowManyDifferentAcross _,
-                     TheKeptTotal _ -> false;
+                     HowManyDifferentBelow _, TheKeptTotal _ -> false;
                 // Made of numbers of the input and of other answers, as its constructor holds.
                 case WhatAnOperationAnswers _ -> false;
                 case APieceOf piece -> isIn(piece.string());
@@ -126,9 +129,7 @@ public sealed interface Quantity permits DecisionAtom, Quantity.OfABinding,
                 case IsAmongThePieces among -> isIn(among.value()) || isIn(among.string());
                 case SumOver sum -> isIn(sum.ofTheElement());
                 case HowManyHold held -> held.each().stream().anyMatch(this::isIn);
-                case HowManyMeet count -> isIn(count.ofTheElement());
-                case HowManyMeetAcross count -> isIn(count.ofTheElement());
-                case HowManyDifferentMeet different -> isIn(different.meeting().statement());
+                case HowMany count -> isIn(count.meeting());
             };
         }
 
@@ -1116,64 +1117,6 @@ public sealed interface Quantity permits DecisionAtom, Quantity.OfABinding,
     }
 
     /**
-     * How many different values stand at {@code ofTheOccurrence} over every container inside the
-     * elements of the container at {@code container}: each element holds a container of them, and
-     * two of them are one value where they are equal, whichever elements hold them.
-     *
-     * <p>Not a number of the elements: one element holds as many of them as its container does,
-     * so it may be more than there are elements, and it is nought where every inner container
-     * holds nothing, which a container holding elements may. That is why it is no
-     * {@link HowManyDifferent}, which is never more than the elements.
-     *
-     * @param container       where the elements stand
-     * @param ofTheOccurrence a value of each element of a container inside the elements, which is
-     *                        one container further in than the elements
-     */
-    record HowManyDifferentAcross(DecisionSubject container, DecisionSubject ofTheOccurrence)
-            implements Quantity {
-
-        /** What an occurrence is asked to be counted: nothing, every one of them being. */
-        public Proposition statement() {
-            return new Proposition.Always(true);
-        }
-
-        /** A count. */
-        @Override
-        public boolean wholeOnEveryRow(Predicate<NumericTerm> measuredWhole) {
-            return true;
-        }
-
-        public HowManyDifferentAcross {
-            if (container == null || ofTheOccurrence == null) {
-                throw new IllegalArgumentException("the values are of containers inside elements");
-            }
-            if (!ofAContainerInside(container, ofTheOccurrence)) {
-                throw new IllegalArgumentException(ofTheOccurrence + " is no value of a container"
-                        + " inside the elements of " + container);
-            }
-        }
-
-        /** Whether {@code ofTheOccurrence} is a value of a container inside each element of the
-         *  container at {@code container}, one container further in than the elements. */
-        public static boolean ofAContainerInside(DecisionSubject container,
-                                                 DecisionSubject ofTheOccurrence) {
-            return ofTheOccurrence.isAtOrUnder(container.element())
-                    && ofTheOccurrence.howManyContainersHoldIt()
-                            == container.howManyContainersHoldIt() + 2;
-        }
-
-        @Override
-        public String spelled() {
-            return "#different across " + container + " [" + ofTheOccurrence + "]";
-        }
-
-        @Override
-        public String toString() {
-            return spelled();
-        }
-    }
-
-    /**
      * How many different values a search down the tree at {@code root} collects, where each node
      * it reaches — the root, and the nodes in the lists at {@code through} of every node reached —
      * adds the value at {@code valueAt} of the entry of the map at {@code map} that the key at
@@ -1380,413 +1323,6 @@ public sealed interface Quantity permits DecisionAtom, Quantity.OfABinding,
     }
 
     /**
-     * How many different values stand at {@code ofTheElement} over the elements of the container
-     * at {@code container}: the element itself, a position inside it, the key it is filed under, or
-     * the place its case chooses — two of them one value where they are equal. Never more than the
-     * container holds, and nought exactly where it holds nothing.
-     *
-     * <p>A number about every pair of elements and not about each: whether one adds to it turns on
-     * the ones beside it, so it is no count of elements meeting something.
-     */
-    record HowManyDifferent(DecisionSubject container, TheValue ofTheElement)
-            implements Quantity, CountedOverAContainer {
-
-        /** A count. */
-        @Override
-        public boolean wholeOnEveryRow(Predicate<NumericTerm> measuredWhole) {
-            return true;
-        }
-
-        public HowManyDifferent {
-            if (container == null || ofTheElement == null) {
-                throw new IllegalArgumentException("the values are of a container's elements");
-            }
-            if (!oneOfEach(container, ofTheElement)) {
-                throw new IllegalArgumentException(ofTheElement + " is no one value of each"
-                        + " element of " + container);
-            }
-        }
-
-        /** Whether {@code ofTheElement} is one value of each element of the container at
-         *  {@code container}, as {@link #oneOfEach(DecisionSubject, DecisionSubject)} has the place
-         *  it stands at; one its case chooses is the element's own. */
-        public static boolean oneOfEach(DecisionSubject container, TheValue ofTheElement) {
-            return switch (ofTheElement) {
-                case TheValue.AtAPlace(DecisionSubject at) -> oneOfEach(container, at);
-                case TheValue.ChosenByCase chosen ->
-                        container.element().equals(chosen.where());
-            };
-        }
-
-        /**
-         * Whether {@code ofTheElement} is one value of each element of the container at
-         * {@code container}: the element, a place inside it, or the key it is filed under, and no
-         * place inside another container inside it. A place in a container inside the element is
-         * as many values as that container holds, and how many differ among those is no number of
-         * the elements — it may be more of them than there are elements.
-         */
-        public static boolean oneOfEach(DecisionSubject container, DecisionSubject ofTheElement) {
-            return (ofTheElement.isAtOrUnder(container.element())
-                    || ofTheElement.isAtOrUnder(container.key()))
-                    && ofTheElement.howManyContainersHoldIt()
-                            == container.howManyContainersHoldIt() + 1;
-        }
-
-        @Override
-        public String spelled() {
-            return "#different " + container + " [" + ofTheElement + "]";
-        }
-
-        @Override
-        public String toString() {
-            return spelled();
-        }
-    }
-
-    /**
-     * How many different values stand at {@code ofTheElement} over the elements of the container
-     * at {@code container} that {@code meeting} keeps: the values of {@link HowManyDifferent}, of
-     * the elements meeting a statement alone.
-     *
-     * <p>A number of the classes of elements one value at {@code ofTheElement} makes, and not of
-     * the elements: two elements meeting the statement with one value there add one. So it is no
-     * {@link HowManyMeet}, which counts each element that meets it.
-     *
-     * <p>What the statement is asked of is part of which number this is. Asked of each element, a
-     * value is counted where some element holding it meets the statement. Asked of each value, it
-     * is a statement about what the elements holding that value come to, which every one of them
-     * answers alike, so a value is counted where its elements do; {@code amount > 0} asked of each
-     * element and the total of the amounts under a value above nought are two numbers, and
-     * {@code 10} and {@code -10} under one value tell them apart.
-     *
-     * <p>The elements counted are the container's own, or every element of the containers inside
-     * its elements put end to end ({@link #across}), as a flattening has them: two of those holding
-     * one value are one value whichever containers hold them, so the number is no sum of a number
-     * of each inner container. Which of the two it is, is where {@code ofTheElement} stands.
-     *
-     * @param container    where the elements stand, or the elements holding the containers they
-     *                     stand in
-     * @param ofTheElement one value of each element, as {@link HowManyDifferent#oneOfEach} has it,
-     *                     of the container's elements or of the elements of a container inside
-     *                     each of them
-     * @param meeting      what keeps an element or a value, and which of the two it is asked of
-     */
-    record HowManyDifferentMeet(DecisionSubject container, TheValue ofTheElement,
-                                Selection meeting) implements Quantity, CountedOverAContainer {
-
-        /** A count. */
-        @Override
-        public boolean wholeOnEveryRow(Predicate<NumericTerm> measuredWhole) {
-            return true;
-        }
-
-        public HowManyDifferentMeet {
-            if (container == null || ofTheElement == null || meeting == null) {
-                throw new IllegalArgumentException("the values are of the elements of a container"
-                        + " meeting something");
-            }
-            String not = whyNot(container, ofTheElement, meeting);
-            if (not != null) {
-                throw new IllegalArgumentException(not);
-            }
-        }
-
-        /**
-         * How many different values stand at {@code ofTheElement} over the elements of the
-         * container at {@code container} that {@code meeting} keeps — or null where that is no
-         * such number, as the constructor would refuse it.
-         */
-        public static HowManyDifferentMeet of(DecisionSubject container, TheValue ofTheElement,
-                                              Selection meeting) {
-            return whyNot(container, ofTheElement, meeting) == null
-                    ? new HowManyDifferentMeet(container, ofTheElement, meeting) : null;
-        }
-
-        /**
-         * Why these are no such number, or null where they are one: the value is one of each
-         * element, the statement keeps some elements and not others, quantifies none of them
-         * again, is read through and answers on each, and asked of each value it answers alike for
-         * the elements holding one.
-         */
-        private static String whyNot(DecisionSubject container, TheValue ofTheElement,
-                                     Selection meeting) {
-            Proposition stated = meeting.statement();
-            DecisionSubject counted = HowManyDifferent.oneOfEach(container, ofTheElement)
-                    ? container : inside(container, ofTheElement);
-            if (counted == null) {
-                return ofTheElement + " is no one value of each element of " + container
-                        + ", or of a container inside each";
-            }
-            if (!stated.mayTurnOnAnElementOf(counted)) {
-                return "what keeps the elements of " + counted + " is the same for each of"
-                        + " them: " + stated;
-            }
-            if (Proposition.Some.quantifiesOver(counted, stated)
-                    || Proposition.Some.quantifiesOver(container, stated)) {
-                return "what keeps an element of " + counted + " quantifies them again, which"
-                        + " would read two elements as one: " + stated;
-            }
-            if (Proposition.mayAnswerNothing(stated)) {
-                return "the elements are kept by a statement answering on every one of them: "
-                        + stated;
-            }
-            if (Proposition.leavesSomethingUnread(stated)) {
-                return "the elements are kept by a statement read through, and " + stated
-                        + " was not";
-            }
-            if (meeting instanceof Selection.OfEachValue
-                    && !Selection.OfEachValue.answersAlike(container, ofTheElement, stated)) {
-                return stated + " is asked of each value at " + ofTheElement + ", and reads"
-                        + " something of an element that the other elements holding its value"
-                        + " need not hold";
-            }
-            return null;
-        }
-
-        /**
-         * The container inside each element of the input's container at {@code container} that
-         * {@code ofTheElement} is one value of each element of, or null where it is none such.
-         */
-        private static DecisionSubject inside(DecisionSubject container, TheValue ofTheElement) {
-            DecisionSubject where = ofTheElement.where();
-            if (!(container instanceof DecisionSubject.AnInput)
-                    || !(where instanceof DecisionSubject.AnInput(TermPath at, var _))
-                    || !HowManyDifferentAcross.ofAContainerInside(container, where)) {
-                return null;
-            }
-            DecisionSubject inner = new DecisionSubject.AnInput(
-                    at.containersHoldingIt().getLast());
-            return HowManyDifferent.oneOfEach(inner, ofTheElement) ? inner : null;
-        }
-
-        /**
-         * Whether the elements counted are those of the containers inside the elements of
-         * {@link #container}, all of them put end to end, rather than its own.
-         */
-        public boolean across() {
-            return !HowManyDifferent.oneOfEach(container, ofTheElement);
-        }
-
-        /**
-         * Where the elements the statement is asked of stand: the container's own, or, where the
-         * count is {@link #across} them, the container inside each of its elements.
-         */
-        public DecisionSubject occurrences() {
-            return across() ? inside(container, ofTheElement) : container;
-        }
-
-        /**
-         * How many of the elements meet what keeps them, each counted however many hold its
-         * value: the count whose elements this counts the values of, and what one element meeting
-         * the statement is asked whatever is counted of them. Across the containers inside the
-         * elements, of the elements of one of them.
-         */
-        public HowManyMeet elementsMeetingIt() {
-            return new HowManyMeet(occurrences(), meeting.statement());
-        }
-
-        /**
-         * What keeps an element or a value of {@link HowManyDifferentMeet}, and which of the two
-         * it is asked of.
-         */
-        public sealed interface Selection {
-
-            /** The statement, over the element's own numbers, the input's, and, asked of a value,
-             *  what the elements holding it come to. */
-            Proposition statement();
-
-            /** {@code stated} asked of what this one is asked of. */
-            default Selection askedAgainOf(Proposition stated) {
-                return switch (this) {
-                    case OfEachElement _ -> new OfEachElement(stated);
-                    case OfEachValue _ -> new OfEachValue(stated);
-                };
-            }
-
-            /**
-             * Asked of each element: a value is counted where some element holding it meets the
-             * statement, whatever the others holding it do.
-             */
-            record OfEachElement(Proposition statement) implements Selection {
-
-                public OfEachElement {
-                    Objects.requireNonNull(statement, "an element is kept by some statement");
-                }
-            }
-
-            /**
-             * Asked of each value: of what the elements holding it come to, which is one answer for
-             * all of them, so the value is counted where its elements meet it.
-             */
-            record OfEachValue(Proposition statement) implements Selection {
-
-                public OfEachValue {
-                    Objects.requireNonNull(statement, "a value is kept by some statement");
-                }
-
-                /**
-                 * Whether {@code stated} reads nothing of an element of the container at
-                 * {@code container} but its value at {@code ofTheElement} and what the elements
-                 * holding that value come to: every number it reads is the value itself, read off
-                 * none of the elements or all of them as one, or read off the elements holding the
-                 * value under its key ({@link NumericTerm#amongTheElementsOf}) — how often it
-                 * occurs, the end of what they hold, what they are gathered into — and every place
-                 * inside an element it reads is the value's or one such a number is read from.
-                 *
-                 * <p>Where the value is of the elements of a container inside each element of
-                 * {@code container}, a number gathered under it is of every element of all of those
-                 * ({@link NumericTerm.GatheredUnderItsKey} is a number of the run), and a place of
-                 * the element of {@code container} holding one is no place the others holding the
-                 * value share: it is outside the elements only where it is outside that one too.
-                 */
-                public static boolean answersAlike(DecisionSubject container,
-                                                   TheValue ofTheElement, Proposition stated) {
-                    if (!(container instanceof DecisionSubject.AnInput(TermPath held, var _))
-                            || !(ofTheElement.where() instanceof DecisionSubject.AnInput(
-                                    TermPath where, var _))) {
-                        return false;
-                    }
-                    TermPath element = switch (ofTheElement) {
-                        case TheValue.AtAPlace _ -> where.containersHoldingIt().getLast()
-                                .element();
-                        case TheValue.ChosenByCase chosen -> chosen.element();
-                    };
-                    return alike(stated, new Apart(element, held, ofTheElement));
-                }
-
-                /**
-                 * The element a value is of, the container counted over whose element holds it —
-                 * the container of that element where the value is of the container's own — and
-                 * the value.
-                 */
-                private record Apart(TermPath element, TermPath counted, TheValue value) {
-
-                    /** Whether {@code at} is the value itself, which one place is only where the
-                     *  value stands at one place of every element. */
-                    boolean isTheValue(TermPath at) {
-                        return value.isAt(at);
-                    }
-
-                    /** Whether {@code key}, read from the elements, is where the value stands. */
-                    boolean filesUnderIt(ElementKey key) {
-                        return value.isWhereFiled(key, element);
-                    }
-                }
-
-                /**
-                 * Whether {@code stated} answers alike for every element holding one value, by
-                 * what each kind of statement is: proved of each kind that is, and refused of
-                 * every other. Which places a statement reads is not enough — which element
-                 * holding a value is the last to, as {@link Proposition.LastToHold} states, reads
-                 * no place but the value's and turns on which element it is.
-                 */
-                private static boolean alike(Proposition stated, Apart apart) {
-                    return StatementReading.<Boolean>over((each, again) ->
-                            alikeAt(each, apart, again)).read(stated);
-                }
-
-                private static boolean alikeAt(Proposition stated, Apart apart,
-                                               StatementReading<Boolean> again) {
-                    return switch (stated) {
-                        case Proposition.Always _ -> true;
-                        case Proposition.Compared compared -> switch (compared.relation()) {
-                            case Relation.Affine affine -> affine.form().coefs().keySet()
-                                    .stream().allMatch(each -> alike(each, apart));
-                            case Relation.Ordered ordered -> alike(ordered.term(), apart);
-                        };
-                        case Proposition.All _, Proposition.Any _, Proposition.WhereItAnswers _,
-                             Proposition.SoManyHold _, Proposition.OfTheWays _ ->
-                                stated.everyPart(again);
-                        case Proposition.Truth truth -> alike(truth.of(), apart);
-                        case Proposition.Present present -> alike(present.of(), apart);
-                        case Proposition.InCases cases -> alike(cases.of(), apart);
-                        case Proposition.SameValue same -> alike(same.one(), apart)
-                                && (same.otherSubject() == null
-                                        || alike(same.otherSubject(), apart));
-                        case Proposition.StringInside inside ->
-                                alike(inside.inner(), apart) && alike(inside.outer(), apart);
-                        // Which element holding the value is the last to, what some element of a
-                        // container meets, what an operation answered of something: each turns on
-                        // which element it is asked of, or on what nothing here reads. And which
-                        // strings a string is one of, which no model has been shown to ask of the
-                        // element a value is held by.
-                        case Proposition.LastToHold _, Proposition.Some _,
-                             Proposition.OnAnApplication _, Proposition.SomeReachable _,
-                             Proposition.Unread _, Proposition.Carried _,
-                             Proposition.InTheStrings _ -> false;
-                    };
-                }
-
-                /** Whether {@code subject} is the value itself or a place of the input outside
-                 *  the elements. */
-                private static boolean alike(DecisionSubject subject, Apart apart) {
-                    return subject instanceof DecisionSubject.AnInput(TermPath at, var _)
-                            && (apart.isTheValue(at) || outsideTheElements(at, apart));
-                }
-
-                /**
-                 * Whether the value at {@code at} is shown to be no value of one element of the
-                 * container counted over: read off none of them, or off what holds them all
-                 * ({@link NumericTerm.AmongTheElements#ofOnePlace}). A place nothing shows apart
-                 * from the elements is not.
-                 */
-                private static boolean outsideTheElements(TermPath at, Apart apart) {
-                    return switch (NumericTerm.AmongTheElements.ofOnePlace(at, apart.counted())) {
-                        case NumericTerm.AmongTheElements.NoneOfThem _,
-                             NumericTerm.AmongTheElements.AllOfThem _ -> true;
-                        case NumericTerm.AmongTheElements.ItAlone _,
-                             NumericTerm.AmongTheElements.ThoseUnderItsKey _,
-                             NumericTerm.AmongTheElements.Otherwise _ -> false;
-                    };
-                }
-
-                /**
-                 * Whether {@code number}, read as an element of the container counted over sees
-                 * it ({@link NumericTerm#amongTheElementsOf}), is the value itself, a number none
-                 * of the elements or all of them as one are read for, or one read off every
-                 * element holding the value at the place its key is read, across every occurrence
-                 * of the containers those stand in.
-                 */
-                private static boolean alike(Quantity number, Apart apart) {
-                    if (!(number instanceof DecisionAtom.OfTheInput(NumericTerm term, var _))) {
-                        return false;
-                    }
-                    return switch (term.amongTheElementsOf(apart.counted())) {
-                        case NumericTerm.AmongTheElements.ItAlone _ ->
-                                term instanceof NumericTerm.ValueOf(TermPath at)
-                                        && apart.isTheValue(at);
-                        case NumericTerm.AmongTheElements.NoneOfThem _,
-                             NumericTerm.AmongTheElements.AllOfThem _ -> true;
-                        case NumericTerm.AmongTheElements.ThoseUnderItsKey key ->
-                                key.selection() == null
-                                        && key.elements().standsAtTheSamePlaceOnEveryRow(
-                                                apart.element())
-                                        && apart.filesUnderIt(key.key());
-                        case NumericTerm.AmongTheElements.Otherwise _ -> false;
-                    };
-                }
-            }
-        }
-
-        @Override
-        public String spelled() {
-            return spelling().toString();
-        }
-
-        @Override
-        public Spelling spelling() {
-            return Spelling.of("#different " + container + " [" + ofTheElement + "] where "
-                    + (meeting instanceof Selection.OfEachValue ? "each value " : "") + "[",
-                    meeting.statement().spelling(), Spelling.CLOSE);
-        }
-
-        @Override
-        public String toString() {
-            return spelled();
-        }
-    }
-
-    /**
      * What {@code ofTheElement}, a number of each element of the container at {@code container},
      * adds up to over all of them: how many the lists inside a list hold between them, say. The
      * input's own totals are of a value standing at one position inside each element
@@ -1814,13 +1350,14 @@ public sealed interface Quantity permits DecisionAtom, Quantity.OfABinding,
          * What {@code number}, a number of each element of the container at {@code container},
          * adds up to over all of them: where it is how many elements of a container inside each
          * element meet a statement, the elements of every one of those containers that meet it
-         * ({@link HowManyMeetAcross}); the sum of it otherwise.
+         * ({@link Elements.OfAllInside}); the sum of it otherwise.
          */
         private static Quantity summed(DecisionSubject container, Quantity number) {
-            return number instanceof HowManyMeet(DecisionSubject inner, Proposition meeting)
-                    && HowManyMeetAcross.insideEach(container, inner)
-                    ? new HowManyMeetAcross(container, inner, meeting)
-                    : new SumOver(container, number);
+            HowMany across = (number instanceof HowMany count && count.eachOfOne()
+                    && Elements.OfAllInside.isInsideEach(container, count.of().container()))
+                    ? HowMany.of(new Elements.OfAllInside(container, count.of().container()),
+                            count.meeting(), Optional.empty()) : null;
+            return across == null ? new SumOver(container, number) : across;
         }
 
         /**
@@ -1985,93 +1522,183 @@ public sealed interface Quantity permits DecisionAtom, Quantity.OfABinding,
     }
 
     /**
-     * How many elements of the container at {@code container} meet {@code ofTheElement}: never
-     * fewer than none, never more than the container holds, and none exactly where no element
-     * meets it.
+     * The elements a count is of.
      *
-     * <p>A number with a statement inside, and not a value of the input: what it is turns on every
-     * element, so held against nought it is that statement quantified ({@link
-     * Proposition#compared}), and held against any other number it says how many, which is kept
-     * as the relation. What it is about is the element where it stands, so two counts written with
-     * their elements named differently are one count.
-     *
-     * <p>Only of a statement that may come out one way for one element and the other way for
-     * another, and only of a statement read through: a count of what is the same for every element
-     * is the container's size or none, and a count of what nobody read is no number anything can be
-     * said of.
+     * <p>What holds of one container's elements holds of no several containers' put end to end:
+     * how many one holds is not how many they hold between them, and two elements it keeps apart
+     * may be alike in two of them. So a reader of what the container holds says which it has.
      */
-    record HowManyMeet(DecisionSubject container, Proposition ofTheElement)
-            implements Quantity, CountedOverAContainer {
+    sealed interface Elements {
 
-        /** A count. */
-        @Override
-        public boolean wholeOnEveryRow(Predicate<NumericTerm> measuredWhole) {
-            return true;
-        }
+        /** Where the elements stand: the one container, or the one inside each element of the
+         *  outer. */
+        DecisionSubject container();
 
-        public HowManyMeet {
-            if (container == null || ofTheElement == null) {
-                throw new IllegalArgumentException("a count is of the elements of some container");
+        /** The elements of one container. */
+        record OfOne(DecisionSubject container) implements Elements {
+
+            public OfOne {
+                Objects.requireNonNull(container, "a count is of the elements of some container");
             }
-            if (!ofTheElement.mayTurnOnAnElementOf(container)) {
-                throw new IllegalArgumentException("a count of " + ofTheElement
-                        + " is the same for every element of " + container);
-            }
-            // Said of each element, as some element meeting it is ({@link #someMeets}).
-            if (Proposition.Some.quantifiesOver(container, ofTheElement)) {
-                throw new IllegalArgumentException("a count of the elements of " + container
-                        + " is of a statement quantifying them again, which would read two"
-                        + " elements as one: " + ofTheElement);
-            }
-            if (Proposition.mayAnswerNothing(ofTheElement)) {
-                throw new IllegalArgumentException("a count is of a statement answering on every"
-                        + " element: " + ofTheElement);
-            }
-            if (Proposition.leavesSomethingUnread(ofTheElement)) {
-                throw new IllegalArgumentException("a count is of a statement read through, and "
-                        + ofTheElement + " was not");
+
+            @Override
+            public String toString() {
+                return container.toString();
             }
         }
 
         /**
-         * That some element meets what is counted: the count being one or more, which is what it
-         * is wherever a count is held against nought ({@link Proposition#compared}).
+         * The elements of the container inside each element of the one at {@code outer}, all of
+         * them put end to end, as a flattening has them.
+         *
+         * @param container the container inside each of those elements, one container further in
          */
-        public Proposition someMeets() {
-            return new Proposition.Some(container, ofTheElement, true);
+        record OfAllInside(DecisionSubject outer, DecisionSubject container) implements Elements {
+
+            public OfAllInside {
+                if (!isInsideEach(outer, container)) {
+                    throw new IllegalArgumentException(container + " is no container inside each"
+                            + " element of " + outer);
+                }
+            }
+
+            /** Whether {@code inner} is a container of the input inside each element of
+             *  {@code outer}, one container further in. */
+            public static boolean isInsideEach(DecisionSubject outer, DecisionSubject inner) {
+                return outer instanceof DecisionSubject.AnInput
+                        && inner instanceof DecisionSubject.AnInput
+                        && inner.isAtOrUnder(outer.element())
+                        && inner.howManyContainersHoldIt() == outer.howManyContainersHoldIt() + 1;
+            }
+
+            @Override
+            public String toString() {
+                return "across " + outer + " " + container;
+            }
         }
 
-        @Override
-        public String spelled() {
-            return spelling().toString();
+        /** Every subject that says which elements these are, {@link #container} the last. */
+        default List<DecisionSubject> subjects() {
+            return switch (this) {
+                case OfOne(DecisionSubject container) -> List.of(container);
+                case OfAllInside(DecisionSubject outer, DecisionSubject container) ->
+                        List.of(outer, container);
+            };
         }
 
-        @Override
-        public Spelling spelling() {
-            return Spelling.of("#" + container + " [", ofTheElement.spelling(), Spelling.CLOSE);
+        /** These with each subject that says which they are put as {@code told} has it, or null
+         *  where it has none for one of them or what it has are no such elements. */
+        default Elements toldAs(UnaryOperator<DecisionSubject> told) {
+            DecisionSubject in = told.apply(container());
+            return switch (this) {
+                case OfOne _ -> in == null ? null : new OfOne(in);
+                case OfAllInside(DecisionSubject at, DecisionSubject _) -> {
+                    DecisionSubject outer = told.apply(at);
+                    yield (in == null || outer == null || !OfAllInside.isInsideEach(outer, in))
+                            ? null : new OfAllInside(outer, in);
+                }
+            };
         }
 
-        @Override
-        public String toString() {
-            return spelled();
+        /**
+         * Whether {@code value} is one value of each of the elements: the element, a place inside
+         * it, or the key it is filed under, and no place inside another container inside it. A
+         * place in a container inside the element is as many values as that container holds, and
+         * how many differ among those is no number of these elements. One an element's case chooses
+         * is the element's own.
+         */
+        default boolean eachHoldOne(TheValue value) {
+            return switch (value) {
+                case TheValue.AtAPlace(DecisionSubject at) ->
+                        (at.isAtOrUnder(container().element()) || at.isAtOrUnder(container().key()))
+                                && at.howManyContainersHoldIt()
+                                        == container().howManyContainersHoldIt() + 1;
+                case TheValue.ChosenByCase chosen -> container().element().equals(chosen.where());
+            };
         }
     }
 
     /**
-     * How many elements meet {@code ofTheElement} over the containers at {@code inner}, one inside
-     * each element of the container at {@code container}, every element of all of them put end to
-     * end: what the lists of a list hold between them that meet it.
+     * How many of the elements {@code of} meet {@code meeting}, each counted — or, where
+     * {@code differentAt} says so, how many different values those hold there, elements holding
+     * one value counted once.
      *
-     * <p>Beside {@link HowManyMeet} of {@code inner} and not the same number: that one is of the
-     * elements of the one container a row chose among the occurrences, and this is of every
-     * occurrence's. The sum of the first over the elements of {@code container}
-     * ({@link SumOver}) is this, which is why a sum so written is read as this.
+     * <p>One kind of quantity for every count of elements: which there are to count, what one is
+     * counted for, and what makes two of them one are three questions, and each is answered here
+     * whatever the others say. A count that keeps no element out is of the statement that always
+     * holds. Every element, each counted, is how many a container holds, which is a number of the
+     * input and no count made of its elements, so that is none of these.
      *
-     * @param container where the elements holding the containers stand
-     * @param inner     the container inside each of those, one container further in
+     * <p>A number with a statement inside, and not a value of the input: what it is turns on every
+     * element. A count of each element meeting a statement is held against nought as that statement
+     * quantified ({@link Proposition#compared}), and a count of different values is a number about
+     * every pair of elements, since whether one adds to it turns on the ones beside it. What it is
+     * about is the element where it stands, so two counts written with their elements named
+     * differently are one count.
+     *
+     * <p>The statement is asked of each element, so a value is counted where some element holding
+     * it meets it. One asked of a value — of what the elements holding it come to — answers alike
+     * for all of them ({@link AlikeUnderAValue}), and is the same count.
+     *
+     * @param of          which elements there are to count
+     * @param meeting     what an element is counted for meeting: one that may come out one way for
+     *                    one element and the other way for another, was read through, and answers on
+     *                    every element; or the one that always holds
+     * @param differentAt where the value each element holds stands, where elements holding one
+     *                    value are counted once
      */
-    record HowManyMeetAcross(DecisionSubject container, DecisionSubject inner,
-                             Proposition ofTheElement) implements Quantity {
+    record HowMany(Elements of, Proposition meeting, Optional<TheValue> differentAt)
+            implements Quantity, ReadAlongAContainer {
+
+        public HowMany {
+            Objects.requireNonNull(of, "a count is of the elements of some container");
+            Objects.requireNonNull(meeting, "an element is counted for meeting something");
+            Objects.requireNonNull(differentAt,
+                    "the value counted once stands somewhere, or nowhere");
+            String not = whyNot(of, meeting, differentAt);
+            if (not != null) {
+                throw new IllegalArgumentException(not);
+            }
+        }
+
+        /** How many elements of the container at {@code container} meet {@code meeting}. */
+        public static HowMany meeting(DecisionSubject container, Proposition meeting) {
+            return new HowMany(new Elements.OfOne(container), meeting, Optional.empty());
+        }
+
+        /** This count, or null where these are none, as the constructor would refuse it. */
+        public static HowMany of(Elements of, Proposition meeting, Optional<TheValue> differentAt) {
+            return whyNot(of, meeting, differentAt) == null
+                    ? new HowMany(of, meeting, differentAt) : null;
+        }
+
+        /** Why these are no count, or null where they are one. */
+        private static String whyNot(Elements of, Proposition meeting,
+                                     Optional<TheValue> differentAt) {
+            if (differentAt.isPresent() && !of.eachHoldOne(differentAt.get())) {
+                return differentAt.get() + " is no one value of each element of " + of;
+            }
+            if (everyElement(meeting)) {
+                return differentAt.isPresent() ? null
+                        : "every element of " + of + ", each counted, is how many it holds";
+            }
+            if (!meeting.mayTurnOnAnElementOf(of.container())) {
+                return "a count of " + meeting + " is the same for every element of " + of;
+            }
+            // Said of each element, as some element meeting it is ({@link #someMeets}).
+            if (of.subjects().stream().anyMatch(each ->
+                    Proposition.Some.quantifiesOver(each, meeting))) {
+                return "a count of the elements of " + of + " is of a statement quantifying them"
+                        + " again, which would read two elements as one: " + meeting;
+            }
+            if (Proposition.mayAnswerNothing(meeting)) {
+                return "a count is of a statement answering on every element: " + meeting;
+            }
+            if (Proposition.leavesSomethingUnread(meeting)) {
+                return "a count is of a statement read through, and " + meeting + " was not";
+            }
+            return null;
+        }
 
         /** A count. */
         @Override
@@ -2079,32 +1706,70 @@ public sealed interface Quantity permits DecisionAtom, Quantity.OfABinding,
             return true;
         }
 
-        public HowManyMeetAcross {
-            if (container == null || inner == null || ofTheElement == null) {
-                throw new IllegalArgumentException("a count is of the elements of the containers"
-                        + " inside the elements of a container");
-            }
-            if (!insideEach(container, inner)) {
-                throw new IllegalArgumentException(inner + " is no container inside each element"
-                        + " of " + container);
-            }
+        /** Whether every element is counted, none being kept out. */
+        public boolean everyElement() {
+            return everyElement(meeting);
         }
 
-        /** Whether {@code inner} is a container inside each element of {@code container}, one
-         *  container further in. */
-        public static boolean insideEach(DecisionSubject container, DecisionSubject inner) {
-            return container instanceof DecisionSubject.AnInput
-                    && inner instanceof DecisionSubject.AnInput
-                    && inner.isAtOrUnder(container.element())
-                    && inner.howManyContainersHoldIt() == container.howManyContainersHoldIt() + 1;
+        private static boolean everyElement(Proposition meeting) {
+            return meeting instanceof Proposition.Always(boolean holds) && holds;
+        }
+
+        /** The position the elements counted stand in. */
+        public TermPath container() {
+            return of.container().inputPosition();
+        }
+
+        /** The position of the container whose elements each hold one {@link #container}, where
+         *  they are counted across all of them. */
+        public Optional<TermPath> acrossAt() {
+            return of instanceof Elements.OfAllInside(DecisionSubject outer, var _)
+                    ? Optional.of(outer.inputPosition()) : Optional.empty();
+        }
+
+        /** The places the values counted are told at, none where elements are counted. */
+        public List<TermPath> valuePlaces() {
+            return differentAt.map(TheValue::places).orElse(List.of());
+        }
+
+        /** Every place the count reads of an element or outside the container: what the statement
+         *  reads and where the values stand — or empty where the statement is not read through. */
+        public Optional<List<TermPath>> reads() {
+            return PositionsAStatementReads.of(meeting).map(read -> {
+                List<TermPath> out = new ArrayList<>(read);
+                valuePlaces().stream().filter(place -> !out.contains(place)).forEach(out::add);
+                return out;
+            });
+        }
+
+        /** Whether this is of the elements of one container, each of them counted that meets the
+         *  statement: no fewer than none, no more than it holds, and none exactly where no
+         *  element meets it. */
+        public boolean eachOfOne() {
+            return differentAt.isEmpty() && of instanceof Elements.OfOne;
         }
 
         /**
-         * The count of the elements of the one container a row chose, which is what is counted of
-         * each occurrence and what one element meeting the statement is asked.
+         * That some element meets what one is counted for: the count being one or more, where each
+         * element of one container is counted, which is what it is wherever such a count is held
+         * against nought ({@link Proposition#compared}).
          */
-        public HowManyMeet elementsMeetingIt() {
-            return new HowManyMeet(inner, ofTheElement);
+        public Proposition someMeets() {
+            return new Proposition.Some(of.container(), meeting, true);
+        }
+
+        /** This count with what it is made of put as {@code subjects}, {@code statements} and
+         *  {@code values} have it — or null where one of them has nothing for a part, or what they
+         *  have is no count. */
+        public HowMany toldAs(UnaryOperator<DecisionSubject> subjects,
+                              UnaryOperator<Proposition> statements,
+                              UnaryOperator<TheValue> values) {
+            Elements elements = of.toldAs(subjects);
+            Proposition statement = statements.apply(meeting);
+            Optional<TheValue> value = differentAt.map(values);
+            return (elements == null || statement == null
+                    || value.isPresent() != differentAt.isPresent()) ? null
+                    : of(elements, statement, value);
         }
 
         @Override
@@ -2114,8 +1779,29 @@ public sealed interface Quantity permits DecisionAtom, Quantity.OfABinding,
 
         @Override
         public Spelling spelling() {
-            return Spelling.of("#across " + container + " " + inner + " [",
-                    ofTheElement.spelling(), Spelling.CLOSE);
+            return writtenOf(of.toString(), of.toString(), meeting.spelling());
+        }
+
+        /**
+         * This count as a reader is told it, its statement written as {@code statement}:
+         * {@code #container [statement]}, and, where values are what is counted,
+         * {@code #different container [place] where [statement]} — the container being the one
+         * whose elements hold the containers, where the values are of every element of those, and
+         * nothing said of a statement keeping none out. The statement is a {@link Spelling}, held
+         * as itself, or any other text.
+         */
+        public Spelling toldWith(Object statement) {
+            return writtenOf(container().toString(),
+                    of.subjects().getFirst().inputPosition().toString(), statement);
+        }
+
+        private Spelling writtenOf(String elements, String holdingTheValues, Object statement) {
+            if (differentAt.isEmpty()) {
+                return Spelling.of("#" + elements + " [", statement, Spelling.CLOSE);
+            }
+            String values = "#different " + holdingTheValues + " [" + differentAt.get() + "]";
+            return everyElement() ? Spelling.of(values)
+                    : Spelling.of(values + " where [", statement, Spelling.CLOSE);
         }
 
         @Override
@@ -2206,32 +1892,7 @@ public sealed interface Quantity permits DecisionAtom, Quantity.OfABinding,
      * <p>One type for every such thing, for the reason {@link HandedToTheStep} is one: a reader of
      * a relation carrying one carries all of them.
      */
-    public sealed interface ReadAlongAContainer permits ReadOffABinding, CountedOverAContainer {}
-
-    /**
-     * A number of the elements of one container: how many meet a statement, how many different
-     * values they hold at a place, or how many different values the ones a statement keeps hold.
-     * What a row shows of one is how many elements it holds and what they differ at, so the three
-     * are looked for a witness together ({@code CountWitnesses}).
-     */
-    public sealed interface CountedOverAContainer extends ReadAlongAContainer
-            permits HowManyMeet, HowManyDifferent, HowManyDifferentMeet {
-
-        /** Where the elements counted stand: the container, or the one inside each of its
-         *  elements where the count is across them. */
-        DecisionSubject container();
-
-        /** What an element is asked: the statement a count of elements is of, what keeps an element
-         *  of a count of the values of those a statement keeps, and nothing of a count of every
-         *  element's value. */
-        default Proposition statement() {
-            return switch (this) {
-                case HowManyMeet meet -> meet.ofTheElement();
-                case HowManyDifferent _ -> new Proposition.Always(true);
-                case HowManyDifferentMeet different -> different.meeting().statement();
-            };
-        }
-    }
+    public sealed interface ReadAlongAContainer permits ReadOffABinding, HowMany {}
 
     /**
      * The element at {@code index} of {@code container}, which a name an arm opening a lookup at

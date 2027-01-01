@@ -758,7 +758,7 @@ public sealed interface BorderQuantity
      * read at it whole, element by element, and a line on it divides no position.
      *
      * <p>One quantity wherever it is written: the same container and the same statement are the
-     * same count, however the statement's element was named ({@link Quantity.HowManyMeet}).
+     * same count, however the statement's element was named ({@link Quantity.HowMany}).
      */
     final class HowMany implements BorderQuantity {
 
@@ -845,7 +845,7 @@ public sealed interface BorderQuantity
          *  how many meet the statement weighed by one, and each number of the form as it is. */
         UndividedByARelation relationAt(ExactRatio level, Rel relation) {
             Map<Quantity, ExactRatio> coefs = new LinkedHashMap<>();
-            coefs.put(counted.counted().quantity(), ExactRatio.ONE);
+            coefs.put(counted.counted(), ExactRatio.ONE);
             against.coefs().forEach((term, by) -> coefs.put(new DecisionAtom.OfTheInput(term),
                     by));
             return UndividedByARelation.ofAForm(new LinearForm<>(level.negated(), coefs),
@@ -985,7 +985,7 @@ public sealed interface BorderQuantity
          *  where the values counted once each stand, where it is a count of those. */
         @Override
         public String left() {
-            String count = counted.counted().spelled(said(meeting)).toString();
+            String count = counted.counted().toldWith(said(meeting)).toString();
             if (against.coefs().isEmpty()) {
                 return count;
             }
@@ -1034,12 +1034,12 @@ public sealed interface BorderQuantity
                                 WhatTheDeclarationsLeave.ofTheInput(affine.form());
                         Rel rel = compared.holds() ? affine.proposition()
                                 : affine.proposition().denied();
-                        WhatIsCounted count = AStatementAtARow.countIn(affine);
+                        Quantity.HowMany count = AStatementAtARow.countIn(affine);
                         // The count's weight is above nought, a relation facing the one way.
                         if (form == null && count != null) {
                             ExactRatio weight =
                                     affine.form().coefs().values().iterator().next();
-                            yield count.spelled(said(count.meeting())) + " "
+                            yield count.toldWith(said(count.meeting())) + " "
                                     + rel.written() + " "
                                     + affine.form().constant().negated().dividedBy(weight)
                                             .map(ExactRatio::spelled).orNull();

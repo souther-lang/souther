@@ -270,7 +270,7 @@ final class AStatementAtARow {
                         || thePieceBeingAValueIn(affine) != null
                         || remainderByAnInputIn(affine) != null
                         || remainderOfADividendIn(affine) != null
-                        || (countIn(affine) instanceof WhatIsCounted count && count.askable());
+                        || (countIn(affine) instanceof Quantity.HowMany count && askable(count));
                 case Relation.Ordered(DecisionAtom.OfTheInput(NumericTerm term, var _), Place _,
                                       Rel _) ->
                         term.atOnePosition() != null;
@@ -286,9 +286,22 @@ final class AStatementAtARow {
 
     /** What the one count {@code affine} weighs counts where it weighs one and nothing else, or
      *  null. */
-    static WhatIsCounted countIn(Relation.Affine affine) {
-        return affine.form().coefs().size() == 1
-                ? WhatIsCounted.of(affine.form().coefs().keySet().iterator().next()) : null;
+    static Quantity.HowMany countIn(Relation.Affine affine) {
+        return (affine.form().coefs().size() == 1
+                && affine.form().coefs().keySet().iterator().next()
+                        instanceof Quantity.HowMany count) ? count : null;
+    }
+
+    /**
+     * Whether a row can be asked {@code count}: its elements and the values they are told apart by
+     * are ones a row writes, and a row's own numbers answer the statement.
+     */
+    static boolean askable(Quantity.HowMany count) {
+        return count.of().container() instanceof DecisionSubject.AnInput(TermPath at, var _)
+                && count.differentAt().stream().allMatch(value -> value.where()
+                        instanceof DecisionSubject.AnInput(TermPath where, var _)
+                        && where.isAtOrUnder(at.element()))
+                && askable(count.meeting());
     }
 
     /**
@@ -555,8 +568,8 @@ final class AStatementAtARow {
             }
             case Proposition.Compared compared
                     when compared.relation() instanceof Relation.Affine affine
-                    && countIn(affine) instanceof WhatIsCounted count ->
-                    elements.computeIfAbsent(keyOf(count), _ -> new OverTheElements(
+                    && countIn(affine) instanceof Quantity.HowMany count ->
+                    elements.computeIfAbsent(count.spelling(), _ -> new OverTheElements(
                             count.container(),
                             readBy(count.meeting(), behavior, quantities, reading),
                             count.differentAt(), count.acrossAt()));
@@ -612,7 +625,7 @@ final class AStatementAtARow {
                     throw new IllegalArgumentException("a join is read as its parts are");
             case Proposition.Compared compared
                     when compared.relation() instanceof Relation.Affine affine
-                    && countIn(affine) instanceof WhatIsCounted count ->
+                    && countIn(affine) instanceof Quantity.HowMany count ->
                     again.read(count.meeting());
             case Proposition.Compared compared -> {
                 switch (compared.relation()) {
@@ -655,14 +668,6 @@ final class AStatementAtARow {
     /** What some element of a container meeting a statement is read as, whichever way it holds. */
     private static Spelling keyOf(Proposition.Some some) {
         return Spelling.of(some.container() + " [", some.ofTheElement().spelling(), "]");
-    }
-
-    /** What a count of the elements of a container meeting a statement is read as, or of the
-     *  different values they hold. */
-    private static Spelling keyOf(WhatIsCounted count) {
-        return Spelling.of(count.differentAt().map(at -> "different " + at + " of ").orElse("")
-                + count.acrossAt().map(outer -> "across " + outer + " ").orElse("")
-                + count.container() + " [", count.meeting().spelling(), "]");
     }
 
     /**
@@ -1179,8 +1184,8 @@ final class AStatementAtARow {
                         elements.get(keyOf(some)), null);
                 case Proposition.Compared compared
                         when compared.relation() instanceof Relation.Affine affine
-                        && countIn(affine) instanceof WhatIsCounted count ->
-                        new APart(part, List.of(), elements.get(keyOf(count)), null);
+                        && countIn(affine) instanceof Quantity.HowMany count ->
+                        new APart(part, List.of(), elements.get(count.spelling()), null);
                 case Proposition.Compared compared -> new APart(part, List.of(), null,
                         relations.get(compared.relation()));
                 default -> new APart(part, List.of(), null, null);
@@ -1503,7 +1508,7 @@ final class AStatementAtARow {
             }
             case Proposition.Compared compared
                     when compared.relation() instanceof Relation.Affine affine
-                    && countIn(affine) instanceof WhatIsCounted _ -> {
+                    && countIn(affine) instanceof Quantity.HowMany _ -> {
                 HowManyAtARow counted = node.over().howManyIn(row);
                 if (counted == null) {
                     yield new Answer.CouldNotTell(Set.of(ReadingGap.COULD_NOT_WALK));
@@ -1611,7 +1616,7 @@ final class AStatementAtARow {
                     read) && again.read(some.ofTheElement());
             case Proposition.Compared compared
                     when compared.relation() instanceof Relation.Affine affine
-                    && countIn(affine) instanceof WhatIsCounted count -> {
+                    && countIn(affine) instanceof Quantity.HowMany count -> {
                 read.addAll(count.valuePlaces());
                 yield overElementsOf(count.container(), about, read)
                         && again.read(count.meeting());
@@ -1834,13 +1839,13 @@ final class AStatementAtARow {
                                     some.holds() ? HOLDS : FAILS, null);
                     case Proposition.Compared compared
                             when compared.relation() instanceof Relation.Affine affine
-                            && countIn(affine) instanceof WhatIsCounted count
+                            && countIn(affine) instanceof Quantity.HowMany count
                             && count.differentAt().isEmpty()
-                            && count.of() instanceof WhatIsCounted.Elements.OfOne
-                            && of.elements.get(keyOf(count)) instanceof OverTheElements over
+                            && count.of() instanceof Quantity.Elements.OfOne
+                            && of.elements.get(count.spelling()) instanceof OverTheElements over
                             && over.container().equals(container)
-                            && index.containsKey(keyOf(count)) ->
-                            add(Kind.COUNTED, null, index.get(keyOf(count)), EITHER,
+                            && index.containsKey(count.spelling()) ->
+                            add(Kind.COUNTED, null, index.get(count.spelling()), EITHER,
                                     byNumber(compared, affine));
                     // A count of statements comes to either here: that claims nothing of it.
                     case Proposition.Some _, Proposition.Compared _, Proposition.Truth _,

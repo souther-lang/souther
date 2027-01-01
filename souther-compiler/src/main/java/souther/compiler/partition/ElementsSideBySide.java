@@ -191,43 +191,40 @@ final class ElementsSideBySide {
 
     /**
      * {@code elements} shared out over containers of {@code sizes}, in order, each holding
-     * elements that stand together — or null where there is no room for that here: the elements as
-     * they are listed where that is such a sharing.
+     * elements that stand together — or null where there is no room for that here.
      *
-     * <p>Otherwise one at a time, those alike to the most others first, each into the container with
-     * the most room left of those it may stand in. Where elements are kept apart at one place, one
-     * container holds one element of each value there, and this finds a sharing wherever there is
-     * one: the values held most often need the most containers, and
-     * taking them from the roomiest leaves the rest of the values the most containers with room.
+     * <p>One at a time, those alike to the most others first, each into the container holding it
+     * the fewest times of those it may stand in, and of them the one with the most room left.
+     * Where elements are kept apart at one place, one container holds one element of each value
+     * there, and this finds a sharing wherever there is one: the values held most often need the
+     * most containers, and taking them from the roomiest leaves the rest the most with room.
      * So nothing is gone back on, and a grouping with no room is known for one in a single pass.
      * Kept apart at several places, a sharing may be missed.
      */
     List<List<ObservedValue>> sharedOver(List<Integer> sizes, List<ObservedValue> elements) {
-        List<List<ObservedValue>> listed = new ArrayList<>();
-        int from = 0;
-        for (int size : sizes) {
-            listed.add(elements.subList(from, from + size));
-            from += size;
-        }
-        if (listed.stream().allMatch(this::standTogether)) {
-            return Collections.unmodifiableList(listed);
-        }
         List<Together> out = new ArrayList<>();
         sizes.forEach(_ -> out.add(new Together()));
         for (ObservedValue each : mostAlikeFirst(elements)) {
-            Together roomiest = null;
+            Together into = null;
+            int fewest = 0;
             int most = 0;
             for (int at = 0; at < sizes.size(); at++) {
-                int room = sizes.get(at) - out.get(at).elements.size();
-                if (room > most && out.get(at).hasPlaceFor(each)) {
-                    roomiest = out.get(at);
+                Together one = out.get(at);
+                int room = sizes.get(at) - one.elements.size();
+                if (room == 0 || !one.hasPlaceFor(each)) {
+                    continue;
+                }
+                int holds = Collections.frequency(one.elements, each);
+                if (into == null || holds < fewest || (holds == fewest && room > most)) {
+                    into = one;
+                    fewest = holds;
                     most = room;
                 }
             }
-            if (roomiest == null) {
+            if (into == null) {
                 return null;
             }
-            roomiest.add(each);
+            into.add(each);
         }
         return out.stream().map(each -> Collections.unmodifiableList(each.elements)).toList();
     }

@@ -85,11 +85,10 @@ class AnArrangementOfACountAndANumberTriedBeforeIsNotOfferedAgainTest {
         Map<Quantity, ExactRatio> atLeast = new LinkedHashMap<>();
         atLeast.put(new DecisionAtom.OfTheInput(a), ExactRatio.ONE);
         atLeast.put(new DecisionAtom.OfTheInput(element), ExactRatio.ONE.negated());
-        CountedElements counted = CountedElements.of("counted", WhatIsCounted.of(
-                new Quantity.HowManyMeet(
+        CountedElements counted = CountedElements.of("counted", Quantity.HowMany.meeting(
                 new DecisionSubject.AnInput(xs),
                 new Proposition.Compared(new Relation.Affine(
-                        new LinearForm<>(ExactRatio.ZERO, atLeast), Rel.GE), false))), measuring,
+                        new LinearForm<>(ExactRatio.ZERO, atLeast), Rel.GE), false)), measuring,
                 AnElementMeeting.UNREAD);
         Map<NumericTerm, ExactRatio> both = new LinkedHashMap<>();
         both.put(a, ExactRatio.ONE);

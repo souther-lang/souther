@@ -124,9 +124,8 @@ class AContainerIsComposedForACountAndATotalWhereOneMeetsBothTest {
     private static TermRealizations.Realization composed(Read read, Statement statement,
                                                          long count, long total) {
         RealizationTarget.ACount counted = new RealizationTarget.ACount(CountedElements.of(
-                "counted", WhatIsCounted.of(
-                        new Quantity.HowManyMeet(new DecisionSubject.AnInput(read.xs()),
-                        statement.said())), read.measuring(), AnElementMeeting.UNREAD));
+                "counted", Quantity.HowMany.meeting(new DecisionSubject.AnInput(read.xs()),
+                        statement.said()), read.measuring(), AnElementMeeting.UNREAD));
         SequencedMap<RealizationTarget, AskedAt> demands = new LinkedHashMap<>();
         demands.put(counted, AskedAt.oneNumberOf(NumbersAskedFor.of(LevelRegion.point(
                 new Level.OfTheQuantity(ExactRatio.of(count)))), Count.of(count)));

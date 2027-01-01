@@ -1,5 +1,6 @@
 package souther.compiler.partition;
 
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
@@ -135,6 +136,16 @@ class ANumberOverTheElementsIsReadAsTheNumberItIsTest {
             let keptOfEach (items) = List.length(List.fold(
                 (acc, i) -> acc ++ List.filter(b -> b > 0, i.bins), [], items)) >= 3
 
+            behavior keptOfAll : (items: List<Item>) -> Bool
+            let keptOfAll (items) =
+                List.length(List.filter(b -> b > 0, List.flatMap(.bins, items))) >= 3
+
+            data Depot = { items: List<Item> }
+
+            behavior keptOfEveryDepot : (depots: List<Depot>) -> Bool
+            let keptOfEveryDepot (depots) = List.length(List.filter(b -> b > 0,
+                List.flatMap(.bins, List.flatMap(.items, depots)))) >= 3
+
             behavior keptPastWhatWasCarried : (items: List<Item>) -> Bool
             let keptPastWhatWasCarried (items) = List.length(List.fold(
                 (acc, i) -> acc ++ List.filter(b -> b > List.length(acc), i.bins), [], items)) >= 3
@@ -225,8 +236,10 @@ class ANumberOverTheElementsIsReadAsTheNumberItIsTest {
     @Test
     void howManyADistinctListHoldsIsHowManyDifferentValuesTheListHolds() {
         Quantity read = theOnlyNumber("varied");
-        assertEquals(new Quantity.HowManyDifferent(new DecisionSubject.AnInput(CODES),
-                new Quantity.TheValue.AtAPlace(new DecisionSubject.AnInput(CODES.element()))),
+        assertEquals(new Quantity.HowMany(
+                        new Quantity.Elements.OfOne(new DecisionSubject.AnInput(CODES)),
+                        new Proposition.Always(true), Optional.of(new Quantity.TheValue.AtAPlace(
+                                new DecisionSubject.AnInput(CODES.element())))),
                 read);
     }
 
@@ -310,9 +323,10 @@ class ANumberOverTheElementsIsReadAsTheNumberItIsTest {
 
     @Test
     void howManyDifferentValuesAMappedListHoldsIsHowManyDifferentValuesOfWhatIsTakenOfEach() {
-        assertEquals(new Quantity.HowManyDifferent(new DecisionSubject.AnInput(ITEMS),
-                new Quantity.TheValue.AtAPlace(
-                        new DecisionSubject.AnInput(ITEMS.element().then("code")))),
+        assertEquals(new Quantity.HowMany(
+                        new Quantity.Elements.OfOne(new DecisionSubject.AnInput(ITEMS)),
+                        new Proposition.Always(true), Optional.of(new Quantity.TheValue.AtAPlace(
+                        new DecisionSubject.AnInput(ITEMS.element().then("code"))))),
                 theOnlyNumber("variedItems"));
     }
 
@@ -327,8 +341,12 @@ class ANumberOverTheElementsIsReadAsTheNumberItIsTest {
     @Test
     void whatAWalkGathersIntoASetIsHowManyDifferentValuesItGathers() {
         assertEquals(theOnlyNumber("variedItems"), theOnlyNumber("gatheredItems"));
-        assertEquals(new Quantity.HowManyDifferentAcross(new DecisionSubject.AnInput(TAGS),
-                new DecisionSubject.AnInput(TAGS.element().element())), theOnlyNumber("joined"));
+        assertEquals(new Quantity.HowMany(new Quantity.Elements.OfAllInside(
+                        new DecisionSubject.AnInput(TAGS),
+                        new DecisionSubject.AnInput(TAGS.element())),
+                new Proposition.Always(true), Optional.of(new Quantity.TheValue.AtAPlace(
+                        new DecisionSubject.AnInput(TAGS.element().element())))),
+                theOnlyNumber("joined"));
     }
 
     /**
@@ -340,17 +358,22 @@ class ANumberOverTheElementsIsReadAsTheNumberItIsTest {
     void howManyDifferentIsOfOneValueOfEachElement() {
         DecisionSubject tags = new DecisionSubject.AnInput(TAGS);
         DecisionSubject items = new DecisionSubject.AnInput(ITEMS);
-        assertTrue(Quantity.HowManyDifferent.oneOfEach(tags,
-                new DecisionSubject.AnInput(TAGS.element())));
-        assertTrue(Quantity.HowManyDifferent.oneOfEach(items,
-                new DecisionSubject.AnInput(ITEMS.element().then("code"))));
-        assertFalse(Quantity.HowManyDifferent.oneOfEach(tags,
-                new DecisionSubject.AnInput(TAGS.element().element())));
-        assertFalse(Quantity.HowManyDifferent.oneOfEach(items,
-                new DecisionSubject.AnInput(ITEMS.element().then("bins").element())));
-        assertThrows(IllegalArgumentException.class, () -> new Quantity.HowManyDifferent(tags,
+        assertTrue(new Quantity.Elements.OfOne(tags).eachHoldOne(
+                new Quantity.TheValue.AtAPlace(
+                        new DecisionSubject.AnInput(TAGS.element()))));
+        assertTrue(new Quantity.Elements.OfOne(items).eachHoldOne(
+                new Quantity.TheValue.AtAPlace(
+                        new DecisionSubject.AnInput(ITEMS.element().then("code")))));
+        assertFalse(new Quantity.Elements.OfOne(tags).eachHoldOne(
                 new Quantity.TheValue.AtAPlace(
                         new DecisionSubject.AnInput(TAGS.element().element()))));
+        assertFalse(new Quantity.Elements.OfOne(items).eachHoldOne(
+                new Quantity.TheValue.AtAPlace(
+                        new DecisionSubject.AnInput(ITEMS.element().then("bins").element()))));
+        assertThrows(IllegalArgumentException.class, () -> new Quantity.HowMany(
+                        new Quantity.Elements.OfOne(tags),
+                        new Proposition.Always(true), Optional.of(new Quantity.TheValue.AtAPlace(
+                        new DecisionSubject.AnInput(TAGS.element().element())))));
     }
 
     /**
@@ -413,6 +436,19 @@ class ANumberOverTheElementsIsReadAsTheNumberItIsTest {
     }
 
     /**
+     * How many elements of the lists put end to end a filter keeps is how many it keeps of each,
+     * added up: one number, whichever is written. Of lists inside the elements of lists that are
+     * inside elements themselves it is no number of the row.
+     */
+    @Test
+    void howManyAFilterKeepsOfListsPutEndToEndIsHowManyItKeepsOfEachAddedUp() {
+        assertEquals(theOnlyNumber("keptOfEach"), theOnlyNumber("keptOfAll"));
+        assertEquals(List.of(), statedAll("keptOfEveryDepot").stream()
+                .filter(each -> each instanceof OnTheWay.TakenIn taken
+                        && taken.demand() instanceof RowDemand.SoMany).toList());
+    }
+
+    /**
      * A walk's step that keeps some of each element's values is read with what it carried standing
      * for any number, and adds how many it kept of each. One keeping them by how many it carried
      * adds a number of no one size — one at every step, as many as were carried then — so it is
@@ -426,9 +462,9 @@ class ANumberOverTheElementsIsReadAsTheNumberItIsTest {
         // for.
         List<OnTheWay> control = statedAll("keptOfEach");
         assertEquals(1, control.size(), () -> "one statement: " + control);
-        assertInstanceOf(Quantity.HowManyMeetAcross.class, assertInstanceOf(RowDemand.SoMany.class,
-                assertInstanceOf(OnTheWay.TakenIn.class, control.getFirst()).demand()).count()
-                .quantity());
+        assertInstanceOf(Quantity.Elements.OfAllInside.class,
+                assertInstanceOf(RowDemand.SoMany.class, assertInstanceOf(OnTheWay.TakenIn.class,
+                        control.getFirst()).demand()).count().of());
         // What is compared of these is the number the walk answers on a run, which the run is
         // asked and no row is composed for: no count across the elements stands in it.
         for (String carried : List.of("keptPastWhatWasCarried",
@@ -515,7 +551,7 @@ class ANumberOverTheElementsIsReadAsTheNumberItIsTest {
         assertEquals(1, stated.size(), () -> "one statement: " + stated);
         RowDemand demand = assertInstanceOf(OnTheWay.TakenIn.class, stated.getFirst()).demand();
         if (demand instanceof RowDemand.SoMany many) {
-            return many.count().quantity();
+            return many.count();
         }
         RowDemand.ForTheRun run = assertInstanceOf(RowDemand.ForTheRun.class, demand,
                 () -> "a row is composed for the number, or the run decides it: " + stated);

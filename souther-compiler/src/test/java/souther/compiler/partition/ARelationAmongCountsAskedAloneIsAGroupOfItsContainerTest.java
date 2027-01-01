@@ -38,9 +38,8 @@ class ARelationAmongCountsAskedAloneIsAGroupOfItsContainerTest {
         Proposition above = new Proposition.Compared(new Relation.Affine(new LinearForm<>(
                 ExactRatio.ZERO,
                 Map.of(new DecisionAtom.OfTheInput(element), ExactRatio.ONE)), Rel.GT), true);
-        SequencedMap<WhatIsCounted, ExactRatio> counts = new LinkedHashMap<>();
-        counts.put(WhatIsCounted.of(
-                new Quantity.HowManyMeet(new DecisionSubject.AnInput(XS), above)), ExactRatio.ONE);
+        SequencedMap<Quantity.HowMany, ExactRatio> counts = new LinkedHashMap<>();
+        counts.put(Quantity.HowMany.meeting(new DecisionSubject.AnInput(XS), above), ExactRatio.ONE);
         AggregateRelation relation =
                 new AggregateRelation(XS, counts, ExactRatio.ZERO, ExactRatio.of(-1), Rel.EQ);
 

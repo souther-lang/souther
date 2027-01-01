@@ -293,20 +293,11 @@ public final class PositionsAStatementReads {
             case Quantity.APieceOf piece -> reads(piece.string());
             case Quantity.ThePieceAt piece -> reads(piece.string());
             case Quantity.IsAmongThePieces among -> reads(among.value()) && reads(among.string());
-            case Quantity.HowManyMeet(DecisionSubject counted, Proposition each) ->
-                    reads(counted) && reads(each);
-            case Quantity.HowManyMeetAcross(DecisionSubject counted, DecisionSubject inner,
-                                            Proposition each) ->
-                    reads(counted) && reads(inner) && reads(each);
+            case Quantity.HowMany count -> count.of().subjects().stream().allMatch(this::reads)
+                    && count.differentAt().stream().allMatch(this::reads)
+                    && reads(count.meeting());
             case Quantity.HowManyHold(List<Proposition> each) -> each.stream()
                     .allMatch(this::reads);
-            case Quantity.HowManyDifferent(DecisionSubject counted, Quantity.TheValue each) ->
-                    reads(counted) && reads(each);
-            case Quantity.HowManyDifferentMeet(DecisionSubject counted, Quantity.TheValue each,
-                                               var meeting) ->
-                    reads(counted) && reads(each) && reads(meeting.statement());
-            case Quantity.HowManyDifferentAcross(DecisionSubject counted, DecisionSubject each) ->
-                    reads(counted) && reads(each);
             case Quantity.HowManyDifferentBelow below -> {
                 out.add(below.root());
                 out.add(below.keyOfTheRoot());

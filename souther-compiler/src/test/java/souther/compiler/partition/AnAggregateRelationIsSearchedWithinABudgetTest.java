@@ -39,17 +39,16 @@ class AnAggregateRelationIsSearchedWithinABudgetTest {
     private static final TermPath XS = TermPath.of("xs");
 
     /** A count of the elements of {@code xs} above {@code above}. */
-    private static WhatIsCounted above(int above) {
+    private static Quantity.HowMany above(int above) {
         NumericTerm element = new NumericTerm.ValueOf(XS.element());
         Proposition meets = new Proposition.Compared(new Relation.Affine(new LinearForm<>(
                 ExactRatio.of(-above),
                 Map.of(new DecisionAtom.OfTheInput(element), ExactRatio.ONE)), Rel.GT), true);
-        return WhatIsCounted.of(
-                new Quantity.HowManyMeet(new DecisionSubject.AnInput(XS), meets));
+        return Quantity.HowMany.meeting(new DecisionSubject.AnInput(XS), meets);
     }
 
     private static AggregateRelation weighing(int[] weights, int constant, Rel rel) {
-        SequencedMap<WhatIsCounted, ExactRatio> counts = new LinkedHashMap<>();
+        SequencedMap<Quantity.HowMany, ExactRatio> counts = new LinkedHashMap<>();
         for (int i = 0; i < weights.length; i++) {
             counts.put(above(i), ExactRatio.of(weights[i]));
         }

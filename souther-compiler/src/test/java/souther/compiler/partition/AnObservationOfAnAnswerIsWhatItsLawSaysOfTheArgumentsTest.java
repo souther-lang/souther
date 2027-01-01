@@ -223,7 +223,7 @@ class AnObservationOfAnAnswerIsWhatItsLawSaysOfTheArgumentsTest {
         Proposition.Compared compared = assertInstanceOf(Proposition.Compared.class, exactlyOne);
         Relation.Affine relation = assertInstanceOf(Relation.Affine.class, compared.relation());
         assertTrue(relation.form().coefs().keySet().stream()
-                        .anyMatch(quantity -> quantity instanceof Quantity.HowManyMeet),
+                        .anyMatch(quantity -> quantity instanceof Quantity.HowMany),
                 "the relation is over the count: " + exactlyOne);
         assertNull(Proposition.firstStopIn(stated(
                 "if List.length(List.filter(x -> x > 3, b.xs)) >= 2 then 1 else 0")));

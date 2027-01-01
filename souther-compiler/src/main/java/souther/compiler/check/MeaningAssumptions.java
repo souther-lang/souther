@@ -621,13 +621,15 @@ final class MeaningAssumptions {
                 return new AtomAt.AtTheEdge(
                         WhyNotTaken.DomainLimit.A_PLACE_THE_PATH_DOES_NOT_READ);
             }
-            case Quantity.HowManyMeet _, Quantity.HowManyMeetAcross _,
-                 Quantity.HowManyHold _ -> {
+            case Quantity.HowMany count when count.countsSomeMeeting() -> {
                 return new AtomAt.AtTheEdge(
                         WhyNotTaken.DomainLimit.A_PATH_KNOWS_NO_COUNT_OF_ELEMENTS);
             }
-            case Quantity.HowManyDifferent _, Quantity.HowManyDifferentMeet _,
-                 Quantity.HowManyDifferentBelow _, Quantity.HowManyDifferentAcross _,
+            case Quantity.HowManyHold _ -> {
+                return new AtomAt.AtTheEdge(
+                        WhyNotTaken.DomainLimit.A_PATH_KNOWS_NO_COUNT_OF_ELEMENTS);
+            }
+            case Quantity.HowMany _, Quantity.HowManyDifferentBelow _,
                  Quantity.SumOver _ -> {
                 return new AtomAt.AtTheEdge(
                         WhyNotTaken.DomainLimit.A_PATH_KNOWS_NO_NUMBER_OVER_ELEMENTS);

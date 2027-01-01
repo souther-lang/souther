@@ -49,7 +49,7 @@ import java.util.function.IntPredicate;
  * @param constant   what is added to the sum
  * @param rel        the relation the sum holds to nought
  */
-record AggregateRelation(TermPath container, SequencedMap<WhatIsCounted, ExactRatio> counts,
+record AggregateRelation(TermPath container, SequencedMap<Quantity.HowMany, ExactRatio> counts,
                          ExactRatio sizeWeight, ExactRatio constant, Rel rel) {
 
     AggregateRelation {
@@ -74,12 +74,12 @@ record AggregateRelation(TermPath container, SequencedMap<WhatIsCounted, ExactRa
      */
     static AggregateRelation in(Relation.Affine affine, boolean holds,
                                 Function<TermPath, NumericTerm> sizeOf) {
-        SequencedMap<WhatIsCounted, ExactRatio> counts = new LinkedHashMap<>();
+        SequencedMap<Quantity.HowMany, ExactRatio> counts = new LinkedHashMap<>();
         TermPath container = null;
         for (Map.Entry<Quantity, ExactRatio> each : affine.form().coefs().entrySet()) {
-            WhatIsCounted count = WhatIsCounted.of(each.getKey());
-            if (count != null) {
-                if (!count.askable() || !(count.of() instanceof WhatIsCounted.Elements.OfOne)
+            if (each.getKey() instanceof Quantity.HowMany count) {
+                if (!AStatementAtARow.askable(count)
+                        || !(count.of() instanceof Quantity.Elements.OfOne)
                         || (container != null && !container.equals(count.container()))
                         || counts.putIfAbsent(count, each.getValue()) != null) {
                     return null;
@@ -234,7 +234,7 @@ record AggregateRelation(TermPath container, SequencedMap<WhatIsCounted, ExactRa
                     Map<CountedElements.Identity, LevelRegion> left) {
         List<CountedElements.Identity> identities = new ArrayList<>();
         List<IntPredicate> allowed = new ArrayList<>();
-        for (WhatIsCounted each : counts.keySet()) {
+        for (Quantity.HowMany each : counts.keySet()) {
             CountedElements.Identity identity = new CountedElements.Identity(behavior, each);
             LevelRegion region = left.get(identity);
             if (!composedFor.containsKey(identity) || region == null) {
@@ -288,7 +288,7 @@ record AggregateRelation(TermPath container, SequencedMap<WhatIsCounted, ExactRa
     }
 
     /** What is counted, in the order of {@link #counts}. */
-    List<WhatIsCounted> counted() {
+    List<Quantity.HowMany> counted() {
         return new ArrayList<>(counts.keySet());
     }
 

@@ -98,6 +98,7 @@ import souther.compiler.inputs.ValuesHeld;
 import souther.compiler.inputs.WhatAConstructionAsks;
 import souther.compiler.inputs.WhatARelationLeavesUndivided;
 import souther.compiler.inputs.WrittenOutElements;
+import souther.compiler.meaning.AlikeUnderAValue;
 import souther.compiler.meaning.Conclusion;
 import souther.compiler.meaning.DecisionAtom;
 import souther.compiler.meaning.DecisionSubject;
@@ -478,12 +479,12 @@ final class Pullback {
         /** The parts met, each once, in the order they were met. */
         private final EachOnce<Met> parts = new EachOnce<>();
         /** The call each count was read off, the one nearest what is asked where there are two. */
-        private final Map<Quantity.HowManyMeet, Core> readOff;
+        private final Map<Quantity.HowMany, Core> readOff;
         private final Map<AReading, EachOnce<Denotation>> entered = new IdentityHashMap<>();
 
         /** What a reader was left with that met {@code left} and read counts off the calls
          *  {@code own}. */
-        Everything(List<Left> left, Map<Quantity.HowManyMeet, Core> own) {
+        Everything(List<Left> left, Map<Quantity.HowMany, Core> own) {
             readOff = new LinkedHashMap<>(own);
             for (Left each : left) {
                 switch (each) {
@@ -522,7 +523,7 @@ final class Pullback {
      * @param trying  what the steps read come to, as the input keeps it
      *                ({@link KeptByTheInput#trying})
      */
-    private record WhatWasLeft(List<Left> met, Map<Quantity.HowManyMeet, Core> readOff,
+    private record WhatWasLeft(List<Left> met, Map<Quantity.HowMany, Core> readOff,
                                Denotation apart, Conclusion trying) {
 
         /** The parts met, each once, in the order they were met. */
@@ -535,7 +536,7 @@ final class Pullback {
         }
 
         /** The call each count of elements was read off ({@link #readOff}). */
-        Map<Quantity.HowManyMeet, Core> everyCountReadOff() {
+        Map<Quantity.HowMany, Core> everyCountReadOff() {
             return Collections.unmodifiableMap(new Everything(met, readOff).readOff);
         }
     }
@@ -643,7 +644,7 @@ final class Pullback {
      * taken is that reading's ({@link Everything}).
      */
     @NoPartOfAReading(Why.ACCRUES)
-    private final Map<Quantity.HowManyMeet, Core> readOff = new LinkedHashMap<>();
+    private final Map<Quantity.HowMany, Core> readOff = new LinkedHashMap<>();
     /** Whether the comparisons being read are the parts of a quotient's statement, which work out
      *  a product the quotient does not. */
     private final Scoped<Boolean> restatingAQuotient = state.setting(Compared.BY_VALUE, false);
@@ -681,13 +682,6 @@ final class Pullback {
      * ({@link Derivation.OfItsOwnElement}).
      */
     private record ArmTaken(Derivation arm, ElementsNamed given) {}
-    /**
-     * Whether the elements of the lists a closure answered of each element of an outer list, put
-     * end to end, are quantified as the elements of the one list the reading is in. A count of
-     * the elements meeting a statement then counts those of one of the lists, which is the
-     * statement an occurrence is kept by and no number of the whole.
-     */
-    private final Scoped<Boolean> inTheListsOfAFlattening = state.setting(Compared.BY_VALUE, false);
     /**
      * The counts every element settles alike that the law's comparison being read needed, as they
      * are read ({@link Derivation.ALawComparison#alike}) — or null where what is read is no law's
@@ -1322,7 +1316,7 @@ final class Pullback {
          *  a law of what the call answers counts them. A reader that has to know which expression a
          *  count is the size of asks this, and finds none for a count read any other way, rather
          *  than looking for one. */
-        Map<Quantity.HowManyMeet, Core> readOff() {
+        Map<Quantity.HowMany, Core> readOff() {
             return left.everyCountReadOff();
         }
 
@@ -5371,13 +5365,21 @@ final class Pullback {
      *  rather than something standing at a position, which pieces, and no place they stand at.
      *  What stands there is held only for a value a dependency answered, whose type nothing else
      *  says; a position of the input has its type from the declarations, which is asked where it
-     *  is wanted. */
-    private record Located(DecisionSubject held, Type heldType, ElementAt each,
-                           Denotation handed, List<Kept> kept, Pieces pieces, Emitted emitted) {
+     *  is wanted. Where they are the elements of the containers inside the elements of another,
+     *  put end to end, {@code outer} is that one and {@code held} the one inside each. */
+    private record Located(DecisionSubject outer, DecisionSubject held, Type heldType,
+                           ElementAt each, Denotation handed, List<Kept> kept, Pieces pieces,
+                           Emitted emitted) {
 
         Located(DecisionSubject held, Type heldType, ElementAt each, Denotation handed,
                 List<Kept> kept, Pieces pieces) {
-            this(held, heldType, each, handed, kept, pieces, null);
+            this(null, held, heldType, each, handed, kept, pieces, null);
+        }
+
+        /** Which elements they are. */
+        Quantity.Elements elements() {
+            return outer == null ? new Quantity.Elements.OfOne(held)
+                    : new Quantity.Elements.OfAllInside(outer, held);
         }
     }
 
@@ -6370,22 +6372,15 @@ final class Pullback {
      * {@code arrives} ({@link #sizedByTheArmsOfAnElement}), told to the comparison being read as
      * any count of them is — or null where it is no such arm, or no comparison keeps its counts.
      */
-    private Quantity.HowManyMeet armTakenOver(DecisionSubject.AnInput held, Quantity arrives) {
+    private Quantity armTakenOver(DecisionSubject.AnInput held, Quantity arrives) {
         if (counting.get() == null || !(arrives instanceof Quantity.HowManyHold)
                 || !(armsTaken.get(arrives) instanceof ArmTaken(Derivation arm, ElementsNamed given))) {
             return null;
         }
         // The arm is of the element of the walk that took it, handed what its step was.
         Derivation taken = new Derivation.OfItsOwnElement(held, given, arm);
-        Proposition element = tried(taken);
-        if (Proposition.firstStopIn(element) != null || !element.mayTurnOnAnElementOf(held)) {
-            return null;
-        }
-        Quantity.HowManyMeet count = new Quantity.HowManyMeet(held,
-                Proposition.whereItHolds(element));
-        counting.get().putIfAbsent(count,
-                new Derivation.AComparisonRead.Counted(held, taken, Optional.empty()));
-        return count;
+        return howMany(new Quantity.Elements.OfOne(held), Optional.empty(),
+                Proposition.whereItHolds(tried(taken)), taken);
     }
 
     /**
@@ -6442,9 +6437,9 @@ final class Pullback {
         // one entry for each different key it was handed.
         if (whole != null && seed.equals(LinearForm.constant(ExactRatio.ZERO))
                 && keyChosenByCase(whole) instanceof ChosenKey chosen) {
-            Quantity different = chosen.keptBy().isEmpty()
-                    ? everyDifferent(chosen.container(), chosen.value())
-                    : differentAmongTheKept(chosen.container(), chosen.value(), chosen.keptBy());
+            Quantity different = differentAmong(new Quantity.Elements.OfOne(
+                    new DecisionSubject.AnInput(chosen.container())), chosen.value(),
+                    chosen.keptBy());
             return different == null ? null : new Sized.AsAForm(LinearForm.atom(different));
         }
         return accumulated(walk, reads, Accumulating.SIZE);
@@ -6639,7 +6634,7 @@ final class Pullback {
      * under a key reads its keys ({@link InputReads#occurrencesOf}), so a list made by a map or put
      * end to end out of the lists inside each element is one way to the same places. A list some
      * of whose elements one statement kept is how many different values stand there over the
-     * elements meeting it ({@link #differentAmongTheKept}).
+     * elements meeting it ({@link #differentAmong}).
      */
     private Sized differentOverAWalk(SeededWalk walk, InputReads reads, Denotation step,
                                      AnOperationApplied applied, AddsWhatItDoesNotHold adds) {
@@ -6664,50 +6659,41 @@ final class Pullback {
             return null;
         }
         DecisionSubject.AnInput at = new DecisionSubject.AnInput(place);
-        // Of the elements a statement kept, the values of those alone, where they are one value
-        // of each element of one container or of the lists inside the elements of one.
-        if (!every.keptBy().isEmpty()) {
-            Quantity kept = !(adds instanceof AddsWhatItDoesNotHold.OneValue) ? null
-                    : switch (every) {
-                        case InputReads.Occurrences.OfOneContainer(
-                                TermPath container, var _, var _) ->
-                                differentAmongTheKept(container,
-                                        new Quantity.TheValue.AtAPlace(at), every.keptBy());
-                        // Of the elements of the lists inside the elements of a container, put
-                        // end to end, where that container stands inside no other.
-                        case InputReads.Occurrences.AcrossContainers(TermPath outer, var _, var _) ->
-                                outer.insideAContainer() ? null
-                                        : differentAmongTheKept(outer,
-                                                new Quantity.TheValue.AtAPlace(at),
-                                                every.keptBy());
-                    };
-            return kept == null ? null : new Sized.AsAForm(LinearForm.atom(kept));
-        }
         Quantity different = switch (adds) {
-            case AddsWhatItDoesNotHold.OneValue _ -> switch (every) {
-                case InputReads.Occurrences.OfOneContainer(TermPath container, var _, var _) ->
-                        Quantity.HowManyDifferent.oneOfEach(
-                                new DecisionSubject.AnInput(container), at)
-                                ? everyDifferent(container, new Quantity.TheValue.AtAPlace(at))
-                                : null;
-                // Every occurrence of the place, which stands in the lists inside the elements of
-                // the container they were put end to end from: the values inside those elements,
-                // where that container stands inside no other and so is one container of the row.
-                case InputReads.Occurrences.AcrossContainers(TermPath outer, var _, var _) ->
-                        outer.insideAContainer() ? null : new Quantity.HowManyDifferentAcross(
-                                new DecisionSubject.AnInput(outer), at);
-            };
+            case AddsWhatItDoesNotHold.OneValue _ -> differentAmong(elementsOf(every, place),
+                    new Quantity.TheValue.AtAPlace(at), every.keptBy());
             // Every value of a container inside the element, which is as many values as it holds.
             case AddsWhatItDoesNotHold.TheElementsOf _ ->
-                    every instanceof InputReads.Occurrences.OfOneContainer(
+                    (every instanceof InputReads.Occurrences.OfOneContainer(
                             TermPath container, var _, var _)
-                            && Quantity.HowManyDifferentAcross.ofAContainerInside(
-                                    new DecisionSubject.AnInput(container), at.element())
-                            ? new Quantity.HowManyDifferentAcross(
-                                    new DecisionSubject.AnInput(container), at.element())
+                            && every.keptBy().isEmpty()
+                            && Quantity.Elements.OfAllInside.isInsideEach(
+                                    new DecisionSubject.AnInput(container), at))
+                            ? differentAmong(allInside(container, place),
+                                    new Quantity.TheValue.AtAPlace(at.element()), List.of())
                             : null;
         };
         return different == null ? null : new Sized.AsAForm(LinearForm.atom(different));
+    }
+
+    /** The elements {@code every} is one value for each of, {@code place} being where the value
+     *  stands in one: a list inside the element of another holds it where there are several — or
+     *  null where no row holds the one lot of them ({@link #allInside}). */
+    private static Quantity.Elements elementsOf(InputReads.Occurrences every, TermPath place) {
+        return switch (every) {
+            case InputReads.Occurrences.OfOneContainer(TermPath container, var _, var _) ->
+                    new Quantity.Elements.OfOne(new DecisionSubject.AnInput(container));
+            case InputReads.Occurrences.AcrossContainers(TermPath outer, var _, var _) ->
+                    allInside(outer, place.containersHoldingIt().getLast());
+        };
+    }
+
+    /** The elements of the container inside each element of the one at {@code outer}, or null where
+     *  {@code outer} stands inside a container itself: a row holds as many lots of those as that
+     *  one holds elements, and how many there are of one lot is no number of the row. */
+    private static Quantity.Elements allInside(TermPath outer, TermPath container) {
+        return outer.insideAContainer() ? null : new Quantity.Elements.OfAllInside(
+                new DecisionSubject.AnInput(outer), new DecisionSubject.AnInput(container));
     }
 
     /**
@@ -6741,7 +6727,7 @@ final class Pullback {
                 rest.put(part.getKey(), part.getValue());
                 continue;
             }
-            Quantity.HowManyMeet count = armTakenOver(held, part.getKey());
+            Quantity count = armTakenOver(held, part.getKey());
             if (count == null) {
                 return new Sized.NotSized(new WhyUnread.NotArithmetic());
             }
@@ -6767,6 +6753,17 @@ final class Pullback {
         // What every element adds alike is that many times how many elements there are, which is
         // asked only where there is such a part.
         DecisionAtom size = each.constant().signum() == 0 ? null : sizeOfSubject(held, null);
+        // How many elements of a container inside each meet a statement, added up, is how many of
+        // all of those do, read as each was.
+        for (Quantity part : each.coefs().keySet()) {
+            if (counting.get() != null && part instanceof Quantity.HowMany count
+                    && count.eachOfOne() && counting.get().get(count) instanceof
+                            Derivation.AComparisonRead.Counted how
+                    && Quantity.Elements.OfAllInside.isInsideEach(held, count.of().container())) {
+                howMany(new Quantity.Elements.OfAllInside(held, count.of().container()),
+                        Optional.empty(), count.meeting(), how.ofTheElement());
+            }
+        }
         LinearForm<Quantity> summed = Quantity.SumOver.over(held,
                 withoutTheCountsInside(held, each), size);
         if (summed == null) {
@@ -8240,7 +8237,8 @@ final class Pullback {
                 // meet a statement is not how many elements do — two elements of one key are one
                 // entry — so only whether some one does is asked of them.
                 if (walk == null && !counting) {
-                    Located entries = entriesOf(at, pending, located, outerEach, outerHanded);
+                    Located entries =
+                            entriesOf(at, pending, located, outerEach, outerHanded, false);
                     if (entries != null) {
                         return entries;
                     }
@@ -8261,8 +8259,8 @@ final class Pullback {
                     if (emitting != null) {
                         return emitting;
                     }
-                    Located inTheLists = inTheListsOfAFlattening.get() && outerEach == null
-                            ? inTheListsOf(at, pending, located) : null;
+                    Located inTheLists = counting
+                            ? inTheListsOf(at, pending, located, outerEach, outerHanded) : null;
                     if (inTheLists != null) {
                         return inTheLists;
                     }
@@ -8298,33 +8296,48 @@ final class Pullback {
         }
 
         /**
-         * Where the elements of {@code container} stand, where it is the lists a closure answered
-         * of each element of an outer list put end to end: in the list the closure answered, the
-         * statement about an element is about one of its elements, whichever of the outer list's
-         * the reading is in — or null where it is not.
+         * Where the elements of {@code container} stand, where it is the lists inside the elements
+         * of another put end to end and its elements are theirs, with nothing made of one — or null
+         * where it is not.
          */
         private Located inTheListsOf(Denotation container, List<Kept> pending,
-                                     List<Kept> located) {
-            List<Denotation> keptInside = new ArrayList<>();
-            TermPath inner = container.at().containerFlattenedInto(container.value(),
-                    Pullback.this::theListAKeepingCallKeepsSomeOf, keptInside,
-                    read.rules().symbols(), read.rules().newtypes());
-            if (inner == null) {
+                                     List<Kept> located, ElementAt outerEach,
+                                     Denotation outerHanded) {
+            if (!(container.at().occurrencesOf(container.value(),
+                    List.of(OnePerElement.ReadOff.ITSELF),
+                    Pullback.this::theListAKeepingCallKeepsSomeOf, read.rules().symbols(),
+                    read.rules().newtypes())
+                    instanceof InputReads.Occurrences.AcrossContainers every)
+                    || !(every.reads().getFirst() instanceof InputReads.Occurrences.Read.At(
+                            TermPath place, var _))
+                    || !place.equals(place.containersHoldingIt().getLast().element())) {
                 return null;
             }
-            // What a call inside the closure kept the elements by is said of them too: they are
-            // the elements of the lists it answered.
-            for (Denotation each : keptInside) {
-                Kept law = keptByALaw(each);
+            Quantity.Elements of = Pullback.elementsOf(every, place);
+            if (of == null) {
+                return null;
+            }
+            // What a call kept the elements of one of the lists by is said of them too.
+            for (Denotation kept : every.keptBy()) {
+                Kept law = keptByALaw(kept);
                 if (law == null) {
                     return null;
                 }
                 pending.add(law);
             }
-            DecisionSubject heldAt = new DecisionSubject.AnInput(inner);
-            ElementAt each = new ElementAt.AtASubject(heldAt);
+            return locatedIn(of, new ElementAt.AtASubject(of.container()), pending, located,
+                    outerEach, outerHanded);
+        }
+
+        /** The elements {@code of}, one of them standing at {@code each} — or at what the walk
+         *  above them answers, where one was met. */
+        private Located locatedIn(Quantity.Elements of, ElementAt each,
+                                  List<Kept> pending, List<Kept> located, ElementAt outerEach,
+                                  Denotation outerHanded) {
             settle(pending, each, null, located);
-            return new Located(heldAt, null, each, null, located, null);
+            return new Located(of instanceof Quantity.Elements.OfAllInside(var outer, var _)
+                    ? outer : null, of.container(), null, outerEach == null ? each : outerEach,
+                    outerEach == null ? null : outerHanded, located, null, null);
         }
 
         /**
@@ -8366,7 +8379,7 @@ final class Pullback {
                 pending.addAll(below.kept());
             }
             settle(pending, each, null, located);
-            return new Located(null, null, each, null, located, pieces,
+            return new Located(null, null, null, each, null, located, pieces,
                     new Emitted(chosen, writing, container.at()));
         }
 
@@ -8542,7 +8555,8 @@ final class Pullback {
          * position does ({@link InputReads#holdingSomethingWhere}) — or null where it is not.
          */
         private Located entriesOf(Denotation container, List<Kept> pending, List<Kept> located,
-                                 ElementAt outerEach, Denotation outerHanded) {
+                                 ElementAt outerEach, Denotation outerHanded,
+                                 boolean ofSeveralLists) {
             KeyedAccumulation filed = KeyedAccumulation.of(container.value(), container.at(),
                     sides(), blockIn(container));
             if (filed == null) {
@@ -8552,7 +8566,7 @@ final class Pullback {
                     read.rules().symbols(), read.rules().newtypes())
                     instanceof ValuesHeld.At(TermPath held))) {
                 return entriesOfWhatWasKept(container, filed, pending, located, outerEach,
-                        outerHanded);
+                        outerHanded, ofSeveralLists);
             }
             // The key stands where the walk's elements were given it: a place of the element
             // itself, or of a part of what a map built of each element.
@@ -8578,32 +8592,35 @@ final class Pullback {
          */
         private Located entriesOfWhatWasKept(Denotation container, KeyedAccumulation filed,
                                              List<Kept> pending, List<Kept> located,
-                                             ElementAt outerEach, Denotation outerHanded) {
+                                             ElementAt outerEach, Denotation outerHanded,
+                                             boolean ofSeveralLists) {
             // Where the entries are does not turn on the key being read: an entry is some kept
             // element's, whatever key it was filed under, and the walk is the same with no read.
             OnePerElement.ReadOff key = readOff(container, filed, filed.key());
-            if (!(occurrencesOf(container, filed, key == null ? List.of() : List.of(key))
-                    instanceof InputReads.Occurrences.OfOneContainer(TermPath walked,
-                            List<InputReads.Occurrences.Read> reads,
-                            List<Denotation> keptAt))) {
+            InputReads.Occurrences every =
+                    occurrencesOf(container, filed, key == null ? List.of() : List.of(key));
+            TermPath keyAt = (every != null && !every.reads().isEmpty() && every.reads().getFirst()
+                    instanceof InputReads.Occurrences.Read.At(TermPath at, var _)) ? at : null;
+            if (every == null || (every instanceof InputReads.Occurrences.AcrossContainers
+                    && (!ofSeveralLists || keyAt == null))) {
+                return null;
+            }
+            Quantity.Elements of = Pullback.elementsOf(every, keyAt);
+            if (of == null) {
                 return null;
             }
             List<Kept> keptBy = new ArrayList<>();
-            for (Denotation each : keptAt) {
+            for (Denotation each : every.keptBy()) {
                 Kept law = keptByALaw(each);
                 if (law == null) {
                     return null;
                 }
                 keptBy.add(law);
             }
-            DecisionSubject heldAt = new DecisionSubject.AnInput(walked);
-            settle(keptBy, new ElementAt.AtASubject(heldAt), null, located);
-            ElementAt each = new ElementAt.AnEntry(!reads.isEmpty()
-                    && reads.getFirst() instanceof InputReads.Occurrences.Read.At(
-                            TermPath keyAt, var _) ? new DecisionSubject.AnInput(keyAt) : null);
-            settle(pending, each, null, located);
-            return outerEach == null ? new Located(heldAt, null, each, null, located, null)
-                    : new Located(heldAt, null, outerEach, outerHanded, located, null);
+            settle(keptBy, new ElementAt.AtASubject(of.container()), null, located);
+            return locatedIn(of, new ElementAt.AnEntry(
+                    keyAt == null ? null : new DecisionSubject.AnInput(keyAt)), pending, located,
+                    outerEach, outerHanded);
         }
 
         /**
@@ -9334,7 +9351,7 @@ final class Pullback {
          * at one inside it.
          *
          * <p>Of the elements a filter kept, it is the number of the values of those alone
-         * ({@link #differentAmongTheKept}). And a closure's answer on an element is a place only
+         * ({@link #differentAmong}). And a closure's answer on an element is a place only
          * where it reads one inside that element —
          * {@code .currency} is {@code fs[*].currency}, and a value worked out of it is none.
          */
@@ -9383,16 +9400,21 @@ final class Pullback {
             };
             // A place inside another container inside the element is as many values as that one
             // holds, and how many differ among them is no number of the elements.
-            if (each == null || !Quantity.HowManyDifferent.oneOfEach(
-                    new DecisionSubject.AnInput(held), new DecisionSubject.AnInput(each))) {
+            if (each == null || !located.elements().eachHoldOne(
+                    new Quantity.TheValue.AtAPlace(new DecisionSubject.AnInput(each)))) {
                 return new Sized.NotSized(
                         new WhyUnread.AtNoPosition(WhyUnread.AtNoPosition.Place.SUBJECT));
             }
-            return located.kept().isEmpty()
-                    ? new Sized.AsAForm(LinearForm.atom(everyDifferent(held,
-                            new Quantity.TheValue.AtAPlace(new DecisionSubject.AnInput(each)))))
-                    : differentAmongTheKept(new DecisionSubject.AnInput(held),
-                            new DecisionSubject.AnInput(each), located);
+            // Of the elements what kept them keeps, a value is counted where one holding it was.
+            if (counting.get() == null && !located.kept().isEmpty()) {
+                return new Sized.NotSized(
+                        new WhyUnread.AtNoPosition(WhyUnread.AtNoPosition.Place.CONTAINER));
+            }
+            // The value is told by where it stands, and so are the elements it is one of each of.
+            return differentMeeting(located.elements().toldAs(subject ->
+                            new DecisionSubject.AnInput(subject.inputPosition())),
+                    new Quantity.TheValue.AtAPlace(new DecisionSubject.AnInput(each)),
+                    keptByAllOf(whatKept(located.kept())), false);
         }
 
         /** Where the element {@code located} found in the container at {@code held} stands, or null
@@ -9439,10 +9461,7 @@ final class Pullback {
          * <p>Read down the list as a walk folding the same list reads its values
          * ({@link InputReads#occurrencesOf}), so a map above the flattening and a filter
          * anywhere on the way are one way to the same places: every value of them
-         * ({@link Quantity.HowManyDifferentAcross}), or the values of the elements a filter kept
-         * ({@link Quantity.HowManyDifferentMeet#across}). Where the container holding the lists
-         * stands inside another, a row holds as many of them as of that one, and the number is
-         * none of the row's.
+         * ({@link Quantity.Elements.OfAllInside}), or the values of the elements a filter kept.
          */
         private Sized ofEachElementAcross(DeclaredArgument at,
                                           LawSubject<DeclaredArgument> ofTheElement) {
@@ -9456,46 +9475,15 @@ final class Pullback {
                     || !(reads.occurrencesOf(applied.argument(at), List.of(taken),
                             Pullback.this::theListAKeepingCallKeepsSomeOf, read.rules().symbols(),
                             read.rules().newtypes())
-                            instanceof InputReads.Occurrences.AcrossContainers(TermPath outer,
-                                    List<InputReads.Occurrences.Read> placed,
-                                    List<Denotation> keptBy))
-                    || outer.insideAContainer()
-                    || !(placed.getFirst() instanceof InputReads.Occurrences.Read.At(
+                            instanceof InputReads.Occurrences.AcrossContainers every)
+                    || !(every.reads().getFirst() instanceof InputReads.Occurrences.Read.At(
                             TermPath place, boolean _))) {
                 return null;
             }
-            DecisionSubject.AnInput container = new DecisionSubject.AnInput(outer);
-            DecisionSubject.AnInput each = new DecisionSubject.AnInput(place);
-            if (!Quantity.HowManyDifferentAcross.ofAContainerInside(container, each)) {
-                return null;
-            }
-            Quantity different = keptBy.isEmpty()
-                    ? new Quantity.HowManyDifferentAcross(container, each)
-                    : Pullback.this.differentAmongTheKept(outer,
-                            new Quantity.TheValue.AtAPlace(each), keptBy);
+            Quantity different = differentAmong(Pullback.elementsOf(every, place),
+                    new Quantity.TheValue.AtAPlace(new DecisionSubject.AnInput(place)),
+                    every.keptBy());
             return different == null ? null : new Sized.AsAForm(LinearForm.atom(different));
-        }
-
-        /**
-         * How many different values stand at {@code each} over the elements of the container at
-         * {@code held} that what {@code located} was kept by keeps, each element asked it: a
-         * value is counted where some element holding it was kept.
-         *
-         * <p>What kept them is read as a count of the kept elements reads it, and held as that
-         * count is, once for each value ({@link Derivation.AComparisonRead.Counted}). Where it
-         * comes out the same for every element, the values are those of all of them or of none.
-         */
-        private Sized differentAmongTheKept(DecisionSubject.AnInput held,
-                                            DecisionSubject.AnInput each, Located located) {
-            if (counting.get() == null) {
-                return new Sized.NotSized(
-                        new WhyUnread.AtNoPosition(WhyUnread.AtNoPosition.Place.CONTAINER));
-            }
-            List<Derivation> by = whatKept(located.kept());
-            return differentMeeting(held, new Quantity.TheValue.AtAPlace(each),
-                    by.size() == 1 ? by.getFirst()
-                    : new Derivation.OfWhatWasKept(by.getFirst(), by.subList(1, by.size())),
-                    false);
         }
 
         /**
@@ -9922,10 +9910,12 @@ final class Pullback {
             if (!element.mayTurnOnAnElementOf(heldAt)) {
                 if (element instanceof Proposition.Always(boolean holds)) {
                     if (alike.get() != null) {
-                        alike.get().add(new Derivation.AComparisonRead.Counted(heldAt, answered,
-                                Optional.empty()));
+                        alike.get().add(new Derivation.AComparisonRead.Counted(located.elements(),
+                                answered, Optional.empty()));
                     }
-                    DecisionAtom size = sizeOfSubject(heldAt, located.heldType());
+                    DecisionAtom size = located.outer() == null
+                            ? sizeOfSubject(heldAt, located.heldType())
+                            : howManyThereAre(located.elements());
                     return !holds ? new Sized.AsAForm(LinearForm.constant(ExactRatio.ZERO))
                             : size == null ? new Sized.NotSized(new WhyUnread.NoMeasureOfItsSize())
                             : new Sized.AsAForm(LinearForm.atom(size));
@@ -9943,13 +9933,16 @@ final class Pullback {
                         heldAt, answered, true, holdsSomething(heldAt, located, element, over, in),
                         HowTheElementsAreAsked.EVERY_ONE)));
             }
-            Quantity.HowManyMeet count =
-                    new Quantity.HowManyMeet(heldAt, Proposition.whereItHolds(element));
-            counting.get().putIfAbsent(count, new Derivation.AComparisonRead.Counted(heldAt, answered,
-                    Optional.empty()));
+            Quantity count = howMany(located.elements(), Optional.empty(),
+                    Proposition.whereItHolds(element), answered);
+            if (count == null) {
+                return new Sized.NotSized(new WhyUnread.TwoElementsOfOneContainer());
+            }
             // Read off this call, which is what its law counts of: told to whoever has to know
             // which call a count of the reading is.
-            readOff.putIfAbsent(count, e);
+            if (count instanceof Quantity.HowMany read) {
+                readOff.putIfAbsent(read, e);
+            }
             return new Sized.AsAForm(LinearForm.atom(count));
         }
 
@@ -9962,7 +9955,7 @@ final class Pullback {
          * <p>An entry is there for each different key the elements hold, and what is asked of it
          * is asked of what the elements under its key come to: how many different keys there are
          * among the elements whose key's entry meets it ({@link
-         * Quantity.HowManyDifferentMeet.Selection.OfEachValue}). Not how many elements meet it —
+         * AlikeUnderAValue}). Not how many elements meet it —
          * two elements of one key are one entry.
          *
          * <p>Where some of the elements were kept by a statement before they were filed, an entry
@@ -9974,9 +9967,9 @@ final class Pullback {
         private Sized entriesMeeting(LawNumber.HowManyMeet<DeclaredArgument> counted,
                                      Denotation container) {
             Located entries = entriesOf(container, new ArrayList<>(), new ArrayList<>(), null,
-                    null);
+                    null, true);
             if (entries == null) {
-                return entriesMeetingAcross(counted, container);
+                return null;
             }
             // The key of an entry is a place of each element, or the place its case chooses.
             Quantity.TheValue value = entries.each() instanceof ElementAt.AnEntry(
@@ -9994,77 +9987,21 @@ final class Pullback {
                 return new Sized.NotSized(new WhyUnread.TwoElementsOfOneContainer());
             }
             if (entries.kept().isEmpty()) {
-                return differentMeeting(held, value, answered, true);
+                return differentMeeting(entries.elements(), value, answered, true);
             }
-            return differentMeeting(held, value,
+            return differentMeeting(entries.elements(), value,
                     new Derivation.OfWhatWasKept(answered, whatKept(entries.kept())), false);
         }
 
         /**
-         * The same, where the list the map is filed from is the lists inside the elements of a
-         * container of the input put end to end ({@link InputReads.Occurrences.AcrossContainers})
-         * — or null where it is not.
-         *
-         * <p>An entry is there for each different key among the elements of all of those lists,
-         * and what it holds is what every element under its key comes to, whichever list holds
-         * it; so it is the number of keys asked of each value across them
-         * ({@link Quantity.HowManyDifferentMeet#across}). Where some of the elements were kept by
-         * a statement, it is asked of each element together with what kept it, as
-         * {@link #entriesMeeting} has it.
+         * How many different values stand at {@code at} over the elements {@code of} that meet what
+         * {@code read} was read as — asked of each value, of what the elements holding it come to,
+         * where {@code ofEachValue}, which every element holding one has to answer alike for the
+         * elements to be what is counted ({@link AlikeUnderAValue}).
          */
-        private Sized entriesMeetingAcross(LawNumber.HowManyMeet<DeclaredArgument> counted,
-                                           Denotation container) {
-            KeyedAccumulation filed = KeyedAccumulation.of(container.value(), container.at(),
-                    sides(), blockIn(container));
-            OnePerElement.ReadOff key = filed == null ? null : readOff(container, filed,
-                    filed.key());
-            if (key == null || !(occurrencesOf(container, filed, List.of(key))
-                    instanceof InputReads.Occurrences.AcrossContainers(TermPath outer,
-                            List<InputReads.Occurrences.Read> placed, List<Denotation> keptBy))
-                    || outer.insideAContainer()
-                    || !(placed.getFirst() instanceof InputReads.Occurrences.Read.At(
-                            TermPath keyAt, boolean _))
-                    || !Quantity.HowManyDifferentAcross.ofAContainerInside(
-                            new DecisionSubject.AnInput(outer), new DecisionSubject.AnInput(keyAt))) {
-                return null;
-            }
-            DecisionSubject.AnInput each = new DecisionSubject.AnInput(keyAt);
-            DecisionSubject.AnInput inner = new DecisionSubject.AnInput(
-                    keyAt.containersHoldingIt().getLast());
-            List<Kept> kept = new ArrayList<>();
-            for (Denotation call : keptBy) {
-                Kept law = keptByALaw(call);
-                if (law == null) {
-                    return null;
-                }
-                kept.add(law);
-            }
-            List<Kept> located = new ArrayList<>();
-            settle(kept, new ElementAt.AtASubject(inner), null, located);
-            Derivation answered = aboutAnElement(counted.container(), inner,
-                    new ElementAt.AnEntry(each), counted.ofTheElement());
-            if (answered == null) {
-                return new Sized.NotSized(new WhyUnread.TwoElementsOfOneContainer());
-            }
-            DecisionSubject.AnInput across = new DecisionSubject.AnInput(outer);
-            Quantity.TheValue value = new Quantity.TheValue.AtAPlace(each);
-            return located.isEmpty() ? differentMeeting(across, value, answered, true)
-                    : differentMeeting(across, value,
-                            new Derivation.OfWhatWasKept(answered, whatKept(located)), false);
-        }
-
-        /**
-         * How many different values stand at {@code at} over the elements of the container at
-         * {@code held} that meet what {@code meeting} was read as — asked of each value, of what
-         * the elements holding it come to, where {@code ofEachValue}, and of each element
-         * otherwise — held as how the count was read ({@link Derivation.AComparisonRead.Counted}).
-         *
-         * <p>Where it comes out the same for every element, the values are those of all of them
-         * or of none.
-         */
-        private Sized differentMeeting(DecisionSubject.AnInput held, Quantity.TheValue at,
+        private Sized differentMeeting(Quantity.Elements of, Quantity.TheValue at,
                                        Derivation read, boolean ofEachValue) {
-            Derivation meeting = ofItsOwnElement(held, e, reads, read);
+            Derivation meeting = ofItsOwnElement(of.container(), e, reads, read);
             Proposition stated = tried(meeting);
             WhyUnread stopped = Proposition.firstStopIn(stated);
             if (stopped != null) {
@@ -10073,23 +10010,15 @@ final class Pullback {
             if (Proposition.mayAnswerNothing(stated)) {
                 return new Sized.NotSized(new WhyUnread.WhichElementARunStopsAt());
             }
-            if (stated instanceof Proposition.Always(boolean holds)) {
-                if (!holds) {
-                    return new Sized.AsAForm(LinearForm.constant(ExactRatio.ZERO));
-                }
-                if (Quantity.HowManyDifferent.oneOfEach(held, at)) {
-                    return new Sized.AsAForm(LinearForm.atom(
-                            everyDifferent(held.inputPosition(), at)));
-                }
-                return at instanceof Quantity.TheValue.AtAPlace(DecisionSubject place)
-                        ? new Sized.AsAForm(LinearForm.atom(
-                                new Quantity.HowManyDifferentAcross(held, place)))
-                        : new Sized.NotSized(new WhyUnread.NotArithmetic());
+            if (stated instanceof Proposition.Always(boolean holds) && !holds) {
+                return new Sized.AsAForm(LinearForm.constant(ExactRatio.ZERO));
             }
-            if (Proposition.Some.quantifiesOver(held, stated)) {
+            if (of.subjects().stream().anyMatch(each ->
+                    Proposition.Some.quantifiesOver(each, stated))) {
                 return new Sized.NotSized(new WhyUnread.TwoElementsOfOneContainer());
             }
-            Quantity different = differentMeet(held, at, stated, meeting, ofEachValue);
+            Quantity different = (ofEachValue && !AlikeUnderAValue.answers(of, at, stated)) ? null
+                    : howMany(of, Optional.of(at), stated, meeting);
             return different == null ? new Sized.NotSized(new WhyUnread.NotArithmetic())
                     : new Sized.AsAForm(LinearForm.atom(different));
         }
@@ -10611,10 +10540,8 @@ final class Pullback {
             }
             // A count is read with how it was read, which an operator's form does not carry, so a
             // form naming one says nothing of where the operator answers here.
-            Derivation answers = held == null || form.coefs().keySet().stream().anyMatch(quantity ->
-                    quantity instanceof Quantity.HowManyMeet
-                            || quantity instanceof Quantity.HowManyDifferentMeet)
-                    ? null : whereItStands(form, held);
+            Derivation answers = (held == null || form.coefs().keySet().stream()
+                    .anyMatch(Quantity::countsSomeMeeting)) ? null : whereItStands(form, held);
             if (answers != null) {
                 out.add(answers);
                 if (over instanceof Answers.AsAnOperator(var _,
@@ -10755,9 +10682,7 @@ final class Pullback {
                 if (form.coefs().isEmpty()) {
                     yield new Derivation.WrittenOut(held.holdsOf(form.constant()));
                 }
-                yield form.coefs().keySet().stream().anyMatch(quantity ->
-                        quantity instanceof Quantity.HowManyMeet
-                                || quantity instanceof Quantity.HowManyDifferentMeet)
+                yield form.coefs().keySet().stream().anyMatch(Quantity::countsSomeMeeting)
                         ? null : whereItStands(form, held);
             }
             case Answers.Stands.AllOf(var first, var second) ->
@@ -11712,17 +11637,11 @@ final class Pullback {
             return null;
         }
         Derivation ofTheElement = asAComparisonOfTwoOrderedValues(meeting.ofTheElement());
-        Proposition element = tried(ofTheElement);
-        if (Proposition.firstStopIn(element) != null
-                || !element.mayTurnOnAnElementOf(meeting.container())
-                || Proposition.mayAnswerNothing(element)) {
+        Quantity count = howMany(new Quantity.Elements.OfOne(meeting.container()),
+                Optional.empty(), Proposition.whereItHolds(tried(ofTheElement)), ofTheElement);
+        if (count == null) {
             return null;
         }
-        Quantity.HowManyMeet count = new Quantity.HowManyMeet(meeting.container(),
-                Proposition.whereItHolds(element));
-        counting.get().putIfAbsent(count,
-                new Derivation.AComparisonRead.Counted(meeting.container(), ofTheElement,
-                        Optional.empty()));
         return counted.first().plus(counted.step().negated())
                 instanceof ExactAnswer.Held<ExactRatio>(ExactRatio constant)
                 ? new LinearForm<>(constant, Map.of(count, counted.step())) : null;
@@ -11981,7 +11900,7 @@ final class Pullback {
         // Said of each element on its own and held in a number of the whole run, so it is read
         // apart from whichever element a reading around it stands at: that element is not one
         // of these, and a container quantified there is not quantified again here.
-        Quantity.HowManyMeet meeting;
+        Quantity.HowMany meeting;
         try (Restore _ = quantifying.emptied()) {
             meeting = countKept(call, at);
         }
@@ -11990,103 +11909,102 @@ final class Pullback {
         }
         // Put to rows under no behavior's name: the name labels the quantities a statement is
         // read as, and nothing about a row turns on it.
-        return KeptOccurrences.of(meeting.container(), meeting.ofTheElement(),
-                AStatementAtARow.of(meeting.ofTheElement(), "", read.quantities()));
+        return KeptOccurrences.of(meeting.of().container(), meeting.meeting(),
+                AStatementAtARow.of(meeting.meeting(), "", read.quantities()));
     }
 
     /** How many elements {@code call}, which keeps some of the elements of a list, keeps, as the
      *  count of those meeting what it keeps them by — or null where its size is no such count. */
-    private Quantity.HowManyMeet countKept(Core call, InputReads at) {
-        Sized sized = inTheListsOfAFlattening.during(true, () -> sizeOf(call, at));
-        return sized instanceof Sized.AsAForm(LinearForm<Quantity> size)
-                && soleQuantity(size) instanceof Quantity.HowManyMeet meeting ? meeting : null;
+    private Quantity.HowMany countKept(Core call, InputReads at) {
+        Sized sized = sizeOf(call, at);
+        return (sized instanceof Sized.AsAForm(LinearForm<Quantity> size)
+                && soleQuantity(size) instanceof Quantity.HowMany meeting
+                && meeting.differentAt().isEmpty()) ? meeting : null;
     }
 
     /**
-     * How many different values stand at {@code at} over the elements of the container at
-     * {@code container} that {@code keptBy}, the calls that kept some of them, keep — or null
-     * where what one of them keeps by is not read as a count of the elements of that container,
-     * or the comparison read keeps no table of counts.
+     * How many different values stand at {@code at} over the elements {@code of} that
+     * {@code keptBy}, the calls that kept some of them, keep, over every one where there is no
+     * such call — or null where they are none of a row's ({@link #allInside}), what one of them
+     * keeps by is not read as a count of those elements, or the comparison read keeps no table
+     * of counts.
      *
      * <p>The statement is asked of each element, which a filter does: a value is counted where some
-     * element holding it was kept by every call. How it was read is held as the counts of what was
-     * kept are, together, once for each value instead of each element
-     * ({@link Derivation.AComparisonRead.Counted}). A count of the kept elements read only on the
+     * element holding it was kept by every call. A count of the kept elements read only on the
      * way here is no number of the comparison, so it is read with a table of its own.
-     *
-     * <p>Where {@code at} is a place of the elements of a container inside each element of
-     * {@code container}, what was kept are the elements of those, put end to end, and each call
-     * keeps one of them by what it says of it ({@link Quantity.HowManyDifferentMeet#across}).
      */
-    private Quantity differentAmongTheKept(TermPath container, Quantity.TheValue at,
-                                           List<Denotation> keptBy) {
-        if (counting.get() == null || keptBy.isEmpty()) {
+    private Quantity differentAmong(Quantity.Elements of, Quantity.TheValue at,
+                                    List<Denotation> keptBy) {
+        if (of == null || (counting.get() == null && !keptBy.isEmpty())) {
             return null;
         }
-        // Read with a table of its own, so a count of the kept elements, which is no number of
-        // the comparison, is in none of the comparison's.
-        DecisionSubject heldAt = null;
         List<Derivation> each = new ArrayList<>();
         try (Restore _ = counting.set(new Ledger.Keyed<>())) {
             for (Denotation call : keptBy) {
-                Quantity.HowManyMeet meeting = countKept(call.value(), call.at());
+                Quantity.HowMany meeting = countKept(call.value(), call.at());
                 Derivation.AComparisonRead.Counted kept =
                         meeting == null ? null : counting.get().get(meeting);
-                if (kept == null || (heldAt != null && !heldAt.equals(meeting.container()))) {
+                if (kept == null || !kept.of().container().equals(of.container())) {
                     return null;
                 }
-                heldAt = meeting.container();
                 each.add(kept.ofTheElement());
             }
         }
-        Derivation keeping = each.size() == 1 ? each.getFirst()
+        Derivation keeping = keptByAllOf(each);
+        return howMany(of, Optional.of(at), Proposition.whereItHolds(tried(keeping)), keeping);
+    }
+
+    /** What an element every one of {@code each} keeps meets: all of them, and nothing where there
+     *  is none. */
+    private static Derivation keptByAllOf(List<Derivation> each) {
+        return each.isEmpty() ? new Derivation.WrittenOut(true)
+                : each.size() == 1 ? each.getFirst()
                 : new Derivation.OfWhatWasKept(each.getFirst(), each.subList(1, each.size()));
-        DecisionSubject.AnInput counted = new DecisionSubject.AnInput(container);
-        Proposition stated = Proposition.whereItHolds(tried(keeping));
-        Quantity.HowManyDifferentMeet different = Quantity.HowManyDifferentMeet.of(counted, at,
-                new Quantity.HowManyDifferentMeet.Selection.OfEachElement(stated));
-        return (different == null || !heldAt.equals(different.occurrences())) ? null
-                : differentMeet(counted, at, stated, keeping, false);
     }
 
     /**
-     * How many different values stand at {@code at} over the elements of the container at
-     * {@code container}: how many elements it holds where no two of them hold one value there
-     * ({@link ElementsKeptApart#tellsApart}).
+     * How many of the elements {@code of} meet {@code stated}, or, where {@code differentAt} says
+     * so, how many different values those hold there — or null where that is no such number
+     * ({@link Quantity.HowMany#of}). Where it turns on what an element meets, how that was read
+     * is told to the comparison being read ({@link Derivation.AComparisonRead.Counted}).
      *
-     * <p>A number is one quantity however it is written, and this is where a count of different
-     * values is made one: taking a value of each element that no other shares counts the elements,
-     * so {@code Set.size(Set.map(x -> x, xs))} is the {@code Set.size(xs)} it is held against.
+     * <p>A number is one quantity however it is written, and this is where a count of elements is
+     * made one. Taking a value of each that no other shares ({@link ElementsKeptApart#tellsApart})
+     * counts the elements, so {@code Set.size(Set.map(x -> x, xs))} is the {@code Set.size(xs)} it
+     * is held against; and every element, each counted, is how many there are.
+     *
+     * @param read what {@code stated} was read as
      */
-    private Quantity everyDifferent(TermPath container, Quantity.TheValue at) {
-        NumericTerm.TakenOf size = ElementsKeptApart.tellsApart(container, at, read)
-                ? sizeAt(container) : null;
-        return size == null
-                ? new Quantity.HowManyDifferent(new DecisionSubject.AnInput(container), at)
-                : new DecisionAtom.OfTheInput(size);
+    private Quantity howMany(Quantity.Elements of, Optional<Quantity.TheValue> differentAt,
+                             Proposition stated, Derivation read) {
+        boolean eachItsOwn = differentAt.isPresent()
+                && of instanceof Quantity.Elements.OfOne(
+                        DecisionSubject.AnInput(TermPath container, var _))
+                && ElementsKeptApart.tellsApart(container, differentAt.get(), this.read);
+        Optional<Quantity.TheValue> at = eachItsOwn ? Optional.empty() : differentAt;
+        if (at.isEmpty() && stated instanceof Proposition.Always(boolean every) && every) {
+            return howManyThereAre(of);
+        }
+        Quantity.HowMany count = Quantity.HowMany.of(of, stated, at);
+        if (count != null && count.countsSomeMeeting() && counting.get() != null) {
+            counting.get().putIfAbsent(count,
+                    new Derivation.AComparisonRead.Counted(of, read, at));
+        }
+        return count;
     }
 
-    /**
-     * The same of the elements meeting {@code stated}, held as how the count was read
-     * ({@link Derivation.AComparisonRead.Counted}): how many elements meet it where no two hold one
-     * value at {@code at}. What is said of what the elements under one value come to is then
-     * said of the one element under it. Null where it is no such number
-     * ({@link Quantity.HowManyDifferentMeet#of}).
-     */
-    private Quantity differentMeet(DecisionSubject.AnInput held, Quantity.TheValue at,
-                                   Proposition stated, Derivation meeting, boolean ofEachValue) {
-        Quantity.HowManyDifferentMeet values = Quantity.HowManyDifferentMeet.of(held, at,
-                ofEachValue ? new Quantity.HowManyDifferentMeet.Selection.OfEachValue(stated)
-                        : new Quantity.HowManyDifferentMeet.Selection.OfEachElement(stated));
-        if (values == null) {
+    /** How many elements {@code of} are, as the number of the input it is, or null where the
+     *  input measures them by none. */
+    private DecisionAtom howManyThereAre(Quantity.Elements of) {
+        if (!(of.container() instanceof DecisionSubject.AnInput(TermPath container, var _))) {
             return null;
         }
-        boolean each = ElementsKeptApart.tellsApart(held.inputPosition(), at, read);
-        Quantity different = each ? new Quantity.HowManyMeet(held, stated) : values;
-        counting.get().putIfAbsent(different, new Derivation.AComparisonRead.Counted(held, meeting,
-                each ? Optional.empty() : Optional.of(
-                        new Derivation.AComparisonRead.Counted.Different(at, ofEachValue))));
-        return different;
+        NumericTerm many = switch (of) {
+            case Quantity.Elements.OfOne _ -> sizeAt(container);
+            case Quantity.Elements.OfAllInside _ ->
+                    InputNumber.howManyStandAt(container.element(), read.domain(), read.rules());
+        };
+        return many == null ? null : new DecisionAtom.OfTheInput(many);
     }
 
     /**

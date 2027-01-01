@@ -645,12 +645,8 @@ public final class Conclusion {
     /** The parts the statements {@code quantity} is a count or a sum over come to. */
     private static long partsIn(Shared shared, Quantity quantity) {
         return switch (quantity) {
-            case Quantity.HowManyMeet(DecisionSubject _, Proposition each) ->
-                    shared.parts.read(each);
-            case Quantity.HowManyMeetAcross(DecisionSubject _, DecisionSubject _,
-                                            Proposition each) -> shared.parts.read(each);
-            case Quantity.HowManyDifferentMeet different ->
-                    shared.parts.read(different.meeting().statement());
+            case Quantity.HowMany count -> count.everyElement() ? 0
+                    : shared.parts.read(count.meeting());
             case Quantity.HowManyHold(List<Proposition> each) ->
                     each.stream().mapToLong(shared.parts::read).sum();
             case Quantity.SumOver(DecisionSubject _, Quantity each) -> partsIn(shared, each);
@@ -664,8 +660,7 @@ public final class Conclusion {
             case DecisionAtom.OfTheInput _, DecisionAtom.OfAnAnswer _,
                  DecisionAtom.TakenOfAnAnswer _, DecisionAtom.ComputedOverAnAnswer _,
                  Quantity.OfABinding _, Quantity.OfACall _, Quantity.TheKeptTotal _,
-                 Quantity.CodePointsOfAPiece _, Quantity.HowManyDifferent _,
-                 Quantity.HowManyDifferentBelow _, Quantity.HowManyDifferentAcross _,
+                 Quantity.CodePointsOfAPiece _, Quantity.HowManyDifferentBelow _,
                  Quantity.RemainderOfADividend _, Quantity.RemainderByAnInput _,
                  Quantity.ProductOfTwo _, Quantity.HowManyCarried _ -> 0;
         };

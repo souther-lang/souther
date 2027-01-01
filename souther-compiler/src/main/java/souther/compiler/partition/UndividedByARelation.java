@@ -1730,14 +1730,15 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
 
         /** How many elements of a container meet a statement, where this is that; null
          *  otherwise. */
-        Quantity.HowManyMeet counted() {
-            return along instanceof Quantity.HowManyMeet counted ? counted : null;
+        Quantity.HowMany counted() {
+            return (along instanceof Quantity.HowMany counted && counted.eachOfOne()) ? counted
+                    : null;
         }
 
         /** How many elements of a container, or how many different values they hold, where this
          *  is that; null otherwise. */
-        Quantity.CountedOverAContainer countedOver() {
-            return along instanceof Quantity.CountedOverAContainer counted ? counted : null;
+        Quantity.HowMany countedOver() {
+            return along instanceof Quantity.HowMany counted ? counted : null;
         }
 
         /** Where the element a walk hands its step stands, where this is that; null otherwise. */
@@ -1968,16 +1969,11 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
                     weight, null, null, null);
             case Quantity.OfABinding bound -> new Side(List.of(), weight, null,
                     bound.handed().orElse(null), null, null, bound);
-            case Quantity.HowManyMeet counted -> new Side(List.of(), weight, null,
-                    counted, null);
             // Of the values a container's elements hold, where a row can be looked for that shows
             // how many differ: what it shows of it is the elements' to say, as a count of those
             // that meet a statement is.
-            case Quantity.HowManyDifferent counted
-                    when CountWitnesses.askedOfAnElement(counted) != null ->
-                    new Side(List.of(), weight, null, counted, null);
-            case Quantity.HowManyDifferentMeet counted
-                    when CountWitnesses.askedOfAnElement(counted) != null ->
+            case Quantity.HowMany counted when counted.eachOfOne()
+                    || CountWitnesses.askedOfAnElement(counted) != null ->
                     new Side(List.of(), weight, null, counted, null);
             default -> new Side(List.of(), weight, null, null, null);
         };
@@ -3622,22 +3618,13 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
             }
             // No container of the input holds these numbers: the two ends are what a row writes.
             case Quantity.AWholeNumberInTurn number -> out.addAll(placesOfItsEnds(number));
-            case Quantity.HowManyMeet counted -> {
-                Optional<List<TermPath>> read = PositionsAStatementReads.of(counted.ofTheElement());
-                if (read.isEmpty() || !(counted.container() instanceof DecisionSubject.AnInput(
+            case Quantity.HowMany counted -> {
+                Optional<List<TermPath>> read = counted.reads();
+                if (read.isEmpty() || !(counted.of().container() instanceof DecisionSubject.AnInput(
                         TermPath container, var _))) {
                     return Optional.empty();
                 }
                 out.add(container);
-                out.addAll(read.get());
-            }
-            case Quantity.CountedOverAContainer different -> {
-                WhatIsCounted asked = CountWitnesses.askedOfAnElement(different);
-                Optional<List<TermPath>> read = asked == null ? Optional.empty() : asked.reads();
-                if (read.isEmpty()) {
-                    return Optional.empty();
-                }
-                out.add(asked.container());
                 out.addAll(read.get());
             }
         }
@@ -6998,9 +6985,8 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
         }
         Integer sign = signOn(form, quantity -> switch (quantity) {
             case DecisionAtom.OfTheInput(NumericTerm term, var _) -> held.apply(term);
-            case Quantity.HowManyMeet(DecisionSubject.AnInput(TermPath _, var _),
-                                      Proposition each)
-                    when noneMeetsInAnEmpty(each, empty) -> ExactRatio.ZERO;
+            case Quantity.HowMany count when noneMeetsInAnEmpty(count.meeting(), empty) ->
+                    ExactRatio.ZERO;
             default -> null;
         });
         return sign == null ? Truth.UNREAD : Truth.of(rel.holds(sign) == holds);
@@ -7740,7 +7726,7 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
             return null;
         }
         for (int part = 0; part < 2; part++) {
-            Quantity.HowManyMeet counted = sides.get(part).counted();
+            Quantity.HowMany counted = sides.get(part).counted();
             TermPath container = counted == null ? null : inputContainerOf(counted);
             if (container == null
                     || !Quantity.PositionInTheWalk.counts(sides.get(1 - part).number(),
@@ -7780,7 +7766,7 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
         }
         List<WhatARelationLeavesUndivided.Term<FilingCoordinate>> out = new ArrayList<>(terms);
         for (int at = 0; at < sides.size(); at++) {
-            Quantity.CountedOverAContainer counted = sides.get(at).countedOver();
+            Quantity.HowMany counted = sides.get(at).countedOver();
             TermPath container = counted == null ? null : inputContainerOf(counted);
             CountWitnesses.Witness shown = container == null ? null
                     : rowShowingTheCount(counted, container, conditions, witnesses, stopped,
@@ -7793,7 +7779,7 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
                 continue;
             }
             NumericDomain.Bounds mayBeHeld = howManyMayBeHeld(container, read, along);
-            CountTakes taken = counted instanceof Quantity.HowManyMeet
+            CountTakes taken = counted.eachOfOne()
                     ? countTakes(mayBeHeld, held, shown.takesEverySize())
                     : differentTakesOf(counted, container, mayBeHeld, held, shown, read);
             if (taken == null) {
@@ -7864,19 +7850,16 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
     /** The container of the input {@code counted} counts the elements of, or null where it counts
      *  those of another, or of one inside a container: what a row shows is of a container a
      *  parameter holds. */
-    private static TermPath inputContainerOf(Quantity.CountedOverAContainer counted) {
-        return counted.container() instanceof DecisionSubject.AnInput(TermPath container, var _)
+    private static TermPath inputContainerOf(Quantity.HowMany counted) {
+        return counted.of().container()
+                instanceof DecisionSubject.AnInput(TermPath container, var _)
                 && !container.insideAContainer() ? container : null;
     }
 
     /** Every place the statement of {@code counted} reads and where the values it counts stand, in
      *  the order it names them — none where it reads something that is no place. */
-    private static List<TermPath> placesTheCountReads(Quantity.CountedOverAContainer counted) {
-        List<TermPath> out = new ArrayList<>(
-                PositionsAStatementReads.of(counted.statement()).orElse(List.of()));
-        WhatIsCounted.ofElements(counted).valuePlaces().stream()
-                .filter(place -> !out.contains(place)).forEach(out::add);
-        return out;
+    private static List<TermPath> placesTheCountReads(Quantity.HowMany counted) {
+        return counted.reads().orElseGet(counted::valuePlaces);
     }
 
     /**
@@ -7890,11 +7873,11 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
      * that a value the statement keeps is one any other element may hold. Null where that is not
      * shown.
      */
-    private static CountTakes differentTakesOf(Quantity.CountedOverAContainer counted,
+    private static CountTakes differentTakesOf(Quantity.HowMany counted,
                                                TermPath container, NumericDomain.Bounds mayBeHeld,
                                                NumericDomain.Bounds areHeld,
                                                CountWitnesses.Witness shown, InputReading read) {
-        WhatIsCounted asked = CountWitnesses.askedOfAnElement(counted);
+        Quantity.HowMany asked = CountWitnesses.askedOfAnElement(counted);
         if (asked == null || !(asked.differentAt().orElse(null) instanceof
                 Quantity.TheValue.AtAPlace(DecisionSubject.AnInput(TermPath place, var _)))) {
             return null;
@@ -7915,7 +7898,7 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
         DifferentValues values = differingTop(place, at, read);
         return differentTakes(values.most(), values.exact(), mayBeHeld, areHeld,
                 shown.expansion() == CountWitnesses.Expansion.REPEATED_ELEMENT,
-                counted instanceof Quantity.HowManyDifferent,
+                counted.everyElement(),
                 shown.failing() != null);
     }
 
@@ -7970,10 +7953,10 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
      * {@code runsStopped}: nothing is shown, and a run allowed more may show it.
      */
     private static CountWitnesses.Witness rowShowingTheCount(
-            Quantity.CountedOverAContainer counted, TermPath container, List<OnAWay> conditions,
+            Quantity.HowMany counted, TermPath container, List<OnAWay> conditions,
             ComparisonWitnesses.AtAComparison witnesses, Set<Figure> stopped,
             Set<WhereARunStopped> runsStopped) {
-        Optional<List<TermPath>> read = PositionsAStatementReads.of(counted.statement());
+        Optional<List<TermPath>> read = PositionsAStatementReads.of(counted.meeting());
         if (read.isEmpty()) {
             return null;
         }

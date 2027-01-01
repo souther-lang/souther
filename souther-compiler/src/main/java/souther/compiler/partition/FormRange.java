@@ -71,7 +71,7 @@ record FormRange(ExactRatio least, ExactRatio greatest) {
             case DecisionAtom.OfTheInput(var term, var _) -> asWorkedOut(term, read);
             case Quantity.OfABinding bound when bound.steps().isEmpty() ->
                     named.apply(bound.binding());
-            case Quantity.HowManyMeet _ -> OF_A_COUNT;
+            case Quantity.HowMany _ -> OF_A_COUNT;
             default -> ofARemainder(quantity);
         });
     }

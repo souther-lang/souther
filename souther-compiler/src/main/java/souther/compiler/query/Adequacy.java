@@ -1262,7 +1262,7 @@ public final class Adequacy {
      *                 at: one of them a run of the witness has to be recorded at
      */
     public record WitnessOfACount(String name, String behavior,
-                                  Quantity.CountedOverAContainer count,
+                                  Quantity.HowMany count,
                                   Set<ConditionOutcomeSite> reaching)
             implements Key<CountWitnesses.Sought> {
 
@@ -3250,7 +3250,7 @@ public final class Adequacy {
                 new Coverages.WitnessesAtSites() {
                     @Override
                     public CountWitnesses.Sought ofACount(
-                            Quantity.CountedOverAContainer count,
+                            Quantity.HowMany count,
                             Set<ConditionOutcomeSite> reaching) {
                         return db.ask(new WitnessOfACount(name, behavior, count, reaching))
                                 .value();

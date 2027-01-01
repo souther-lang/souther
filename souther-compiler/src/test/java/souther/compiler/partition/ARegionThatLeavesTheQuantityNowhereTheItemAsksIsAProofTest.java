@@ -412,11 +412,10 @@ class ARegionThatLeavesTheQuantityNowhereTheItemAsksIsAProofTest {
         atMost.put(new DecisionAtom.OfTheInput(new NumericTerm.ValueOf(pathIn(COUNTED, "limit"))),
                 ExactRatio.ONE);
         atMost.put(new DecisionAtom.OfTheInput(element), ExactRatio.ONE.negated());
-        CountedElements counted = CountedElements.of("counted", WhatIsCounted.of(
-                new Quantity.HowManyMeet(
+        CountedElements counted = CountedElements.of("counted", Quantity.HowMany.meeting(
                 new DecisionSubject.AnInput(xs),
                 new Proposition.Compared(new Relation.Affine(
-                        new LinearForm<>(ExactRatio.ZERO, atMost), Rel.GE), false))), measuring,
+                        new LinearForm<>(ExactRatio.ZERO, atMost), Rel.GE), false)), measuring,
                 AnElementMeeting.UNREAD);
         assertTrue(holdingNothing.emptiness().isEmpty(),
                 () -> "the region admits rows: " + holdingNothing.emptiness());
@@ -443,11 +442,10 @@ class ARegionThatLeavesTheQuantityNowhereTheItemAsksIsAProofTest {
         Map<Quantity, ExactRatio> atMost = new LinkedHashMap<>();
         atMost.put(new DecisionAtom.OfTheInput(limit), ExactRatio.ONE);
         atMost.put(new DecisionAtom.OfTheInput(element), ExactRatio.ONE.negated());
-        CountedElements counted = CountedElements.of("counted", WhatIsCounted.of(
-                new Quantity.HowManyMeet(
+        CountedElements counted = CountedElements.of("counted", Quantity.HowMany.meeting(
                 new DecisionSubject.AnInput(xs),
                 new Proposition.Compared(new Relation.Affine(
-                        new LinearForm<>(ExactRatio.ZERO, atMost), Rel.GE), false))), measuring,
+                        new LinearForm<>(ExactRatio.ZERO, atMost), Rel.GE), false)), measuring,
                 AnElementMeeting.UNREAD);
         Map<NumericTerm, ExactRatio> added = new LinkedHashMap<>();
         added.put(limit, ExactRatio.ONE.negated());
@@ -533,13 +531,12 @@ class ARegionThatLeavesTheQuantityNowhereTheItemAsksIsAProofTest {
         Quantities measuring = COUNTED.input().quantities(COUNTED.rules());
         SearchRegion within = proofs.watching(measuring.region());
         TermPath xs = pathIn(COUNTED, "xs");
-        CountedElements counted = CountedElements.of("counted", WhatIsCounted.of(
-                new Quantity.HowManyMeet(
+        CountedElements counted = CountedElements.of("counted", Quantity.HowMany.meeting(
                 new DecisionSubject.AnInput(xs),
                 new Proposition.Compared(new Relation.Affine(
                         new LinearForm<>(ExactRatio.ZERO, Map.of(
                                 new DecisionAtom.OfTheInput(new NumericTerm.ValueOf(xs.element())),
-                                ExactRatio.ONE)), Rel.GE), false))), measuring,
+                                ExactRatio.ONE)), Rel.GE), false)), measuring,
                 AnElementMeeting.UNREAD);
         Standing none = new Standing.OfACount(counted, counted.numbers(),
                 new Criterion.AtTheLevel(Level.OfTheQuantity.of(0)));

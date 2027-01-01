@@ -34,8 +34,8 @@ class AComparisonOverACountHoldsTheCountedStatementsSpellingTest {
     private static final Proposition STATED = new Proposition.Any(List.of(
             truth(XS.element().then("open")), truth(XS.element().then("late"))));
 
-    private static final Quantity.HowManyMeet COUNTED =
-            new Quantity.HowManyMeet(new DecisionSubject.AnInput(XS), STATED);
+    private static final Quantity.HowMany COUNTED =
+            Quantity.HowMany.meeting(new DecisionSubject.AnInput(XS), STATED);
 
     private static final Quantity.HowManyHold WHICH_HOLD = new Quantity.HowManyHold(List.of(
             truth(TermPath.of("a")), new Proposition.All(List.of(truth(TermPath.of("b")),

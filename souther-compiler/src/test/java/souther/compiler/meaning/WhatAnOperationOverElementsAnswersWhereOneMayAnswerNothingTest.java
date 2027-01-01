@@ -253,7 +253,7 @@ class WhatAnOperationOverElementsAnswersWhereOneMayAnswerNothingTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new Proposition.Some(CONTAINER, stops, true));
         assertThrows(IllegalArgumentException.class,
-                () -> new Quantity.HowManyMeet(CONTAINER, stops));
+                () -> Quantity.HowMany.meeting(CONTAINER, stops));
         assertThrows(IllegalArgumentException.class,
                 () -> new Quantity.HowManyHold(List.of(stops)));
         assertThrows(IllegalArgumentException.class,

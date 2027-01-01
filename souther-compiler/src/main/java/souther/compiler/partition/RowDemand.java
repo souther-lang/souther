@@ -894,7 +894,7 @@ public sealed interface RowDemand {
      *                    the quantifier asks, or no count of the statement is read
      */
     record Exists(TermPath container, AnElementMeets ofAnElement, Relational holdingOne,
-                  Optional<Quantity.HowManyMeet> counted)
+                  Optional<Quantity.HowMany> counted)
             implements OfACondition {
 
         public Exists {
@@ -968,7 +968,7 @@ public sealed interface RowDemand {
      *                      is read
      */
     record ForAll(TermPath container, AnElementMeets ofEachElement, Relational holdingNone,
-                  Optional<Quantity.HowManyMeet> counted)
+                  Optional<Quantity.HowMany> counted)
             implements OfACondition {
 
         public ForAll {
@@ -1056,7 +1056,7 @@ public sealed interface RowDemand {
      *                          and what it hands on to another container, where it is either
      *                          ({@link DemandReading#anElementMeeting})
      */
-    record SoMany(WhatIsCounted count, Rel met, ExactRatio level,
+    record SoMany(Quantity.HowMany count, Rel met, ExactRatio level,
                   LinearForm<NumericTerm> against, AnElementMeeting anElementMeeting)
             implements OfACondition {
 

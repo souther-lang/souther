@@ -266,9 +266,9 @@ class WhatANameStoodForIsTheValueAPartIsAboutTest {
         DecisionSubject.AnInput counted = new DecisionSubject.AnInput(subs);
         Proposition each = below(subs.element().then("m"), ValueIdentity.AT_THE_POSITION);
         Proposition stated = Proposition.compared(new Relation.Affine(LinearForm.atomMinusConstant(
-                new Quantity.HowManyMeet(counted, each), ExactRatio.ONE), Rel.GE), true);
+                Quantity.HowMany.meeting(counted, each), ExactRatio.ONE), Rel.GE), true);
         assertEquals(Proposition.compared(new Relation.Affine(LinearForm.atomMinusConstant(
-                        new Quantity.HowManyMeet(new DecisionSubject.AnInput(subs, of(A)), each),
+                        Quantity.HowMany.meeting(new DecisionSubject.AnInput(subs, of(A)), each),
                         ExactRatio.ONE), Rel.GE), true),
                 readThrough(stated, named(A)));
     }
@@ -383,7 +383,7 @@ class WhatANameStoodForIsTheValueAPartIsAboutTest {
                         ValueIdentity.AT_THE_POSITION),
                 new Proposition.Some(hs, truth(PAID, ValueIdentity.AT_THE_POSITION), true)));
         Proposition counted = Proposition.compared(new Relation.Affine(
-                LinearForm.atomMinusConstant(new Quantity.HowManyMeet(gs, ofTwo),
+                LinearForm.atomMinusConstant(Quantity.HowMany.meeting(gs, ofTwo),
                         ExactRatio.of(2)), Rel.GE), true);
         Proposition beside = below(GATE, ValueIdentity.AT_THE_POSITION);
         assertEquals(Proposition.all(List.of(beside, TWO_AS_ONE)),

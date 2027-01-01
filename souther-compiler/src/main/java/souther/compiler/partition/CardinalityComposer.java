@@ -955,7 +955,7 @@ final class CardinalityComposer {
         static Joint of(AggregateRelation relation,
                         List<RealizationTarget.ACount> counts) {
             List<Integer> at = new ArrayList<>();
-            for (WhatIsCounted each : relation.counts().keySet()) {
+            for (Quantity.HowMany each : relation.counts().keySet()) {
                 int found = -1;
                 for (int i = 0; i < counts.size() && found < 0; i++) {
                     CountedElements count = counts.get(i).count();
@@ -1728,14 +1728,14 @@ final class CardinalityComposer {
         // only the empty string.
         OfTheType repeated = OfTheType.manyOf(ofTheElement, reading);
         Set<CompositionBudget> refused = EnumSet.noneOf(CompositionBudget.class);
-        List<Place> candidates = valuesToCount(kept, ofElements, container, place, carrier,
+        List<ObservedValue> candidates = valuesToCount(kept, ofElements, container, place, carrier,
                 ofTheElement, repeated, measuring, within, reading, unheld, unnamed, refused);
         if (candidates == null) {
             return notChosen(new SearchMessage.WhereItTurnsOverCouldNotBeWorkedOut(
                     String.valueOf(kept.spelling()), String.valueOf(container)));
         }
-        List<Place> beside = candidates.isEmpty() ? List.of()
-                : beside(candidates.getFirst(), kept == null ? candidates
+        List<ObservedValue> beside = candidates.isEmpty() ? List.of()
+                : valuesBeside(List.of(candidates.getFirst()), carrier, kept == null ? candidates
                         : valuesToCount(null, ofElements, container, place, carrier,
                                 ofTheElement, repeated,
                                 measuring, within, reading, unheld, unnamed, refused));
@@ -1753,13 +1753,8 @@ final class CardinalityComposer {
                 if (total - often > beside.size()) {
                     break;
                 }
-                List<Place> values = new ArrayList<>();
-                for (int i = 0; i < often; i++) {
-                    values.add(candidates.getFirst());
-                }
-                values.addAll(beside.subList(0, total - often));
-                FixtureTemplate one = occursAsOften(values, wanted)
-                        ? holdingThese(values, carrier, view, ofTheElement, ruleSource) : null;
+                FixtureTemplate one = ElementsSideBySide.written(asOften(candidates.getFirst(),
+                        often, beside.subList(0, total - often)), view, reading);
                 if (one != null) {
                     built.add(one);
                 }
@@ -1937,7 +1932,7 @@ final class CardinalityComposer {
      * <p>Which value it is that occurs is no part of what is asked: any one occurring that often
      * answers it, so one is taken from the values the place leaves and written as many times as
      * asked, spread over the containers, with other values beside it where the containers need
-     * more leaves than the repeated value gives them ({@link NestedContainersAddingUp#alike}).
+     * more leaves than the repeated value gives them ({@link NestedContainersAddingUp.Written}).
      * The values are the elements themselves: a place inside an element is a second thing the
      * elements are chosen at.
      */
@@ -1972,8 +1967,8 @@ final class CardinalityComposer {
         Set<CompositionBudget> refused = EnumSet.noneOf(CompositionBudget.class);
         KeptOccurrences kept = term.selection();
         OfTheType leaves = OfTheType.of(leaf, reading);
-        List<Place> candidates = valuesToCount(kept, ofElements, chain.getLast(), place, carrier,
-                leaf, leaves, measuring, within, reading, unheld, unnamed, refused);
+        List<ObservedValue> candidates = valuesToCount(kept, ofElements, chain.getLast(), place,
+                carrier, leaf, leaves, measuring, within, reading, unheld, unnamed, refused);
         if (candidates == null) {
             return notChosen(new SearchMessage.WhereItTurnsOverCouldNotBeWorkedOut(
                     String.valueOf(kept.spelling()), String.valueOf(chain.getLast())));
@@ -1984,11 +1979,13 @@ final class CardinalityComposer {
                             : new SearchMessage.NoValueToRepeatThatKeeps(String.valueOf(place),
                                     String.valueOf(kept.spelling()))));
         }
-        List<Place> beside = beside(candidates.getFirst(), kept == null ? candidates
+        List<ObservedValue> beside = valuesBeside(List.of(candidates.getFirst()), carrier,
+                kept == null ? candidates
                 : valuesToCount(null, ofElements, chain.getLast(), place, carrier, leaf, leaves,
                         measuring,
                         within, reading, unheld, unnamed, refused));
-        NestedContainersAddingUp nested = new NestedContainersAddingUp(place);
+        NestedContainersAddingUp.Written containers = new NestedContainersAddingUp(place)
+                .writtenIn(sourceType, ofElements.keptApart(), within, reading);
         List<FixtureTemplate> built = new ArrayList<>();
         CompositionShortfall rest = CompositionShortfall.NONE;
         UnbuiltAttempts unbuilt = new UnbuiltAttempts();
@@ -2000,10 +1997,8 @@ final class CardinalityComposer {
             // them than another value is left for.
             for (int extra = 0; extra <= beside.size() && often + extra <= MOST_ELEMENTS;
                     extra++) {
-                TermRealizations.Realization one = nested.alike(sourceType,
-                        ofElements.keptApart(), List.of(new NestedContainersAddingUp.Counted(
-                                candidates.getFirst(), often)),
-                        beside.subList(0, extra), carrier, within, reading,
+                TermRealizations.Realization one = containers.holding(
+                        asOften(candidates.getFirst(), often, beside.subList(0, extra)),
                         MOST_OFFERED - built.size());
                 if (one instanceof TermRealizations.Realization.Built made) {
                     built.addAll(made.values());
@@ -2031,7 +2026,7 @@ final class CardinalityComposer {
      *
      * <p>The values counted for are the keys', which the row fixed: they are not chosen here, and
      * each occurs nought times where the containers hold other values or none. Each is written as
-     * many times as asked, spread over the containers ({@link NestedContainersAddingUp#alike}),
+     * many times as asked, spread over the containers ({@link NestedContainersAddingUp.Written}),
      * with values beside them that are none of them where the containers need more leaves than
      * they give. Keys the row fixed at one value are one value, counted once, and a count asked of
      * each of them is a count they all hold.
@@ -2088,14 +2083,22 @@ final class CardinalityComposer {
         Set<CompositionCapacity> unheld = new LinkedHashSet<>();
         Set<CompositionRepertoire> unnamed = EnumSet.noneOf(CompositionRepertoire.class);
         Set<CompositionBudget> refused = EnumSet.noneOf(CompositionBudget.class);
-        List<Place> beside = valuesToCount(null, ofElements, chain.getLast(), place, carrier,
-                leaf, OfTheType.of(leaf, reading), measuring, within, reading, unheld, unnamed,
-                refused).stream().filter(each -> values.stream().noneMatch(each::sameAs)).toList();
-        NestedContainersAddingUp nested = new NestedContainersAddingUp(place);
-        ValuesCountedFor search = new ValuesCountedFor(values, wanted, run, beside,
-                (counted, others, room) -> nested.alike(sourceType, ofElements.keptApart(),
-                        counted, others, carrier, within, reading, room));
-        search.counting(0, new ArrayList<>(), 0);
+        List<ObservedValue> counted = values.stream().map(each ->
+                ObservedValue.wrapped(leaf.wrappers(), carrier.valueOf(each))).toList();
+        List<ObservedValue> beside = valuesBeside(counted, carrier,
+                valuesToCount(null, ofElements, chain.getLast(), place, carrier, leaf,
+                        OfTheType.of(leaf, reading), measuring, within, reading, unheld, unnamed,
+                        refused));
+        // A value the rules leave no place for occurs not once.
+        for (int at = 0; at < values.size(); at++) {
+            if (!run.admits(values.get(at))) {
+                wanted.get(at).add(new NumericSet.At(Count.of(0)));
+            }
+        }
+        ValuesCountedFor search = new ValuesCountedFor(counted, wanted, beside,
+                new NestedContainersAddingUp(place).writtenIn(sourceType, ofElements.keptApart(),
+                        within, reading)::holding);
+        search.counting(0, new ArrayList<>());
         if (search.cutShort) {
             refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
         }
@@ -2122,18 +2125,15 @@ final class CardinalityComposer {
      */
     static final class ValuesCountedFor {
 
-        /** How a container is composed with the values counted and the others beside them, in at
-         *  most {@code room} rows. */
+        /** How a container is composed with elements, in at most {@code room} rows. */
         interface Composes {
 
-            TermRealizations.Realization compose(List<NestedContainersAddingUp.Counted> counted,
-                                                 List<Place> others, int room);
+            TermRealizations.Realization compose(List<ObservedValue> elements, int room);
         }
 
-        private final List<Place> values;
+        private final List<ObservedValue> values;
         private final List<List<NumericSet>> wanted;
-        private final NumericDomain.Bounds run;
-        private final List<Place> beside;
+        private final List<ObservedValue> beside;
         private final Composes composes;
         final List<FixtureTemplate> built = new ArrayList<>();
         CompositionShortfall rest = CompositionShortfall.NONE;
@@ -2143,23 +2143,22 @@ final class CardinalityComposer {
         int tried;
 
         /**
+         * A search that has tried nothing yet.
+         *
          * @param values the values counted for, no two alike
-         * @param wanted the counts asked of each, in the order of {@code values}
-         * @param run    the values the rules leave the place
+         * @param wanted the counts asked of each
          * @param beside the values that may stand beside them
          */
-        ValuesCountedFor(List<Place> values, List<List<NumericSet>> wanted,
-                         NumericDomain.Bounds run, List<Place> beside, Composes composes) {
+        ValuesCountedFor(List<ObservedValue> values, List<List<NumericSet>> wanted,
+                         List<ObservedValue> beside, Composes composes) {
             this.values = values;
             this.wanted = wanted;
-            this.run = run;
             this.beside = beside;
             this.composes = composes;
         }
 
-        /** Value {@code at} and those after it counted, {@code leaves} already given to the ones
-         *  before. */
-        void counting(int at, List<NestedContainersAddingUp.Counted> counted, int leaves) {
+        /** Value {@code at} and those after it counted, beside {@code held} of the ones before. */
+        void counting(int at, List<ObservedValue> held) {
             if (built.size() >= MOST_OFFERED || spent) {
                 return;
             }
@@ -2168,20 +2167,16 @@ final class CardinalityComposer {
                 return;
             }
             if (at == values.size()) {
-                composing(counted, leaves);
+                composing(held);
                 return;
             }
-            // A value occurs where the rules leave it at the place, and nowhere else.
-            boolean mayOccur = run.admits(values.get(at));
-            for (int often = 0; leaves + often <= MOST_ELEMENTS; often++) {
+            for (int often = 0; held.size() + often <= MOST_ELEMENTS; often++) {
                 final int asked = often;
-                if ((often > 0 && !mayOccur) || !wanted.get(at).stream()
+                if (!wanted.get(at).stream()
                         .allMatch(each -> each.holds(Count.of(asked), Carrier.WHOLE))) {
                     continue;
                 }
-                counted.add(new NestedContainersAddingUp.Counted(values.get(at), often));
-                counting(at + 1, counted, leaves + often);
-                counted.removeLast();
+                counting(at + 1, asOften(values.get(at), often, held));
             }
             // A count past the most a container is composed with is asked and not tried.
             if (wanted.get(at).stream().anyMatch(each -> each.extent().max() == null
@@ -2190,15 +2185,15 @@ final class CardinalityComposer {
             }
         }
 
-        private void composing(List<NestedContainersAddingUp.Counted> counted, int leaves) {
-            for (int extra = 0; extra <= beside.size() && leaves + extra <= MOST_ELEMENTS;
+        private void composing(List<ObservedValue> held) {
+            for (int extra = 0; extra <= beside.size() && held.size() + extra <= MOST_ELEMENTS;
                     extra++) {
                 if (tried++ >= MOST_COUNTS_OF_KEYS) {
                     spent = true;
                     return;
                 }
-                TermRealizations.Realization one = composes.compose(List.copyOf(counted),
-                        beside.subList(0, extra), MOST_OFFERED - built.size());
+                TermRealizations.Realization one = composes.compose(
+                        together(held, beside.subList(0, extra)), MOST_OFFERED - built.size());
                 if (one instanceof TermRealizations.Realization.Built made) {
                     built.addAll(made.values());
                     rest = rest.and(made.rest());
@@ -2220,7 +2215,7 @@ final class CardinalityComposer {
      * not, since a value other than the counted one adds nothing to its count: what this answers
      * where nothing is kept.
      */
-    private static List<Place> valuesToCount(KeptOccurrences kept, ElementRules ofElements,
+    private static List<ObservedValue> valuesToCount(KeptOccurrences kept, ElementRules ofElements,
                                              TermPath container, TermPath place,
                                              Carrier carrier, TypeView view, OfTheType element, Quantities measuring,
                                              SearchRegion within, RuleReadingContext reading,
@@ -2235,12 +2230,30 @@ final class CardinalityComposer {
         return values == null ? null : values.values().stream()
                 .filter(each -> kept == null || kept.perElement().at(new AnElementRead(container,
                         place, List.of(each))) instanceof AStatementAtARow.Answer.Holds)
-                .map(carrier::placeOf).filter(element::admits).toList();
+                .filter(each -> element.admits(carrier.placeOf(each)))
+                .map(each -> ObservedValue.wrapped(view.wrappers(), each)).toList();
     }
 
-    /** {@code values} without {@code counted}, which are those that may stand beside it. */
-    private static List<Place> beside(Place counted, List<Place> values) {
-        return values.stream().filter(each -> !each.sameAs(counted)).toList();
+    /** {@code value} held {@code often} times, and {@code others} beside it. */
+    private static List<ObservedValue> asOften(ObservedValue value, int often,
+                                               List<ObservedValue> others) {
+        return together(Collections.nCopies(often, value), others);
+    }
+
+    private static List<ObservedValue> together(List<ObservedValue> some,
+                                                List<ObservedValue> others) {
+        List<ObservedValue> out = new ArrayList<>(some);
+        out.addAll(others);
+        return Collections.unmodifiableList(out);
+    }
+
+    /** {@code values} without those {@code counted}, which are the ones that may stand beside
+     *  them. */
+    private static List<ObservedValue> valuesBeside(List<ObservedValue> counted, Carrier carrier,
+                                                    List<ObservedValue> values) {
+        List<Place> those = counted.stream().map(carrier::placeOf).toList();
+        return values.stream()
+                .filter(each -> those.stream().noneMatch(carrier.placeOf(each)::sameAs)).toList();
     }
 
     /**
@@ -2315,17 +2328,6 @@ final class CardinalityComposer {
             }
             return out;
         }
-    }
-
-    /** Whether some value of {@code values} occurs as often as {@code wanted} holds. */
-    private static boolean occursAsOften(List<Place> values, NumericSet wanted) {
-        for (Place each : values) {
-            long same = values.stream().filter(each::sameAs).count();
-            if (wanted.holds(Count.of(same), Carrier.WHOLE)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**
@@ -3763,23 +3765,6 @@ final class CardinalityComposer {
             }
             return true;
         }
-    }
-
-    /** The container holding an element for each value, under the names both wear. */
-    private static FixtureTemplate holdingThese(List<Place> values, Carrier carrier, TypeView view,
-                                                TypeView ofTheElement,
-                                                RuleReadingSource ruleSource) {
-        List<FixtureTemplate> elements = new ArrayList<>();
-        for (Place each : values) {
-            FixtureTemplate one = WornNames.under(ofTheElement.wrappers(),
-                    FixtureTemplate.on(carrier, each, ruleSource.symbols().scope()::reach),
-                    ruleSource);
-            if (one == null) {
-                return null;
-            }
-            elements.add(one);
-        }
-        return WornNames.collectionHolding(view, elements, ruleSource);
     }
 
     /**

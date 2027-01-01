@@ -4,13 +4,11 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.diag.msg.SearchMessage;
 import souther.compiler.numeric.Count;
-import souther.compiler.numeric.NumericDomain;
-import souther.compiler.numeric.Place;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import souther.compiler.observe.ObservedValue;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -116,14 +114,15 @@ class SeveralAttemptsThatBuiltNothingAreToldByAllTheyMetTest {
     @Test
     void aStopOfAnEarlierCombinationOfKeysIsKeptWhenALaterOneFindsNothing() {
         AtomicInteger calls = new AtomicInteger();
-        List<Place> values = List.of(Count.of(1));
+        List<ObservedValue> values = List.of(new ObservedValue.Integer(1));
         List<List<NumericSet>> wanted = List.of(List.of(new NumericSet.At(Count.of(1))));
         CardinalityComposer.ValuesCountedFor search = new CardinalityComposer.ValuesCountedFor(
-                values, wanted, NumericDomain.Bounds.OPEN,
-                List.of(Count.of(100), Count.of(101)), (counted, others, room) ->
+                values, wanted,
+                List.of(new ObservedValue.Integer(100), new ObservedValue.Integer(101)),
+                (elements, room) ->
                         calls.getAndIncrement() == 0 ? stopped() : nothing());
 
-        search.counting(0, new ArrayList<>(), 0);
+        search.counting(0, List.of());
 
         assertTrue(calls.get() > 1, "more than one container was tried");
         assertInstanceOf(TermRealizations.Realization.Stopped.class,

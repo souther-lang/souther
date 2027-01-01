@@ -45,7 +45,7 @@ import java.util.Set;
  *                         the statement, where that is all it is: the one demand an element
  *                         meets by what that container holds ({@link ACountHandedOn})
  */
-record CountedElements(String behavior, WhatIsCounted counted,
+record CountedElements(String behavior, Quantity.HowMany counted,
                        AStatementAtARow perElement, Map<NumericTerm, Carrier> on,
                        Optional<List<TakenConstraint>> anElementMeeting,
                        Optional<RowDemand.WithinIt> handedOn) {
@@ -56,7 +56,7 @@ record CountedElements(String behavior, WhatIsCounted counted,
             throw new IllegalArgumentException("a count is a behavior's count of the elements of"
                     + " some container meeting something");
         }
-        if (!counted.askable()) {
+        if (!AStatementAtARow.askable(counted)) {
             throw new IllegalArgumentException("a count put to rows is of elements and values a"
                     + " row writes, and not " + counted);
         }
@@ -79,7 +79,7 @@ record CountedElements(String behavior, WhatIsCounted counted,
     /**
      * How many elements of {@code count}'s container meet its statement, as {@code behavior} reads
      * it, each value they hold counted once where values are what it counts. {@code count} is one
-     * a row can be asked ({@link WhatIsCounted#askable}).
+     * a row can be asked ({@link Quantity.HowMany#askable}).
      *
      * <p>The one way one of these is made, wherever the count is met: a line drawn on it and a
      * condition on the way to another are the same count where they count the same thing.
@@ -87,7 +87,7 @@ record CountedElements(String behavior, WhatIsCounted counted,
      * @param anElementMeeting what an element meeting the statement asks, as the reading of a
      *                         condition that some element meets it comes to
      */
-    static CountedElements of(String behavior, WhatIsCounted count, Quantities quantities,
+    static CountedElements of(String behavior, Quantity.HowMany count, Quantities quantities,
                               AnElementMeeting anElementMeeting) {
         AStatementAtARow perElement = AStatementAtARow.of(count.meeting(), behavior, quantities);
         Map<NumericTerm, Carrier> on = new LinkedHashMap<>();
@@ -159,7 +159,7 @@ record CountedElements(String behavior, WhatIsCounted counted,
      * element meeting it is held to and another does not — and they are still one count. What a
      * row is asked of a count is gathered by this, and never by what a reading made of it.
      */
-    record Identity(String behavior, WhatIsCounted counted) {}
+    record Identity(String behavior, Quantity.HowMany counted) {}
 
     /** Which count this is ({@link Identity}). */
     Identity identity() {
@@ -300,10 +300,10 @@ record CountedElements(String behavior, WhatIsCounted counted,
         return NumericWitness.of(region, NumericTerms.inOrder(beside), on::get, looking);
     }
 
-    /** This count as it is written ({@link WhatIsCounted#spelled}), with the statement held as its
-     *  own spelling. */
+    /** This count as it is written ({@link Quantity.HowMany#toldWith}), with the
+     *  statement held as its own spelling. */
     public Spelling spelling() {
-        return counted.spelled(counted.meeting().spelling());
+        return counted.toldWith(counted.meeting().spelling());
     }
 
     @Override

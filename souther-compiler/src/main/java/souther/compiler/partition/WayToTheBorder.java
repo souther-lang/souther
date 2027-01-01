@@ -1,5 +1,6 @@
 package souther.compiler.partition;
 
+import souther.compiler.meaning.Quantity;
 import souther.compiler.collect.SharingMap;
 import souther.compiler.inputs.CasesLeft;
 import souther.compiler.inputs.ElementsNamed;
@@ -811,7 +812,7 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
          * These with {@code counted} read of {@code elements} and asked to be in {@code region},
          * or why no row is where that leaves it none.
          */
-        Step<HeldTogether, Reachability> counting(WhatIsCounted counted, ElementsNamed elements,
+        Step<HeldTogether, Reachability> counting(Quantity.HowMany counted, ElementsNamed elements,
                                                   LevelRegion region) {
             String spelled = counted.toString();
             return with(counts.taking(elements, asked -> {
@@ -968,10 +969,10 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
                     so.asking(truth, elements);
             case OnTheWay.TakenIn(var _, RowDemand.Exists exists, var _, var _)
                     when exists.counted().isPresent() ->
-                    so.counting(WhatIsCounted.of(exists.counted().get()), elements, ONE_OR_MORE);
+                    so.counting(exists.counted().get(), elements, ONE_OR_MORE);
             case OnTheWay.TakenIn(var _, RowDemand.ForAll every, var _, var _)
                     when every.counted().isPresent() ->
-                    so.counting(WhatIsCounted.of(every.counted().get()), elements, NONE);
+                    so.counting(every.counted().get(), elements, NONE);
             case OnTheWay.TakenIn(var _, RowDemand.SoMany many, var _, var _)
                     when !many.againstNumbers() ->
                     so.counting(many.count(), elements, many.counts().values());

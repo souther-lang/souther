@@ -94,7 +94,7 @@ final class HowManyCanMeet {
                             Endpoint.inclusive(end)))
                     .orElse(BorderQuantity.NONE_OR_MORE);
         }
-        return counted.counted().of() instanceof WhatIsCounted.Elements.OfOne
+        return counted.counted().of() instanceof Quantity.Elements.OfOne
                 && takesAwayTheSizeOfItsContainer(counted, against, read)
                 ? new NumericDomain.Bounds(null, Endpoint.inclusive(Count.of(0)))
                 : NumericDomain.Bounds.OPEN;
@@ -147,8 +147,8 @@ final class HowManyCanMeet {
 
     private static Optional<Count> workedOut(CountedElements counted, InputReading read) {
         long most = switch (counted.counted().of()) {
-            case WhatIsCounted.Elements.OfOne _ -> mostOfOne(counted, read);
-            case WhatIsCounted.Elements.OfAllInside(DecisionSubject outer, var _) ->
+            case Quantity.Elements.OfOne _ -> mostOfOne(counted, read);
+            case Quantity.Elements.OfAllInside(DecisionSubject outer, var _) ->
                     NestedContainersAddingUp.times(mostHeld(outer.inputPosition(), read),
                             mostOfOne(counted, read));
         };
