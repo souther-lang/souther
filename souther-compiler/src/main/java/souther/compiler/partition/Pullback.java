@@ -9363,23 +9363,7 @@ final class Pullback {
                         new WhyUnread.AtNoPosition(WhyUnread.AtNoPosition.Place.CONTAINER));
             }
             TermPath each = switch (ofTheElement) {
-                case LawSubject.ElementOf<DeclaredArgument> _ -> switch (located.each()) {
-                    case ElementAt.AtASubject(DecisionSubject.AnInput(TermPath container, var _)) ->
-                            container.element();
-                    case ElementAt.AtASubject(DecisionSubject.AnAnswer _) -> null;
-                    case ElementAt.AFiledElement(DecisionSubject.AnInput(TermPath list, var _),
-                                                 Core.Block _, boolean _) -> list.element();
-                    case ElementAt.AFiledElement(DecisionSubject.AnAnswer _, Core.Block _,
-                                                 boolean _) -> null;
-                    case ElementAt.AValue(Core value, InputReads in) ->
-                            in.pathOf(value, read.rules().newtypes())
-                                    instanceof ValuesAt.At(TermPath inside)
-                                    && inside.isAtOrUnder(held.element()) ? inside : null;
-                    case ElementAt.AKey(DecisionSubject.AnInput(TermPath key, var _)) -> key;
-                    case ElementAt.AKey(DecisionSubject.AnAnswer _) -> null;
-                    case ElementAt.APiece _, ElementAt.AnEntry _,
-                         ElementAt.OfAnAnswerEveryElementOfWhichIs _ -> null;
-                };
+                case LawSubject.ElementOf<DeclaredArgument> _ -> placeOfAnElement(located, held);
                 // The key of an entry is a place of a map, which the declarations say where there
                 // is one. Where the entries are a list's, a component of each is no place of an
                 // input at all.
@@ -9388,9 +9372,16 @@ final class Pullback {
                                 DecisionSubject.AnInput(TermPath map, var _))
                                 && read.domain().typeAt(map.key(), read.rules()) != null
                                 ? map.key() : null;
-                // What a closure answers stands at no position a row writes.
-                case LawSubject.WhatTheClosureAnswers<DeclaredArgument> _,
-                     LawSubject.Argument<DeclaredArgument> _ -> null;
+                // What a closure takes out of the element stands where the element does, as far
+                // in as it was taken; one it worked out stands at no position a row writes.
+                case LawSubject.WhatTheClosureAnswers<DeclaredArgument>(
+                        DeclaredArgument closure) -> {
+                    TermPath element = placeOfAnElement(located, held);
+                    OnePerElement.ReadOff taken = takenByTheClosure(closure);
+                    OnePerElement.Answered place = taken == null ? null : taken.placed();
+                    yield (element == null || place == null) ? null : place.at().from(element);
+                }
+                case LawSubject.Argument<DeclaredArgument> _ -> null;
                 case LawSubject.AnswerOf<DeclaredArgument> _ -> throw namedInNoLaw(ofTheElement);
             };
             // A place inside another container inside the element is as many values as that one
@@ -9408,10 +9399,46 @@ final class Pullback {
                             new DecisionSubject.AnInput(each), located);
         }
 
+        /** Where the element {@code located} found in the container at {@code held} stands, or null
+         *  where it stands at no position of the input. */
+        private TermPath placeOfAnElement(Located located, TermPath held) {
+            return switch (located.each()) {
+                case ElementAt.AtASubject(DecisionSubject.AnInput(TermPath container, var _)) ->
+                        container.element();
+                case ElementAt.AtASubject(DecisionSubject.AnAnswer _) -> null;
+                case ElementAt.AFiledElement(DecisionSubject.AnInput(TermPath list, var _),
+                                             Core.Block _, boolean _) -> list.element();
+                case ElementAt.AFiledElement(DecisionSubject.AnAnswer _, Core.Block _,
+                                             boolean _) -> null;
+                case ElementAt.AValue(Core value, InputReads in) ->
+                        (in.pathOf(value, read.rules().newtypes())
+                                instanceof ValuesAt.At(TermPath inside)
+                                && inside.isAtOrUnder(held.element())) ? inside : null;
+                case ElementAt.AKey(DecisionSubject.AnInput(TermPath key, var _)) -> key;
+                case ElementAt.AKey(DecisionSubject.AnAnswer _) -> null;
+                case ElementAt.APiece _, ElementAt.AnEntry _,
+                     ElementAt.OfAnAnswerEveryElementOfWhichIs _ -> null;
+            };
+        }
+
+        /** What the closure handed as the argument {@code at} takes out of the element it is
+         *  handed, as far as which answers are equal goes — or null where it stands for no block,
+         *  or its answer is nothing taken out of the element. */
+        private OnePerElement.ReadOff takenByTheClosure(DeclaredArgument at) {
+            Denotation closure = reads.denotes(applied.argument(at), read.rules().symbols(),
+                    read.rules().newtypes());
+            return (Core.withoutStanding(closure.value()) instanceof Core.Block block
+                    && block.params().size() == 1)
+                    ? closure.at().readOff(block.body(), block.params().getFirst().binding(),
+                            read.rules().newtypes())
+                    : null;
+        }
+
         /**
-         * How many different values the elements of the container at {@code at} hold, where it is
-         * the lists inside the elements of a container of the input put end to end, each element
-         * of it standing at a place inside one of theirs — or null where it is not.
+         * How many different values the elements of the container at {@code at} hold, or a closure
+         * takes out of them, where it is the lists inside the elements of a container of the input
+         * put end to end, each element of it standing at a place inside one of theirs — or null
+         * where it is not.
          *
          * <p>Read down the list as a walk folding the same list reads its values
          * ({@link InputReads#occurrencesOf}), so a map above the flattening and a filter
@@ -9423,9 +9450,14 @@ final class Pullback {
          */
         private Sized ofEachElementAcross(DeclaredArgument at,
                                           LawSubject<DeclaredArgument> ofTheElement) {
-            if (!(ofTheElement instanceof LawSubject.ElementOf<DeclaredArgument>)
-                    || !(reads.occurrencesOf(applied.argument(at),
-                            List.of(OnePerElement.ReadOff.ITSELF),
+            OnePerElement.ReadOff taken = switch (ofTheElement) {
+                case LawSubject.ElementOf<DeclaredArgument> _ -> OnePerElement.ReadOff.ITSELF;
+                case LawSubject.WhatTheClosureAnswers<DeclaredArgument>(DeclaredArgument closure) ->
+                        takenByTheClosure(closure);
+                default -> null;
+            };
+            if (taken == null
+                    || !(reads.occurrencesOf(applied.argument(at), List.of(taken),
                             Pullback.this::theListAKeepingCallKeepsSomeOf, read.rules().symbols(),
                             read.rules().newtypes())
                             instanceof InputReads.Occurrences.AcrossContainers(TermPath outer,

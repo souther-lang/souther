@@ -65,8 +65,17 @@ final class ElementValues {
     static ElementValues of(TermPath container, Type element, RuleReadingContext reading,
                             ElementRules ofElements, Predicate<TermPath> asked,
                             BiFunction<TermPath, TypeView, InParts<ObservedValue>> numbersAt) {
+        return of(container, element, reading, ofElements, asked, numbersAt,
+                (_, every) -> every.get());
+    }
+
+    /** The same, holding at each place what {@code taken} takes of the values there. */
+    static ElementValues of(TermPath container, Type element, RuleReadingContext reading,
+                            ElementRules ofElements, Predicate<TermPath> asked,
+                            BiFunction<TermPath, TypeView, InParts<ObservedValue>> numbersAt,
+                            ValuesOfAnElement.Taken taken) {
         ValuesOfAnElement.Listed listed = ValuesOfAnElement.of(element, container.element(),
-                reading, MOST_VALUES, ofElements, asked, numbersAt);
+                reading, MOST_VALUES, ofElements, asked, numbersAt, taken);
         return listed == null ? null : new ElementValues(container, element, reading, listed);
     }
 

@@ -21,22 +21,22 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * Two values a row holds are said to be the same, or not, only where the form of their observation
- * is their sameness, and otherwise are not read.
+ * Two values a row holds are compared as the language tells values apart, and not as the
+ * observations of them are written.
  *
- * <p>An observation says what was there and not what the declaration of its type makes of it: a
- * decimal observed at two scales is one amount, and a sequence is a list or a set by where it
- * stands. Compared as records they would be told apart, so what is said of them is that a row does
- * not say, and never a verdict that depends on how they were written.
+ * <p>A decimal observed at two scales is one amount. A sequence is a list or a set by where it
+ * stands, which an observation does not say, so two holding the same in another order are not told
+ * to be one value or two; every other two are.
  */
-class TwoValuesARowHoldsAreOnlyComparedWhereTheirFormIsTheirSamenessTest {
+class TwoValuesARowHoldsAreComparedAsTheLanguageTellsThemApartTest {
 
     private static final TermPath ONE = TermPath.of("a");
     private static final TermPath OTHER = TermPath.of("b");
 
     private static final TypeSymbol CODE = TypeSymbols.declared(new TypeKey("probe", "Code"));
 
-    private static final AStatementAtARow.Answer NOT_TOLD = new AStatementAtARow.Answer.CouldNotTell(
+    private static final AStatementAtARow.Answer NOT_TOLD =
+            new AStatementAtARow.Answer.CouldNotTell(
             Set.of(ReadingGap.SAMENESS_NOT_TOLD));
 
     @Test
@@ -60,29 +60,37 @@ class TwoValuesARowHoldsAreOnlyComparedWhereTheirFormIsTheirSamenessTest {
     }
 
     @Test
-    void aDecimalAtTwoScalesIsNotToldAndNeitherIsTheSameScale() {
-        assertBoth(NOT_TOLD, NOT_TOLD, decimal("1.0"), decimal("1.00"));
-        assertBoth(NOT_TOLD, NOT_TOLD, decimal("1.0"), decimal("1.0"));
+    void aDecimalIsTheAmountItIsAtWhateverScale() {
+        assertBoth(AStatementAtARow.Answer.HOLDS, AStatementAtARow.Answer.FAILS,
+                decimal("1.0"), decimal("1.00"));
+        assertBoth(AStatementAtARow.Answer.FAILS, AStatementAtARow.Answer.HOLDS,
+                decimal("1.0"), decimal("1.01"));
+        assertBoth(AStatementAtARow.Answer.HOLDS, AStatementAtARow.Answer.FAILS,
+                wrapped(decimal("1.0")), wrapped(decimal("1.00")));
     }
 
     @Test
-    void aSequenceIsNotToldWhetherItIsAListOrASet() {
-        ObservedValue oneThenTwo = sequence(new ObservedValue.Integer(1), new ObservedValue.Integer(2));
-        ObservedValue twoThenOne = sequence(new ObservedValue.Integer(2), new ObservedValue.Integer(1));
+    void aMomentIsTheMomentItIsInWhateverSpelling() {
+        assertBoth(AStatementAtARow.Answer.HOLDS, AStatementAtARow.Answer.FAILS,
+                new ObservedValue.Temporal("16:00"), new ObservedValue.Temporal("16:00:00"));
+        assertBoth(AStatementAtARow.Answer.FAILS, AStatementAtARow.Answer.HOLDS,
+                new ObservedValue.Temporal("16:00"), new ObservedValue.Temporal("16:00:01"));
+    }
+
+    /** Only the order two sequences hold the same values in is what their type decides. */
+    @Test
+    void twoSequencesAreNotToldOnlyWhereTheyHoldTheSameInAnotherOrder() {
+        ObservedValue oneThenTwo =
+                sequence(new ObservedValue.Integer(1), new ObservedValue.Integer(2));
+        ObservedValue twoThenOne =
+                sequence(new ObservedValue.Integer(2), new ObservedValue.Integer(1));
+        ObservedValue one = sequence(new ObservedValue.Integer(1));
 
         assertBoth(NOT_TOLD, NOT_TOLD, oneThenTwo, twoThenOne);
-        assertBoth(NOT_TOLD, NOT_TOLD, oneThenTwo, oneThenTwo);
-    }
-
-    @Test
-    void aConstructionHoldingOneIsNotToldEither() {
-        assertBoth(NOT_TOLD, NOT_TOLD, wrapped(decimal("1.0")), wrapped(decimal("1.00")));
-        assertBoth(NOT_TOLD, NOT_TOLD, wrapped(sequence(text("A"))), wrapped(sequence(text("A"))));
-    }
-
-    @Test
-    void oneSideOutsideWhatIsToldIsEnoughToNotTell() {
-        assertBoth(NOT_TOLD, NOT_TOLD, text("1"), decimal("1"));
+        assertBoth(NOT_TOLD, NOT_TOLD, wrapped(oneThenTwo), wrapped(twoThenOne));
+        assertBoth(AStatementAtARow.Answer.HOLDS, AStatementAtARow.Answer.FAILS,
+                oneThenTwo, oneThenTwo);
+        assertBoth(AStatementAtARow.Answer.FAILS, AStatementAtARow.Answer.HOLDS, oneThenTwo, one);
     }
 
     @Test

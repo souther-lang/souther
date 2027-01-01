@@ -464,7 +464,7 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
                 || of instanceof BorderQuantity.RemainderOfAPair
                 || of instanceof BorderQuantity.ProductOfAPair) {
             for (Map.Entry<Quantity, ExactRatio> each : affine.form().coefs().entrySet()) {
-                if ((AStatementAtARow.countsElements(each.getKey())
+                if ((WhatIsCounted.of(each.getKey()) != null
                         && of instanceof BorderQuantity.HowMany)
                         || (each.getKey() instanceof Quantity.RemainderOfADividend
                                 && of instanceof BorderQuantity.RemainderOfAForm)
@@ -1171,11 +1171,10 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
      */
     private static CountedElements countedAs(String behavior, Quantity quantity,
                                              InputReading read) {
-        return AStatementAtARow.countsElements(quantity)
-                && AStatementAtARow.askable(AStatementAtARow.meetingOf(quantity))
-                ? CountedElements.of(behavior, quantity, read.quantities(),
-                        DemandReading.anElementMeeting(AStatementAtARow.elementsOf(quantity),
-                                read))
+        WhatIsCounted counted = WhatIsCounted.of(quantity);
+        return (counted != null && counted.askable())
+                ? CountedElements.of(behavior, counted, read.quantities(),
+                        DemandReading.anElementMeeting(counted, read))
                 : null;
     }
 
@@ -1374,7 +1373,7 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
                                            boolean holds, InputReading read) {
         Quantity count = null;
         for (Map.Entry<Quantity, ExactRatio> each : affine.form().coefs().entrySet()) {
-            if (AStatementAtARow.countsElements(each.getKey())) {
+            if (WhatIsCounted.of(each.getKey()) != null) {
                 if (count != null) {
                     return null;
                 }

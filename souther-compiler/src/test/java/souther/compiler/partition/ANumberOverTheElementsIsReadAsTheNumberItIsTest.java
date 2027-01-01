@@ -243,7 +243,7 @@ class ANumberOverTheElementsIsReadAsTheNumberItIsTest {
                 assertInstanceOf(OnTheWay.TakenIn.class, once.getFirst()).demand(),
                 () -> "a row is composed for how many take the arm: " + once);
         assertEquals("#kinds [kinds[*] is WithKey] GE 2",
-                taken.count().spelled() + " " + taken.met() + " " + taken.level());
+                taken.count() + " " + taken.met() + " " + taken.level());
         List<OnTheWay> twice = statedAll("keyedTwice");
         assertEquals(1, twice.size(), () -> "one statement: " + twice);
         RowDemand.ForTheRun run = assertInstanceOf(RowDemand.ForTheRun.class,
@@ -268,7 +268,7 @@ class ANumberOverTheElementsIsReadAsTheNumberItIsTest {
                 assertInstanceOf(OnTheWay.TakenIn.class, either.getFirst()).demand(),
                 () -> "a row is composed for how many take either arm: " + either);
         assertEquals("#rs [any[rs[*] is Direct, rs[*] is ViaDeal]] GE 2",
-                taken.count().spelled() + " " + taken.met() + " " + taken.level());
+                taken.count() + " " + taken.met() + " " + taken.level());
         List<OnTheWay> kept = statedAll("relatedKept");
         assertEquals(1, kept.size(), () -> "one statement: " + kept);
         assertEquals(taken, assertInstanceOf(OnTheWay.TakenIn.class, kept.getFirst()).demand());
@@ -409,7 +409,7 @@ class ANumberOverTheElementsIsReadAsTheNumberItIsTest {
                 assertInstanceOf(OnTheWay.TakenIn.class, stated.getFirst()).demand());
         assertEquals("#different items [items[*].code] where [Affine[form=LinearForm["
                 + "constant=0, coefs={items[*].code=1}], proposition=GT]]",
-                count.count().spelled());
+                count.count().toString());
     }
 
     /**
@@ -427,7 +427,8 @@ class ANumberOverTheElementsIsReadAsTheNumberItIsTest {
         List<OnTheWay> control = statedAll("keptOfEach");
         assertEquals(1, control.size(), () -> "one statement: " + control);
         assertInstanceOf(Quantity.HowManyMeetAcross.class, assertInstanceOf(RowDemand.SoMany.class,
-                assertInstanceOf(OnTheWay.TakenIn.class, control.getFirst()).demand()).count());
+                assertInstanceOf(OnTheWay.TakenIn.class, control.getFirst()).demand()).count()
+                .quantity());
         // What is compared of these is the number the walk answers on a run, which the run is
         // asked and no row is composed for: no count across the elements stands in it.
         for (String carried : List.of("keptPastWhatWasCarried",
@@ -508,13 +509,16 @@ class ANumberOverTheElementsIsReadAsTheNumberItIsTest {
     }
 
     /** The one number besides constants the condition {@code behavior} writes is compared over,
-     *  as the run is asked it. */
+     *  as a row or the run is asked it. */
     private static Quantity theOnlyNumber(String behavior) {
         List<OnTheWay> stated = statedAll(behavior);
         assertEquals(1, stated.size(), () -> "one statement: " + stated);
-        RowDemand.ForTheRun run = assertInstanceOf(RowDemand.ForTheRun.class,
-                assertInstanceOf(OnTheWay.TakenIn.class, stated.getFirst()).demand(),
-                () -> "the run decides it: " + stated);
+        RowDemand demand = assertInstanceOf(OnTheWay.TakenIn.class, stated.getFirst()).demand();
+        if (demand instanceof RowDemand.SoMany many) {
+            return many.count().quantity();
+        }
+        RowDemand.ForTheRun run = assertInstanceOf(RowDemand.ForTheRun.class, demand,
+                () -> "a row is composed for the number, or the run decides it: " + stated);
         assertEquals(RowDemand.NoComposer.A_NUMBER_OVER_ELEMENTS, run.why());
         Proposition.Compared compared = assertInstanceOf(Proposition.Compared.class,
                 run.statement());

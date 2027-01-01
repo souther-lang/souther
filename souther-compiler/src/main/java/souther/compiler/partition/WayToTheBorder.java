@@ -11,7 +11,6 @@ import souther.compiler.inputs.SearchRegion;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.PositionsAStatementReads;
 import souther.compiler.meaning.PositionsAStatementReads.ReadSubject;
-import souther.compiler.meaning.Quantity;
 import souther.compiler.meaning.ReadThroughNames;
 import souther.compiler.meaning.ValueIdentity;
 import souther.compiler.numeric.ExactAnswer;
@@ -808,19 +807,19 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
             };
         }
 
-        /** These with the count {@code counted}, one {@link AStatementAtARow#countIn} answers,
-         *  read of {@code elements} and asked to be in {@code region}, or why no row is where
-         *  that leaves it none. */
-        Step<HeldTogether, Reachability> counting(Quantity counted, ElementsNamed elements,
+        /**
+         * These with {@code counted} read of {@code elements} and asked to be in {@code region},
+         * or why no row is where that leaves it none.
+         */
+        Step<HeldTogether, Reachability> counting(WhatIsCounted counted, ElementsNamed elements,
                                                   LevelRegion region) {
-            String spelled = counted.spelled();
+            String spelled = counted.toString();
             return with(counts.taking(elements, asked -> {
                 LevelRegion before = asked.get(spelled);
                 LevelRegion left = before == null ? region : before.meet(region);
                 return left.parts().isEmpty()
                         ? new Step.Closed<>(new Reachability.NothingReaches(
-                                new Reachability.TwoAtOnce.Counts(AStatementAtARow
-                                        .elementsOf(counted).container().inputPosition())))
+                                new Reachability.TwoAtOnce.Counts(counted.container())))
                         : new Step.Held<>(asked.with(spelled, left));
             }), held -> new HeldTogether(values, held, numbers, remainders, ofAnElement));
         }
@@ -969,10 +968,10 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
                     so.asking(truth, elements);
             case OnTheWay.TakenIn(var _, RowDemand.Exists exists, var _, var _)
                     when exists.counted().isPresent() ->
-                    so.counting(exists.counted().get(), elements, ONE_OR_MORE);
+                    so.counting(WhatIsCounted.of(exists.counted().get()), elements, ONE_OR_MORE);
             case OnTheWay.TakenIn(var _, RowDemand.ForAll every, var _, var _)
                     when every.counted().isPresent() ->
-                    so.counting(every.counted().get(), elements, NONE);
+                    so.counting(WhatIsCounted.of(every.counted().get()), elements, NONE);
             case OnTheWay.TakenIn(var _, RowDemand.SoMany many, var _, var _)
                     when !many.againstNumbers() ->
                     so.counting(many.count(), elements, many.counts().values());

@@ -129,7 +129,7 @@ record ElementRules(List<List<String>> keptApart, Map<TermPath, List<AStatementA
      */
     boolean tieTheValueAt(TermPath container, Quantity.TheValue at) {
         return byPlace.entrySet().stream()
-                .filter(each -> !at.heldAt().contains(each.getKey()))
+                .filter(each -> at.heldAt().stream().noneMatch(each.getKey()::isAtOrUnder))
                 .anyMatch(each -> each.getValue().stream()
                         .anyMatch(one -> one.readsTheValueAt(container, at, Optional.empty())));
     }

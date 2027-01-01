@@ -7149,8 +7149,7 @@ public final class Generator {
         }
         for (OnTheWay.TakenIn cut : reaching.composing()) {
             if (cut.demand() instanceof RowDemand.SoMany many) {
-                composedForCounts.add(AStatementAtARow.elementsOf(many.count()).container()
-                        .inputPosition());
+                composedForCounts.add(many.count().container());
             }
         }
         Set<TermPath> quantified = new HashSet<>();
@@ -8456,7 +8455,7 @@ public final class Generator {
         }
         for (OnTheWay.TakenIn cut : cuts) {
             if (cut.demand() instanceof RowDemand.SoMany many && !many.againstNumbers()) {
-                leftOfACount.merge(CountedElements.identityOf(subject.behavior(), many.count()),
+                leftOfACount.merge(new CountedElements.Identity(subject.behavior(), many.count()),
                         many.counts().values(), LevelRegion::meet);
             }
         }
@@ -9260,7 +9259,7 @@ public final class Generator {
     private static OnTheWay.TakenIn asACount(OnTheWay.TakenIn cut) {
         Quantity.HowManyMeet counted = countedOf(cut.demand()).orElseThrow();
         boolean some = cut.demand() instanceof RowDemand.Exists;
-        return new OnTheWay.TakenIn(cut.anchor(), new RowDemand.SoMany(counted,
+        return new OnTheWay.TakenIn(cut.anchor(), new RowDemand.SoMany(WhatIsCounted.of(counted),
                 some ? Rel.GE : Rel.EQ, some ? ExactRatio.ONE : ExactRatio.ZERO,
                 new LinearForm<>(ExactRatio.ZERO, Map.of()), AnElementMeeting.UNREAD),
                 cut.named());

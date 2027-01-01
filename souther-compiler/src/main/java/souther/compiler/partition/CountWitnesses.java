@@ -103,58 +103,18 @@ public final class CountWitnesses {
     }
 
     /**
-     * What a count of a container's elements asks of each element, and which value of it is
-     * counted: the statement the elements meet, and where the count is of different values and
-     * not of elements, the place the values are taken at.
-     *
-     * @param container   where the container is a parameter's own, no step under it
-     * @param statement   what an element is asked: the statement counted of a count of elements
-     *                    that meet it, what keeps an element of a count of the values of those a
-     *                    statement keeps, and nothing of a count of every element's value
-     * @param differentAt where the values counted stand, empty where elements are counted
+     * What {@code count} counts, where one element answers whether it is counted — or null where
+     * it is not of the elements of a container a parameter holds, or keeps its elements by what
+     * the elements holding a value come to, which no one element answers.
      */
-    record Asked(TermPath container, Proposition statement,
-                 Optional<Quantity.TheValue> differentAt) {
-
-        /**
-         * What {@code count} asks, or null where it is not of the elements of a container a
-         * parameter holds, or keeps its elements by what the elements holding a value come to,
-         * which no one element answers.
-         */
-        static Asked of(Quantity.CountedOverAContainer count) {
-            if (!(count.container() instanceof DecisionSubject.AnInput(TermPath container, var _))
-                    || !container.steps().isEmpty()) {
-                return null;
-            }
-            return switch (count) {
-                case Quantity.HowManyMeet meet ->
-                        new Asked(container, meet.statement(), Optional.empty());
-                case Quantity.HowManyDifferent different ->
-                        new Asked(container, different.statement(),
-                                Optional.of(different.ofTheElement()));
-                case Quantity.HowManyDifferentMeet different
-                        when !different.across() && different.meeting()
-                                instanceof Quantity.HowManyDifferentMeet.Selection.OfEachElement ->
-                        new Asked(container, different.statement(),
-                                Optional.of(different.ofTheElement()));
-                case Quantity.HowManyDifferentMeet _ -> null;
-            };
-        }
-
-        /** The places the values counted are taken at, none where elements are counted. */
-        List<TermPath> valuePlaces() {
-            return differentAt.map(Quantity.TheValue::places).orElse(List.of());
-        }
-
-        /** Every place the count reads of an element or outside the container: what the statement
-         *  reads and where the values stand — or empty where the statement is not read through. */
-        Optional<List<TermPath>> reads() {
-            return PositionsAStatementReads.of(statement).map(read -> {
-                List<TermPath> out = new ArrayList<>(read);
-                valuePlaces().stream().filter(place -> !out.contains(place)).forEach(out::add);
-                return out;
-            });
-        }
+    static WhatIsCounted askedOfAnElement(Quantity.CountedOverAContainer count) {
+        WhatIsCounted counted = WhatIsCounted.ofElements(count);
+        boolean ofEachValue = count instanceof Quantity.HowManyDifferentMeet different
+                && different.meeting()
+                        instanceof Quantity.HowManyDifferentMeet.Selection.OfEachValue;
+        return (!ofEachValue && counted.across().isEmpty()
+                && counted.in() instanceof DecisionSubject.AnInput(TermPath container, var _)
+                && container.steps().isEmpty()) ? counted : null;
     }
 
     /**
@@ -227,7 +187,7 @@ public final class CountWitnesses {
                             InputReading read, List<List<FixtureTemplate>> named,
                             List<List<ObservedValue>> taken, RowSearch.Building building,
                             RowSearch.Running running) {
-        Asked asked = Asked.of(count);
+        WhatIsCounted asked = askedOfAnElement(count);
         if (asked == null) {
             return Sought.NOTHING;
         }
@@ -252,7 +212,7 @@ public final class CountWitnesses {
         }
         RuleReadingContext reading = RuleReadingContext.of(read.rules(), read.domain().policy(),
                 read.domain().machines(), read.domain().today());
-        AStatementAtARow statement = AStatementAtARow.of(asked.statement(), behavior,
+        AStatementAtARow statement = AStatementAtARow.of(asked.meeting(), behavior,
                 read.quantities());
         // The container as the parameter it is: a list a newtype wraps is written as the newtype.
         RuleReadingSource source = reading.source();
@@ -272,7 +232,7 @@ public final class CountWitnesses {
         // Every parameter is tried at all its values: what the statement counted turns on may name
         // a parameter the body does not read, and no one has said which are named.
         Set<String> readOutside = new LinkedHashSet<>();
-        PositionsAStatementReads.of(asked.statement()).orElse(List.of()).stream()
+        PositionsAStatementReads.of(asked.meeting()).orElse(List.of()).stream()
                 .filter(place -> !place.head().equals(container.head()))
                 .forEach(place -> readOutside.add(place.head()));
         List<List<RowSearch.Built>> each = RowSearch.tried(inputs.types(), named, taken,
@@ -415,7 +375,7 @@ public final class CountWitnesses {
     }
 
     /** Whether the statement reads the key of an entry, or reads something that is no place. */
-    private static boolean readsAKey(Asked asked, TermPath container) {
+    private static boolean readsAKey(WhatIsCounted asked, TermPath container) {
         return asked.reads().map(read -> read.stream().anyMatch(place ->
                 place.isAtOrUnder(container.key()))).orElse(true);
     }
@@ -424,7 +384,8 @@ public final class CountWitnesses {
      *  and, where the run of the row that met the statement both ways stopped, where it did,
      *  added to {@code runs}. */
     private static Optional<Witness> beside(List<RowSearch.Built> beside, Container container,
-                                            Type element, Asked asked, BehaviorInputs inputs,
+                                            Type element, WhatIsCounted asked,
+                                            BehaviorInputs inputs,
                                             AStatementAtARow statement,
                                             RuleReadingContext reading,
                                             RowSearch.Building building,
@@ -748,7 +709,7 @@ public final class CountWitnesses {
      * entry, which the boundary needs to build the entry the value is read back from.
      */
     private static List<FixtureTemplate> elementsTried(Slot slot, FixtureTemplate partner,
-                                                       Container held, Asked asked,
+                                                       Container held, WhatIsCounted asked,
                                                        BehaviorInputs inputs,
                                                        List<ObservedValue> built,
                                                        RuleReadingContext reading,
@@ -756,7 +717,7 @@ public final class CountWitnesses {
                                                        List<FixtureTemplate> inTheRows,
                                                        Set<Figure> stopped) {
         Type element = slot.type();
-        Proposition stated = asked.statement();
+        Proposition stated = asked.meeting();
         // In the order they are tried, and held to the figure once, over all of them: where they
         // come from decides which are tried first and never whether the figure applies. Two keys
         // that differ are what an entry needs of its key, and a value is one that stands for it.
@@ -840,10 +801,10 @@ public final class CountWitnesses {
      */
     private static List<FixtureTemplate> withWhatItReadsDiffering(
             List<FixtureTemplate> tried, Type element, TermPath root, Container held,
-            Asked asked, RuleReadingContext reading, Set<Figure> stopped) {
+            WhatIsCounted asked, RuleReadingContext reading, Set<Figure> stopped) {
         RuleReadingSource source = reading.source();
         Map<TermPath, List<ValuesAStatementNames.Named>> named =
-                ValuesAStatementNames.of(asked.statement());
+                ValuesAStatementNames.of(asked.meeting());
         Map<List<String>, List<FixtureTemplate>> told = new LinkedHashMap<>();
         for (TermPath place : asked.reads().orElse(List.of())) {
             // The keys of a map the element holds, and the elements of a list or a set it holds,

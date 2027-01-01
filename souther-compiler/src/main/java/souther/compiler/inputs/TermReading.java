@@ -12,6 +12,7 @@ import souther.compiler.numeric.UnheldNumber;
 import souther.compiler.numeric.ValueTransformation;
 import souther.compiler.observe.Incompleteness;
 import souther.compiler.observe.ObservedValue;
+import souther.compiler.observe.WhichValue;
 import souther.compiler.evaluate.BoundUnderEvaluation;
 import souther.compiler.semantics.Arithmetic;
 import souther.compiler.semantics.CaseMapping;
@@ -32,6 +33,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import souther.compiler.inputs.NumericTerm.Reading;
 import souther.compiler.inputs.TermOrders.ElementsTogether;
@@ -1188,20 +1190,15 @@ final class TermReading {
     }
 
     /**
-     * Whether a key is the same key as another exactly where the two observations are equal.
-     *
-     * <p>Which observations are the same value exactly where they are equal is
-     * {@link ObservedValue#isSameWhereEqual}'s to say, and is not said again here. A decimal is the
-     * amount it stands for whatever scale it is written at, a collection is a list or a set by
-     * where it stands, and a moment is kept as the text it was written as, which has more than one
-     * spelling of one value; keys of those would be told apart that the map holds as one. No key
-     * that reaches this is one of those today, and one that did would be read as the sum of no
-     * products where the walk adds some.
+     * Whether each key is told the same as another or not by what was observed of it
+     * ({@link WhichValue#isTold}). One that is not would be read as the sum of no products
+     * where the walk adds some.
      */
     static boolean keysCanBeTold(List<TermOrders.KeyedEntry> first,
                                  List<TermOrders.KeyedEntry> second) {
-        return first.stream().allMatch(each -> each.key().isSameWhereEqual())
-                && second.stream().allMatch(each -> each.key().isSameWhereEqual());
+        return Stream.concat(first.stream(), second.stream())
+                .map(each -> WhichValue.of(each.key()))
+                .allMatch(key -> key != null && key.isTold());
     }
 
     /**
@@ -1221,13 +1218,16 @@ final class TermReading {
                     + " their observations, which the caller asks first ("
                     + "TermOrders#canTellTheKeysApart)");
         }
+        List<WhichValue> keys = second.stream().map(each -> WhichValue.of(each.key())).toList();
         for (TermOrders.KeyedEntry one : first) {
-            for (TermOrders.KeyedEntry other : second) {
-                if (!one.key().equals(other.key())) {
+            WhichValue key = WhichValue.of(one.key());
+            for (int at = 0; at < keys.size(); at++) {
+                if (!key.equals(keys.get(at))) {
                     continue;
                 }
+                TermOrders.KeyedEntry other = second.get(at);
                 ExactRatio[] pair = new ExactRatio[2];
-                int at = 0;
+                int side = 0;
                 for (ObservedValue each : List.of(one.value(), other.value())) {
                     Membership.Incomplete unread = Membership.unread(each);
                     if (unread != null) {
@@ -1238,7 +1238,7 @@ final class TermReading {
                     if (!(elements.placeOf(value) instanceof Count count)) {
                         return new Reading.NotNumber();
                     }
-                    pair[at++] = count.exactly();
+                    pair[side++] = count.exactly();
                 }
                 switch (pair[0].times(pair[1])) {
                     case ExactAnswer.Held<ExactRatio>(ExactRatio product) -> terms.add(product);

@@ -13,6 +13,7 @@ import souther.compiler.meaning.Proposition;
 import souther.compiler.observe.ElementsTaken;
 import souther.compiler.observe.Figure;
 import souther.compiler.observe.ObservedValue;
+import souther.compiler.observe.WhichValue;
 import souther.compiler.observe.WorkFigure;
 import souther.compiler.partition.BorderQuantity.Lastness;
 
@@ -1013,10 +1014,10 @@ public final class StandingAtAPoint {
          * one's. A reading that chose no element of the container has none to be last.
          *
          * <p>A value any part of which could not be read, in this element or in one after it, is no
-         * value to be equal or unequal to another, and nor is one whose equality as records is not
-         * its sameness: it shows that the element is not the last only by another after it that
-         * was read whole and is equal, and shows that it is by nothing. What kept it from being
-         * compared is said ({@link ReadingGap#ofComparingAsRecords(ObservedValue)}).
+         * value to be equal or unequal to another: the element is not the last where another after
+         * it was read whole and is equal, and is by nothing else. Nor is it told where one after it
+         * is its value by some types and not by others ({@link WhichValue}). What kept it from
+         * being compared is said.
          *
          * <p>Worked out for every element of the occurrence at once, and kept for every reading
          * that chose alike where the working out asked.
@@ -1055,23 +1056,29 @@ public final class StandingAtAPoint {
                 }
             }
             Map<Integer, Lastness> out = new HashMap<>();
-            Set<ObservedValue> readAfter = new HashSet<>();
+            Set<Object> surelyAfter = new HashSet<>();
+            Set<Object> perhapsAfter = new HashSet<>();
             ReadingGap firstNotReadAfter = null;
             for (Map.Entry<Integer, List<ObservedValue>> element
                     : (walk.readsTheOtherWay(new OrderOfAKey(container, position)) ? byElement
                             : byElement.descendingMap()).entrySet()) {
                 ObservedValue held = element.getValue().getLast();
-                ReadingGap ownNotRead = ReadingGap.ofComparingAsRecords(held);
+                ReadingGap ownNotRead = ReadingGap.ofAComparisonOf(held);
+                WhichValue own = ownNotRead != null ? null : WhichValue.of(held);
                 // One after it that was read and is equal settles it, whatever else was not.
-                out.put(element.getKey(), ownNotRead != null ? new Lastness.CouldNotTell(ownNotRead)
-                        : readAfter.contains(held) ? new Lastness.NotLast()
+                out.put(element.getKey(), own == null ? new Lastness.CouldNotTell(ownNotRead)
+                        : surelyAfter.contains(own.surely()) ? new Lastness.NotLast()
+                        : perhapsAfter.contains(own.perhaps())
+                                ? new Lastness.CouldNotTell(ReadingGap.SAMENESS_NOT_TOLD)
                         : firstNotReadAfter != null ? new Lastness.CouldNotTell(firstNotReadAfter)
                         : new Lastness.Last());
                 ReadingGap firstNotReadHere = null;
                 for (ObservedValue value : element.getValue()) {
-                    ReadingGap notRead = ReadingGap.ofComparingAsRecords(value);
+                    ReadingGap notRead = ReadingGap.ofAComparisonOf(value);
                     if (notRead == null) {
-                        readAfter.add(value);
+                        WhichValue which = WhichValue.of(value);
+                        surelyAfter.add(which.surely());
+                        perhapsAfter.add(which.perhaps());
                     } else if (firstNotReadHere == null) {
                         firstNotReadHere = notRead;
                     }

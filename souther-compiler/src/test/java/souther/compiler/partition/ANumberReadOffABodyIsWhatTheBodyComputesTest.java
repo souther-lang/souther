@@ -381,9 +381,12 @@ class ANumberReadOffABodyIsWhatTheBodyComputesTest {
                         rules.symbols(), rules.newtypes(), new ConditionNumbering(module, behavior,
                                 ConditionOccurrence.Reading.DIVIDING)), true).entries();
         assertEquals(1, stated.size(), () -> "one statement: " + stated);
-        RowDemand.ForTheRun run = assertInstanceOf(RowDemand.ForTheRun.class,
-                assertInstanceOf(OnTheWay.TakenIn.class, stated.getFirst()).demand(),
-                () -> "the run decides it: " + stated);
+        RowDemand demand = assertInstanceOf(OnTheWay.TakenIn.class, stated.getFirst()).demand();
+        if (demand instanceof RowDemand.SoMany many) {
+            return many.count().quantity();
+        }
+        RowDemand.ForTheRun run = assertInstanceOf(RowDemand.ForTheRun.class, demand,
+                () -> "a row is composed for the number, or the run decides it: " + stated);
         Proposition.Compared compared = assertInstanceOf(Proposition.Compared.class,
                 run.statement());
         LinearForm<Quantity> form = assertInstanceOf(Relation.Affine.class,

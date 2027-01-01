@@ -17,7 +17,6 @@ import souther.compiler.observe.ObservedValue;
 import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -145,10 +144,10 @@ class AJoinIsReadAsWhatItIsAtTheRowTest {
 
     @Test
     void keysThatTheirObservationsDoNotTellApartAreKeysNotToldAndNotANumberTheRowLacks() {
-        ObservedValue tenths = new ObservedValue.Decimal(new BigDecimal("1.0"));
-        ObservedValue hundredths = new ObservedValue.Decimal(new BigDecimal("1.00"));
+        ObservedValue oneWay = new ObservedValue.Sequence(List.of(text("a"), text("b")));
+        ObservedValue theOther = new ObservedValue.Sequence(List.of(text("b"), text("a")));
         assertEquals(new WhatATermRead.CameToNothing(ReadingGap.KEYS_NOT_TOLD),
-                read(List.of(entry(tenths, whole(2))), List.of(entry(hundredths, whole(3)))));
+                read(List.of(entry(oneWay, whole(2))), List.of(entry(theOther, whole(3)))));
     }
 
     @Test

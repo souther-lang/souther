@@ -189,7 +189,8 @@ class AnAcrossCompositionIsOfferedOnlyForWhatDoesNotTurnOnTheListTest {
                 new Quantity.TheValue.AtAPlace(new DecisionSubject.AnInput(CURRENCY)),
                 new Quantity.HowManyDifferentMeet.Selection.OfEachElement(kept));
         RealizationTarget.ACount asked = new RealizationTarget.ACount(
-                CountedElements.of("counted", count, measuring, AnElementMeeting.UNREAD));
+                CountedElements.of("counted", WhatIsCounted.of(count), measuring,
+                        AnElementMeeting.UNREAD));
         SequencedMap<RealizationTarget, AskedAt> demands = new LinkedHashMap<>();
         demands.put(asked, AskedAt.oneNumberOf(NumbersAskedFor.of(LevelRegion.point(
                 new Level.OfTheQuantity(ExactRatio.ONE))), Count.of(1)));

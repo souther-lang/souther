@@ -89,7 +89,8 @@ class AnElementMovedToATotalKeepsToItsTypeTest {
                 ExactRatio.of(-10), Map.of(new DecisionAtom.OfTheInput(number), ExactRatio.ONE)),
                 Rel.GT), true);
         RealizationTarget.ACount count = new RealizationTarget.ACount(CountedElements.of(
-                "counted", new Quantity.HowManyMeet(new DecisionSubject.AnInput(xs), aboveTen),
+                "counted", WhatIsCounted.of(
+                        new Quantity.HowManyMeet(new DecisionSubject.AnInput(xs), aboveTen)),
                 measuring, AnElementMeeting.UNREAD));
         SequencedMap<RealizationTarget, AskedAt> demands = new LinkedHashMap<>();
         demands.put(count, AskedAt.oneNumberOf(NumbersAskedFor.of(LevelRegion.point(

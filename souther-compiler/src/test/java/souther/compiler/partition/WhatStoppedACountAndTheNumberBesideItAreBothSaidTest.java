@@ -86,10 +86,11 @@ class WhatStoppedACountAndTheNumberBesideItAreBothSaidTest {
         Map<Quantity, ExactRatio> atLeast = new LinkedHashMap<>();
         atLeast.put(new DecisionAtom.OfTheInput(limit), ExactRatio.ONE);
         atLeast.put(new DecisionAtom.OfTheInput(element), ExactRatio.ONE.negated());
-        CountedElements counted = CountedElements.of("counted", new Quantity.HowManyMeet(
+        CountedElements counted = CountedElements.of("counted", WhatIsCounted.of(
+                new Quantity.HowManyMeet(
                 new DecisionSubject.AnInput(xs),
                 new Proposition.Compared(new Relation.Affine(
-                        new LinearForm<>(ExactRatio.ZERO, atLeast), Rel.GE), true)), measuring,
+                        new LinearForm<>(ExactRatio.ZERO, atLeast), Rel.GE), true))), measuring,
                 AnElementMeeting.UNREAD);
         Map<NumericTerm, ExactRatio> added = new LinkedHashMap<>();
         added.put(limit, ExactRatio.ONE);

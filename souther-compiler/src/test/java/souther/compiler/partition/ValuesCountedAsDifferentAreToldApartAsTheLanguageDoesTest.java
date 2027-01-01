@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>A decimal observed at two scales is one amount, which counting two of them would not say.
  */
-class ValuesCountedAsDifferentAreOnlyThoseWhoseFormIsTheirSamenessTest {
+class ValuesCountedAsDifferentAreToldApartAsTheLanguageDoesTest {
 
     private static final TermPath ELEMENTS = TermPath.of("xs");
     private static final DecisionSubject.AnInput VALUE =
@@ -43,11 +43,21 @@ class ValuesCountedAsDifferentAreOnlyThoseWhoseFormIsTheirSamenessTest {
     }
 
     @Test
-    void aValueWhoseSamenessIsNotToldIsCountedAsOneThatCouldBeAnother() {
-        assertEquals(new AStatementAtARow.HowManyAtARow(1, 2, Set.of(ReadingGap.SAMENESS_NOT_TOLD)),
-                differentIn(new ObservedValue.Text("A"),
-                        new ObservedValue.Decimal(new BigDecimal("1.0")),
+    void aDecimalAtTwoScalesIsCountedOnce() {
+        assertEquals(new AStatementAtARow.HowManyAtARow(1, 0, Set.of()),
+                differentIn(new ObservedValue.Decimal(new BigDecimal("1.0")),
                         new ObservedValue.Decimal(new BigDecimal("1.00"))));
+    }
+
+    /** Two sequences holding the same in another order are one value as sets and two as lists. */
+    @Test
+    void whatIsOneValueByItsTypeOnlyIsCountedAsOneThatCouldBeTwo() {
+        ObservedValue one = new ObservedValue.Integer(1);
+        ObservedValue two = new ObservedValue.Integer(2);
+
+        assertEquals(new AStatementAtARow.HowManyAtARow(1, 1, Set.of(ReadingGap.SAMENESS_NOT_TOLD)),
+                differentIn(new ObservedValue.Sequence(List.of(one, two)),
+                        new ObservedValue.Sequence(List.of(two, one))));
     }
 
     /** What stopped a value is said, and not that its sameness is not told: a wider run reads it

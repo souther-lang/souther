@@ -1649,10 +1649,15 @@ final class DemandReading {
      * relations about the element and the numbers beside it. Handed on, where it is no more than one
      * demand on another container about the element — some entry of it keyed by the element, or
      * some element of it the element's value. Neither, where it is a statement an element meets one
-     * of several ways or by both at once.
+     * of several ways or by both at once. Every element meets what keeps none out, so that asks
+     * nothing of it.
      */
-    static AnElementMeeting anElementMeeting(Quantity.HowManyMeet count, InputReading read) {
-        List<Read> reads = asked(count.someMeets(), read);
+    static AnElementMeeting anElementMeeting(WhatIsCounted count, InputReading read) {
+        if (count.everyElement()) {
+            return new AnElementMeeting(Optional.of(List.of()), Optional.empty());
+        }
+        List<Read> reads = asked(
+                new Quantity.HowManyMeet(count.in(), count.meeting()).someMeets(), read);
         if (reads.size() != 1
                 || !(reads.getFirst() instanceof Read.Demands(RowDemand.Exists exists, var _))) {
             return AnElementMeeting.UNREAD;
@@ -2518,7 +2523,7 @@ final class DemandReading {
     /** {@code counted} held against {@code level} as {@code met} says, as the whole demand. */
     private static List<Read> countedWhole(Quantity.HowManyMeet counted, Rel met,
                                            ExactRatio level) {
-        return List.of(new Read.Demands(new RowDemand.SoMany(counted, met, level,
+        return List.of(new Read.Demands(new RowDemand.SoMany(WhatIsCounted.of(counted), met, level,
                 new LinearForm<>(ExactRatio.ZERO, Map.of()), AnElementMeeting.UNREAD)));
     }
 
@@ -2727,14 +2732,14 @@ final class DemandReading {
             // writes and is composed for: the count is held against the one number the form
             // weighs it against, and its weight is above nought, as a relation's first weight is.
             case Relation.Affine affine
-                    when AStatementAtARow.countIn(affine) instanceof Quantity count
-                    && AStatementAtARow.askable(AStatementAtARow.meetingOf(count)) -> {
+                    when AStatementAtARow.countIn(affine) instanceof WhatIsCounted count
+                    && count.askable() -> {
                 ExactRatio weight = affine.form().coefs().values().iterator().next();
                 yield affine.form().constant().negated().dividedBy(weight)
                         instanceof ExactAnswer.Held<ExactRatio>(ExactRatio level)
                         ? new Read.Demands(new RowDemand.SoMany(count, met, level,
                                 new LinearForm<>(ExactRatio.ZERO, Map.of()),
-                                anElementMeeting(AStatementAtARow.elementsOf(count), read)))
+                                anElementMeeting(count, read)))
                         : forTheRun(compared, RowDemand.NoComposer.A_COUNT_AGAINST_A_NUMBER_NOT_HELD);
             }
             // The same count with numbers of the input added to it. Scaled to weigh the count by
@@ -2804,7 +2809,7 @@ final class DemandReading {
         }
         Quantity count = null;
         for (Quantity each : affine.form().coefs().keySet()) {
-            if (AStatementAtARow.countsElements(each) && count == null) {
+            if (WhatIsCounted.of(each) != null && count == null) {
                 count = each;
             } else if (each instanceof DecisionAtom.OfTheInput(NumericTerm term, var _)
                     && term.atOnePosition() != null) {
@@ -2817,8 +2822,7 @@ final class DemandReading {
                 return null;
             }
         }
-        return count != null && AStatementAtARow.askable(AStatementAtARow.meetingOf(count))
-                ? count : null;
+        return (count != null && WhatIsCounted.of(count).askable()) ? count : null;
     }
 
     /**
@@ -2839,10 +2843,11 @@ final class DemandReading {
                 added.put(term, by);
             }
         });
-        return new Read.Demands(new RowDemand.SoMany(count,
+        WhatIsCounted counted = WhatIsCounted.of(count);
+        return new Read.Demands(new RowDemand.SoMany(counted,
                 one.rel(), one.form().constant().negated(),
                 new LinearForm<>(ExactRatio.ZERO, added),
-                anElementMeeting(AStatementAtARow.elementsOf(count), read)));
+                anElementMeeting(counted, read)));
     }
 
     /**
@@ -2884,12 +2889,11 @@ final class DemandReading {
     private static RowDemand.ForTheRun.ComposedAs composedOf(Relation.Affine affine,
                                                               boolean holds, InputReading read) {
         AggregateRelation relation = AggregateRelation.in(affine, holds, at -> sizeOf(at, read));
-        if (relation == null || !relation.counts().keySet().stream().allMatch(count ->
-                AStatementAtARow.askable(AStatementAtARow.meetingOf(count)))) {
+        if (relation == null) {
             return null;
         }
         List<RowDemand.SoMany> counts = new ArrayList<>();
-        for (Quantity.HowManyMeet each : relation.counts().keySet()) {
+        for (WhatIsCounted each : relation.counts().keySet()) {
             counts.add(new RowDemand.SoMany(each, Rel.GE, ExactRatio.ZERO,
                     new LinearForm<>(ExactRatio.ZERO, Map.of()), anElementMeeting(each, read)));
         }

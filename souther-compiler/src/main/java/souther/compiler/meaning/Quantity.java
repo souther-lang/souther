@@ -1132,6 +1132,11 @@ public sealed interface Quantity permits DecisionAtom, Quantity.OfABinding,
     record HowManyDifferentAcross(DecisionSubject container, DecisionSubject ofTheOccurrence)
             implements Quantity {
 
+        /** What an occurrence is asked to be counted: nothing, every one of them being. */
+        public Proposition statement() {
+            return new Proposition.Always(true);
+        }
+
         /** A count. */
         @Override
         public boolean wholeOnEveryRow(Predicate<NumericTerm> measuredWhole) {

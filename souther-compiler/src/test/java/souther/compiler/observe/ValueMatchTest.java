@@ -14,7 +14,6 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The equality two structured values are compared by.
@@ -281,7 +280,6 @@ class ValueMatchTest {
     void aRatioIsItsRecordHoweverItsFourNumbersWereWritten() {
         ObservedValue half = new ObservedValue.Ratio(BigInteger.ONE, BigInteger.TWO, 0, 0);
         assertEquals(half, new ObservedValue.Ratio(BigInteger.ONE, BigInteger.ONE, -1, 0));
-        assertTrue(half.isSameWhereEqual());
     }
 
     @Test

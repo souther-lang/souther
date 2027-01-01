@@ -364,6 +364,11 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
             row(PARTITION + "ValuesCarryingANumber", "at",
                     "(L" + PARTITION + "ConstructionPlan$Slot;)" + PROPOSALS,
                     THE_POSITION),
+            row(PARTITION + "ValuesOfAnElement", "bareOf",
+                    "(Lsouther/compiler/check/TypeView;L" + INPUTS + "TermPath;" + ADMITTED + CONTEXT
+                            + "ILjava/util/function/BiFunction;L" + PARTITION
+                            + "ValuesOfAnElement$Walk;)L" + PARTITION + "InParts;",
+                    THE_POSITION),
             row(PARTITION + "ValuesOfAnElement", "valuesOf",
                     "(" + TYPE + "L" + INPUTS + "TermPath;" + ADMITTED + CONTEXT
                             + "ILjava/util/function/BiFunction;L" + PARTITION

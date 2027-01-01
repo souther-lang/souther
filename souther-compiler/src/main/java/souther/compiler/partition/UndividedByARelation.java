@@ -1974,10 +1974,11 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
             // Of the values a container's elements hold, where a row can be looked for that shows
             // how many differ: what it shows of it is the elements' to say, as a count of those
             // that meet a statement is.
-            case Quantity.HowManyDifferent counted when CountWitnesses.Asked.of(counted) != null ->
+            case Quantity.HowManyDifferent counted
+                    when CountWitnesses.askedOfAnElement(counted) != null ->
                     new Side(List.of(), weight, null, counted, null);
             case Quantity.HowManyDifferentMeet counted
-                    when CountWitnesses.Asked.of(counted) != null ->
+                    when CountWitnesses.askedOfAnElement(counted) != null ->
                     new Side(List.of(), weight, null, counted, null);
             default -> new Side(List.of(), weight, null, null, null);
         };
@@ -3632,7 +3633,7 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
                 out.addAll(read.get());
             }
             case Quantity.CountedOverAContainer different -> {
-                CountWitnesses.Asked asked = CountWitnesses.Asked.of(different);
+                WhatIsCounted asked = CountWitnesses.askedOfAnElement(different);
                 Optional<List<TermPath>> read = asked == null ? Optional.empty() : asked.reads();
                 if (read.isEmpty()) {
                     return Optional.empty();
@@ -7874,12 +7875,8 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
     private static List<TermPath> placesTheCountReads(Quantity.CountedOverAContainer counted) {
         List<TermPath> out = new ArrayList<>(
                 PositionsAStatementReads.of(counted.statement()).orElse(List.of()));
-        List<TermPath> values = switch (counted) {
-            case Quantity.HowManyMeet _ -> List.of();
-            case Quantity.HowManyDifferent different -> different.ofTheElement().places();
-            case Quantity.HowManyDifferentMeet different -> different.ofTheElement().places();
-        };
-        values.stream().filter(place -> !out.contains(place)).forEach(out::add);
+        WhatIsCounted.ofElements(counted).valuePlaces().stream()
+                .filter(place -> !out.contains(place)).forEach(out::add);
         return out;
     }
 
@@ -7898,7 +7895,7 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
                                                TermPath container, NumericDomain.Bounds mayBeHeld,
                                                NumericDomain.Bounds areHeld,
                                                CountWitnesses.Witness shown, InputReading read) {
-        CountWitnesses.Asked asked = CountWitnesses.Asked.of(counted);
+        WhatIsCounted asked = CountWitnesses.askedOfAnElement(counted);
         if (asked == null || !(asked.differentAt().orElse(null) instanceof
                 Quantity.TheValue.AtAPlace(DecisionSubject.AnInput(TermPath place, var _)))) {
             return null;
@@ -7908,7 +7905,7 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
         if (apart == null || !apart.isEmpty() || at == null) {
             return null;
         }
-        for (TermPath stated : PositionsAStatementReads.of(asked.statement())
+        for (TermPath stated : PositionsAStatementReads.of(asked.meeting())
                 .orElse(List.of())) {
             if (stated.isAtOrUnder(container.element()) && (stated.standsAtUnderOrAround(place)
                     || place.standsAtUnderOrAround(stated)

@@ -125,7 +125,8 @@ class TheContainerOfNoneIsComposedWhetherOrNotAnElementCanBeTest {
                 ExactRatio.ZERO, Map.of(new DecisionAtom.OfTheInput(total), ExactRatio.ONE,
                         new DecisionAtom.OfTheInput(number), ExactRatio.of(-2))), Rel.GE), false);
         RealizationTarget.ACount count = new RealizationTarget.ACount(CountedElements.of(
-                "counted", new Quantity.HowManyMeet(new DecisionSubject.AnInput(xs), above),
+                "counted", WhatIsCounted.of(
+                        new Quantity.HowManyMeet(new DecisionSubject.AnInput(xs), above)),
                 measuring, AnElementMeeting.UNREAD));
         SequencedMap<RealizationTarget, AskedAt> demands = new LinkedHashMap<>();
         demands.put(count, AskedAt.oneNumberOf(NumbersAskedFor.of(LevelRegion.point(
