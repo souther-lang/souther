@@ -7,6 +7,7 @@ import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.util.AbstractList;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -1108,16 +1109,24 @@ public record TermPath(String head, List<Step> steps) {
      * name would be that value's rules read at somebody else's position.
      */
     public RuleKey ruleKeyUnder(TermPath root) {
-        List<Step> below = below(root);
-        return below == null ? null : ruleKeyOf(below);
+        List<String> fields = fieldsUnder(root);
+        return fields == null ? null : new RuleKey(fields);
     }
 
     /**
-     * The name the rules of a value call what {@code steps} reach below it, or null where none of
-     * them can name it: {@link #ruleKeyUnder} asked of steps that stand below a value no path is
-     * rooted at, such as one a body bound to a name.
+     * The fields read from a value at {@code root} to come to this, none where this is that value,
+     * or null where this is not reached from it by fields alone.
+     *
+     * <p>The way through a value, for a reader that holds one and reads or writes what is there.
+     * {@link #ruleKeyUnder} is the same way as the rules of the value name it.
      */
-    public static RuleKey ruleKeyOf(List<Step> steps) {
+    public List<String> fieldsUnder(TermPath root) {
+        List<Step> below = below(root);
+        return below == null ? null : fieldsOf(below);
+    }
+
+    /** The fields {@code steps} take, one after another, or null where one of them is no field. */
+    static List<String> fieldsOf(List<Step> steps) {
         List<String> named = new ArrayList<>();
         for (Step step : steps) {
             switch (step) {
@@ -1127,7 +1136,17 @@ public record TermPath(String head, List<Step> steps) {
                 }
             }
         }
-        return new RuleKey(named);
+        return Collections.unmodifiableList(named);
+    }
+
+    /**
+     * The name the rules of a value call what {@code steps} reach below it, or null where none of
+     * them can name it: {@link #ruleKeyUnder} asked of steps that stand below a value no path is
+     * rooted at, such as one a body bound to a name.
+     */
+    public static RuleKey ruleKeyOf(List<Step> steps) {
+        List<String> fields = fieldsOf(steps);
+        return fields == null ? null : new RuleKey(fields);
     }
 
     /**

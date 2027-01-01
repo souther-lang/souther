@@ -108,7 +108,7 @@ record ACountHandedOn(TermPath counted, RowDemand.WithinIt meeting) {
                  RowDemand.WithinIt _ -> throw new IllegalStateException(
                     "a demand handed on is one a container is written for: " + meeting);
         };
-        return BehaviorInputs.fieldsBelow(counted.element(), value);
+        return value.fieldsUnder(counted.element());
     }
 
     /** The position a demand handed on is about: only one at a position is handed on

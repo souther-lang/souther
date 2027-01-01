@@ -15769,7 +15769,7 @@ final class Pullback {
                     || !ValueTransformation.NONE.equals(taken.transformation())) {
                 return null;
             }
-            List<String> fields = BehaviorInputs.fieldsBelow(node, taken.position());
+            List<String> fields = taken.position().fieldsUnder(node);
             if (fields == null || fields.isEmpty()) {
                 return null;
             }

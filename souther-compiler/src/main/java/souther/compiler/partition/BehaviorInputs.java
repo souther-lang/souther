@@ -3,7 +3,6 @@ package souther.compiler.partition;
 import souther.compiler.check.DeclarationKinds;
 import souther.compiler.check.NewtypeInners;
 import souther.compiler.check.ReadableFields;
-import souther.compiler.check.RuleKey;
 import souther.compiler.check.Shape;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.SumCases;
@@ -413,13 +412,6 @@ public record BehaviorInputs(List<String> parameters, List<Type> types, RuleRead
                               ObservedValue replacement, Function<Type, TypeView> views) {
         return rewritingBelow(value, type, fieldSteps(names),
                 (_, _, _) -> Stream.of(replacement), views).findFirst().orElse(null);
-    }
-
-    /** The fields from a value at {@code above} down to {@code position}, none where that is the
-     *  value itself, or null where {@code position} is not reached from it by fields alone. */
-    static List<String> fieldsBelow(TermPath above, TermPath position) {
-        RuleKey key = position.ruleKeyUnder(above);
-        return key == null ? null : key.steps();
     }
 
     /** The steps {@code names}, each a field of the one before, lead down. */

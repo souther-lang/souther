@@ -157,7 +157,7 @@ final class LineDownATree {
                     || !WrittenOfANode.apart(sought, root)) {
                 return false;
             }
-            List<String> fields = BehaviorInputs.fieldsBelow(root, held);
+            List<String> fields = held.fieldsUnder(root);
             if (fields == null) {
                 return false;
             }

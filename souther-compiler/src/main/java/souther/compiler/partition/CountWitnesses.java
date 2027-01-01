@@ -854,7 +854,7 @@ public final class CountWitnesses {
                     && place.steps().getLast() instanceof TermPath.Step.Element
                     ? place.prefix(place.steps().size() - 1) : null;
             List<String> fieldsToIt =
-                    collection == null ? null : BehaviorInputs.fieldsBelow(root, collection);
+                    collection == null ? null : collection.fieldsUnder(root);
             // A collection is one inside what is tried at the root. The keys of the container
             // being counted, and its elements, are no such collection: a place that is the root
             // itself is read as the place it is, below.
@@ -873,7 +873,7 @@ public final class CountWitnesses {
                 }
                 continue;
             }
-            List<String> fields = BehaviorInputs.fieldsBelow(root, place);
+            List<String> fields = place.fieldsUnder(root);
             Type type = fields == null ? null : Witnesses.typeAt(element, fields, reading);
             if (type == null) {
                 continue;
@@ -1161,8 +1161,8 @@ public final class CountWitnesses {
      *  value. */
     private static void sameValueAt(TermPath one, TermPath other, TermPath element,
                                     Map<List<String>, TermPath> into) {
-        List<String> inOne = BehaviorInputs.fieldsBelow(element, one);
-        List<String> inOther = BehaviorInputs.fieldsBelow(element, other);
+        List<String> inOne = one.fieldsUnder(element);
+        List<String> inOther = other.fieldsUnder(element);
         // Outside only where shown apart from the element as the value is reached: a
         // place narrowed to another reach of the element may be inside it on some row.
         if (inOne != null && inOther == null && !other.standsAtUnderOrAround(element)) {

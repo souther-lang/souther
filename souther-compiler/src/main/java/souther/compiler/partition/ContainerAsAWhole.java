@@ -1154,7 +1154,7 @@ final class ContainerAsAWhole {
     /** The fields from an element of the container down to {@code place}, or null where fields alone
      *  do not lead there. */
     private List<String> fieldsInside(TermPath place) {
-        return BehaviorInputs.fieldsBelow(container.element(), place);
+        return place.fieldsUnder(container.element());
     }
 
     /**

@@ -206,7 +206,7 @@ final class CollectedBelowATree {
                     || keyed.equals(root)) {
                 return false;
             }
-            List<String> fields = BehaviorInputs.fieldsBelow(root, keyed);
+            List<String> fields = keyed.fieldsUnder(root);
             if (fields == null) {
                 return false;
             }

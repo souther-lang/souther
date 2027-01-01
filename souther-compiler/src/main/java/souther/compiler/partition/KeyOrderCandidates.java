@@ -242,7 +242,7 @@ public final class KeyOrderCandidates {
     /** The fields from an element of {@code container} to {@code position}, or null where it is
      *  not a field path below one. */
     private static List<String> fieldsBelowAnElement(TermPath container, TermPath position) {
-        List<String> fields = BehaviorInputs.fieldsBelow(container.element(), position);
+        List<String> fields = position.fieldsUnder(container.element());
         return (fields == null || fields.isEmpty()) ? null : fields;
     }
 
