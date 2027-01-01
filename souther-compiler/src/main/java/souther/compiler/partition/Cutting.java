@@ -1948,8 +1948,9 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
      * one of the elements of another is what the size of a union, an intersection or a difference
      * of two sets comes to ({@link Quantity.HowManyMeet} over a statement that two values are
      * one); and how many different values a container holds is a number of the values against one
-     * another and of none of them alone ({@link Quantity.HowManyDifferent}). Neither is a number a
-     * position holds, so no line is drawn on one, and nothing in either stopped a reading: the
+     * another and of none of them alone ({@link Quantity.HowManyDifferent}). One such count alone
+     * is a line of its own, and never comes here; where a relation weighs it in any other way no
+     * line is drawn, a position holding neither, and nothing in either stopped a reading: the
      * numbers of the input beside them are the ones a line could be drawn on, and which side of it
      * a row falls on moves with the other values.
      */

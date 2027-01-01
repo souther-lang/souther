@@ -764,7 +764,6 @@ public sealed interface BorderQuantity
 
         private final CountedElements counted;
         private final String behavior;
-        private final TermPath container;
         private final Proposition meeting;
         private final AStatementAtARow perElement;
         private final LinearForm<NumericTerm> against;
@@ -835,7 +834,6 @@ public sealed interface BorderQuantity
             });
             this.counted = counted;
             this.behavior = counted.behavior();
-            this.container = counted.container();
             this.meeting = counted.meeting();
             this.perElement = counted.perElement();
             this.against = against;
