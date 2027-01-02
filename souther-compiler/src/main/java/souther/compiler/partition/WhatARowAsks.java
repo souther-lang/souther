@@ -90,10 +90,10 @@ public final class WhatARowAsks {
 
     /** The one place {@code form} is at on every row past the way, or null where it is no one. */
     private Place onlyPlaceOf(LinearForm<NumericTerm> form) {
-        return way.region().projectionOf(form)
+        return (way.region().projectionOf(form)
                 instanceof NumericDomain.FormProjection.Within(NumericDomain.Bounds bounds)
                 && bounds != null && bounds.min() != null && bounds.max() != null
-                && bounds.min().at().equals(bounds.max().at()) ? bounds.min().at() : null;
+                && bounds.min().at().equals(bounds.max().at())) ? bounds.min().at() : null;
     }
 
     private static LinearForm<NumericTerm> numberOf(DecisionArgument argument) {
@@ -108,10 +108,10 @@ public final class WhatARowAsks {
     /** What a row writes at {@code subject}, where that is one position of the input: not inside
      *  an element, which is a position of each. Null where it is none. */
     static NumericTerm.ValueOf writtenAt(DecisionSubject subject) {
-        return subject instanceof DecisionSubject.AnInput(TermPath at, ValueIdentity identity)
+        return (subject instanceof DecisionSubject.AnInput(TermPath at, ValueIdentity identity)
                 && identity.equals(ValueIdentity.AT_THE_POSITION)
                 && at.steps().stream().noneMatch(step -> step instanceof TermPath.Step.Element
-                        || step instanceof TermPath.Step.Key)
+                        || step instanceof TermPath.Step.Key))
                 ? new NumericTerm.ValueOf(at) : null;
     }
 }

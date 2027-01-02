@@ -156,7 +156,7 @@ public record DecisionReading(String behavior, List<Ruled> found, List<Excluded>
                 takenUp.addAll(each.demands().takenUp());
                 read.addAll(each.demands().read());
             }
-            return stated.isEmpty() && declined.isEmpty()
+            return (stated.isEmpty() && declined.isEmpty())
                     ? AnswersDemanded.NOTHING
                     : new AnswersDemanded(stated, declined, takenUp, read);
         }
