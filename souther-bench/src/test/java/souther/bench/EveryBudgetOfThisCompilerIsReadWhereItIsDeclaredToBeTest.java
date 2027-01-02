@@ -751,7 +751,7 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + " come to it together, and says so"),
             Map.entry("souther.compiler.partition.Generator$WayComposer#composes("
                             + "Ljava/util/Map;Ljava/util/Set;Ljava/util/Map;"
-                            + "Ljava/util/SequencedMap;Ljava/util/SequencedMap;Ljava/util/List;)"
+                            + "Ljava/util/SequencedMap;Ljava/util/SequencedMap;)"
                             + "Lsouther/compiler/partition/NumericWitness$Composed;",
                     "stops composing for the values of the numbers on the way and says which"
                             + " figure"),
