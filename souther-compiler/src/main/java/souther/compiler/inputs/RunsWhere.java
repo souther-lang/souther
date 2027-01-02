@@ -5,16 +5,15 @@ import souther.compiler.check.DeclarationNewtypes;
 import souther.compiler.check.Symbols;
 import souther.compiler.core.Core;
 
-import java.util.ArrayList;
-import java.util.Collections;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
  * The runs on which each of some questions was answered in some way ({@link WhatDecides},
@@ -80,121 +79,123 @@ record RunsWhere(Map<WhatDecides<?>, HowItCameOut<?>> where) {
         return new RunsWhere(kept);
     }
 
-    /** What is asked to tell which of {@code arms} a run takes. */
-    static Set<WhatDecides<?>> askedOf(List<RunsWhere> arms) {
-        return arms.stream().flatMap(arm -> arm.asked().stream())
-                .collect(Collectors.toUnmodifiableSet());
-    }
-
     /**
      * The runs that take the arm {@code by} decides, of those that get to its choice, read in
      * {@code at}.
      */
     static RunsWhere taking(Choice.Decides by, InputReads at, Symbols symbols,
                             DeclarationNewtypes newtypes) {
-        return switch (by) {
-            case Choice.Decides.ACondition(Core.If fork, boolean holding) ->
-                    takingEach(fork, at, symbols, newtypes).each().get(holding ? 0 : 1);
-            case Choice.Decides.ACase(Core.Match match, Core.Case arm) ->
-                    takingEach(match, at, symbols, newtypes).of(arm);
-            case Choice.Decides.ItWasBuilt(Core.IfConstructed attempt) ->
-                    takingEach(attempt, at, symbols, newtypes).each().getFirst();
-            case Choice.Decides.ItDeparted(Core.IfConstructed attempt, Core.ElseArm on) ->
-                    takingEach(attempt, at, symbols, newtypes).of(on);
-            case Choice.Decides.ByArgumentRelations relations ->
-                    related(relations, at, new ValueAsMade(symbols, newtypes));
+        Core fork = switch (by) {
+            case Choice.Decides.ACondition(Core.If iff, boolean _) -> iff;
+            case Choice.Decides.ACase(Core.Match match, int _) -> match;
+            case Choice.Decides.ItWasBuilt(Core.IfConstructed attempt) -> attempt;
+            case Choice.Decides.ItDeparted(Core.IfConstructed attempt, int _) -> attempt;
+            case Choice.Decides.ByArgumentRelations _ -> null;
         };
+        return fork == null ? takenOn(by, at, new ValueAsMade(symbols, newtypes), Set.of())
+                : takingEach(fork, at, symbols, newtypes).each().get(by.part());
     }
 
     /**
-     * The runs that take each arm of one choice.
+     * A choice, with the runs that take each of its arms.
      *
-     * @param each in the order {@link Choice} numbers the arms
-     * @param of   by the node the arm is written as, where it is one of its own
+     * @param choice the choice
+     * @param each   in the order it holds its arms
+     * @param asked  what is asked to tell which of them a run takes
+     * @param told   which of them it is by the answer, where one question tells it; null where it
+     *               takes the answers to several, or an answer does not tell two of them apart
      */
-    record OfEachArm(List<RunsWhere> each, Map<Object, RunsWhere> of) {
+    record OfEachArm(Choice choice, List<RunsWhere> each, Set<WhatDecides<?>> asked,
+                     WhichWay told) {
 
-        /** Of arms {@code each}, the last of them written as {@code written}. */
-        static OfEachArm of(List<RunsWhere> each, List<?> written) {
-            Map<Object, RunsWhere> of = new IdentityHashMap<>();
-            int from = each.size() - written.size();
-            for (int at = 0; at < written.size(); at++) {
-                of.put(written.get(at), each.get(from + at));
-            }
-            return new OfEachArm(List.copyOf(each), Collections.unmodifiableMap(of));
+        private static OfEachArm of(Choice choice, List<RunsWhere> each) {
+            Set<WhatDecides<?>> asked = each.stream().flatMap(arm -> arm.where.keySet().stream())
+                    .collect(Collectors.toUnmodifiableSet());
+            boolean byOne = asked.size() == 1
+                    && each.stream().noneMatch(arm -> arm.where.isEmpty());
+            return new OfEachArm(choice, each, asked, byOne ? WhichWay.of(asked.iterator().next(),
+                    each.stream().<HowItCameOut<?>>map(
+                            arm -> arm.where.values().iterator().next()).toList()) : null);
         }
 
-        RunsWhere of(Object arm) {
-            return Objects.requireNonNull(of.get(arm), "an arm is one of the choice it is of");
+        /** The numbers of the arms some run among {@code here} takes. */
+        BitSet met(RunsWhere here) {
+            if (told != null && here.where.get(told.what()) instanceof HowItCameOut<?> how) {
+                return told.met(how);
+            }
+            BitSet met = new BitSet(each.size());
+            IntStream.range(0, each.size()).filter(part -> !here.and(each.get(part)).isNone())
+                    .forEach(met::set);
+            return met;
         }
     }
 
     /**
-     * The runs that take each arm of {@code choice}, read in {@code at}, in the order
-     * {@link Choice} numbers the arms: worked out for all of them together and once where the
-     * choice is read, since what an arm of a {@code match} is taken on is what the arms before it
-     * leave.
+     * The choice {@code e} is, read in {@code at}, with the runs that take each of its arms, or
+     * null where it is none: worked out for all of them together and once where the choice is read,
+     * since what an arm of a {@code match} is taken on is what the arms before it leave.
      */
-    static OfEachArm takingEach(Core choice, InputReads at, Symbols symbols,
+    static OfEachArm takingEach(Core e, InputReads at, Symbols symbols,
                                 DeclarationNewtypes newtypes) {
-        Core fork = Core.withoutStanding(choice);
+        Core fork = Core.withoutStanding(e);
         ValueRead.Known<OfEachArm> kept = at.names().armsTaken();
         OfEachArm known = kept.at(fork);
-        if (known == null) {
-            known = workedOut(fork, at, new ValueAsMade(symbols, newtypes));
+        Choice choice = known == null ? Choice.of(fork) : null;
+        if (choice != null) {
+            ValueAsMade values = new ValueAsMade(symbols, newtypes);
+            Set<Refinement> before = new HashSet<>();
+            known = OfEachArm.of(choice, choice.arms().stream()
+                    .map(arm -> takenOn(arm.decidedBy(), at, values, before)).toList());
             kept.keep(fork, known);
         }
         return known;
     }
 
-    private static OfEachArm workedOut(Core fork, InputReads at, ValueAsMade values) {
-        return switch (Core.withoutStanding(fork)) {
-            case Core.If iff -> {
-                ValueRead truth = values.of(new Denotation(iff.cond(), at));
-                yield OfEachArm.of(List.of(aTruth(truth, true), aTruth(truth, false)), List.of());
+    /**
+     * The runs that take the arm {@code by} decides. The cases of a {@code match} are tried in
+     * order, so an arm is taken on the ones it names that none before it does ({@code before}, to
+     * which this adds them). A departure naming a clause is taken for that one, and one naming none
+     * for every clause no other names.
+     */
+    private static RunsWhere takenOn(Choice.Decides by, InputReads at, ValueAsMade values,
+                                     Set<Refinement> before) {
+        return switch (by) {
+            case Choice.Decides.ACondition condition ->
+                    aTruth(values.of(new Denotation(condition.cond(), at)), condition.holding());
+            case Choice.Decides.ACase matched -> {
+                WhatDecides.WhichCaseItIs which = new WhatDecides.WhichCaseItIs(
+                        values.of(new Denotation(matched.scrutinee(), at)));
+                Core.ResolvedPattern pattern = matched.arm().pattern();
+                if (pattern == null) {
+                    yield of(which, HowItCameOut.noneOf(before));
+                }
+                // Nothing is said of an arm whose pattern is not known as cases.
+                CasesLeft named = CasesLeft.selectedBy(pattern);
+                yield named == null ? EVERY : of(which, HowItCameOut.oneOf(
+                        named.atoms().stream().filter(before::add).toList()));
             }
-            case Core.Match match -> OfEachArm.of(ofTheCases(match,
-                    new WhatDecides.WhichCaseItIs(
-                            values.of(new Denotation(match.scrutinee(), at)))), match.cases());
-            case Core.IfConstructed attempt -> OfEachArm.of(ofAnAttempt(attempt,
-                    new WhatDecides.WhatBuildingItComesTo(
-                            values.of(new Denotation(attempt.construct(), at)))), attempt.els());
-            case Core call -> OfEachArm.of(Choice.of(call).arms().stream().map(arm ->
-                    taking(arm.decidedBy(), at, values.symbols(), values.newtypes())).toList(),
-                    List.of());
+            case Choice.Decides.ItWasBuilt(Core.IfConstructed attempt) ->
+                    of(building(attempt, at, values), HowItCameOut.as(BUILT));
+            case Choice.Decides.ItDeparted departed -> of(building(departed.attempt(), at, values),
+                    departed.on().clause().map(RunsWhere::refused).map(HowItCameOut::as)
+                            .orElseGet(() -> HowItCameOut.noneOf(Stream.concat(Stream.of(BUILT),
+                                    departed.attempt().els().stream().flatMap(each ->
+                                            each.clause().map(RunsWhere::refused).stream()))
+                                    .toList())));
+            case Choice.Decides.ByArgumentRelations relations -> related(relations, at, values);
         };
     }
 
-    /** The cases are tried in order, so an arm is taken on the ones it names that none before it
-     *  does. Nothing is said of an arm whose pattern is not known as cases. */
-    private static List<RunsWhere> ofTheCases(Core.Match match, WhatDecides.WhichCaseItIs which) {
-        List<RunsWhere> out = new ArrayList<>(match.cases().size());
-        Set<Refinement> before = new HashSet<>();
-        for (Core.Case arm : match.cases()) {
-            if (arm.pattern() == null) {
-                out.add(of(which, HowItCameOut.noneOf(before)));
-                continue;
-            }
-            CasesLeft named = CasesLeft.selectedBy(arm.pattern());
-            out.add(named == null ? EVERY : of(which, HowItCameOut.oneOf(
-                    named.atoms().stream().filter(before::add).toList())));
-        }
-        return List.copyOf(out);
+    private static final WhatDecides.Attempted BUILT = new WhatDecides.Attempted.Built();
+
+    private static WhatDecides.Attempted refused(String clause) {
+        return new WhatDecides.Attempted.Refused(clause);
     }
 
-    /** A departure naming a clause is taken for that one, and one naming none for every clause no
-     *  other names. */
-    private static List<RunsWhere> ofAnAttempt(Core.IfConstructed attempt,
-                                               WhatDecides.WhatBuildingItComesTo what) {
-        WhatDecides.Attempted built = new WhatDecides.Attempted.Built();
-        Set<WhatDecides.Attempted> named = new HashSet<>(Set.of(built));
-        attempt.els().forEach(each -> each.clause()
-                .map(WhatDecides.Attempted.Refused::new).ifPresent(named::add));
-        List<RunsWhere> out = new ArrayList<>(List.of(of(what, HowItCameOut.as(built))));
-        attempt.els().forEach(each -> out.add(of(what, each.clause()
-                .<WhatDecides.Attempted>map(WhatDecides.Attempted.Refused::new)
-                .map(HowItCameOut::as).orElseGet(() -> HowItCameOut.noneOf(named)))));
-        return List.copyOf(out);
+    private static WhatDecides.WhatBuildingItComesTo building(Core.IfConstructed attempt,
+                                                              InputReads at, ValueAsMade values) {
+        return new WhatDecides.WhatBuildingItComesTo(
+                values.of(new Denotation(attempt.construct(), at)));
     }
 
     /** A case of a definition the library writes is reached where the values the call was given

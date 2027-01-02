@@ -59,8 +59,9 @@ public sealed interface ScopeStep {
             case Core.IfConstructed ic -> {
                 each.accept(ic.construct(), SAME);
                 each.accept(ic.then(), new Chosen(Choice.Decides.ofBuilt(ic)));
-                for (Core.ElseArm arm : ic.els()) {
-                    each.accept(arm.body(), new Chosen(Choice.Decides.ofDeparture(ic, arm)));
+                for (int which = 0; which < ic.els().size(); which++) {
+                    each.accept(ic.els().get(which).body(),
+                            new Chosen(Choice.Decides.ofDeparture(ic, which)));
                 }
             }
             case Core.LetIn li -> {
@@ -70,8 +71,9 @@ public sealed interface ScopeStep {
             case Core.Block b -> each.accept(b.body(), new Block(b));
             case Core.Match m -> {
                 each.accept(m.scrutinee(), SAME);
-                for (Core.Case arm : m.cases()) {
-                    each.accept(arm.body(), new Chosen(Choice.Decides.ofCase(m, arm)));
+                for (int part = 0; part < m.cases().size(); part++) {
+                    each.accept(m.cases().get(part).body(),
+                            new Chosen(Choice.Decides.ofCase(m, part)));
                 }
             }
             case Core.Int _, Core.Decimal _, Core.Str _, Core.Bool _, Core.Temporal _, Core.Read _,

@@ -29,6 +29,7 @@ import souther.compiler.inputs.InputNumber;
 import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.NumericTerm;
+import souther.compiler.inputs.OneArm;
 import souther.compiler.inputs.ReadMeaning;
 import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.inputs.RepresentationBounds;
@@ -206,13 +207,12 @@ final class WorkedOutToReachIt {
                             new IdentityHashMap<>(), folds, asked);
         }
 
-        /** The same question of arm {@code part} of {@code fork}, read where it is ({@code at}):
-         *  of what only the runs entering it work out, which have entered every arm this one
-         *  had. */
-        Question enteringArm(Core fork, int part, InputReads at) {
+        /** The same question of {@code arm}: of what only the runs entering it work out, which
+         *  have entered every arm this one had. */
+        Question enteringArm(OneArm arm) {
             Question past = notOnEveryRun();
             return new Question(byTheNumbers, heldWhereApplied, null, null,
-                    arms.entering(fork, part, at), past.answered, past.folds, asked);
+                    arms.entering(arm), past.answered, past.folds, asked);
         }
 
         /** Holds the name {@code binder} gives as asked, and says whether it was not already: whoever
@@ -281,20 +281,23 @@ final class WorkedOutToReachIt {
      *  it comes to are kept by. Of the regions there are, and not by what each holds. */
     private record AskedWithin(InputReads at, RegionLeft left) {}
 
-    /** One arm a run entered: arm {@code part} of {@code fork}, as {@link Choice} numbers them,
-     *  read where it is ({@code at}). The fork is the node written, told apart from another
-     *  written alike. */
-    private record ArmTaken(Core fork, int part, InputReads at) {
+    /** One arm a run entered. Told by which arm of the choice it is and where that is read, the
+     *  choice being the node written, told apart from another written alike. */
+    private record ArmTaken(OneArm arm) {
+
+        private InputReads at() {
+            return arm.choice().at();
+        }
 
         @Override
         public boolean equals(Object other) {
-            return other instanceof ArmTaken that && fork == that.fork && part == that.part
-                    && at.equals(that.at);
+            return other instanceof ArmTaken that && arm.node() == that.arm.node()
+                    && arm.part() == that.arm.part() && at().equals(that.at());
         }
 
         @Override
         public int hashCode() {
-            return (System.identityHashCode(fork) * 31 + part) * 31 + at.hashCode();
+            return (System.identityHashCode(arm.node()) * 31 + arm.part()) * 31 + at().hashCode();
         }
     }
 
@@ -345,8 +348,7 @@ final class WorkedOutToReachIt {
             this.last = last;
             this.past = past;
             this.root = root;
-            Core.Binder gives = last == null ? null : Choice.of(last.fork()).arms()
-                    .get(last.part()).decidedBy().binds();
+            Core.Binder gives = last == null ? null : last.arm().decidedBy().binds();
             boolean one = gives != null && gives.binding() != null;
             this.named = one ? gives.binding() : past == null ? null : past.named;
             this.beforeIt = one ? past : past == null ? null : past.beforeIt;
@@ -372,9 +374,9 @@ final class WorkedOutToReachIt {
             return last == null && root == null;
         }
 
-        /** These, and arm {@code part} of {@code fork} read at {@code at} past them. */
-        ArmsTaken entering(Core fork, int part, InputReads at) {
-            return new ArmsTaken(new ArmTaken(Core.withoutStanding(fork), part, at), this, null);
+        /** These, and {@code arm} past them. */
+        ArmsTaken entering(OneArm arm) {
+            return new ArmsTaken(new ArmTaken(arm), this, null);
         }
 
         /** Whether {@code name} is what one of these calls the value that decided its choice: what
@@ -510,8 +512,8 @@ final class WorkedOutToReachIt {
             Set<NumericTerm> of = new LinkedHashSet<>();
             // What entering the arm states is the arm's own condition, whichever arm of an earlier
             // choice the reading that reached it was on: asked untaken, it is one reading of it.
-            Proposition stated = Pullback.ofTheArm(arm.fork(), arm.part(), arm.at().untaken(), read)
-                    .proposition();
+            Proposition stated = Pullback.ofTheArm(arm.arm().node(), arm.arm().part(),
+                    arm.at().untaken(), read).proposition();
             if (DemandReading.placedInTheRegion(stated, read)) {
                 for (TakenConstraint taken : DemandReading.regionAnswered(stated, read)
                         .narrowing()) {
@@ -631,14 +633,12 @@ final class WorkedOutToReachIt {
     }
 
     /**
-     * The same, of what only the runs entering arm {@code part} of {@code fork}, read where it is
-     * ({@code at}), work out: what entering it states narrows the numbers they hold
-     * ({@link ArmsTaken}).
+     * The same, of what only the runs entering {@code arm} work out: what entering it states
+     * narrows the numbers they hold ({@link ArmsTaken}).
      */
-    WorkedOutToReachIt onTheArm(Core fork, int part, InputReads at) {
+    WorkedOutToReachIt onTheArm(OneArm arm) {
         return new WorkedOutToReachIt(read, beyond, closuresApart, toldElsewhere,
-                ownStopsSaidOnTheirWays, onTheWay.entering(Core.withoutStanding(fork), part, at),
-                numbersAsked);
+                ownStopsSaidOnTheirWays, onTheWay.entering(arm), numbersAsked);
     }
 
     /**
@@ -651,10 +651,10 @@ final class WorkedOutToReachIt {
                 ownStopsSaidOnTheirWays, ArmsTaken.within(region), numbersAsked);
     }
 
-    /** The same, of {@code part} of {@code written} read at {@code at}: on its arm where it is
-     *  one ({@link #onTheArm}), and as this where it is not. */
-    WorkedOutToReachIt onThe(Core written, Part part, InputReads at) {
-        return part instanceof Part.AnArm(int index, _) ? onTheArm(written, index, at) : this;
+    /** The same, of {@code part}: on the arm where it is one ({@link #onTheArm}), and as this
+     *  where it is not. */
+    WorkedOutToReachIt onThe(Part part) {
+        return part instanceof Part.AnArm(OneArm arm) ? onTheArm(arm) : this;
     }
 
     /**
@@ -2034,8 +2034,7 @@ final class WorkedOutToReachIt {
             case Core.If _, Core.Match _ -> {
                 List<WhereAValueComesFrom> candidates = new ArrayList<>();
                 for (Part.AnArm each : armsARunMayTake(value)) {
-                    int arm = each.index();
-                    ArmsTaken entered = arms.entering(written, arm, value.at());
+                    ArmsTaken entered = arms.entering(each.arm());
                     if (entered.leaveNoRun(read)) {
                         continue;
                     }
@@ -2277,7 +2276,7 @@ final class WorkedOutToReachIt {
             Question asked = switch (part) {
                 case Part.AStep(Evaluated.Step.Always _, _) -> question;
                 case Part.AStep(Evaluated.Step.OnlyWhere _, _) -> question.notOnEveryRun();
-                case Part.AnArm(int index, _) -> question.enteringArm(written, index, value.at());
+                case Part.AnArm(OneArm arm) -> question.enteringArm(arm);
             };
             WhereItMayEnd there = whereItMayEnd(part.value(), asked);
             if (!there.endsNone() || question.arms.areReadToLeaveNoRun(read)) {
@@ -2313,8 +2312,14 @@ final class WorkedOutToReachIt {
         /** What is evaluated in reaching the value. */
         record AStep(Evaluated.Step step, Denotation value) implements Part {}
 
-        /** An arm of the value, which {@link Choice} numbers {@code index}. */
-        record AnArm(int index, Denotation value) implements Part {}
+        /** An arm of the value. */
+        record AnArm(OneArm arm) implements Part {
+
+            @Override
+            public Denotation value() {
+                return arm.answers();
+            }
+        }
     }
 
     /**
@@ -2347,6 +2352,6 @@ final class WorkedOutToReachIt {
     private List<Part.AnArm> armsARunMayTake(Denotation value) {
         return value.at().armsARunMayTake(value.value(), read.rules().symbols(),
                 read.rules().newtypes()).stream()
-                .map(arm -> new Part.AnArm(arm.part(), arm.answers())).toList();
+                .map(Part.AnArm::new).toList();
     }
 }

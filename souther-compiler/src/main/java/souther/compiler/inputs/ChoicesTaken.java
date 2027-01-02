@@ -6,15 +6,16 @@ import souther.compiler.types.BindingId;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -77,10 +78,13 @@ final class ChoicesTaken {
     private final Map<ValueRead, Denotation> settled;
     private final int hash;
     private ChoicesTaken untaken;
-    /** {@link #bearingOn}, by what the value asked of turns on, once it was asked: the set is the
-     *  one kept of the value, so a value read here again is read in the same reading. No part of
+    /** {@link #bearingOn}, by what the value asked of turns on, once it was asked: there is one
+     *  kept of each value, so a value read here again is read in the same reading. No part of what
+     *  this is. */
+    private volatile Map<WhatAValueTurnsOn.On, ChoicesTaken> narrowed;
+    /** What is settled here of what each value asked of turns on ({@link #settledOf}). No part of
      *  what this is. */
-    private volatile Map<Object, ChoicesTaken> narrowed;
+    private volatile Map<WhatAValueTurnsOn.On, Set<Settled>> settledOf;
 
     /**
      * What is taken on one way.
@@ -132,9 +136,9 @@ final class ChoicesTaken {
         return null;
     }
 
-    /** Whether some run here is among {@code runs}. */
-    boolean meets(RunsWhere runs) {
-        return !here.and(runs).isNone();
+    /** The numbers of those of {@code arms} some run here takes. */
+    BitSet met(RunsWhere.OfEachArm arms) {
+        return arms.met(here);
     }
 
     /** Whether something on the way here says how what decides a choice came out. */
@@ -170,9 +174,9 @@ final class ChoicesTaken {
         if (own.anything()) {
             return this;
         }
-        Map<Object, ChoicesTaken> known = narrowed;
+        Map<WhatAValueTurnsOn.On, ChoicesTaken> known = narrowed;
         if (known == null) {
-            known = Collections.synchronizedMap(new IdentityHashMap<>());
+            known = new ConcurrentHashMap<>();
             narrowed = known;
         }
         ChoicesTaken before = known.get(own);
@@ -185,40 +189,105 @@ final class ChoicesTaken {
 
     private ChoicesTaken bearingOn(WhatAValueTurnsOn.On own,
                                    Function<Denotation, WhatAValueTurnsOn.On> turnsOn) {
-        Set<Settled> all = new HashSet<>(own.of());
-        Deque<Denotation> standingIn = new ArrayDeque<>(standingInFor(own.of()));
-        while (!standingIn.isEmpty()) {
-            WhatAValueTurnsOn.On each = turnsOn.apply(standingIn.pop());
+        Set<Settled> all = new HashSet<>();
+        Deque<WhatAValueTurnsOn.On> open = new ArrayDeque<>(List.of(own));
+        while (!open.isEmpty()) {
+            WhatAValueTurnsOn.On each = open.pop();
             if (each.anything()) {
                 return this;
             }
-            Set<Settled> further = new HashSet<>(each.of());
-            further.removeAll(all);
-            all.addAll(further);
-            standingIn.addAll(standingInFor(further));
+            List<Settled> further = settledOf(each).stream().filter(all::add).toList();
+            standingInFor(further).forEach(value -> open.push(turnsOn.apply(value)));
         }
-        if (all.containsAll(taken.keySet()) && all.containsAll(here.asked())
-                && all.containsAll(settled.keySet())) {
-            return this;
+        return keeping(all);
+    }
+
+    /**
+     * What is settled here of what a value turning on {@code on} turns on. What is settled of two
+     * values together is what is settled of either, so it is put together of what is settled of
+     * each part, and a part two values share is gone through once.
+     */
+    private Set<Settled> settledOf(WhatAValueTurnsOn.On on) {
+        Map<WhatAValueTurnsOn.On, Set<Settled>> known = settledOf;
+        if (known == null) {
+            known = new ConcurrentHashMap<>();
+            settledOf = known;
         }
-        return new ChoicesTaken(only(taken, all), here.only(all), widths,
-                only(settled, all));
+        return new SettledOfEach(this, known).of(on);
+    }
+
+    /** {@link #settledOf}, asked of each thing a value turns on. */
+    private record SettledOfEach(ChoicesTaken here, Map<WhatAValueTurnsOn.On, Set<Settled>> kept)
+            implements OfEachValue<WhatAValueTurnsOn.On, Set<Settled>> {
+
+        @Override
+        public Set<Settled> known(WhatAValueTurnsOn.On on) {
+            return kept.get(on);
+        }
+
+        @Override
+        public void keep(WhatAValueTurnsOn.On on, Set<Settled> settled) {
+            kept.put(on, settled);
+        }
+
+        @Override
+        public Step<WhatAValueTurnsOn.On, Set<Settled>> step(WhatAValueTurnsOn.On on) {
+            return new Step<>(on.parts(), made -> {
+                Set<Settled> widest = Set.of();
+                for (Set<Settled> each : made) {
+                    widest = each.size() > widest.size() ? each : widest;
+                }
+                Set<Settled> all = new HashSet<>();
+                for (Set<Settled> each : made) {
+                    if (each != widest) {
+                        all.addAll(each);
+                    }
+                }
+                for (Settled each : on.own()) {
+                    if (here.settles(each)) {
+                        all.add(each);
+                    }
+                }
+                if (widest.containsAll(all)) {
+                    return widest;
+                }
+                all.addAll(widest);
+                return Collections.unmodifiableSet(all);
+            });
+        }
+    }
+
+    /** Whether anything is settled of {@code what} here. */
+    private boolean settles(Settled what) {
+        return switch (what) {
+            case ValueRead value -> taken.containsKey(value) || settled.containsKey(value);
+            case WhatDecides<?> asked -> here.where().containsKey(asked);
+        };
+    }
+
+    /** These, with what is settled of {@code kept} and of nothing else, each of which something is
+     *  settled of. */
+    private ChoicesTaken keeping(Set<Settled> kept) {
+        return Stream.of(taken.keySet(), here.asked(), settled.keySet())
+                .allMatch(kept::containsAll) ? this
+                : new ChoicesTaken(only(taken, kept), here.only(kept), widths,
+                        only(settled, kept));
     }
 
     /** The values read in the place of those of {@code values} taken as another or read as one of
      *  several. */
-    private List<Denotation> standingInFor(Set<Settled> values) {
+    private List<Denotation> standingInFor(List<Settled> values) {
         List<Denotation> out = new ArrayList<>();
-        taken.forEach((what, as) -> {
-            if (values.contains(what) && as instanceof TakenAs.AValue(Denotation other)) {
-                out.add(other);
+        for (Settled each : values) {
+            if (each instanceof ValueRead value) {
+                if (taken.get(value) instanceof TakenAs.AValue(Denotation other)) {
+                    out.add(other);
+                }
+                if (settled.get(value) instanceof Denotation other) {
+                    out.add(other);
+                }
             }
-        });
-        settled.forEach((what, as) -> {
-            if (values.contains(what)) {
-                out.add(as);
-            }
-        });
+        }
         return Collections.unmodifiableList(out);
     }
 
@@ -228,9 +297,7 @@ final class ChoicesTaken {
         Predicate<Settled> apart = each -> !each.value().reads(names);
         Stream.of(taken.keySet(), here.asked(), settled.keySet()).flatMap(Set::stream)
                 .filter(apart).forEach(kept::add);
-        return kept.size() == taken.size() + here.asked().size() + settled.size() ? this
-                : new ChoicesTaken(only(taken, kept), here.only(kept), widths,
-                        only(settled, kept));
+        return keeping(kept);
     }
 
     private static <K, V> Map<K, V> only(Map<K, V> of, Set<Settled> kept) {

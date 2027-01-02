@@ -10,14 +10,15 @@ import java.util.Objects;
  * it settles ({@link InputReads#choosing}).
  *
  * @param choice  the choice, read where it stands
- * @param part    which of its arms this is, as {@link Choice} numbers them
+ * @param written the arm, as {@link Choice} reads it
  * @param takenOn the runs that take it
  * @param answers what the arm answers, read inside it
  */
-public record OneArm(Denotation choice, int part, RunsWhere takenOn, Denotation answers) {
+public record OneArm(Denotation choice, Choice.Arm written, RunsWhere takenOn, Denotation answers) {
 
     public OneArm {
         Objects.requireNonNull(choice, "an arm is of a choice");
+        Objects.requireNonNull(written, "an arm is written in its choice");
         Objects.requireNonNull(takenOn, "an arm is taken by some runs");
         Objects.requireNonNull(answers, "an arm answers something");
     }
@@ -27,9 +28,19 @@ public record OneArm(Denotation choice, int part, RunsWhere takenOn, Denotation 
         return Core.withoutStanding(choice.value());
     }
 
+    /** What decides it. */
+    public Choice.Decides decidedBy() {
+        return written.decidedBy();
+    }
+
+    /** Which arm of the choice it is, in the order {@link Choice} holds them. */
+    public int part() {
+        return decidedBy().part();
+    }
+
     /** The same arm, answering {@code other}. */
     public OneArm answering(Denotation other) {
-        return new OneArm(choice, part, takenOn, other);
+        return new OneArm(choice, written, takenOn, other);
     }
 
     /** {@code reads} on this arm, where the choice is what the arm answers. */

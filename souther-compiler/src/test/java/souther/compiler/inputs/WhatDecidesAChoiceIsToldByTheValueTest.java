@@ -130,6 +130,28 @@ class WhatDecidesAChoiceIsToldByTheValueTest {
         assertEquals(List.of(2L, 3L, 6L), many);
     }
 
+    /** What a value turns on is held a value at a time: one made of the one before it holds what
+     *  it asks itself, however many there are before. */
+    @Test
+    void aValueHoldsWhatItAsksItselfAndNotWhatTheOnesBeforeItAsk() {
+        List<Integer> held = Stream.of(2, 5).map(length -> {
+            Read read = read("{\n    let a0 = k\n" + IntStream.rangeClosed(1, length)
+                    .mapToObj(i -> "    let a%d = (if n > %d then 1 else 2) + a%d\n"
+                            .formatted(i, i, i - 1)).collect(Collectors.joining())
+                    + "    (if a" + length + " > 0 then 1 else 2)\n}");
+            Denotation choice = choicesOf(read.body(), read.reads()).getLast();
+            Core last = switch (Core.withoutStanding(choice.value())) {
+                case Core.If fork when Core.withoutStanding(fork.cond())
+                        instanceof Core.Binary compared -> compared.left();
+                case Core other -> throw new AssertionError("a comparison decides it: " + other);
+            };
+            return new WhatAValueTurnsOn(read.rules().symbols(), read.rules().newtypes())
+                    .of(new ValueRead.Asked(ValueRead.placeOf(last), choice.at().names()))
+                    .own().size();
+        }).toList();
+        assertEquals(held.getFirst(), held.getLast());
+    }
+
     /** One comparison has as many spellings as its sides and its denial give it, and a run on an
      *  arm by one of them is on the arm by each other that holds with it. */
     @Test

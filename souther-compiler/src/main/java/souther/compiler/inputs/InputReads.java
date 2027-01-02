@@ -968,14 +968,13 @@ public final class InputReads {
         if (itself != null || !choices.decidesAny()) {
             return itself;
         }
-        Choice choice = Choice.of(Core.withoutStanding(e));
-        if (choice == null || choice.arms().size() < 2) {
+        RunsWhere.OfEachArm arms = RunsWhere.takingEach(e, this, symbols, newtypes);
+        if (arms == null || arms.each().size() < 2) {
             return null;
         }
-        List<RunsWhere> arms = RunsWhere.takingEach(e, this, symbols, newtypes).each();
         BitSet left = partsARunMayTake(arms);
         return left.cardinality() > 1 ? null
-                : entered(e, choice, arms, left.nextSetBit(0), symbols, newtypes).answers();
+                : entered(e, arms, left.nextSetBit(0), symbols, newtypes).answers();
     }
 
     /**
@@ -984,20 +983,24 @@ public final class InputReads {
      * {@code e} is no choice.
      */
     public List<Optional<OneArm>> armsOf(Core e, Symbols symbols, DeclarationNewtypes newtypes) {
-        Choice choice = Choice.of(Core.withoutStanding(e));
-        if (choice == null) {
+        RunsWhere.OfEachArm arms = RunsWhere.takingEach(e, this, symbols, newtypes);
+        if (arms == null) {
             return List.of();
         }
-        List<RunsWhere> arms = RunsWhere.takingEach(e, this, symbols, newtypes).each();
         BitSet left = partsARunMayTake(arms);
-        return IntStream.range(0, arms.size()).mapToObj(part -> left.get(part)
-                ? Optional.of(entered(e, choice, arms, part, symbols, newtypes))
+        return IntStream.range(0, arms.each().size()).mapToObj(part -> left.get(part)
+                ? Optional.of(entered(e, arms, part, symbols, newtypes))
                 : Optional.<OneArm>empty()).toList();
     }
 
     /** The arms of the choice {@code e} some run here may take ({@link #armsOf}). */
     public List<OneArm> armsARunMayTake(Core e, Symbols symbols, DeclarationNewtypes newtypes) {
         return armsOf(e, symbols, newtypes).stream().flatMap(Optional::stream).toList();
+    }
+
+    /** How many arms of the choice {@code e} some run here may take ({@link #armsARunMayTake}). */
+    public int howManyArmsARunMayTake(Core e, Symbols symbols, DeclarationNewtypes newtypes) {
+        return partsARunMayTake(RunsWhere.takingEach(e, this, symbols, newtypes)).cardinality();
     }
 
     /** What each arm of the choice {@code e} some run here may take answers, read inside it; read
@@ -1010,22 +1013,21 @@ public final class InputReads {
                 : armsARunMayTake(e, symbols, newtypes).stream().map(OneArm::answers).toList();
     }
 
-    private OneArm entered(Core e, Choice choice, List<RunsWhere> arms, int part, Symbols symbols,
+    private OneArm entered(Core e, RunsWhere.OfEachArm arms, int part, Symbols symbols,
                            DeclarationNewtypes newtypes) {
-        Choice.Arm arm = choice.arms().get(part);
-        return new OneArm(new Denotation(e, this), part, arms.get(part), new Denotation(
-                arm.answers(), withWhatItBinds(arm.decidedBy(), symbols, newtypes)
-                        .knowing(arms.get(part))));
+        Choice.Arm arm = arms.choice().arms().get(part);
+        RunsWhere takenOn = arms.each().get(part);
+        return new OneArm(new Denotation(e, this), arm, takenOn, new Denotation(arm.answers(),
+                withWhatItBinds(arm.decidedBy(), symbols, newtypes).knowing(takenOn)));
     }
 
     /** Which of {@code arms} some run here may take: asked before any is entered. */
-    private BitSet partsARunMayTake(List<RunsWhere> arms) {
-        BitSet left = new BitSet(arms.size());
-        IntStream.range(0, arms.size()).filter(part -> !choices.decidesAny()
-                || choices.meets(arms.get(part))).forEach(left::set);
+    private BitSet partsARunMayTake(RunsWhere.OfEachArm arms) {
+        BitSet left = choices.decidesAny() ? choices.met(arms) : new BitSet();
         if (left.isEmpty()) {
-            // Where what is settled leaves none, no run is here, and nothing is said of its arms.
-            left.set(0, arms.size());
+            // Where nothing is settled any may be taken, and where what is settled leaves none, no
+            // run is here and nothing is said of its arms.
+            left.set(0, arms.each().size());
         }
         return left;
     }
@@ -1034,8 +1036,8 @@ public final class InputReads {
      *  {@code e} is no choice. */
     public Set<WhatDecides<?>> askedToChoose(Core e, Symbols symbols,
                                              DeclarationNewtypes newtypes) {
-        return Choice.of(Core.withoutStanding(e)) == null ? Set.of()
-                : RunsWhere.askedOf(RunsWhere.takingEach(e, this, symbols, newtypes).each());
+        RunsWhere.OfEachArm arms = RunsWhere.takingEach(e, this, symbols, newtypes);
+        return arms == null ? Set.of() : arms.asked();
     }
 
     /**
@@ -2725,8 +2727,8 @@ public final class InputReads {
         return switch (decidedBy) {
             // A condition binds nothing.
             case Choice.Decides.ACondition _ -> this;
-            case Choice.Decides.ACase(Core.Match match, Core.Case arm) ->
-                    insideArmOn(match.scrutinee(), arm, symbols, newtypes);
+            case Choice.Decides.ACase matched ->
+                    insideArmOn(matched.scrutinee(), matched.arm(), symbols, newtypes);
             // The invariant held, so the name the attempt writes stands for what was built.
             case Choice.Decides.ItWasBuilt(Core.IfConstructed attempt) ->
                     insideWhatWasBuilt(attempt);

@@ -31,7 +31,9 @@ interface OfEachValue<K, A> {
     Step<K, A> step(K value);
 
     /** The name {@code value} is, as it is met there; null where it is none. */
-    NameMet nameMet(K value);
+    default NameMet nameMet(K value) {
+        return null;
+    }
 
     /** One step: {@code made} is handed the answers of {@code parts}, in their order. */
     record Step<K, A>(List<K> parts, Function<List<A>, A> made) {}

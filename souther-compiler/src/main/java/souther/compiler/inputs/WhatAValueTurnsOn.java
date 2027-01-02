@@ -1,6 +1,5 @@
 package souther.compiler.inputs;
 
-import souther.compiler.check.Choice;
 import souther.compiler.check.DeclarationNewtypes;
 import souther.compiler.check.ScopeStep;
 import souther.compiler.check.Symbols;
@@ -35,15 +34,42 @@ record WhatAValueTurnsOn(Symbols symbols, DeclarationNewtypes newtypes)
         implements OfEachValue<ValueRead.Asked, WhatAValueTurnsOn.On> {
 
     /**
-     * What a value turns on.
+     * What a value turns on: what it asks itself, and what the values it is made of turn on, each
+     * held as it is there. So however long a chain of values is, each holds what it asks itself and
+     * no more, and what is settled of all of it is found by going down the chain once
+     * ({@link ChoicesTaken#bearingOn}).
      *
-     * @param of       what is settled of these, where nothing else bears on it
-     * @param anything whether it may turn on what is settled of any value
+     * <p>Told by which one it is: one is kept of each value.
      */
-    record On(Set<ChoicesTaken.Settled> of, boolean anything) {
+    static final class On {
+
+        private final Set<ChoicesTaken.Settled> own;
+        private final List<On> parts;
+        private final boolean anything;
+
+        private On(Set<ChoicesTaken.Settled> own, List<On> parts, boolean anything) {
+            this.own = own;
+            this.parts = parts;
+            this.anything = anything;
+        }
+
+        /** What the value asks itself. */
+        Set<ChoicesTaken.Settled> own() {
+            return own;
+        }
+
+        /** What the values it is made of turn on, those that turn on nothing left out. */
+        List<On> parts() {
+            return parts;
+        }
+
+        /** Whether it may turn on what is settled of any value. */
+        boolean anything() {
+            return anything;
+        }
 
         boolean isNothing() {
-            return of.isEmpty() && !anything;
+            return own.isEmpty() && parts.isEmpty() && !anything;
         }
     }
 
@@ -104,10 +130,11 @@ record WhatAValueTurnsOn(Symbols symbols, DeclarationNewtypes newtypes)
                 continue;
             }
             Denotation at = new Denotation(node, here.reading());
-            if (Choice.of(node) != null) {
+            RunsWhere.OfEachArm arms =
+                    RunsWhere.takingEach(node, at.at(), symbols, newtypes);
+            if (arms != null) {
                 own.add(at.what());
-                own.addAll(RunsWhere.askedOf(
-                        RunsWhere.takingEach(node, at.at(), symbols, newtypes).each()));
+                own.addAll(arms.asked());
             } else if (node instanceof Core.PreservedCall || node instanceof Core.Call) {
                 own.add(at.what());
             }
@@ -128,12 +155,13 @@ record WhatAValueTurnsOn(Symbols symbols, DeclarationNewtypes newtypes)
     }
 
     private static On joined(Set<ChoicesTaken.Settled> own, boolean anything, List<On> made) {
-        // A name for a value turns on what the value does, and a chain of them holds one set.
-        if (own.isEmpty() && !anything && made.size() == 1) {
-            return made.getFirst();
+        // What turns on anything turns on no more for what it is made of.
+        if (anything || made.stream().anyMatch(On::anything)) {
+            return new On(Set.of(), List.of(), true);
         }
-        Set<ChoicesTaken.Settled> all = new HashSet<>(own);
-        made.forEach(each -> all.addAll(each.of()));
-        return new On(Set.copyOf(all), anything || made.stream().anyMatch(On::anything));
+        List<On> parts = made.stream().filter(each -> !each.isNothing()).distinct().toList();
+        // A name for a value turns on what the value does.
+        return (own.isEmpty() && parts.size() == 1) ? parts.getFirst()
+                : new On(Set.copyOf(own), parts, false);
     }
 }

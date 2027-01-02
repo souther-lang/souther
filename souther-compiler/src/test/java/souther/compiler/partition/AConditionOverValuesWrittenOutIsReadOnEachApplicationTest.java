@@ -44,9 +44,15 @@ class AConditionOverValuesWrittenOutIsReadOnEachApplicationTest {
 
     private static final String INPUT = """
             data Month = { days: Int }
-            data Window = { first: Month, second: Month, third: Month, n: Int }
+            data Window = { first: Month, second: Month, third: Month, n: Int, a: Of, b: Of }
             data Lo
             data Hi
+            data A
+            data B
+            data C
+            data D
+            data E
+            data Of = A | B | C | D | E
             """;
 
     /** The readings of one condition the models here are held to, and in all twice that, which is
@@ -178,6 +184,30 @@ class AConditionOverValuesWrittenOutIsReadOnEachApplicationTest {
         Proposition past = selectedByCases(MOST + 2);
         assertEquals(Set.of(PAST_THE_TOTAL_READINGS), Set.copyOf(whysIn(past)),
                 () -> "one case more than the figure: " + past);
+    }
+
+    /**
+     * A choice an arm of another answers is read on each of that one's arms: as many ways as the
+     * two have arms, multiplied, which is what one condition is held to.
+     */
+    @Test
+    void theArmsOfAChoiceAnArmAnswersAreCountedOnEachArmOfTheOther() {
+        Proposition within = selectedByArmsInArms(List.of("A", "B", "C", "D | E"));
+        assertFalse(unreadIn(within), () -> "as many as the figure: " + within);
+        Proposition past = selectedByArmsInArms(List.of("A", "B", "C", "D", "E"));
+        assertEquals(Set.of(PAST_THE_READINGS), Set.copyOf(whysIn(past)),
+                () -> "each choice alone is within the figure, and the two together past it: "
+                        + past);
+    }
+
+    /** What selecting by a value states that is chosen by {@code w.a}, one way for each of
+     *  {@code arms}, and on each of them by {@code w.b} the same. */
+    private static Proposition selectedByArmsInArms(List<String> arms) {
+        String inner = arms.stream().map(each -> "\n        | " + each + " -> "
+                + (each.equals("A") ? "Lo" : "Hi")).collect(Collectors.joining());
+        return stated("(match (match w.a with" + arms.stream()
+                .map(each -> "\n    | " + each + " -> (match w.b with" + inner + ")")
+                .collect(Collectors.joining()) + ") with\n    | Lo -> true\n    | Hi -> false)");
     }
 
     private static Proposition selectedByCases(int count) {

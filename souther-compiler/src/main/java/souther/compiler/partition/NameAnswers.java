@@ -88,10 +88,11 @@ final class NameAnswers {
                         WrittenOutElements.reading(symbols, newtypes)) == null) {
             return null;
         }
-        for (Core.Case arm : match.cases()) {
+        for (int part = 0; part < match.cases().size(); part++) {
+            Core.Case arm = match.cases().get(part);
             if (arm.pattern() != null && arm.pattern().takes(TypeSymbol.SOME)) {
                 return new ValueStanding.ReadThrough<>(arm.body(), at.choosing(
-                        Choice.Decides.ofCase(match, arm), symbols, newtypes));
+                        Choice.Decides.ofCase(match, part), symbols, newtypes));
             }
         }
         return null;

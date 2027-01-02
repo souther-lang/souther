@@ -157,12 +157,11 @@ final class ClauseStatements {
         // than it does about whatever the scrutinee is made of. The body is a clause read under the
         // names the arm gives, so what it states is found as for any other.
         if (written instanceof Core.Match match) {
-            Core.Case only = theOnlyArmThatIsNotFalse(match);
+            Choice.Decides.ACase only = theOnlyArmThatIsNotFalse(match);
             if (only != null) {
                 out.add(new Statement.NotRead(match.scrutinee(), reads));
-                statedBy(only.body(),
-                        reads.choosing(Choice.Decides.ofCase(match, only), symbols, newtypes),
-                        symbols, newtypes, out);
+                statedBy(only.arm().body(), reads.choosing(only, symbols, newtypes), symbols,
+                        newtypes, out);
                 return;
             }
         }
@@ -171,16 +170,17 @@ final class ClauseStatements {
 
     /** The arm of {@code match} that is not a written {@code false}, where there is exactly one and
      *  every other arm is; null otherwise. */
-    private static Core.Case theOnlyArmThatIsNotFalse(Core.Match match) {
-        Core.Case only = null;
-        for (Core.Case arm : match.cases()) {
-            if (Core.withoutStanding(arm.body()) instanceof Core.Bool bool && !bool.value()) {
+    private static Choice.Decides.ACase theOnlyArmThatIsNotFalse(Core.Match match) {
+        Choice.Decides.ACase only = null;
+        for (int part = 0; part < match.cases().size(); part++) {
+            if (Core.withoutStanding(match.cases().get(part).body()) instanceof Core.Bool bool
+                    && !bool.value()) {
                 continue;
             }
             if (only != null) {
                 return null;
             }
-            only = arm;
+            only = Choice.Decides.ofCase(match, part);
         }
         return only;
     }

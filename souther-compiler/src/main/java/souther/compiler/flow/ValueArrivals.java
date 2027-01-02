@@ -471,8 +471,8 @@ public final class ValueArrivals<P> {
             case ScopeStep.Let(Core.LetIn let) -> with(bound, let.binder(),
                     settle(let.value(), naming, comparisons, bound), let.value());
             case ScopeStep.Chosen(Choice.Decides decidedBy) -> switch (decidedBy) {
-                case Choice.Decides.ACase(Core.Match _, Core.Case arm) ->
-                        with(bound, arm.binder(), oneWay(), null);
+                case Choice.Decides.ACase matched ->
+                        with(bound, matched.arm().binder(), oneWay(), null);
                 case Choice.Decides.ItWasBuilt(Core.IfConstructed attempt) ->
                         with(bound, attempt.binder(), oneWay(), null);
                 case Choice.Decides.ACondition _ -> bound;
@@ -1115,7 +1115,7 @@ public final class ValueArrivals<P> {
                 untaken.add(arm);
                 continue;
             }
-            ScopeStep into = new ScopeStep.Chosen(Choice.Decides.ofCase(match, arm));
+            ScopeStep into = new ScopeStep.Chosen(Choice.Decides.ofCase(match, part));
             Paths<P> body = settle(arm.body(), naming.entering(into), comparisons.entering(into),
                     inside(into, naming, comparisons, bound));
             if (!arrivesAt(arm.body())) {

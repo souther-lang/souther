@@ -2027,8 +2027,8 @@ final class Terms {
             case Choice.Decides.ACondition _ -> new Chose(at, null);
             // A departure is taken where nothing was built, so it has nothing to enter.
             case Choice.Decides.ItDeparted _ -> new Chose(at, null);
-            case Choice.Decides.ACase(Core.Match match, Core.Case arm) ->
-                    new Chose(opening(arm, match.scrutinee(), at), openedByArm(arm));
+            case Choice.Decides.ACase matched -> new Chose(
+                    opening(matched.arm(), matched.scrutinee(), at), openedByArm(matched.arm()));
             case Choice.Decides.ItWasBuilt(Core.IfConstructed ic) -> {
                 // What was built is one value of what it was built from, so two attempts at one
                 // value name one value, as two arms opening one optional do.

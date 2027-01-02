@@ -1366,7 +1366,7 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                 for (WorkedOutToReachIt.Part each : reached.partsOf(worked)) {
                     if (!(each instanceof WorkedOutToReachIt.Part.AStep(
                             Evaluated.Step.Always _, _))) {
-                        passedOverOnSomeRuns(each.value(), reached.onThe(here, each, at));
+                        passedOverOnSomeRuns(each.value(), reached.onThe(each));
                     }
                 }
             }
@@ -2578,7 +2578,6 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                 // the arms are alternatives, so each is read as one of its own.
                 ElementsMet armsMet = new ElementsMet();
                 ElementsMet.Mark none = armsMet.mark();
-                List<Choice.Arm> written = Choice.of(Core.withoutStanding(choice.value())).arms();
                 for (OneArm arm : choice.at().armsARunMayTake(choice.value(), symbols(),
                         ruleSource.newtypes())) {
                     Denotation answers = arm.answers();
@@ -2591,8 +2590,7 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                         return null;
                     }
                     FormRange taken = Core.withoutStanding(answers.value()).type() == Type.INT
-                            ? whereItIsTaken(range, form,
-                                    written.get(arm.part()).decidedBy(), choice.at(), armsMet)
+                            ? whereItIsTaken(range, form, arm.decidedBy(), choice.at(), armsMet)
                             : range;
                     if (taken != null) {
                         hull = hull == null ? taken : hull.hull(taken);

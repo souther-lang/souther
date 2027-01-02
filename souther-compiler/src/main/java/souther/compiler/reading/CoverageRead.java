@@ -723,8 +723,8 @@ public final class CoverageRead {
                                 PathAccess.Unreachable.Why.THE_SCRUTINEE_IS_NEVER_THAT_CASE);
                         arms.at(match, part, none, body);
                         walk(match.cases().get(part).body(), naming.entering(
-                                new ScopeStep.Chosen(Choice.Decides.ofCase(match,
-                                        match.cases().get(part)))), none, observed);
+                                new ScopeStep.Chosen(Choice.Decides.ofCase(match, part))), none,
+                                observed);
                         continue;
                     }
                     Outcome went = naming.matchCase(match, part);
@@ -744,7 +744,7 @@ public final class CoverageRead {
                     Core.Case arm = match.cases().get(part);
                     walk(arm.body(),
                             naming.entering(new ScopeStep.Chosen(
-                                    Choice.Decides.ofCase(match, arm))),
+                                    Choice.Decides.ofCase(match, part))),
                             into, observed);
                 }
             }
@@ -780,11 +780,11 @@ public final class CoverageRead {
                         naming.entering(new ScopeStep.Chosen(
                                 Choice.Decides.ofBuilt(constructed))),
                         into, observed);
-                for (Core.ElseArm departure : constructed.els()) {
+                for (int which = 0; which < constructed.els().size(); which++) {
                     arms.at(constructed, part++, into, body);
-                    walk(departure.body(),
+                    walk(constructed.els().get(which).body(),
                             naming.entering(new ScopeStep.Chosen(
-                                    Choice.Decides.ofDeparture(constructed, departure))),
+                                    Choice.Decides.ofDeparture(constructed, which))),
                             into, observed);
                 }
             }

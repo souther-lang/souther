@@ -324,9 +324,10 @@ final class DecisionNaming implements Naming<DecisionPath> {
             case Choice.Decides.ItWasBuilt(Core.IfConstructed attempt) -> atAnArm(
                     meanings.attempting(attempt, part, attempt.then().pos(), reads, numbering),
                     attempt.occurrence(), part);
-            case Choice.Decides.ItDeparted(Core.IfConstructed attempt, Core.ElseArm on) -> atAnArm(
-                    meanings.attempting(attempt, part, on.body().pos(), reads, numbering),
-                    attempt.occurrence(), part);
+            case Choice.Decides.ItDeparted departed -> atAnArm(
+                    meanings.attempting(departed.attempt(), part, departed.on().body().pos(),
+                            reads, numbering),
+                    departed.attempt().occurrence(), part);
             // Named by matchCase, which is asked of the match and not of a fork in general.
             case Choice.Decides.ACase _ -> throw new IllegalStateException(
                     "a case of a match at " + fork.pos() + " was asked of as an arm of a fork");

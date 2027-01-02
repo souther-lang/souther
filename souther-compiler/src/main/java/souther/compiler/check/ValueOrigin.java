@@ -769,11 +769,12 @@ public sealed interface ValueOrigin<K> {
             // the test went.
             case Choice.Decides.ItWasBuilt(Core.IfConstructed attempt) ->
                     List.of(attempt.construct());
-            case Choice.Decides.ItDeparted(Core.IfConstructed attempt, Core.ElseArm _) ->
+            case Choice.Decides.ItDeparted(Core.IfConstructed attempt, int _) ->
                     List.of(attempt.construct());
             // The values the arguments stand between, which is what the library's own definition
             // reads to say which case it answers in.
-            case Choice.Decides.ByArgumentRelations(List<Choice.ArgumentRelation> relations) -> {
+            case Choice.Decides.ByArgumentRelations(int _,
+                    List<Choice.ArgumentRelation> relations) -> {
                 List<Core> out = new ArrayList<>(relations.size() * 2);
                 for (Choice.ArgumentRelation each : relations) {
                     out.add(each.left());

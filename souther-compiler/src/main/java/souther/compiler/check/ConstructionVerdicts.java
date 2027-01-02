@@ -115,8 +115,8 @@ final class ConstructionVerdicts {
         }
         ClausesInOrder inOrder = clauses.inOrder(type, given(attempt.construct(), at));
         List<Boolean> out = new ArrayList<>();
-        for (Core.ElseArm arm : attempt.els()) {
-            Choice.Decides.ItDeparted departure = Choice.Decides.ofDeparture(attempt, arm);
+        for (int which = 0; which < attempt.els().size(); which++) {
+            Choice.Decides.ItDeparted departure = Choice.Decides.ofDeparture(attempt, which);
             out.add(inOrder.everyRuleReached() && inOrder.inOrder().stream()
                     .map(ClausesInOrder.OneClause::clause)
                     .filter(departure::answers)

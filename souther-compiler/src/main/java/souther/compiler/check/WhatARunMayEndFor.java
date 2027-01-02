@@ -92,9 +92,9 @@ public final class WhatARunMayEndFor {
                                         BiConsumer<Core, ScopeStep> visit) {
         Core.forEachChild(attempt.construct(), part -> visit.accept(part, ScopeStep.SAME));
         visit.accept(attempt.then(), new ScopeStep.Chosen(Choice.Decides.ofBuilt(attempt)));
-        for (Core.ElseArm arm : attempt.els()) {
-            visit.accept(arm.body(),
-                    new ScopeStep.Chosen(Choice.Decides.ofDeparture(attempt, arm)));
+        for (int which = 0; which < attempt.els().size(); which++) {
+            visit.accept(attempt.els().get(which).body(),
+                    new ScopeStep.Chosen(Choice.Decides.ofDeparture(attempt, which)));
         }
     }
 
