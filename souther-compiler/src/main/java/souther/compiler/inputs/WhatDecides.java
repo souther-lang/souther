@@ -205,8 +205,8 @@ public record WhatDecides(ValueRead value) implements ChoicesTaken.Settled {
 
         /** What is kept under: a list of no elements is another list at another type. */
         private static Object placeOf(Denotation value) {
-            return Core.withoutStanding(value.value()) instanceof Core.ListLit list
-                    && list.elements().isEmpty() ? value.value()
+            return (Core.withoutStanding(value.value()) instanceof Core.ListLit list
+                    && list.elements().isEmpty()) ? value.value()
                     : ValueRead.placeOf(value.value());
         }
 
@@ -232,7 +232,7 @@ public record WhatDecides(ValueRead value) implements ChoicesTaken.Settled {
             Core node = Core.withoutStanding(at.value());
             if (node instanceof Core.Read name) {
                 WhatANameIs held = at.at().names().holdingOf(name.binding());
-                return held.oneOf().isPresent() || held.value() == null ? itself(at)
+                return (held.oneOf().isPresent() || held.value() == null) ? itself(at)
                         : standingFor(held.value());
             }
             if (node.type() == Type.BOOL && BooleanMeaning.underADenial(node, true).orElse(null)

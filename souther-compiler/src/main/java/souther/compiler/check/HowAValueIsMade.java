@@ -138,8 +138,8 @@ public sealed interface HowAValueIsMade {
     private static HowAValueIsMade operatorOf(Core.Binary binary) {
         Optional<Comparison> comparison = Comparison.of(binary);
         if (comparison.isEmpty()) {
-            return binary.op() == BinOp.CONCAT
-                    && AnOperationApplied.of(binary) instanceof AnOperationApplied joined
+            return (binary.op() == BinOp.CONCAT
+                    && AnOperationApplied.of(binary) instanceof AnOperationApplied joined)
                     ? new Joined(joined.operation()) : new Operated(binary.op());
         }
         return new Compared(comparison.get().claim(), Ordering.enumerationOf(binary.ordering()),
