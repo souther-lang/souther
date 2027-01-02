@@ -2228,7 +2228,8 @@ public sealed interface ElementValue {
             @Override
             public Map<BindingId, Core> holding(Map<BindingId, Core> at, BindingId parameter,
                                                 Core handed,
-                    ElementsWrittenOut.Place.Applied<Map<BindingId, Core>> on) {
+                    ElementsWrittenOut.Place.Applied<Map<BindingId, Core>> on,
+                    ElementsWrittenOut.Stood<Map<BindingId, Core>> operation) {
                 return at;
             }
 

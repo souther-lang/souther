@@ -2234,7 +2234,8 @@ final class Terms {
         @Override
         public Denotations holding(Denotations at, BindingId parameter,
                                    ElementsWrittenOut.Stood<Denotations> handed,
-                                   ElementsWrittenOut.Place.Applied<Denotations> on) {
+                                   ElementsWrittenOut.Place.Applied<Denotations> on,
+                                   ElementsWrittenOut.Stood<Denotations> operation) {
             return handed == null ? at.on(theOne(on)) : handing(at, parameter, handed, on);
         }
 

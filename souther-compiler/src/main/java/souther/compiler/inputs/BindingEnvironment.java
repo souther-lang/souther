@@ -7,17 +7,14 @@ import souther.compiler.check.ElementProvenance;
 import souther.compiler.check.OrderOfElements;
 import souther.compiler.core.Core;
 import souther.compiler.types.ACallOfAnOperation;
-import souther.compiler.types.AnApplicationOfACall;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.ValueName;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -73,10 +70,8 @@ final class BindingEnvironment {
     private final boolean handsAnyOver;
     /** Whether an application of a closure handed any name what it is on the way here. */
     private final boolean onAnApplication;
-    /** The application of each closure entered on the way here, the outermost first, and empty for
-     *  one nothing tells: where a row stands a dependency in, and none anywhere else, since an
-     *  answer of one is all that is told by it ({@link AnEvaluation}). */
-    private final List<Optional<AnApplicationOfACall>> applications;
+    /** The application of each closure this is inside. */
+    private final ApplicationsOn applications;
     /** The body last entered on the way here: by a call, or by what handed a name of it a value.
      *  No part of what this is. */
     private final Entered entered;
@@ -102,6 +97,9 @@ final class BindingEnvironment {
 
     /** The environments one name further in ({@link #binding}), by the name and what it is. */
     private volatile Map<Bound, BindingEnvironment> inside;
+
+    /** These names on other applications ({@link #on}). */
+    private volatile Map<ApplicationsOn, BindingEnvironment> applied;
 
     private record Bound(BindingId name, WhatANameIs held) {}
 
@@ -211,7 +209,7 @@ final class BindingEnvironment {
         if (made == null) {
             made = new BindingEnvironment(body, bound.butForWhatIsHanded(boundBeforeHanded, this),
                     Handed.LEFT_OUT, boundBeforeHanded, handsAnyOver, onAnApplication,
-                    List.of(), entered);
+                    ApplicationsOn.NONE, entered);
             butForWhatIsHanded = made;
         }
         return made;
@@ -223,14 +221,13 @@ final class BindingEnvironment {
     }
 
     private BindingEnvironment(Bindings bound, BodyRead body) {
-        this(body, bound, Handed.NONE, bound, false, false, List.of(), new Entered());
+        this(body, bound, Handed.NONE, bound, false, false, ApplicationsOn.NONE, new Entered());
     }
 
     private BindingEnvironment(BodyRead body, Bindings bound, Handed handed,
                                Bindings boundBeforeHanded, boolean handsAnyOver,
                                boolean onAnApplication,
-                               List<Optional<AnApplicationOfACall>> applications,
-                               Entered entered) {
+                               ApplicationsOn applications, Entered entered) {
         this.body = body;
         this.bound = bound;
         this.handed = handed;
@@ -581,26 +578,44 @@ final class BindingEnvironment {
                 true, applications, entered);
     }
 
-    /** The same, on {@code application} of a closure, or on one nothing tells. */
-    BindingEnvironment onTheApplication(Optional<AnApplicationOfACall> application) {
-        List<Optional<AnApplicationOfACall>> further = new ArrayList<>(applications);
-        further.add(application);
-        return new BindingEnvironment(body, bound, handed, boundBeforeHanded, handsAnyOver,
-                onAnApplication, List.copyOf(further), entered);
+    /** The same names, on the applications {@code on}: one for each of them, as one name further in
+     *  is ({@link #binding}). */
+    BindingEnvironment on(ApplicationsOn on) {
+        if (on.equals(applications)) {
+            return this;
+        }
+        Map<ApplicationsOn, BindingEnvironment> made = applied;
+        if (made == null) {
+            made = new ConcurrentHashMap<>();
+            applied = made;
+        }
+        return made.computeIfAbsent(on, _ -> new BindingEnvironment(body, bound, handed,
+                boundBeforeHanded, handsAnyOver, onAnApplication, on, entered));
     }
 
-    /** Whether a closure was entered on the way here where an answer is told by which application
-     *  it is of. */
-    boolean isOnAToldApplication() {
-        return !applications.isEmpty();
+    /** The application of each closure this is inside. */
+    ApplicationsOn applications() {
+        return applications;
     }
 
-    /** The application of each closure entered on the way here, the outermost first, or empty where
-     *  nothing tells one of them. */
-    Optional<List<AnApplicationOfACall>> applicationsOn() {
-        return applications.stream().allMatch(Optional::isPresent)
-                ? Optional.of(applications.stream().flatMap(Optional::stream).toList())
-                : Optional.empty();
+    /**
+     * These names where the operation handing {@code parameter} what it holds is: outside the
+     * closure {@code parameter} is one of the parameters of, on the applications the operation is
+     * on. What it takes the elements from is read here, and not where the closure reads them.
+     */
+    BindingEnvironment whereItIsHandedOver(BindingId parameter) {
+        if (applications.isEmpty()) {
+            return this;
+        }
+        ClosureUses ofIt = usesOf(parameter);
+        return on(applications.outside(each -> each.equals(parameter)
+                || (ofIt != null && ofIt == usesOf(each))));
+    }
+
+    /** The name the element {@code name} stands for is told by, which is itself unless it was read
+     *  for another. */
+    BindingId toldBy(BindingId name) {
+        return holdingOf(name).toldBy().orElse(name);
     }
 
     /** The same, with {@code binding} an element of the container {@code held} names, as a

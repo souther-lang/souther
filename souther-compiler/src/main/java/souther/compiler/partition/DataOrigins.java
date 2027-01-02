@@ -5,6 +5,7 @@ import souther.compiler.check.Location;
 import souther.compiler.check.ScopeStep;
 import souther.compiler.core.Core;
 import souther.compiler.inputs.InputReading;
+import souther.compiler.inputs.Denotation;
 import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.NameMet;
 import souther.compiler.inputs.ReadMeaning;
@@ -215,11 +216,11 @@ final class DataOrigins {
         // What a walk handed an element is the container the element came out of, and the step
         // into it: whichever table the fold ran over is the table, and the element's own field is
         // the column.
-        List<Core> containers = at.containersTheElementCameFrom(name);
+        List<Denotation> containers = at.containersTheElementCameFrom(name);
         if (!containers.isEmpty()) {
             Set<Location> out = new LinkedHashSet<>();
-            for (Core container : containers) {
-                for (Location each : originsOf(container, at, onPath)) {
+            for (Denotation container : containers) {
+                for (Location each : originsOf(container.value(), container.at(), onPath)) {
                     out.add(new Location(each.root(), withElement(each.path())));
                 }
             }

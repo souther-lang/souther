@@ -929,19 +929,20 @@ final class WorkedOutToReachIt {
         BindingId element = where == null ? null
                 : WalkElements.elementBindingOf(met.value(), where, symbols, newtypes);
         ElementAnswer answer = element == null ? null : where.answerAt(element);
-        Core container = answer == null ? null : where.containerOfTheElementHandedTo(element);
+        Denotation container = answer == null ? null
+                : where.containerOfTheElementHandedTo(element);
         AddedOfEachElement added = container == null ? null : AddedOfEachElement.ofAnAnswer(
                 answer, decides -> endsNoRun(new Denotation(decides, where), question), newtypes);
         if (added == null) {
             return null;
         }
-        Long most = mostElementsOf(container, where);
+        Long most = mostElementsOf(container);
         return new Worth(added, rangesOfTheElements(where, element, answer.position(), container,
                 added.aliases(), most), answer.body(), most);
     }
 
     /**
-     * How many elements {@code container}, read in {@code where}, holds at most: as many as the
+     * How many elements {@code container} holds at most: as many as the
      * walk of it writes out less those there on no run ({@link WrittenOutElements#mostOf}),
      * through the names, {@code let}s and helpers it stands at and the operations that keep a piece
      * of each element of another — or, where it is not written out, the most a list holds.
@@ -949,9 +950,9 @@ final class WorkedOutToReachIt {
      * <p>A bound on how many elements a total or a walk is handed and nothing more: what a run
      * works out to reach the container is asked of the parts and names it is written with.
      */
-    private Long mostElementsOf(Core container, InputReads where) {
-        OptionalLong written = WrittenOutElements.mostOf(new Denotation(container, where),
-                read.rules().symbols(), read.rules().newtypes());
+    private Long mostElementsOf(Denotation container) {
+        OptionalLong written = WrittenOutElements.mostOf(container, read.rules().symbols(),
+                read.rules().newtypes());
         return written.isPresent() ? Long.valueOf(written.getAsLong())
                 : RepresentationBounds.mostElements();
     }
@@ -965,14 +966,14 @@ final class WorkedOutToReachIt {
      * on {@code position}, from nought to one below {@code most}. Null where it is none of these.
      */
     private Function<Core, FormRange> rangesOfTheElements(
-            InputReads where, BindingId element, BindingId position, Core container,
+            InputReads where, BindingId element, BindingId position, Denotation container,
             Map<BindingId, Core> aliases, Long most) {
         DeclarationNewtypes newtypes = read.rules().newtypes();
-        NumericTerm aCodePoint = InputNumber.aCodePointListedBy(container, read.domain(), where,
-                read.rules());
+        NumericTerm aCodePoint = InputNumber.aCodePointListedBy(container.value(), read.domain(),
+                container.at(), read.rules());
         List<TermPath> places = placesTheElementIsAt(where, element, container);
         List<Proposition> stated = places.isEmpty() ? List.of()
-                : whatEachTestThatKeptItStates(new Denotation(container, where));
+                : whatEachTestThatKeptItStates(container);
         return path -> {
             if (position != null && Core.withoutStanding(path) instanceof Core.Read at
                     && position.equals(at.binding())) {
@@ -1006,7 +1007,7 @@ final class WorkedOutToReachIt {
      * no place adds none, and the value may be that one.
      */
     private List<TermPath> placesTheElementIsAt(InputReads where, BindingId element,
-                                                Core container) {
+                                                Denotation container) {
         DeclarationNewtypes newtypes = read.rules().newtypes();
         switch (where.everyElementAt(element, newtypes)) {
             case ValuesHeld.At(TermPath at) -> {
@@ -1020,7 +1021,7 @@ final class WorkedOutToReachIt {
         if (where.elementAt(element, newtypes) instanceof ValuesAt.At(TermPath at)) {
             return List.of(at);
         }
-        List<TermPath> written = placesOfTheElementsWrittenOut(new Denotation(container, where));
+        List<TermPath> written = placesOfTheElementsWrittenOut(container);
         return written == null ? List.of() : written;
     }
 
@@ -1214,11 +1215,12 @@ final class WorkedOutToReachIt {
         InputReads where = met == null ? null : met.at();
         AddedOfEachElement step = walk == null ? null : AddedOfEachElement.ofTheStep(walk,
                 decides -> endsNoRun(new Denotation(decides, where), question), newtypes);
-        Long most = step == null ? null : mostElementsOf(walk.container(), where);
+        Denotation walked = step == null ? null : new Denotation(walk.container(), where);
+        Long most = walked == null ? null : mostElementsOf(walked);
         if (most != null && where.folded(walk.seed(), symbols, newtypes).orElse(null)
                 instanceof Long seed
                 && step.heldOverEveryStep(BigInteger.valueOf(seed), rangesOfTheElements(where,
-                        walk.element().binding(), null, walk.container(), step.aliases(), most),
+                        walk.element().binding(), null, walked, step.aliases(), most),
                         most, AN_INT.least(), AN_INT.greatest())) {
             return Set.of(Core.withoutStanding(walk.step().body()));
         }
@@ -2176,7 +2178,7 @@ final class WorkedOutToReachIt {
         Map<BindingId, Core> held = new HashMap<>();
         Core.Read current = name;
         InputReads where = reading;
-        Core container = where.containerOfTheElementHandedTo(current.binding());
+        Denotation container = where.containerOfTheElementHandedTo(current.binding());
         while (container == null) {
             List<Denotation> given = boundTo(new Denotation(current, where));
             Core.Read next = given.size() != 1 ? null
@@ -2191,7 +2193,7 @@ final class WorkedOutToReachIt {
         }
         ElementProjection way = ElementProjection.read(path, current.binding(), held, newtypes);
         List<TermPath> places = way == null ? null
-                : placesOfTheElementsWrittenOut(new Denotation(container, where));
+                : placesOfTheElementsWrittenOut(container);
         if (places == null) {
             return null;
         }

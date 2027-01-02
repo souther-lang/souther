@@ -7,8 +7,6 @@ import souther.compiler.types.SourceConstructOrigin;
 import souther.compiler.types.ValueName;
 import souther.compiler.types.WrittenOwner;
 
-import java.util.List;
-
 /**
  * An evaluation of a dependency for a test that needs an answer to hang something on and reads no
  * body to find one.
@@ -25,8 +23,8 @@ public final class Evaluations {
     /** The {@code ordinal}th construct of a body {@code dependency}'s module writes, as a call of
      *  {@code dependency}. */
     public static AnEvaluation of(ValueName.Behavior dependency, int ordinal) {
-        return new AnEvaluation(dependency, new ModelOccurrence(new SourceConstructOrigin(
+        return AnEvaluation.of(dependency, new ModelOccurrence(new SourceConstructOrigin(
                 new WrittenOwner.Body(dependency.module(), "b"), ordinal, 0,
-                SourceConstruct.CALL), ExpansionLineage.ORIGINAL), List.of());
+                SourceConstruct.CALL), ExpansionLineage.ORIGINAL), ApplicationsOn.NONE);
     }
 }

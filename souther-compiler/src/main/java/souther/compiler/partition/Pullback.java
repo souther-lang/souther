@@ -77,6 +77,7 @@ import souther.compiler.inputs.ElementKey;
 import souther.compiler.inputs.ElementProjection;
 import souther.compiler.inputs.ElementValue;
 import souther.compiler.inputs.ElementsNamed;
+import souther.compiler.inputs.ApplicationsOn;
 import souther.compiler.inputs.ElementsMet;
 import souther.compiler.inputs.InputDomain;
 import souther.compiler.inputs.InputNumber;
@@ -1928,9 +1929,10 @@ final class Pullback {
      * ({@link Derivation.OfAnElementOfAnAnswer}) — or null where it is no such name.
      */
     private Derivation ofAnElementOfAnAnswer(Core e, AnswerAspect aspect, InputReads reads) {
-        Core container = reads.containerOfTheElement(e);
-        AnOperationApplied made = container == null ? null : AnOperationApplied.of(reads.standing(
-                container, read.rules().symbols(), read.rules().newtypes()).value());
+        Denotation container = reads.containerOfTheElement(e);
+        AnOperationApplied made = container == null ? null : AnOperationApplied.of(
+                container.at().standing(container.value(), read.rules().symbols(),
+                        read.rules().newtypes()).value());
         SideAnswered side = made == null ? null
                 : DefaultBoundOperationFacts.get().everyElementOfItsAnswerIs(made.operation());
         return side == null || side.aspect() != aspect ? null
@@ -5664,17 +5666,15 @@ final class Pullback {
      */
     private Denotation theContainerOfTheElement(Core e, InputReads at) {
         Denotation standing = at.standing(e, read.rules().symbols(), read.rules().newtypes());
-        Core container = standing.at().containerOfTheElement(standing.value());
+        Denotation container = standing.at().containerOfTheElement(standing.value());
         // An element of what a walk answered stands as the walk's answer on its element, which
         // is no element of a container, so the container is the one the element itself names.
-        InputReads in = standing.at();
         if (container == null) {
             Denotation named = at.handedOver(e);
             container = named.at().containerOfTheElement(named.value());
-            in = named.at();
         }
-        return container == null ? null
-                : in.standing(container, read.rules().symbols(), read.rules().newtypes());
+        return container == null ? null : container.at().standing(container.value(),
+                read.rules().symbols(), read.rules().newtypes());
     }
 
     /**
@@ -7615,15 +7615,16 @@ final class Pullback {
 
         /**
          * What the closure handed as the argument {@code at} answers: its body, read where one
-         * application of it is, or where the closure stands where no application is being read —
-         * or null where it stands for no block whose body the reading can read.
+         * application of it is, or of the element its parameter names where no one application is
+         * being read — or null where it stands for no block whose body the reading can read.
          */
         private Denotation whatTheClosureAnswers(DeclaredArgument at) {
             Denotation closure = reads.denotes(applied.argument(at), read.rules().symbols(),
                     read.rules().newtypes());
             return Core.withoutStanding(closure.value()) instanceof Core.Block block
                     ? new Denotation(block.body(),
-                            application != null ? application : closure.at())
+                            application != null ? application
+                                    : closure.at().insideTheClosure(block, applying()))
                     : null;
         }
 
@@ -7888,8 +7889,9 @@ final class Pullback {
                 List<Derivation> ofEach = new ArrayList<>();
                 for (ReadMeaning.Occurrence occurrence : occurrences) {
                     InputReads handing = closure.at().handing(assembled.element().binding(),
-                            occurrence.value(), read.rules().newtypes())
-                            .onTheApplication(container.value(), occurrence.written());
+                            occurrence.value(), ApplicationsOn.of(container).toTheWritten(
+                                    assembled.element().binding(), occurrence.written()),
+                            read.rules().newtypes());
                     Denotation answered = handing.standing(assembled.step().body(),
                             read.rules().symbols(), read.rules().newtypes());
                     ALawRead onIt = new ALawRead(this, reads.taking(inside, answered)
@@ -8836,12 +8838,12 @@ final class Pullback {
                     if (!(Core.withoutStanding(closure.value()) instanceof Core.Block block)) {
                         return unread(e, reads, aClosureNotMet());
                     }
-                    InputReads handing = handing(container, named, closure, block, value);
-                    if (handing == null) {
+                    BindingId element = applied.parameterHandedAnElement(container, named, block);
+                    if (element == null) {
                         return unread(e, reads, aClosureNotMet());
                     }
-                    // Which of the elements the value is, is not said here.
-                    application = handing.onTheApplication(null, 0);
+                    application = closure.at().handing(element, value,
+                            applying().toTheElement(element), read.rules().newtypes());
                 }
                 return of(law);
             } finally {
@@ -8850,18 +8852,24 @@ final class Pullback {
             }
         }
 
+        /** The applications this call makes, where it stands. */
+        private ApplicationsOn.Made applying() {
+            return ApplicationsOn.of(new Denotation(e, reads));
+        }
+
         /**
          * Where {@code block}, which {@code closure} is and the operation is handed at
-         * {@code named}, is read on the application handing it {@code value}, an element of what is
+         * {@code named}, is read on the application handing it {@code one}, an element of what is
          * at {@code container}: the parameter the operation hands the element on is that value, so
          * a statement of the element and one of what the closure answers are of the same value.
          * Null where it hands the closure no element of that container.
          */
         private InputReads handing(DeclaredArgument container, DeclaredArgument named,
-                                   Denotation closure, Core.Block block, Denotation value) {
+                                   Denotation closure, Core.Block block,
+                                   ReadMeaning.Occurrence one) {
             BindingId element = applied.parameterHandedAnElement(container, named, block);
-            return element == null ? null
-                    : closure.at().handing(element, value, read.rules().newtypes());
+            return element == null ? null : closure.at().handing(element, one.value(),
+                    applying().toTheWritten(element, one.written()), read.rules().newtypes());
         }
 
         /**
@@ -8945,8 +8953,9 @@ final class Pullback {
                 for (ReadMeaning.Occurrence occurrence : occurrences) {
                     Denotation value = occurrence.value();
                     elements.put(container, new ElementAt.AValue(value.value(), value.at()));
-                    application = onEach.handing(element, value, read.rules().newtypes())
-                            .onTheApplication(e, occurrence.written());
+                    application = onEach.handing(element, value,
+                            applying().toTheWritten(element, occurrence.written()),
+                            read.rules().newtypes());
                     ofEach.add(whereItIsKept(of(law), occurrence.keptWhere()));
                 }
             } finally {
@@ -9754,9 +9763,8 @@ final class Pullback {
                     if (!(Core.withoutStanding(closure.value()) instanceof Core.Block block)) {
                         yield null;
                     }
-                    InputReads handing = handing(at, named, closure, block, one.value());
-                    yield handing == null ? null : new Denotation(block.body(),
-                            handing.onTheApplication(e, one.written()));
+                    InputReads handing = handing(at, named, closure, block, one);
+                    yield handing == null ? null : new Denotation(block.body(), handing);
                 }
                 case LawSubject.KeyOf<DeclaredArgument> _,
                      LawSubject.Argument<DeclaredArgument> _ -> null;
@@ -9859,11 +9867,11 @@ final class Pullback {
                     for (ReadMeaning.Occurrence one : every) {
                         Denotation value = one.value();
                         if (block != null) {
-                            InputReads handing = handing(at, named, closure, block, value);
+                            InputReads handing = handing(at, named, closure, block, one);
                             if (handing == null) {
                                 return new Sized.NotSized(aClosureNotMet());
                             }
-                            application = handing.onTheApplication(e, one.written());
+                            application = handing;
                         }
                         elements.put(at, new ElementAt.AValue(value.value(), value.at()));
                         Sized each = number(LinearForm.atom(ofTheElement));
@@ -11379,9 +11387,9 @@ final class Pullback {
      * are, so it asks only that the map has an entry where the container has an element.
      */
     private LinearForm<Quantity> valueOfAnEntry(Core node, InputReads at) {
-        Core container = at.containerOfTheElement(node);
-        return container == null ? null : valueOfAnEntryOf(at.standing(container,
-                read.rules().symbols(), read.rules().newtypes()));
+        Denotation container = at.containerOfTheElement(node);
+        return container == null ? null : valueOfAnEntryOf(container.at().standing(
+                container.value(), read.rules().symbols(), read.rules().newtypes()));
     }
 
     /**
@@ -13210,9 +13218,7 @@ final class Pullback {
             BindingId accumulator = walk.accumulator().binding();
             LinearForm<Quantity> carried = seed;
             for (ReadMeaning.Occurrence occurrence : occurrences) {
-                InputReads handing = call.at().handing(walk.element().binding(), occurrence.value(),
-                        read.rules().newtypes())
-                        .onTheApplication(call.value(), occurrence.written());
+                InputReads handing = onTheStepOf(call, walk, occurrence);
                 try (Restore _ = carriedSoFar.binding(accumulator, carried)) {
                     if (!(AffineForms.outcome(walk.step().body(), handing, quantities())
                             instanceof AffineForms.Outcome.Composed<Quantity, InputReads>(
@@ -13224,6 +13230,16 @@ final class Pullback {
             }
             return carried;
         });
+    }
+
+    /** Where the step of {@code walk}, which {@code call} is, is read on the application handing it
+     *  {@code occurrence}. */
+    private InputReads onTheStepOf(Denotation call, SeededWalk walk,
+                                   ReadMeaning.Occurrence occurrence) {
+        BindingId element = walk.element().binding();
+        return call.at().handing(element, occurrence.value(),
+                ApplicationsOn.of(call).toTheWritten(element, occurrence.written()),
+                read.rules().newtypes());
     }
 
     /**
@@ -15405,9 +15421,7 @@ final class Pullback {
         }
         List<InputReads> applications = new ArrayList<>();
         for (ReadMeaning.Occurrence occurrence : occurrences) {
-            applications.add(call.at().handing(walk.element().binding(), occurrence.value(),
-                    read.rules().newtypes())
-                    .onTheApplication(call.value(), occurrence.written()));
+            applications.add(onTheStepOf(call, walk, occurrence));
         }
         return new Inside.AFiniteSelection(call,
                 new Denotation(walk.seed(), call.at()), step, carried, applications);
@@ -17048,9 +17062,7 @@ final class Pullback {
                 past -> partOf(at, new Derivation.Stopped(past, false)), () -> {
             List<Derivation> conditions = new ArrayList<>();
             for (ReadMeaning.Occurrence occurrence : occurrences) {
-                conditions.add(truth(chosen.condition(), call.at().handing(walk.element().binding(),
-                        occurrence.value(), read.rules().newtypes())
-                        .onTheApplication(call.value(), occurrence.written())));
+                conditions.add(truth(chosen.condition(), onTheStepOf(call, walk, occurrence)));
             }
             List<Derivation> picks = new ArrayList<>();
             List<Derivation> passes = new ArrayList<>();
@@ -17363,8 +17375,10 @@ final class Pullback {
         InputReads at = named.reads();
         for (ElementBindings.StepOnEachElement each : steps.reversed()) {
             // Which of the elements the one at the end is, nothing here says.
-            at = at.handing(each.element().binding(), new Denotation(element, at),
-                    read.rules().newtypes()).onTheApplication(null, 0);
+            BindingId parameter = each.element().binding();
+            at = at.handing(parameter, new Denotation(element, at),
+                    ApplicationsOn.of(new Denotation(call, at)).toOneUnsaid(parameter),
+                    read.rules().newtypes());
             element = each.step().body();
         }
         return new AnEndOfAContainer(new Denotation(call, where), base, container,

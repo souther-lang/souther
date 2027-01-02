@@ -380,19 +380,33 @@ public final class InputReads {
     }
 
     /**
-     * This, on the application {@code operation} makes of its closure to the {@code written}th of the
-     * elements its container is written out as, or on one that nothing tells where
-     * {@code operation} is null.
+     * The same, entering a closure standing here on the last of the applications {@code on}, where
+     * an operation hands its parameter {@code binding} {@code value}.
      *
-     * <p>What a closure's body works out of what it is handed is told by what it is handed, and needs
-     * no telling of the application. An answer of a dependency does: one call in the body is an
-     * answer for each application, whatever each was handed ({@link AnEvaluation}).
+     * <p>The names the closure reads are the ones here, where it was written. The applications it is
+     * read on are the operation's to say, wherever that applies it ({@link ApplicationsOn#of}).
      */
-    public InputReads onTheApplication(Core operation, int written) {
-        return names.dependencies().isEmpty() ? this : with(names.onTheApplication(
-                (operation == null ? Optional.<ModelOccurrence>empty()
-                        : ClosureUses.callOfTheModel(operation))
-                        .map(call -> new AnApplicationOfACall(call, written))));
+    public InputReads handing(BindingId binding, Denotation value, ApplicationsOn on,
+                              DeclarationNewtypes newtypes) {
+        return handing(binding, value, newtypes).entered(on);
+    }
+
+    /** The names here, on the applications {@code on}. */
+    private InputReads entered(ApplicationsOn on) {
+        return names.dependencies().isEmpty() ? this : with(names.on(on));
+    }
+
+    /**
+     * The same, entering a closure standing here whose parameter {@code element} is handed an
+     * element no reading writes out, the one {@code name} stands for.
+     *
+     * <p>A statement read in the closure is then told by {@code name}. Where two names stand for
+     * elements of what one closure answered, what it works out is read twice on one parameter, and
+     * it is the names that tell the one element from the other.
+     */
+    public InputReads handingTheElement(BindingId element, BindingId name, Denotation operation) {
+        InputReads told = element.equals(name) ? this : binding(element, WhatANameIs.toldBy(name));
+        return told.entered(ApplicationsOn.of(operation).toTheElement(element, name));
     }
 
     /** This, on one of {@code many} applications of a closure that hand {@code element} a value
@@ -582,8 +596,9 @@ public final class InputReads {
         for (Core.Binder param : block.params()) {
             if (param != null && param.binding() != null) {
                 List<HeldIn> handed = names.handedFrom(param.binding());
+                InputReads applied = whereItIsApplied(block);
                 return names.enteredOver(param.binding()).stream()
-                        .map(container -> new AppliedOver(new Denotation(container, this),
+                        .map(container -> new AppliedOver(new Denotation(container, applied),
                                 handed.stream().anyMatch(each -> each.ofAnOption()
                                         && each.container().equals(container))))
                         .toList();
@@ -702,7 +717,7 @@ public final class InputReads {
                 handed.add(each.binding());
             }
         }
-        return new AppliedBy(only, on(choices.apartFrom(handed)));
+        return new AppliedBy(only, whereItIsHandedOver(param).on(choices.apartFrom(handed)));
     }
 
     /**
@@ -801,19 +816,19 @@ public final class InputReads {
         if (handed.isEmpty()) {
             return new Applications.NoneHanded();
         }
-        Core by = appliedBy(block);
-        List<Applications.Made> applications =
-                List.of(new Applications.Made(this, List.of(), Optional.empty()));
+        List<Applications.Made> applications = List.of(new Applications.Made(
+                whereItIsApplied(block), List.of(), Optional.empty()));
         for (int at = 0; at < handed.size(); at++) {
             List<Applications.Made> wider = new ArrayList<>();
             for (Applications.Made each : applications) {
                 for (ReadMeaning.Occurrence occurrence : occurrencesOf.get(at)) {
                     List<ReadMeaning.Occurrence.Kept> keptBy = new ArrayList<>(each.keptWhere());
                     keptBy.addAll(occurrence.keptWhere());
-                    wider.add(new Applications.Made(each.reads().handing(
-                            handed.get(at).binding(), occurrence.value(), newtypes)
-                                    .onTheApplication(by, occurrence.written()), keptBy,
-                            Optional.empty()));
+                    BindingId element = handed.get(at).binding();
+                    wider.add(new Applications.Made(each.reads().handing(element,
+                            occurrence.value(), madeOf(block, each.reads())
+                                    .toTheWritten(element, occurrence.written()),
+                            newtypes), keptBy, Optional.empty()));
                 }
             }
             applications = wider;
@@ -842,6 +857,44 @@ public final class InputReads {
             return new Applications.Unsaid(each);
         }
         return new Applications.Each(each, how);
+    }
+
+    /**
+     * This, on the applications {@code block}, written here, is applied on: those this is on, and
+     * where it is applied inside another closure, an application of that, which nothing here is on
+     * ({@link ClosureUses#insideAnother}).
+     */
+    private InputReads whereItIsApplied(Core.Block block) {
+        ClosureUses uses = usesOf(block);
+        return (uses == null || !uses.insideAnother()) ? this
+                : entered(ApplicationsOn.ofNoOneCall(this).toTheElement(elementHandedTo(block)));
+    }
+
+    /** What applies {@code block}, at {@code at}. */
+    private ApplicationsOn.Made madeOf(Core.Block block, InputReads at) {
+        Core by = appliedBy(block);
+        return by == null ? ApplicationsOn.ofNoOneCall(at)
+                : ApplicationsOn.of(new Denotation(by, at));
+    }
+
+    /** The first parameter of {@code block}, or null where it has none. */
+    private static BindingId elementHandedTo(Core.Block block) {
+        return block.params().stream().filter(Objects::nonNull).map(Core.Binder::binding)
+                .filter(Objects::nonNull).findFirst().orElse(null);
+    }
+
+    /**
+     * This, inside {@code block} written here, on an application of it that hands it no one of the
+     * values a container was written with: it is read of the elements its parameters name.
+     */
+    private InputReads insideTheClosure(Core.Block block) {
+        return insideTheClosure(block, madeOf(block, whereItIsApplied(block)));
+    }
+
+    /** The same, where {@code operation} is what applies it. */
+    public InputReads insideTheClosure(Core.Block block, ApplicationsOn.Made operation) {
+        BindingId element = elementHandedTo(block);
+        return element == null ? this : entered(operation.toTheElement(element));
     }
 
     /** The call that alone applies {@code block}, or null where no one call does. */
@@ -877,7 +930,7 @@ public final class InputReads {
      * <p>Where a walk hands it elements of more than one container the parameter is none of them
      * in particular, and this says nothing about it.
      */
-    public Core containerOfTheElement(Core e) {
+    public Denotation containerOfTheElement(Core e) {
         return Core.withoutStanding(e) instanceof Core.Read read && read.binding() != null
                 ? containerOfTheElementHandedTo(read.binding()) : null;
     }
@@ -887,14 +940,25 @@ public final class InputReads {
      * it is handed from, whatever else the name stands for here: an element a fold was unrolled
      * over is a name for that element, and the container is what it was taken out of.
      */
-    public List<Core> containersTheElementCameFrom(Core.Read name) {
-        return names.handedFrom(name.binding()).stream().map(HeldIn::container).toList();
+    public List<Denotation> containersTheElementCameFrom(Core.Read name) {
+        return names.handedFrom(name.binding()).stream()
+                .map(held -> containerOf(name.binding(), held)).toList();
+    }
+
+    /** The container {@code held} says {@code parameter} is handed what is in, read where the
+     *  operation handing it over is ({@link BindingEnvironment#whereItIsHandedOver}). */
+    Denotation containerOf(BindingId parameter, HeldIn held) {
+        return new Denotation(held.container(), whereItIsHandedOver(parameter));
+    }
+
+    private InputReads whereItIsHandedOver(BindingId parameter) {
+        return with(names.whereItIsHandedOver(parameter));
     }
 
     /** The same, of the parameter {@code binding} itself. */
-    public Core containerOfTheElementHandedTo(BindingId binding) {
-        return names.roleOf(binding) instanceof BindingRole.Element(var held)
-                && held.part() == HeldIn.Part.ELEMENT ? held.container() : null;
+    public Denotation containerOfTheElementHandedTo(BindingId binding) {
+        return (names.roleOf(binding) instanceof BindingRole.Element(var held)
+                && held.part() == HeldIn.Part.ELEMENT) ? containerOf(binding, held) : null;
     }
 
     /**
@@ -1356,9 +1420,10 @@ public final class InputReads {
             }
             // What a walk hands each element of an answer is a place inside that answer: the
             // element, under the places the container is.
-            if (under instanceof Core.Read element && reads.containerOfTheElement(element) != null) {
-                AnAnswerAt container = reads.answerHoldingTheElementsOf(
-                        reads.containerOfTheElement(element), symbols, newtypes);
+            if (under instanceof Core.Read element
+                    && reads.containerOfTheElement(element) instanceof Denotation from) {
+                AnAnswerAt container = from.at().answerHoldingTheElementsOf(from.value(), symbols,
+                        newtypes);
                 if (container == null) {
                     return null;
                 }
@@ -1376,9 +1441,10 @@ public final class InputReads {
         }
         // A call inside one of the language's own operations is none the model writes.
         Optional<ModelOccurrence> written = ModelOccurrence.statedAt(call.occurrence());
-        Optional<List<AnApplicationOfACall>> on = reads.names.applicationsOn();
-        return (written.isEmpty() || on.isEmpty()) ? null : new AnAnswerAt(
-                new AnEvaluation(dependency, written.get(), on.get()), call.args(), reads, steps);
+        AnEvaluation evaluation = written.isEmpty() ? null
+                : AnEvaluation.of(dependency, written.get(), reads.names.applications());
+        return evaluation == null ? null
+                : new AnAnswerAt(evaluation, call.args(), reads, steps);
     }
 
     /**
@@ -1978,8 +2044,12 @@ public final class InputReads {
         }
 
         @Override
-        public InputReads applied(InputReads at, Core operation, int index) {
-            return at.onTheApplication(operation, index);
+        public InputReads handing(InputReads at, BindingId element,
+                                  ElementsWrittenOut.Stood<InputReads> value,
+                                  ElementsWrittenOut.Place.Applied<InputReads> on,
+                                  ElementsWrittenOut.Stood<InputReads> operation, int index) {
+            return handing(at, element, value, on).entered(ApplicationsOn.of(new Denotation(
+                    operation.value(), operation.at())).toTheWritten(element, index));
         }
 
         @Override
@@ -2017,9 +2087,12 @@ public final class InputReads {
 
         @Override
         public InputReads holding(InputReads at, BindingId parameter, WhatItHolds handed,
-                                  ElementsWrittenOut.Place.Applied<InputReads> on) {
+                                  ElementsWrittenOut.Place.Applied<InputReads> on,
+                                  ElementsWrittenOut.Stood<InputReads> operation) {
             WhatANameIs held = at.holding(handed, newtypes);
-            return held == null ? at : at.binding(parameter, held);
+            // An option holds one value at most, so the operation applies the closure the once.
+            return (held == null ? at : at.binding(parameter, held)).entered(ApplicationsOn.of(
+                    new Denotation(operation.value(), operation.at())).toTheWritten(parameter, 0));
         }
 
         @Override
@@ -2105,11 +2178,13 @@ public final class InputReads {
     /**
      * This reading, with {@code element} standing for the element the application of a closure
      * over {@code list} that stands at {@code index} of it is handed, where the elements are
-     * code points of a string ({@link InputNumber#codePointsWalked}).
+     * code points of a string ({@link InputNumber#codePointsWalked}), entering the closure on the
+     * last of the applications {@code on} as {@link #handing} does.
      */
-    public InputReads handingTheCodePointAt(BindingId element, Denotation list, long index) {
-        return binding(element,
-                WhatANameIs.NOTHING_SAID.picking(new PickedAtAnIndex(list, index, true)));
+    public InputReads handingTheCodePointAt(BindingId element, Denotation list, long index,
+                                            ApplicationsOn on) {
+        return binding(element, WhatANameIs.NOTHING_SAID.picking(
+                new PickedAtAnIndex(list, index, true))).entered(on);
     }
 
     /**
@@ -2319,6 +2394,16 @@ public final class InputReads {
                 at = List.copyOf(at);
             }
         }
+
+        /** What {@code call} hands the closure it applies, told by the call: where an answer of a
+         *  dependency is asked on an application, it is asked on the element that is handed
+         *  whether or not it reads it. */
+        record HandedBy(Optional<ModelOccurrence> call) implements ContainerOf {
+
+            public HandedBy {
+                Objects.requireNonNull(call, "the call is said, or said not to be known");
+            }
+        }
     }
 
     /**
@@ -2389,7 +2474,26 @@ public final class InputReads {
                 unnamed.add(slot);
             }
         }
+        out.addAll(askedOn(e));
         return ElementsNamed.of(out, unnamed);
+    }
+
+    /** The elements the applications {@code e} is read on hand over, where it may answer apart on
+     *  each: an answer of a dependency is one for each of them, whatever it was asked with. */
+    private List<ElementsNamed.Named> askedOn(Core e) {
+        if (names.applications().isEmpty()
+                || !names.valueOf(e).isAskedOnEachApplication()) {
+            return List.of();
+        }
+        List<ElementsNamed.Named> out = new ArrayList<>();
+        for (ApplicationsOn.One each : names.applications().each()) {
+            if (each instanceof ApplicationsOn.One.ToAnElement(var call, var _,
+                    BindingId element)) {
+                out.add(new ElementsNamed.Named(new ElementsNamed.Slot(
+                        new ContainerOf.HandedBy(call), HeldIn.Part.ELEMENT), element));
+            }
+        }
+        return Collections.unmodifiableList(out);
     }
 
     /**
@@ -2431,12 +2535,13 @@ public final class InputReads {
     }
 
     /** The elements {@code name} is a name for, through the names and values it was only
-     *  given. */
+     *  given: each under the name it is told by. */
     private void stoodBy(BindingId name, DeclarationNewtypes newtypes, Set<NameMet> followed,
                          Set<ElementStood> into) {
         if (!followed.add(met(name))) {
             return;
         }
+        BindingId told = names.toldBy(name);
         // The entry a lookup picked out of a map filed from an answer's list is an element of that
         // list, as the entry of a map filed from the input's is.
         AnAnswerAt entry = names.holdingOf(name).inAnAnswer().orElse(null);
@@ -2456,9 +2561,10 @@ public final class InputReads {
             // is one element there on each application, whichever container handed it.
             case BindingRole.Element(HeldIn held) -> {
                 if (!filedWhereItsElementStands(name, newtypes, into)) {
-                    into.add(new ElementStood(name,
+                    into.add(new ElementStood(told,
                             new ContainerOf.Made(Core.withoutStanding(held.container())),
                             held.part()));
+                    stoodForInTheAnswer(name, held, newtypes, followed, into);
                 }
             }
             case BindingRole.ElementOfSeveral _ ->
@@ -2490,6 +2596,24 @@ public final class InputReads {
     }
 
     /**
+     * The elements the answer {@code name} is reads, where the container it is handed an element of
+     * is what a walk answered: as a name given a value reads what the value reads. What the walk
+     * was handed for it is read there under the name {@code name} is told by, so a statement of
+     * the answer and one of the element it was worked out of name one element.
+     */
+    private void stoodForInTheAnswer(BindingId name, HeldIn held, DeclarationNewtypes newtypes,
+                                     Set<NameMet> followed, Set<ElementStood> into) {
+        Symbols symbols = names.declared().symbols();
+        if (symbols != null && held.part() == HeldIn.Part.ELEMENT
+                && answerOnEachElement(standing(containerOf(name, held), symbols, newtypes,
+                                new HashSet<>()),
+                        names.toldBy(name), symbols, newtypes, new HashSet<>())
+                        instanceof ReadMeaning.Through(Denotation answer)) {
+            answer.at().stoodForIn(answer.value(), newtypes, followed, into);
+        }
+    }
+
+    /**
      * Files {@code name} at the element its own element stands in ({@link #elementAt}), and says
      * whether its element stands at one position.
      *
@@ -2500,14 +2624,15 @@ public final class InputReads {
      */
     private boolean filedWhereItsElementStands(BindingId name, DeclarationNewtypes newtypes,
                                                Set<ElementStood> into) {
+        BindingId told = names.toldBy(name);
         if (elementAt(name, newtypes) instanceof ValuesAt.At(TermPath at)) {
-            filedAt(name, at, into);
+            filedAt(told, at, into);
             return true;
         }
         boolean placed = false;
         for (PathResolution place : InputPath.placesOfTheElementAt(name, this, newtypes)) {
             if (place.heldAt() instanceof PathResolution.At(TermPath at)) {
-                filedAt(name, at, into);
+                filedAt(told, at, into);
                 placed = true;
             }
         }
@@ -2832,9 +2957,10 @@ public final class InputReads {
      * The reading a child is read in, {@code step} being the way from its parent into it
      * ({@link ScopeStep#forEachChild}).
      *
-     * <p>A block's body is read in the reading the block stands in. Its parameters are given where
+     * <p>A block's body is read in the names the block stands in. Its parameters are given where
      * something calls it, which is no position of this behavior's input, and a name nothing entered
-     * stands for no position already.
+     * stands for no position already. It is read on an application of the block, as what stands
+     * outside it is not.
      */
     public InputReads entering(ScopeStep step, Symbols symbols, DeclarationNewtypes newtypes) {
         return switch (step) {
@@ -2842,8 +2968,8 @@ public final class InputReads {
             case ScopeStep.Let(Core.LetIn binding) -> and(binding.binder(), binding.value());
             case ScopeStep.Chosen(Choice.Decides decidedBy) ->
                     choosing(decidedBy, symbols, newtypes);
-            case ScopeStep.Block(Core.Block block) -> handedWhatOptionsHold(block, symbols,
-                    newtypes);
+            case ScopeStep.Block(Core.Block block) -> insideTheClosure(block)
+                    .handedWhatOptionsHold(block, symbols, newtypes);
         };
     }
 
@@ -2863,11 +2989,12 @@ public final class InputReads {
                     && names.roleOf(param.binding()) instanceof BindingRole.Element(var held)
                     && held.ofAnOption()) {
                 WhatANameIs was = out.names.holdingOf(param.binding());
-                WhatANameIs said = out.holding(
-                        out.whatItHolds(held.container(), symbols, newtypes), newtypes);
+                Denotation option = out.containerOf(param.binding(), held);
+                WhatANameIs said = out.holding(option.at().whatItHolds(option.value(), symbols,
+                        newtypes), newtypes);
                 // Where nothing says what the option holds, the parameter is what it was.
                 WhatANameIs is = (said == null ? was : said).turningOn(applicationsRead(
-                        List.of(new Denotation(held.container(), out))));
+                        List.of(option)));
                 if (is != was) {
                     out = out.binding(param.binding(), is);
                 }
@@ -4310,11 +4437,12 @@ public final class InputReads {
             return null;
         }
         Denotation key = standing(keyed.key(), symbols, newtypes);
-        Core handedFrom = key.at().containerOfTheElement(key.value());
+        Denotation handedFrom = key.at().containerOfTheElement(key.value());
         if (handedFrom == null) {
             return null;
         }
-        Denotation listing = key.at().standing(handedFrom, symbols, newtypes);
+        Denotation listing = handedFrom.at().standing(handedFrom.value(), symbols,
+                newtypes);
         Denotation keysOf = mapWhoseKeysAreListedBy(listing, symbols, newtypes);
         Denotation map = new Denotation(keyed.container(), this);
         return keysOf != null && oneNamedValue(keysOf, map, symbols, newtypes)
@@ -4488,7 +4616,7 @@ public final class InputReads {
                 if (held.part() != HeldIn.Part.ELEMENT) {
                     yield new ReadMeaning.Element();
                 }
-                Denotation container = standing(new Denotation(held.container(), this), symbols,
+                Denotation container = standing(containerOf(read.binding(), held), symbols,
                         newtypes, met);
                 switch (WrittenOutElements.of(container, symbols, newtypes, met)) {
                     // No element at all, which is an answer of its own and not a set of none.
@@ -4503,7 +4631,8 @@ public final class InputReads {
                     }
                     case WrittenOutElements.Walked.NotWrittenOut _ -> { }
                 }
-                ReadMeaning answered = answerOnEachElement(container, symbols, newtypes, met);
+                ReadMeaning answered = answerOnEachElement(container,
+                        names.toldBy(read.binding()), symbols, newtypes, met);
                 yield answered == null ? new ReadMeaning.Element() : answered;
             }
             // An element of more than one container is an element, and what it may be is not the
@@ -4588,24 +4717,29 @@ public final class InputReads {
      * <p>And where what the walk was handed was written out, each element is the step's answer on
      * one of the values it was written with — one of several, each read on the application handing
      * the step that value ({@link ReadMeaning.OneOf}), as an element of the written list itself is.
+     *
+     * @param name the name the element is told by, which is the name for the element the step was
+     *             handed too ({@link #handingTheElement})
      */
-    private static ReadMeaning answerOnEachElement(Denotation standing, Symbols symbols,
-                                                   DeclarationNewtypes newtypes,
+    private static ReadMeaning answerOnEachElement(Denotation standing, BindingId name,
+                                                   Symbols symbols, DeclarationNewtypes newtypes,
                                                    Set<NameMet> met) {
-        AnsweredByAWalk answered = answeredByAWalk(standing, symbols, newtypes, met);
+        AnsweredByAWalk answered = answeredByAWalk(standing, name, symbols, newtypes, met);
         if (answered != null) {
             return answered.meaning();
         }
-        ReadMeaning component = componentOfAnAnsweredElement(standing, symbols, newtypes, met);
+        ReadMeaning component =
+                componentOfAnAnsweredElement(standing, name, symbols, newtypes, met);
         if (component != null) {
             return component;
         }
-        ReadMeaning inside = insideTheListsAnswered(standing, symbols, newtypes, met);
+        ReadMeaning inside = insideTheListsAnswered(standing, name, symbols, newtypes, met);
         if (inside != null) {
             return inside;
         }
         Denotation beneath = theListItHoldsTheElementsOf(standing, symbols, newtypes, met);
-        return beneath == null ? null : answerOnEachElement(beneath, symbols, newtypes, met);
+        return beneath == null ? null
+                : answerOnEachElement(beneath, name, symbols, newtypes, met);
     }
 
     /**
@@ -4647,7 +4781,8 @@ public final class InputReads {
      * {@code f(x)}, as for a {@code List.map} that answers {@code f(x)} for each. Which elements
      * are kept is not said, and a rule about the element holds of the kept ones only.
      */
-    private static ReadMeaning insideTheListsAnswered(Denotation standing, Symbols symbols,
+    private static ReadMeaning insideTheListsAnswered(Denotation standing, BindingId name,
+                                                      Symbols symbols,
                                                       DeclarationNewtypes newtypes,
                                                       Set<NameMet> met) {
         InputReads at = standing.at();
@@ -4665,7 +4800,7 @@ public final class InputReads {
         }
         // The element is read where the arm that writes it is taken, so a name an attempt writes
         // stands for what the attempt built.
-        InputReads inside = at;
+        InputReads inside = onAnElementOf(standing, pieces.element(), name);
         for (Choice.Decides decided : written.decided()) {
             inside = inside.choosing(decided, symbols, newtypes);
         }
@@ -4675,10 +4810,19 @@ public final class InputReads {
     /** What a walk's answers are read as, and the walk that answered them. */
     private record AnsweredByAWalk(ElementBindings.StepOnEachElement walk, ReadMeaning meaning) {}
 
+    /** Where the step {@code operation} applies to each element of what it walks is read for the
+     *  element {@code name} is told by, {@code element} being the parameter it arrives on. */
+    private static InputReads onAnElementOf(Denotation operation, Core.Binder element,
+                                            BindingId name) {
+        return operation.at().handingTheElement(
+                (element == null || element.binding() == null) ? name : element.binding(), name,
+                operation);
+    }
+
     /** {@link #answerOnEachElement} for a container that is one walk's answers, or null where it
      *  is not one. */
-    private static AnsweredByAWalk answeredByAWalk(Denotation standing, Symbols symbols,
-                                                   DeclarationNewtypes newtypes,
+    private static AnsweredByAWalk answeredByAWalk(Denotation standing, BindingId name,
+                                                   Symbols symbols, DeclarationNewtypes newtypes,
                                                    Set<NameMet> met) {
         InputReads at = standing.at();
         ElementBindings.StepOnEachElement walk = ElementBindings.stepAnsweredOnEachElement(
@@ -4693,14 +4837,14 @@ public final class InputReads {
                 : writtenElementsOf(standing(new Denotation(walk.walked(), at), symbols, newtypes,
                         new HashSet<>(met)));
         if (walked == null) {
-            return new AnsweredByAWalk(walk,
-                    new ReadMeaning.Through(new Denotation(walk.step().body(), at)));
+            return new AnsweredByAWalk(walk, new ReadMeaning.Through(new Denotation(
+                    walk.step().body(), onAnElementOf(standing, walk.element(), name))));
         }
         List<Denotation> each = new ArrayList<>();
+        BindingId element = walk.element().binding();
         for (Denotation value : walked) {
-            each.add(new Denotation(walk.step().body(),
-                    at.handing(walk.element().binding(), value, newtypes)
-                            .onTheApplication(standing.value(), each.size())));
+            each.add(new Denotation(walk.step().body(), at.handing(element, value,
+                    ApplicationsOn.of(standing).toTheWritten(element, each.size()), newtypes)));
         }
         return new AnsweredByAWalk(walk, ReadMeaning.OneOf.ofEvery(each));
     }
@@ -4723,7 +4867,8 @@ public final class InputReads {
      * the one left is only some of them, so a list of alternatives would name values the map does
      * not hold.
      */
-    private static ReadMeaning componentOfAnAnsweredElement(Denotation standing, Symbols symbols,
+    private static ReadMeaning componentOfAnAnsweredElement(Denotation standing, BindingId name,
+                                                            Symbols symbols,
                                                             DeclarationNewtypes newtypes,
                                                             Set<NameMet> met) {
         ElementBindings.Projection part = ElementBindings.componentOfTheElementsOf(
@@ -4733,7 +4878,7 @@ public final class InputReads {
         }
         Denotation entries = standing(new Denotation(part.of(), standing.at()), symbols, newtypes,
                 met);
-        AnsweredByAWalk answered = answeredByAWalk(entries, symbols, newtypes, met);
+        AnsweredByAWalk answered = answeredByAWalk(entries, name, symbols, newtypes, met);
         if (answered == null || !(answered.meaning() instanceof ReadMeaning.Through through)
                 || answered.walk().element() == null
                 || answered.walk().element().binding() == null) {

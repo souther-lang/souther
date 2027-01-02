@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
 import souther.compiler.query.Adequacy;
+import souther.compiler.query.BorderAssessment;
 import souther.compiler.query.Compilation;
 
 import java.util.List;
@@ -60,6 +61,58 @@ class AQuestionIsAskedOnceOnEachApplicationThatMayAnswerItApartTest {
                 "if List.length(List.filter(x -> b(x), [1, 1])) == 1 then 1 else 2").size());
     }
 
+    /** An operation applies a closure where the operation is, and not where the closure was named: on
+     *  each of the elements around it, which here are one value. */
+    @Test
+    void aClosureNamedOutsideAWalkIsAppliedAgainOnEachElementOfIt() {
+        assertEquals(2, rulesAsking("""
+                {
+                    let f = x -> b(x)
+                    if List.length(List.filter(y -> List.any(f, [y]), [1, 1])) == 1 then 1 else 2
+                }""").size());
+    }
+
+    /** As it does one applied to what an option holds, which is one value and one application of
+     *  each operation. */
+    @Test
+    void aClosureNamedOnceIsAppliedByEachOperationOnAnOption() {
+        String asked = "Option.withDefault(false, Option.map(f, Some(n)))";
+        assertEquals(2, rulesAsking("""
+                {
+                    let f = x -> b(x)
+                    if %s == %s then 1 else 2
+                }""".formatted(asked, asked)).size());
+    }
+
+    /** What a closure answered two elements is not one value because it is one expression. */
+    @Test
+    void whatAClosureAnsweredTwoElementsIsNotOneValue() {
+        assertEquals(2, rulesComparingTwoOf("List.map(x -> x + 1, xs)"));
+    }
+
+    /** Nor is it where the closure reads no element, and asks for each. */
+    @Test
+    void whatADependencyAnsweredForTwoElementsIsNotOneValue() {
+        assertEquals(2, rulesComparingTwoOf("List.map(x -> k(n), xs)"));
+    }
+
+    /** What a closure chose its answer by and what is said of the answer are of one element: each
+     *  way of the choice draws the line of the comparison where that way puts it. */
+    @Test
+    void whatAClosureAnsweredByIsOfTheElementTheAnswerIsOf() {
+        Compilation compilation = ACompiledModel.answered("""
+                module demo
+
+                behavior m : (hs: List<Int>, ns: List<Int>) -> List<Int>
+                let m (hs, ns) = List.filter(d -> List.any(h -> h == d, hs),
+                    List.map(x -> if x >= 1 then x else x + 1, ns))
+                """);
+        List<String> lines = compilation.db().ask(new Adequacy.Boundaries("demo", "m")).value()
+                .stream().filter(line -> line.left().equals("hs[*]"))
+                .map(BorderAssessment::value).toList();
+        assertTrue(lines.containsAll(List.of("ns[*]", "ns[*] + 1")), lines::toString);
+    }
+
     /** Every element failing asks each answer to fail, which is a demand on each of them. */
     @Test
     void severalAnswersFailingTogetherIsADemandOnEach() {
@@ -90,6 +143,24 @@ class AQuestionIsAskedOnceOnEachApplicationThatMayAnswerItApartTest {
     /** The rules of {@code body}, which asks {@code b}. */
     private static List<DecisionRule> rulesAsking(String body) {
         return DecisionReadings.readToTheEnd(modelAsking(body), "m");
+    }
+
+    /** How many ways there are through a choice on whether some element of {@code list} is under
+     *  another. */
+    private static int rulesComparingTwoOf(String list) {
+        boolean asks = list.contains("k(");
+        return DecisionReadings.of("""
+                module demo
+
+                behavior k : (x: Int) -> Int
+
+                behavior m : (n: Int, xs: List<Int>) -> Int%s
+                let m (n, xs%s) = {
+                    let ys = %s
+                    if List.any(v -> List.any(w -> v < w, ys), ys) then 1 else 2
+                }
+                """.formatted(asks ? " depends on k" : "", asks ? ", k" : "", list), "m")
+                .found().size();
     }
 
     private static String modelOf(String body) {

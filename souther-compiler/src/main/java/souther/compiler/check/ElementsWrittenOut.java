@@ -80,11 +80,12 @@ public final class ElementsWrittenOut {
          *  step to an element, hands its parameter one. */
         E handing(E at, BindingId element, Stood<E> value, Place.Applied<E> on);
 
-        /** {@code at}, which {@link #handing} made, on the application {@code operation} makes of its
-         *  step to the {@code index}th element of what it walks: for a reader that tells what is
-         *  evaluated in a step's body by the application it is evaluated on. */
-        default E applied(E at, Core operation, int index) {
-            return at;
+        /** The same, where {@code operation} is what applies the step, to the {@code index}th
+         *  element of what it walks: for a reader that tells what is evaluated in a step's body by
+         *  the application it is evaluated on. */
+        default E handing(E at, BindingId element, Stood<E> value, Place.Applied<E> on,
+                          Stood<E> operation, int index) {
+            return handing(at, element, value, on);
         }
 
         /** {@code at} with what choosing the arm {@code decidedBy} decides entered, as the arm's
@@ -599,8 +600,8 @@ public final class ElementsWrittenOut {
             Place.Applied<E> on =
                     new Place.Applied<>(new Stood<>(pieces.step(), at), each.place());
             // The step's body read on the application handing it this element.
-            Stood<E> answered = new Stood<>(pieces.body(), reading.applied(
-                    reading.handing(stepAt, element, each.value(), on), value, i));
+            Stood<E> answered = new Stood<>(pieces.body(), reading.handing(stepAt, element,
+                    each.value(), on, new Stood<>(value, at), i));
             switch (pieces.piece()) {
                 case THE_CLOSURES_ANSWER -> {
                     if (progress.pastTheFigure()) {

@@ -715,7 +715,15 @@ final class InputPath {
      */
     private PathResolution at(BindingId binding, HeldIn held, InputReads reads) {
         return through(binding, reads,
-                () -> heldAt(held.container(), new Wanted.APart(held.part()), reads));
+                () -> heldAt(held, new Wanted.APart(held.part()), binding, reads));
+    }
+
+    /** Where {@code wanted} of the container {@code held} hands {@code binding} what it holds from
+     *  stands, which is read where it is handed over ({@link InputReads#containerOf}). */
+    private PathResolution heldAt(HeldIn held, Wanted wanted, BindingId binding,
+                                  InputReads reads) {
+        Denotation container = reads.containerOf(binding, held);
+        return heldAt(container.value(), wanted, container.at());
     }
 
     /**
@@ -818,13 +826,13 @@ final class InputPath {
         return switch (reads.roleOf(binding)) {
             case BindingRole.Element(var held) -> held.part() != HeldIn.Part.ELEMENT
                     ? new PathResolution.NotAPosition()
-                    : through(binding, reads, () -> heldAt(held.container(), place, reads));
+                    : through(binding, reads, () -> heldAt(held, place, binding, reads));
             case BindingRole.ElementOfSeveral(var held) -> {
                 List<PathResolution> each = new ArrayList<>();
                 for (HeldIn one : held) {
                     if (one.part() == HeldIn.Part.ELEMENT) {
                         each.add(through(binding, reads,
-                                () -> heldAt(one.container(), place, reads)));
+                                () -> heldAt(one, place, binding, reads)));
                     }
                 }
                 yield PathResolution.anyOf(each);

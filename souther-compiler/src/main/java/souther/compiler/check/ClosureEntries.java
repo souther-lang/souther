@@ -12,6 +12,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -46,6 +47,12 @@ final class ClosureEntries {
     private final Map<BindingId, Core> held;
     private final Map<Core.Block, List<ClosureUses.Application>> over = new IdentityHashMap<>();
     private final Set<Core.Block> used = Collections.newSetFromMap(new IdentityHashMap<>());
+    /** The closures what is visited is written in, the innermost last. */
+    private final List<Core.Block> around = new ArrayList<>();
+    /** The closure each closure is written in, or none for one written in none. */
+    private final Map<Core.Block, Optional<Core.Block>> writtenIn = new IdentityHashMap<>();
+    /** The closures each closure is applied in, one for each application. */
+    private final Map<Core.Block, List<Optional<Core.Block>>> appliedIn = new IdentityHashMap<>();
 
     private ClosureEntries(Map<BindingId, Core> held) {
         this.held = held;
@@ -63,7 +70,12 @@ final class ClosureEntries {
         roots.forEach(root -> entries.visit(root, Standing.ELSEWHERE));
         Map<BindingId, ClosureUses> out = new LinkedHashMap<>();
         entries.over.forEach((block, applications) -> {
-            ClosureUses uses = new ClosureUses(applications, entries.used.contains(block));
+            // A name reaches no further out than what binds it, so a closure applied in the closure
+            // it is written in is applied on the same applications, and in any other on more.
+            Optional<Core.Block> in = entries.writtenIn.getOrDefault(block, Optional.empty());
+            ClosureUses uses = new ClosureUses(applications, entries.used.contains(block),
+                    entries.appliedIn.get(block).stream().anyMatch(each ->
+                            each.orElse(null) != in.orElse(null)));
             for (Core.Binder param : block.params()) {
                 if (param != null && param.binding() != null) {
                     out.put(param.binding(), uses);
@@ -89,6 +101,7 @@ final class ClosureEntries {
                                 handed.position() == null ? null
                                         : handed.position().binding(), handed.step(),
                                 held(handed)));
+                appliedIn.computeIfAbsent(handed.step(), _ -> new ArrayList<>()).add(innermost());
                 Core.forEachChild(e, child -> visit(child,
                         Core.withoutStanding(child) == Core.withoutStanding(handed.closure())
                                 ? Standing.THE_CLOSURE_OF_AN_OPERATION : Standing.ELSEWHERE));
@@ -103,8 +116,18 @@ final class ClosureEntries {
             }
             // Standing as a wider type changes nothing about which use the value is.
             case Core.Widen _ -> Core.forEachChild(e, child -> visit(child, standing));
+            case Core.Block written -> {
+                writtenIn.put(written, innermost());
+                around.add(written);
+                Core.forEachChild(e, child -> visit(child, Standing.ELSEWHERE));
+                around.removeLast();
+            }
             default -> Core.forEachChild(e, child -> visit(child, Standing.ELSEWHERE));
         }
+    }
+
+    private Optional<Core.Block> innermost() {
+        return around.isEmpty() ? Optional.empty() : Optional.of(around.getLast());
     }
 
     /**

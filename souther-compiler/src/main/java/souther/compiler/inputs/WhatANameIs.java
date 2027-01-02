@@ -44,6 +44,9 @@ import java.util.function.UnaryOperator;
  *                       was given reads: a name may stand at a position, which says nothing of
  *                       which application chose it
  * @param onAnApplication whether an application of a closure handed it what it is
+ * @param toldBy          the name the element it stands for is told by, where that is another: a
+ *                        closure's parameter read for what the closure answered some name is handed
+ *                        that name's element, and another name's is another
  */
 record WhatANameIs(Optional<TermPath> at, Optional<Given> given,
                    Optional<Opened> opened,
@@ -51,7 +54,8 @@ record WhatANameIs(Optional<TermPath> at, Optional<Given> given,
                    Optional<InputReads.AnAnswerAt> inAnAnswer,
                    Optional<List<ReadMeaning.Occurrence>> oneOf,
                    Optional<InputReads.PickedAtAnIndex> picked,
-                   Set<BindingId> turnsOn, boolean onAnApplication) {
+                   Set<BindingId> turnsOn, boolean onAnApplication,
+                   Optional<BindingId> toldBy) {
 
     /** A value a name was given and where that is read, with how the name came to hold it. */
     record Given(Denotation value, How how) {
@@ -97,11 +101,12 @@ record WhatANameIs(Optional<TermPath> at, Optional<Given> given,
     /** Of which nothing is said. */
     static final WhatANameIs NOTHING_SAID = new WhatANameIs(Optional.empty(), Optional.empty(),
             Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-            Optional.empty(), Set.of(), false);
+            Optional.empty(), Set.of(), false, Optional.empty());
 
     WhatANameIs {
         Objects.requireNonNull(at, "a name stands at a position or at none");
         Objects.requireNonNull(entry, "a name is the value of an entry or of none");
+        Objects.requireNonNull(toldBy, "an element is told by another name or by its own");
         UnaryOperator<InputReads> untaken = there -> there.on(ChoicesTaken.NONE);
         given = given.map(each -> new Given(each.value().in(untaken), each.how()));
         opened = opened.map(each -> new Opened(each.call().in(untaken), each.underAKey()));
@@ -119,7 +124,7 @@ record WhatANameIs(Optional<TermPath> at, Optional<Given> given,
                 opened.map(each -> new Opened(each.call().in(where), each.underAKey())),
                 entry.map(each -> each.in(where)), inAnAnswer.map(each -> each.in(where)),
                 oneOf.map(values -> values.stream().map(each -> each.in(where)).toList()),
-                picked.map(each -> each.in(where)), turnsOn, onAnApplication);
+                picked.map(each -> each.in(where)), turnsOn, onAnApplication, toldBy);
     }
 
     /** The name of the position {@code at}. */
@@ -131,43 +136,53 @@ record WhatANameIs(Optional<TermPath> at, Optional<Given> given,
     static WhatANameIs of(Denotation value, How how) {
         return new WhatANameIs(Optional.empty(), Optional.of(new Given(value, how)),
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                Optional.empty(), Set.of(), false);
+                Optional.empty(), Set.of(), false, Optional.empty());
     }
 
     /** The name of one of {@code values}. */
     static WhatANameIs oneOf(List<ReadMeaning.Occurrence> values) {
         return new WhatANameIs(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                Optional.empty(), Optional.of(values), Optional.empty(), Set.of(), false);
+                Optional.empty(), Optional.of(values), Optional.empty(), Set.of(), false,
+                Optional.empty());
+    }
+
+    /** The name of the element {@code name} is told by, of the container this name is an element
+     *  of. */
+    static WhatANameIs toldBy(BindingId name) {
+        return new WhatANameIs(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.empty(), Set.of(), false,
+                Optional.of(name));
     }
 
     /** The name of the place {@code at} inside what a dependency answered. */
     static WhatANameIs inAnAnswer(InputReads.AnAnswerAt at) {
         return new WhatANameIs(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                Optional.of(at), Optional.empty(), Optional.empty(), Set.of(), false);
+                Optional.of(at), Optional.empty(), Optional.empty(), Set.of(), false,
+                Optional.empty());
     }
 
     /** The same, standing at {@code at} as well. */
     WhatANameIs alsoAt(TermPath at) {
         return new WhatANameIs(Optional.of(at), given, opened, entry, inAnAnswer, oneOf, picked,
-                turnsOn, onAnApplication);
+                turnsOn, onAnApplication, toldBy);
     }
 
     /** The same, bound by an arm that opened {@code opened}. */
     WhatANameIs opening(Opened opened) {
         return new WhatANameIs(at, given, Optional.of(opened), entry, inAnAnswer, oneOf, picked,
-                turnsOn, onAnApplication);
+                turnsOn, onAnApplication, toldBy);
     }
 
     /** The same, the value of the entry {@code entry}. */
     WhatANameIs ofTheEntry(InputReads.EntryLookedUp entry) {
         return new WhatANameIs(at, given, opened, Optional.of(entry), inAnAnswer, oneOf, picked,
-                turnsOn, onAnApplication);
+                turnsOn, onAnApplication, toldBy);
     }
 
     /** The same, the element {@code picked}. */
     WhatANameIs picking(InputReads.PickedAtAnIndex picked) {
         return new WhatANameIs(at, given, opened, entry, inAnAnswer, oneOf, Optional.of(picked),
-                turnsOn, onAnApplication);
+                turnsOn, onAnApplication, toldBy);
     }
 
     /** The same, turning on the applications through {@code names} as well. */
@@ -178,12 +193,13 @@ record WhatANameIs(Optional<TermPath> at, Optional<Given> given,
         Set<BindingId> both = new HashSet<>(turnsOn);
         both.addAll(names);
         return new WhatANameIs(at, given, opened, entry, inAnAnswer, oneOf, picked, both,
-                onAnApplication);
+                onAnApplication, toldBy);
     }
 
     /** The same, handed by an application of a closure. */
     WhatANameIs byAnApplication() {
-        return new WhatANameIs(at, given, opened, entry, inAnAnswer, oneOf, picked, turnsOn, true);
+        return new WhatANameIs(at, given, opened, entry, inAnAnswer, oneOf, picked, turnsOn, true,
+                toldBy);
     }
 
     /** What the name was given, however it came to hold it, or null: what the name is made of,
@@ -219,7 +235,7 @@ record WhatANameIs(Optional<TermPath> at, Optional<Given> given,
                                 as.apply(new Denotation(argument, each.at()))).toList())),
                 oneOf.map(values -> values.stream().map(each -> each.saidWith(as)).toList()),
                 picked.map(each -> List.of(each.index(), each.handedByAnApplication(),
-                        as.apply(each.list()))), turnsOn, onAnApplication);
+                        as.apply(each.list()))), turnsOn, onAnApplication, toldBy);
     }
 
     /** Whether there is something here a reader looks for among the names rather than by one. */
@@ -253,6 +269,7 @@ record WhatANameIs(Optional<TermPath> at, Optional<Given> given,
     public int hashCode() {
         int h = at.hashCode();
         h = 31 * h + Objects.hashCode(handedOver());
+        h = 31 * h + toldBy.hashCode();
         h = 31 * h + (opened.isPresent() ? 1 : 0) + (entry.isPresent() ? 2 : 0)
                 + (inAnAnswer.isPresent() ? 4 : 0) + (oneOf.isPresent() ? 8 : 0)
                 + (picked.isPresent() ? 16 : 0) + (onAnApplication ? 32 : 0)

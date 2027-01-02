@@ -161,15 +161,18 @@ final class ValueRead implements ChoicesTaken.Settled {
     /**
      * What tells {@code node}, read in {@code here}, from the same expression over the same values:
      * nothing, unless it may answer twice with two values. Such a one is an answer for each
-     * application of the closures it stands in, so it is told by those; and where nothing tells one
-     * of them, it is no value but itself.
+     * application of the closures it stands in, so it is told by those.
      */
     private static List<Object> whereItIsAsked(Core node, BindingEnvironment here) {
-        if (!here.isOnAToldApplication()
-                || !Core.anyNode(node, WhatABodyReads::mayAnswerTwoValues)) {
-            return List.of();
-        }
-        return List.of(here.applicationsOn().<Object>map(each -> each).orElseGet(Object::new));
+        return (here.applications().isEmpty()
+                || !Core.anyNode(node, WhatABodyReads::mayAnswerTwoValues))
+                ? List.of() : List.of(here.applications());
+    }
+
+    /** Whether this is an expression that is an answer for each application it is read on, and is
+     *  told by those ({@link #whereItIsAsked}). */
+    boolean isAskedOnEachApplication() {
+        return place instanceof Core && !said.isEmpty();
     }
 
     /** What is said of a name apart from the values it is made of, and those values. */
@@ -196,7 +199,8 @@ final class ValueRead implements ChoicesTaken.Settled {
             parts.add(new Asked(placeOf(handed), here));
         } else if (held.at().isEmpty()) {
             here.handedFrom(name).forEach(each ->
-                    parts.add(new Asked(placeOf(each.container()), here)));
+                    parts.add(new Asked(placeOf(each.container()),
+                            here.whereItIsHandedOver(name))));
             if (parts.isEmpty() && here.boundAnywhereInTheBody(name) instanceof Core beside) {
                 parts.add(new Asked(placeOf(beside), here));
             }

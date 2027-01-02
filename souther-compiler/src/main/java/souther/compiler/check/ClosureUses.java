@@ -31,8 +31,11 @@ import java.util.Set;
  * @param usedElsewhere  whether something other than an operation applying it uses the closure —
  *                       applies it directly, hands it to a function of the author's, keeps it in a
  *                       value — which needs no container to run it
+ * @param insideAnother  whether some of the applications are made inside a closure this one is
+ *                       written outside of, so that they are made again on each application of it
  */
-public record ClosureUses(List<Application> applications, boolean usedElsewhere) {
+public record ClosureUses(List<Application> applications, boolean usedElsewhere,
+                          boolean insideAnother) {
 
     public ClosureUses {
         applications = List.copyOf(applications);

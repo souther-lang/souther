@@ -208,8 +208,13 @@ public final class WrittenOutElements {
         }
 
         @Override
-        public InputReads applied(InputReads at, Core operation, int index) {
-            return at.onTheApplication(operation, index);
+        public InputReads handing(InputReads at, BindingId element,
+                                  ElementsWrittenOut.Stood<InputReads> value,
+                                  ElementsWrittenOut.Place.Applied<InputReads> on,
+                                  ElementsWrittenOut.Stood<InputReads> operation, int index) {
+            return at.handing(element, denotation(value),
+                    ApplicationsOn.of(denotation(operation)).toTheWritten(element, index),
+                    newtypes);
         }
 
         @Override
