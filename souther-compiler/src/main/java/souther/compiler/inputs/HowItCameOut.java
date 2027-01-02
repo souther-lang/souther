@@ -3,12 +3,17 @@ package souther.compiler.inputs;
 import souther.compiler.hash.ValueHash;
 
 import java.util.Collection;
-import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
- * What is settled of the answer to a question on some runs ({@link WhatDecides}): that it is one of
- * some outcomes, or none of them.
+ * What is settled of the answer to a question: that it is one of some outcomes, or none of them.
+ *
+ * <p>Taking an arm settles it of the runs that do ({@link WhatDecides}), and a statement settles it
+ * of the rows it holds of. Either way what is settled is which answers are left, so putting two
+ * together is one thing wherever they came from.
  *
  * <p>The outcomes are the question's own — a truth is one of two, a value of a sum is of a case, an
  * attempt builds a value or is refused by a clause — and nothing about which arm of which choice
@@ -17,7 +22,7 @@ import java.util.Set;
  *
  * @param <O> what an answer to the question is
  */
-final class HowItCameOut<O> {
+public final class HowItCameOut<O> {
 
     private final Set<O> outcomes;
     private final boolean among;
@@ -32,46 +37,64 @@ final class HowItCameOut<O> {
     }
 
     /** The outcomes named. */
-    Set<O> outcomes() {
+    public Set<O> outcomes() {
         return outcomes;
     }
 
     /** Whether it is one of them, and not none of them. */
-    boolean among() {
+    public boolean among() {
         return among;
     }
 
-    static <O> HowItCameOut<O> as(O outcome) {
+    public static <O> HowItCameOut<O> as(O outcome) {
         return new HowItCameOut<>(Set.of(outcome), true);
     }
 
-    static <O> HowItCameOut<O> oneOf(Collection<O> outcomes) {
+    public static <O> HowItCameOut<O> oneOf(Collection<O> outcomes) {
         return new HowItCameOut<>(Set.copyOf(outcomes), true);
     }
 
-    static <O> HowItCameOut<O> noneOf(Collection<O> outcomes) {
+    public static <O> HowItCameOut<O> noneOf(Collection<O> outcomes) {
         return new HowItCameOut<>(Set.copyOf(outcomes), false);
     }
 
-    /** What is settled where both are. */
-    HowItCameOut<O> and(HowItCameOut<O> other) {
-        if (!among && other.among) {
+    /**
+     * What is settled where both are.
+     *
+     * <p>An answer both leave is one of the fewer either names, so those are gone through and no
+     * others; and where they are all left, what is settled is what was.
+     */
+    public HowItCameOut<O> and(HowItCameOut<O> other) {
+        if (!among && !other.among) {
+            return noneOf(Stream.concat(outcomes.stream(), other.outcomes.stream())
+                    .collect(Collectors.toSet()));
+        }
+        if (!among || (other.among && outcomes.size() > other.outcomes.size())) {
             return other.and(this);
         }
-        Set<O> both = new HashSet<>(outcomes);
-        if (!among) {
-            both.addAll(other.outcomes);
-        } else if (other.among) {
-            both.retainAll(other.outcomes);
-        } else {
-            both.removeAll(other.outcomes);
-        }
-        return new HowItCameOut<>(Set.copyOf(both), among);
+        List<O> left = outcomes.stream()
+                .filter(answer -> other.outcomes.contains(answer) == other.among).toList();
+        return left.size() == outcomes.size() ? this : oneOf(left);
+    }
+
+    /** What is settled where either is: what is ruled out is what both rule out. */
+    public HowItCameOut<O> or(HowItCameOut<O> other) {
+        return not().and(other.not()).not();
+    }
+
+    /** What is settled where this is not so. */
+    HowItCameOut<O> not() {
+        return new HowItCameOut<>(outcomes, !among);
     }
 
     /** Whether nothing comes out so. */
-    boolean isNone() {
+    public boolean isNone() {
         return among && outcomes.isEmpty();
+    }
+
+    /** Whether nothing is settled: it may come out any way. */
+    public boolean isAny() {
+        return !among && outcomes.isEmpty();
     }
 
     @Override

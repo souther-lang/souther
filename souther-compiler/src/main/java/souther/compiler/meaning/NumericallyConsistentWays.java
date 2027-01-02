@@ -643,17 +643,9 @@ public final class NumericallyConsistentWays {
         private State(Map<Form, Interval> forms, Map<Dividend, Long> remainders) {
             this.forms = forms;
             this.remainders = remainders;
-            // Each entry by which form or dividend it is of, which a map's own hash does not say.
-            int hash = 0;
-            for (Map.Entry<Form, Interval> each : forms.entrySet()) {
-                hash += ValueHash.ofItsParts(State.class, each.getKey().hashCode(),
-                        each.getValue().hashCode());
-            }
-            for (Map.Entry<Dividend, Long> each : remainders.entrySet()) {
-                hash += ValueHash.ofItsParts(State.class, each.getKey().hashCode(),
-                        each.getValue().hashCode());
-            }
-            this.hash = hash;
+            this.hash = ValueHash.ofItsParts(State.class,
+                    ValueHash.ofItsEntries(State.class, forms),
+                    ValueHash.ofItsEntries(State.class, remainders));
         }
 
         /** This with every part {@code condition} states together chosen; null where they leave a

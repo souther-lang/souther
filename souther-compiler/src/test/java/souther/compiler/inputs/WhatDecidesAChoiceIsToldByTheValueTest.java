@@ -338,6 +338,7 @@ class WhatDecidesAChoiceIsToldByTheValueTest {
         InputDomain inputs = compilation.db().ask(new Adequacy.Inputs("demo")).value().get("g");
         return new Read(analysis.core(), InputReads.ofParametersWhereCallsStand(
                 inputs.parameterReads(), inputs.declared(rules),
-                ElementBindings.of(analysis, rules.newtypes()), inputs.dependencies()), inputs.reading(rules));
+                ElementBindings.of(analysis, rules.newtypes()), inputs.dependencies()),
+                inputs.reading(rules));
     }
 }

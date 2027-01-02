@@ -105,15 +105,8 @@ final class ChoicesTaken {
                 ofEach(here.where()), ofEach(this.widths), ofEach(this.settled));
     }
 
-    /** A hash of {@code of} that says which key each value is of, which a map's own does not:
-     *  readings kept by these differ in nothing else. */
     private static int ofEach(Map<?, ?> of) {
-        int all = 0;
-        for (Map.Entry<?, ?> each : of.entrySet()) {
-            all += ValueHash.ofItsParts(ChoicesTaken.class, each.getKey().hashCode(),
-                    each.getValue().hashCode());
-        }
-        return all;
+        return ValueHash.ofItsEntries(ChoicesTaken.class, of);
     }
 
     /** What {@code e}, read in {@code here}, is taken as, or null where it is not taken. */

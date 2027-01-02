@@ -55,7 +55,8 @@ class WhatTwoChoicesByOneQuestionTellApartIsToldByTheAnswerTest {
                 () -> askedFor(8) + " times for eight ways and " + askedFor(16) + " for sixteen");
     }
 
-    /** How they come out together is of the two, so being on another arm asks after nothing. */
+    /** How they come out together is of the two, so being on another arm, or meeting the other
+     *  first, asks after nothing. */
     @Test
     void askedAgainOfOneReadingNoAnswerIsAskedAfter() {
         Compilation compilation = ACompiledModel.checks(Compilation.ofSource("""
@@ -70,6 +71,7 @@ class WhatTwoChoicesByOneQuestionTellApartIsToldByTheAnswerTest {
         assertEquals(4, one.and(other, read).many());
         ACase.asked = 0;
         assertEquals(4, one.and(other, read).many());
+        assertEquals(4, other.and(one, read).many());
         assertEquals(0, ACase.asked);
     }
 

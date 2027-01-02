@@ -97,14 +97,15 @@ final class WhichWay {
      * reading of the input and worked out once there.
      */
     WhichWay and(WhichWay other, InputReading read) {
-        return equals(other) ? this : read.settled(Both.ASKED, new Both(this, other));
+        return equals(other) ? this : read.settled(Both.ASKED, new Both(Set.of(this, other)));
     }
 
-    /** Two of these by one question, which are asked how they come out together. */
-    private record Both(WhichWay one, WhichWay other) {
+    /** Two of these by one question, which are asked how they come out together: the same
+     *  whichever of them a reader met first. */
+    private record Both(Set<WhichWay> two) {
 
-        private static final ReadingQuestion<Both, WhichWay> ASKED =
-                new ReadingQuestion<>((both, _) -> both.one.together(both.other));
+        private static final ReadingQuestion<Both, WhichWay> ASKED = new ReadingQuestion<>(
+                (both, _) -> both.two.stream().reduce(WhichWay::together).orElseThrow());
     }
 
     /** {@link #and}, worked out. */

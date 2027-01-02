@@ -2,10 +2,11 @@ package souther.compiler.meaning;
 
 import souther.compiler.inputs.Case;
 import souther.compiler.inputs.CasesLeft;
+import souther.compiler.inputs.HowItCameOut;
 import souther.compiler.inputs.Refinement;
 import souther.compiler.inputs.TermPath;
 
-import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,6 +52,44 @@ public final class CasesHeldTo {
         record ATruth(boolean holds) implements Held {}
     }
 
+    /**
+     * What is settled of each thing asked of one value: which case it is, and whether it holds.
+     * What is settled of the one says nothing of the other.
+     */
+    private record Answers(HowItCameOut<Refinement> which, HowItCameOut<Boolean> truth) {
+
+        static Answers ofWhichCase(HowItCameOut<Refinement> which) {
+            return new Answers(which, HowItCameOut.noneOf(List.of()));
+        }
+
+        static Answers ofTheTruth(boolean holds) {
+            return new Answers(HowItCameOut.noneOf(List.of()), HowItCameOut.as(holds));
+        }
+
+        Answers and(Answers other) {
+            return new Answers(which.and(other.which), truth.and(other.truth));
+        }
+
+        Answers or(Answers other) {
+            return new Answers(which.or(other.which), truth.or(other.truth));
+        }
+
+        /** Whether no value is so. */
+        boolean isNone() {
+            return which.isNone() || truth.isNone();
+        }
+
+        /** What the value is held to, or null where it is held to nothing: either truth is any. */
+        Held held() {
+            if (!which.isAny()) {
+                CasesLeft cases = CasesLeft.ofEach(List.copyOf(which.outcomes()));
+                return which.among() ? new Held.OneOf(cases) : new Held.NoneOf(cases);
+            }
+            return (truth.isAny() || truth.outcomes().size() > 1) ? null
+                    : new Held.ATruth(truth.outcomes().contains(true));
+        }
+    }
+
     private CasesHeldTo() {
     }
 
@@ -59,13 +98,15 @@ public final class CasesHeldTo {
      * order the statement names them.
      */
     public static Map<TermPath, Held> of(Proposition stated) {
-        return StatementReading.<Optional<Map<TermPath, Held>>>over(CasesHeldTo::heldTo)
-                .read(stated).orElse(Map.of());
+        Map<TermPath, Held> out = new LinkedHashMap<>();
+        StatementReading.<Optional<Map<TermPath, Answers>>>over(CasesHeldTo::heldTo).read(stated)
+                .ifPresent(held -> held.forEach((at, each) -> out.put(at, each.held())));
+        return Collections.unmodifiableMap(out);
     }
 
     /** The same, or none where {@code stated} holds nowhere. */
-    private static Optional<Map<TermPath, Held>> heldTo(
-            Proposition stated, StatementReading<Optional<Map<TermPath, Held>>> again) {
+    private static Optional<Map<TermPath, Answers>> heldTo(
+            Proposition stated, StatementReading<Optional<Map<TermPath, Answers>>> again) {
         return switch (stated) {
             case Proposition.WhereItAnswers where -> heldTo(
                     Proposition.all(List.of(where.answers(), where.states())), again);
@@ -77,10 +118,10 @@ public final class CasesHeldTo {
     }
 
     /** What the parts of {@code stated}, which holds where all of them do, hold a value to. */
-    private static Optional<Map<TermPath, Held>> heldToByEvery(
-            Proposition stated, StatementReading<Optional<Map<TermPath, Held>>> again) {
-        Map<TermPath, Held> out = new LinkedHashMap<>();
-        for (Optional<Map<TermPath, Held>> each : stated.overParts(again)) {
+    private static Optional<Map<TermPath, Answers>> heldToByEvery(
+            Proposition stated, StatementReading<Optional<Map<TermPath, Answers>>> again) {
+        Map<TermPath, Answers> out = new LinkedHashMap<>();
+        for (Optional<Map<TermPath, Answers>> each : stated.overParts(again)) {
             if (each.isEmpty() || !holdBoth(out, each.get())) {
                 return Optional.empty();
             }
@@ -90,23 +131,20 @@ public final class CasesHeldTo {
 
     /** Holds the values of {@code out} to {@code also} too, or answers false where one of them can
      *  be neither. */
-    private static boolean holdBoth(Map<TermPath, Held> out, Map<TermPath, Held> also) {
-        for (Map.Entry<TermPath, Held> one : also.entrySet()) {
-            Held before = out.get(one.getKey());
-            Held both = before == null ? one.getValue() : both(before, one.getValue());
-            if (both == null) {
+    private static boolean holdBoth(Map<TermPath, Answers> out, Map<TermPath, Answers> also) {
+        for (Map.Entry<TermPath, Answers> one : also.entrySet()) {
+            if (out.merge(one.getKey(), one.getValue(), Answers::and).isNone()) {
                 return false;
             }
-            out.put(one.getKey(), both);
         }
         return true;
     }
 
     /** What the parts of {@code stated}, which holds where one of them does, hold a value to. */
-    private static Optional<Map<TermPath, Held>> heldToByAny(
-            Proposition stated, StatementReading<Optional<Map<TermPath, Held>>> again) {
-        Map<TermPath, Held> out = null;
-        for (Optional<Map<TermPath, Held>> each : stated.overParts(again)) {
+    private static Optional<Map<TermPath, Answers>> heldToByAny(
+            Proposition stated, StatementReading<Optional<Map<TermPath, Answers>>> again) {
+        Map<TermPath, Answers> out = null;
+        for (Optional<Map<TermPath, Answers>> each : stated.overParts(again)) {
             if (each.isPresent()) {
                 out = out == null ? each.get() : either(out, each.get());
             }
@@ -115,7 +153,7 @@ public final class CasesHeldTo {
     }
 
     /** What a statement that is not read as its parts are holds a value to. */
-    private static Optional<Map<TermPath, Held>> heldToAlone(Proposition stated) {
+    private static Optional<Map<TermPath, Answers>> heldToAlone(Proposition stated) {
         return switch (stated) {
             case Proposition.WhereItAnswers _, Proposition.OfTheWays _, Proposition.All _,
                  Proposition.Any _ ->
@@ -123,14 +161,15 @@ public final class CasesHeldTo {
             case Proposition.Always(boolean holds) ->
                     holds ? Optional.of(new LinkedHashMap<>()) : Optional.empty();
             case Proposition.InCases(DecisionSubject.AnInput(TermPath of, var _), CasesLeft cases,
-                    boolean holds, var _) -> Optional.of(one(of, holds ? new Held.OneOf(cases)
-                    : new Held.NoneOf(cases)));
+                    boolean holds, var _) -> Optional.of(one(of, Answers.ofWhichCase(holds
+                            ? HowItCameOut.oneOf(cases.atoms())
+                            : HowItCameOut.noneOf(cases.atoms()))));
             case Proposition.Present(DecisionSubject.AnInput(TermPath of, var _), boolean holds,
                     var _) -> Optional.of(one(of,
-                    new Held.OneOf(CasesLeft.of(Refinement.of(new Case.Presence(holds))))));
+                    Answers.ofWhichCase(HowItCameOut.as(Refinement.of(new Case.Presence(holds))))));
             case Proposition.Truth(DecisionSubject.AnInput(TermPath of, var _), boolean holds,
                     var _) ->
-                    Optional.of(one(of, new Held.ATruth(holds)));
+                    Optional.of(one(of, Answers.ofTheTruth(holds)));
             // A count of statements holds no value to anything here: less than it may, never more.
             case Proposition.InCases _, Proposition.Present _, Proposition.Truth _,
                  Proposition.Compared _, Proposition.InTheStrings _, Proposition.SameValue _,                 Proposition.StringInside _, Proposition.LastToHold _, Proposition.Some _, Proposition.Carried _,
@@ -140,79 +179,22 @@ public final class CasesHeldTo {
         };
     }
 
-    private static Map<TermPath, Held> one(TermPath at, Held held) {
-        Map<TermPath, Held> out = new LinkedHashMap<>();
+    private static Map<TermPath, Answers> one(TermPath at, Answers held) {
+        Map<TermPath, Answers> out = new LinkedHashMap<>();
         out.put(at, held);
         return out;
     }
 
-    /** What a value held to {@code one} and to {@code other} is held to, or null where it can be
-     *  neither. */
-    private static Held both(Held one, Held other) {
-        return switch (one) {
-            case Held.OneOf(var in) -> switch (other) {
-                case Held.OneOf(var also) -> oneOf(in.meet(also));
-                case Held.NoneOf(var out) -> oneOf(less(in, out));
-                case Held.ATruth _ -> one;
-            };
-            case Held.NoneOf(var out) -> switch (other) {
-                case Held.OneOf(var in) -> oneOf(less(in, out));
-                case Held.NoneOf(var also) -> new Held.NoneOf(union(out, also));
-                case Held.ATruth _ -> one;
-            };
-            case Held.ATruth(var holds) -> other instanceof Held.ATruth(var also)
-                    ? (holds == also ? one : null) : other;
-        };
-    }
-
-    /** What a value held to {@code one} on some rows and to {@code other} on the rest is held to
-     *  on all of them, or null where it is held to nothing. */
-    private static Held eitherOf(Held one, Held other) {
-        return switch (one) {
-            case Held.OneOf(var in) -> switch (other) {
-                case Held.OneOf(var also) -> new Held.OneOf(union(in, also));
-                case Held.NoneOf(var out) -> noneOf(less(out, in));
-                case Held.ATruth _ -> null;
-            };
-            case Held.NoneOf(var out) -> switch (other) {
-                case Held.OneOf(var in) -> noneOf(less(out, in));
-                case Held.NoneOf(var also) -> noneOf(out.meet(also));
-                case Held.ATruth _ -> null;
-            };
-            case Held.ATruth(var holds) -> other instanceof Held.ATruth(var also) && holds == also
-                    ? one : null;
-        };
-    }
-
     /** What {@code one} and {@code other} both hold a value to, each the statement on some rows. */
-    private static Map<TermPath, Held> either(Map<TermPath, Held> one, Map<TermPath, Held> other) {
-        Map<TermPath, Held> out = new LinkedHashMap<>();
+    private static Map<TermPath, Answers> either(Map<TermPath, Answers> one,
+                                                 Map<TermPath, Answers> other) {
+        Map<TermPath, Answers> out = new LinkedHashMap<>();
         one.forEach((at, held) -> {
-            Held also = other.get(at);
-            Held both = also == null ? null : eitherOf(held, also);
-            if (both != null) {
+            Answers both = other.containsKey(at) ? held.or(other.get(at)) : null;
+            if (both != null && both.held() != null) {
                 out.put(at, both);
             }
         });
         return out;
-    }
-
-    private static Held oneOf(CasesLeft cases) {
-        return cases == null ? null : new Held.OneOf(cases);
-    }
-
-    private static Held noneOf(CasesLeft cases) {
-        return cases == null ? null : new Held.NoneOf(cases);
-    }
-
-    private static CasesLeft union(CasesLeft one, CasesLeft other) {
-        List<Refinement> both = new ArrayList<>(one.atoms());
-        other.atoms().stream().filter(atom -> !both.contains(atom)).forEach(both::add);
-        return CasesLeft.ofEach(both);
-    }
-
-    private static CasesLeft less(CasesLeft from, CasesLeft out) {
-        return CasesLeft.ofEach(from.atoms().stream()
-                .filter(atom -> !out.atoms().contains(atom)).toList());
     }
 }

@@ -652,7 +652,7 @@ class AProjectionIsReadAsTheAccessesItStandsForTest {
         row(out, c + "inputs/InputUses$Walk", "fieldOf", "(" + core + ")" + core,
                 Reading.NAMES, READS_THE_NAMES);
         row(out, c + "inputs/WhatAValueTurnsOn", "within", "(" + core + "L" + c
-                + "inputs/BindingEnvironment;Ljava/util/Set;Ljava/util/List;Ljava/util/Set;)V",
+                + "inputs/BindingEnvironment;Ljava/util/Set;Ljava/util/List;Ljava/util/BitSet;)V",
                 Reading.STRUCTURE, "whether a node is a choice or a call: a projection is neither,"
                         + " and its base is walked on into");
         row(out, c + "check/HowAValueIsMade", "of", "(" + core + ")L" + c

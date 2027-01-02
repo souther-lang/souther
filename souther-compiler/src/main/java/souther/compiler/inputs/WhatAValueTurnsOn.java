@@ -8,12 +8,12 @@ import souther.compiler.types.BindingId;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.stream.IntStream;
 
 /**
  * What a reading of a value may ask of the choices taken on the way to it: which values decide the
@@ -97,7 +97,8 @@ record WhatAValueTurnsOn(Symbols symbols, DeclarationNewtypes newtypes)
     public Step<ValueRead.Asked, On> step(ValueRead.Asked value) {
         Set<ChoicesTaken.Settled> own = new HashSet<>();
         List<ValueRead.Asked> parts = new ArrayList<>();
-        Set<ValueRead.Asked> closures = new HashSet<>();
+        // Which of the parts are what a closure answers, by where they stand among them.
+        BitSet closures = new BitSet();
         boolean unsaid = false;
         if (value.place() instanceof BindingId name) {
             WhatANameIs held = value.here().holdingOf(name);
@@ -111,8 +112,8 @@ record WhatAValueTurnsOn(Symbols symbols, DeclarationNewtypes newtypes)
         }
         boolean whatItIsIsUnsaid = unsaid;
         return new Step<>(parts, made -> {
-            boolean anything = whatItIsIsUnsaid || IntStream.range(0, parts.size()).anyMatch(
-                    at -> closures.contains(parts.get(at)) && !made.get(at).isNothing());
+            boolean anything = whatItIsIsUnsaid
+                    || closures.stream().anyMatch(at -> !made.get(at).isNothing());
             return joined(own, anything, made);
         });
     }
@@ -120,7 +121,7 @@ record WhatAValueTurnsOn(Symbols symbols, DeclarationNewtypes newtypes)
     /** What the nodes of {@code whole} read in {@code here} ask, and the values it is made of: the
      *  names it reads, and what it reads under names it binds itself. */
     private void within(Core whole, BindingEnvironment here, Set<ChoicesTaken.Settled> own,
-                        List<ValueRead.Asked> parts, Set<ValueRead.Asked> closures) {
+                        List<ValueRead.Asked> parts, BitSet closures) {
         Deque<Core> open = new ArrayDeque<>();
         open.push(whole);
         while (!open.isEmpty()) {
@@ -142,9 +143,8 @@ record WhatAValueTurnsOn(Symbols symbols, DeclarationNewtypes newtypes)
                 BindingEnvironment inside = into instanceof ScopeStep.Same ? here
                         : here.reading().entering(into, symbols, newtypes).names();
                 if (into instanceof ScopeStep.Block) {
-                    ValueRead.Asked body = new ValueRead.Asked(ValueRead.placeOf(child), inside);
-                    parts.add(body);
-                    closures.add(body);
+                    closures.set(parts.size());
+                    parts.add(new ValueRead.Asked(ValueRead.placeOf(child), inside));
                 } else if (inside == here) {
                     open.push(child);
                 } else {
