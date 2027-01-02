@@ -48,6 +48,14 @@ class AListPutTogetherOfPiecesNamesEveryElementWhereItIsKeptTest {
                 "List.filter(k -> k.threshold > 1, [ Big { threshold = 1 }, Big { threshold = 2 } ])"));
     }
 
+    /** An element two filters keep by two answers to one question is there on no row, though each
+     *  of them keeps it on some. */
+    @Test
+    void whatIsThereOnSomeRowLeavesOutWhatTwoFiltersNeverKeepTogether() {
+        assertEquals("[]", there("List.filter(k -> k.threshold > n,"
+                + " List.filter(k -> Bool.not(k.threshold > n), [ Big { threshold = 1 } ]))"));
+    }
+
     /** And keeps what a filter keeps by what the row holds, still kept by it. */
     @Test
     void whatIsThereOnSomeRowKeepsWhatTheRowDecides() {

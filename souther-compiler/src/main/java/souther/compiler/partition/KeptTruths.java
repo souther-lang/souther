@@ -4,6 +4,7 @@ import souther.compiler.inputs.ATruthAsked;
 import souther.compiler.inputs.Denotation;
 import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.ReadMeaning;
+import souther.compiler.inputs.ThereTogether;
 import souther.compiler.meaning.Proposition;
 
 import java.util.ArrayList;
@@ -20,6 +21,8 @@ import java.util.OptionalInt;
  * a statement about some element or of a count of them, and no value of it is one a name takes —
  * and one that holds on every row is no condition. Nor is one the way here has settled, by an arm
  * taken or by a truth that kept another element: the runs on it are the ones it came out so on.
+ * And two things that ask one question and want two answers hold on no row between them, each of
+ * them one some row meets.
  * Decided by each reader for itself, one would read an application another had left out, and a
  * reading that stopped on an element no run has would stop the elements that are there.
  */
@@ -80,6 +83,9 @@ final class KeptTruths {
                      Proposition.OnAnApplication _, Proposition.SoManyHold _,
                      Proposition.WhereItAnswers _, Proposition.OfTheWays _ -> out.add(kept);
             }
+        }
+        if (!ThereTogether.onSomeRun(out, read.symbols(), read.newtypes())) {
+            return null;
         }
         return out.size() == keptWhere.size() ? keptWhere : out;
     }

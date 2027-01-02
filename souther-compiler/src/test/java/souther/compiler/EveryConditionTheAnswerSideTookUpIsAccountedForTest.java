@@ -38,7 +38,8 @@ class EveryConditionTheAnswerSideTookUpIsAccountedForTest {
             module example.scope
 
             data K = { id: Int }
-            data R = { k: K, j: K, v: Int }
+            data P = { k: K, j: K }
+            data R = { ps: List<P>, v: Int }
             data Yes
             data No
             data Answer = Yes | No
@@ -48,8 +49,9 @@ class EveryConditionTheAnswerSideTookUpIsAccountedForTest {
      * Two calls of one dependency, where the first asks something no value can be composed for.
      *
      * <p>The first asking ends the search for this dependency: nothing composes a value of a
-     * comparison between two records, so the row leans on the table the module states. The second
-     * asking is never composed for, and what it asks is as much a thing that row does not meet.
+     * comparison between two records of one element, so the row leans on the table the module
+     * states. The second asking is never composed for, and what it asks is as much a thing that row
+     * does not meet.
      */
     private static final String TWO_CALLS_ONE_OF_WHICH_COMPOSES_NOTHING = TYPES + """
 
@@ -59,12 +61,12 @@ class EveryConditionTheAnswerSideTookUpIsAccountedForTest {
                 depends on look
             let decides (m, n, look) = {
                 let found = look(m)
-                if found.k == found.j then
+                if List.any(p -> p.k == p.j, found.ps) then
                     (if look(n).v > 0 then Yes else No)
                 else No
             }
 
-            let same = R { k = K { id = 1 }, j = K { id = 1 }, v = 1 }
+            let same = R { ps = [P { k = K { id = 1 }, j = K { id = 1 } }], v = 1 }
 
             fake look
                 | _ -> same
@@ -87,7 +89,7 @@ class EveryConditionTheAnswerSideTookUpIsAccountedForTest {
                 depends on second
             let decides (m, first, second) = {
                 let found = first(m)
-                if found.k == found.j then
+                if List.any(p -> p.k == p.j, found.ps) then
                     (if second(m).v > 0 then Yes else No)
                 else No
             }
@@ -112,7 +114,7 @@ class EveryConditionTheAnswerSideTookUpIsAccountedForTest {
             let decides (m, first, second) = {
                 let found = second(m)
                 if first(m).v > 0 then
-                    (if found.k == found.j then Yes else No)
+                    (if List.any(p -> p.k == p.j, found.ps) then Yes else No)
                 else No
             }
             """;

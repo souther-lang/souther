@@ -91,7 +91,7 @@ class AChoiceTheLookingNeverReachedIsNotTakenAsMetTest {
                 new ConditionReportAnchor.WhereTheReadingMetIt("m",
                         new ConditionOccurrence(
                                 "b", ConditionOccurrence.Reading.DIVIDING, occurrence)),
-                new Proposition.Always(true), List.of());
+                new Proposition.Always(true));
     }
 
     private static DemandReading.Read truth(String field) {

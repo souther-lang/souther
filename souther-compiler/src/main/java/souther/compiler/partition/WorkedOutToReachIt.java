@@ -1253,7 +1253,7 @@ final class WorkedOutToReachIt {
             return null;
         }
         Denotation listed = new Denotation(call.args().get(list), value.at());
-        FormRange written = FormRange.ofWrittenOut(listed, read.rules(), FormRange::plus,
+        FormRange written = FormRange.ofWrittenOut(listed, read, FormRange::plus,
                 ExactRatio.ZERO, this::numbersOf);
         if (written != null) {
             return written;

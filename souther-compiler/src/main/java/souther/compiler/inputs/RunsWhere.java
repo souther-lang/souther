@@ -90,6 +90,17 @@ record RunsWhere(Map<WhatDecides<?>, HowItCameOut<?>> where) {
                 : takingEach(fork, at, symbols, newtypes).each().get(by.part());
     }
 
+    /** The runs on which what an element was kept by comes out the way it was kept. */
+    static RunsWhere keeping(ReadMeaning.Occurrence.Kept kept, Symbols symbols,
+                             DeclarationNewtypes newtypes) {
+        return switch (kept) {
+            case ReadMeaning.Occurrence.Kept.ATruth(var truth, boolean holds, var _) ->
+                    ATruthAsked.of(truth, symbols, newtypes).where(holds);
+            case ReadMeaning.Occurrence.Kept.AnArm(var fork, int part) ->
+                    takingEach(fork.value(), fork.at(), symbols, newtypes).each().get(part);
+        };
+    }
+
     /**
      * A choice, with the runs that take each of its arms.
      *

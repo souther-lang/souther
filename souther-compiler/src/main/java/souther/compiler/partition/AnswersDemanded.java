@@ -1,14 +1,17 @@
 package souther.compiler.partition;
 
-import souther.compiler.meaning.AnswersOfADependency;
 import souther.compiler.meaning.DecisionArgument;
+import souther.compiler.meaning.InjectedAnswer;
+import souther.compiler.meaning.Proposition;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * What a way through a body asks of the answers a row stands its dependencies in with.
@@ -39,31 +42,60 @@ import java.util.Set;
  *                 what those carry is where a report about a condition points, and where is not
  *                 which: one condition an author wrote stands once per call of the helper holding
  *                 it, and every one of them is reported at the one place it is written
+ * @param read     each condition some part of which is stated, as the way took it in: once for a
+ *                 condition, however many demands came of it
  */
 public record AnswersDemanded(List<AnswerDemand> stated,
                               List<DemandGap.Unstated> declined,
-                              Set<ConditionOccurrence> takenUp) {
+                              Set<ConditionOccurrence> takenUp,
+                              List<AsReadOnTheWay> read) {
+
+    /**
+     * One condition as the way took it in, its answers left out.
+     *
+     * <p>Where the row is asked one of the statements with values in, that replaces what the same
+     * statement put on the way and nothing else: not what another of them did, and not what
+     * another condition written alike did.
+     *
+     * @param together the statements that have to hold together for the condition to come out as
+     *                 it did
+     * @param entries  what reading them put on the way
+     */
+    public record AsReadOnTheWay(List<Proposition> together, List<OnTheWay.TakenIn> entries) {
+
+        public AsReadOnTheWay {
+            together = List.copyOf(together);
+            entries = List.copyOf(entries);
+        }
+    }
 
     /** A way that asks nothing of any answer, which is what a body deciding on its input alone
      *  states. */
     public static final AnswersDemanded NOTHING =
-            new AnswersDemanded(List.of(), List.of(), Set.of());
+            new AnswersDemanded(List.of(), List.of(), Set.of(), List.of());
 
     public AnswersDemanded {
         stated = List.copyOf(stated);
         declined = List.copyOf(declined);
         takenUp = Set.copyOf(takenUp);
+        read = List.copyOf(read);
     }
 
     /** The demands of each dependency, and of those the ones that ask one value to answer the same
-     *  questions ({@link AnswersOfADependency#questions}), in the order those were first asked. */
+     *  questions as a row puts them ({@link WhatARowAsks}), in the order those were first asked. */
     public Map<ValueName.Behavior, Map<Set<List<DecisionArgument>>, List<AnswerDemand>>>
-            byWhatIsAsked() {
+            byWhatIsAsked(WhatARowAsks onTheRow) {
         Map<ValueName.Behavior, Map<Set<List<DecisionArgument>>, List<AnswerDemand>>> out =
                 new LinkedHashMap<>();
+        Map<ValueName.Behavior, List<List<DecisionArgument>>> questions = new HashMap<>();
         for (AnswerDemand each : stated) {
+            List<List<DecisionArgument>> told =
+                    questions.computeIfAbsent(each.of().dependency(), _ -> new ArrayList<>());
+            Set<List<DecisionArgument>> asked = each.of().answers().stream()
+                    .map(InjectedAnswer::arguments).map(one -> onTheRow.question(one, told))
+                    .collect(Collectors.toUnmodifiableSet());
             out.computeIfAbsent(each.of().dependency(), _ -> new LinkedHashMap<>())
-                    .computeIfAbsent(each.of().questions(), _ -> new ArrayList<>()).add(each);
+                    .computeIfAbsent(asked, _ -> new ArrayList<>()).add(each);
         }
         return out;
     }

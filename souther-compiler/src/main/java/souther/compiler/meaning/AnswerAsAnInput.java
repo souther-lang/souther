@@ -298,17 +298,19 @@ public final class AnswerAsAnInput {
     /**
      * What a statement asks of the answers it is about, a part at a time.
      *
-     * @param parts    each part put to a composer, with the answers it is about, in the order the
-     *                 statement holds them
+     * @param together the statements that have to hold together, each once
+     * @param parts    those of them put to a composer, with the answers each is about
      * @param leftSome whether a part about an answer is about what no value composed for one
      *                 dependency can be held to ({@link #answersIn})
      */
-    public record OfTheAnswers(List<Part> parts, boolean leftSome) {
+    public record OfTheAnswers(List<Proposition> together, List<Part> parts,
+                               boolean leftSome) {
 
         /** One statement, and the answers it is about. */
         public record Part(AnswersOfADependency of, Proposition statement) {}
 
         public OfTheAnswers {
+            together = List.copyOf(together);
             parts = List.copyOf(parts);
         }
     }
@@ -316,18 +318,15 @@ public final class AnswerAsAnInput {
     /**
      * What {@code stated} asks of the answers it is about. Where it is several statements holding
      * together each of them has to hold, whatever became of the others: so each is asked, and one
-     * that cannot be put to a composer takes none of the rest with it. What is asked of the input
-     * alone goes with the first.
+     * that cannot be put to a composer takes none of the rest with it.
      */
     public static OfTheAnswers ofTheAnswers(Proposition stated) {
         List<OfTheAnswers.Part> parts = new ArrayList<>();
-        List<Proposition> ofTheInput = new ArrayList<>();
         boolean leftSome = false;
         List<Proposition> together = new ArrayList<>();
         holdingTogether(stated, Collections.newSetFromMap(new IdentityHashMap<>()), together);
         for (Proposition part : together) {
             if (!Proposition.aboutAnAnswer(part)) {
-                ofTheInput.add(part);
                 continue;
             }
             AnswersOfADependency about = answersIn(part);
@@ -337,12 +336,7 @@ public final class AnswerAsAnInput {
                 parts.add(new OfTheAnswers.Part(about, part));
             }
         }
-        if (!parts.isEmpty()) {
-            OfTheAnswers.Part first = parts.getFirst();
-            ofTheInput.addFirst(first.statement());
-            parts.set(0, new OfTheAnswers.Part(first.of(), Proposition.all(ofTheInput)));
-        }
-        return new OfTheAnswers(parts, leftSome);
+        return new OfTheAnswers(together, parts, leftSome);
     }
 
     /** Adds to {@code parts} the statements that hold together wherever {@code stated} does, going

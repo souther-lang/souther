@@ -77,20 +77,15 @@ public sealed interface AnswerDemand {
      * is, and is not stated as a demand.
      *
      * @param statement   what has to hold, on the side the path took
-     * @param readOnTheWay what the way took in of the same condition, read with the answer left
-     *                     out: what the row is asked of it with the values in replaces these, and
-     *                     only these, since another condition written alike is not this one
      */
-    record AStatement(AnswersOfADependency of, ConditionReportAnchor anchor, Proposition statement,
-                      List<OnTheWay.TakenIn> readOnTheWay)
+    record AStatement(AnswersOfADependency of, ConditionReportAnchor anchor, Proposition statement)
             implements AnswerDemand {
 
         public AStatement {
-            if (of == null || anchor == null || statement == null || readOnTheWay == null) {
+            if (of == null || anchor == null || statement == null) {
                 throw new IllegalArgumentException("a statement asked of an answer is some"
                         + " statement");
             }
-            readOnTheWay = List.copyOf(readOnTheWay);
         }
     }
 }

@@ -189,6 +189,7 @@ import souther.compiler.partition.CompositionBudget;
 import souther.compiler.partition.CompositionShortfall;
 import souther.compiler.partition.Generator;
 import souther.compiler.partition.InputNumbersAnAnswerTurnsOn;
+import souther.compiler.partition.WhatARowAsks;
 import souther.compiler.partition.ObservedInputs;
 import souther.compiler.partition.BodyInputReading;
 import souther.compiler.partition.BodyReading;
@@ -4506,7 +4507,8 @@ public final class Adequacy {
                     // Asked before a way is made, so no way is made that nothing could be spent
                     // on, and none after the first it could not.
                     Iterator<souther.compiler.partition.StandInAttempt> ways =
-                            answers.of(demands, pinned.values(), looking).iterator();
+                            answers.of(demands, pinned.values(),
+                                    WhatARowAsks.along(pinned.reaching()), looking).iterator();
                     while (ways.hasNext() && looking.left()) {
                         out.add(Generator.probeFixing(subject, label, fixing, asking,
                                 pinned.reaching(), check, ways.next(), trial, judge, looking));

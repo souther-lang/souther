@@ -3155,7 +3155,7 @@ final class Pullback {
     private FormRange productOfWrittenOut(Core list, InputReads reads) {
         Denotation container = reads.standing(list, read.rules().symbols(),
                 read.rules().newtypes());
-        return FormRange.ofWrittenOut(container, read.rules(), FormRange::times, ExactRatio.ONE,
+        return FormRange.ofWrittenOut(container, read, FormRange::times, ExactRatio.ONE,
                 element -> exactRangeOf(element.value(), element.at()));
     }
 

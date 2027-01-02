@@ -1,6 +1,8 @@
 package souther.compiler.query;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import souther.compiler.ACompiledModel;
 import souther.compiler.meaning.Proposition;
@@ -10,10 +12,14 @@ import souther.compiler.partition.AnswersStoodIn;
 import souther.compiler.partition.DecisionReading;
 import souther.compiler.partition.Generator;
 import souther.compiler.partition.LookingForARow;
+import souther.compiler.partition.MeasuredInput;
+import souther.compiler.partition.Reachability;
 import souther.compiler.partition.StoodInAnswer;
+import souther.compiler.partition.WhatARowAsks;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -193,29 +199,61 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
         }
     }
 
+    /**
+     * What a table is asked is what the row hands the call, so two calls are told apart by it only
+     * where the way leaves the row two values for them, however they are written.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = ';', value = {
+            "Int    ; at == 1     ; 1        ; false",
+            "Int    ; at == other ; other    ; false",
+            "Int    ; at == 1     ; at + 0   ; false",
+            "Int    ; at == 1     ; other    ; true",
+            "Int    ; at > 1      ; 1        ; true",
+            "String ; at == \"A\" ; \"A\"    ; false",
+            "String ; at == other ; other    ; false",
+            "String ; at == other ; \"A\"    ; true",
+            "Bool   ; at          ; true     ; false"})
+    void twoCallsARowAsksAlikeAreNotToldApart(String type, String way, String second,
+                                              boolean apart) {
+        assertEquals(new AnswersStoodIn.NothingComposed(apart
+                        ? Generator.UnresolvedCombination.Reason.A_TABLE_IS_WHAT_THIS_NEEDS
+                        : Generator.UnresolvedCombination.Reason.NOTHING_STANDS_IN_FOR_A_DEPENDENCY),
+                cameOfTheWayHolding(type, way, "load(at).a < load(%s).a".formatted(second)));
+    }
+
     private static AnswersStoodIn cameOfTheWayHolding(String condition) {
+        return cameOfTheWayHolding("Int", "true", condition);
+    }
+
+    private static AnswersStoodIn cameOfTheWayHolding(String type, String way, String condition) {
         Db db = checked("""
                 module m
 
                 data Both = { a: Int, b: Int }
 
-                behavior load : (at: Int) -> Both
+                behavior load : (at: %1$s) -> Both
 
-                behavior find : () -> Bool
+                behavior find : (at: %1$s, other: %1$s) -> Bool
                     depends on load
-                let find (load) = if %s then true else false
-                """.formatted(condition));
-        AnswersDemanded holding = db.ask(new Adequacy.DecisionReadings("m")).value().get("find")
-                .found().stream().map(DecisionReading.Ruled::demands)
-                .filter(each -> each.stated().getFirst()
+                let find (at, other, load) =
+                    if %2$s then (if %3$s then true else false) else false
+                """.formatted(type, way, condition));
+        DecisionReading.Ruled ruled = db.ask(new Adequacy.DecisionReadings("m")).value()
+                .get("find").found().stream()
+                .filter(each -> !each.demands().stated().isEmpty()
+                        && each.demands().stated().getFirst()
                         instanceof AnswerDemand.AStatement(var _, var _,
-                                Proposition.Compared compared, var _)
+                                Proposition.Compared compared)
                         && !compared.relation().proposition().whenHolding(compared.holds())
                                 .holds(0)).findFirst().orElseThrow();
         List<AnswersStoodIn> came = new ArrayList<>();
-        Adequacy.answering(db, "m", "find", Adequacy.subjectOf(db, "m", "find"),
-                        _ -> Generator.CandidateCheck.ANY)
-                .of(holding, new LookingForARow()).forEach(each -> came.add(each.outcome()));
+        MeasuredInput subject = Adequacy.subjectOf(db, "m", "find");
+        Reachability.Reaching past = assertInstanceOf(Reachability.Reaching.class,
+                Reachability.of(ruled.states(), subject.quantities().region()));
+        Adequacy.answering(db, "m", "find", subject, _ -> Generator.CandidateCheck.ANY)
+                .of(ruled.demands(), Map.of(), WhatARowAsks.along(past), new LookingForARow())
+                .forEach(each -> came.add(each.outcome()));
         return came.getFirst();
     }
 

@@ -7,6 +7,7 @@ import souther.compiler.check.DeclarationAccess;
 import souther.compiler.check.DeclarationNewtypes;
 import souther.compiler.check.NumericMeasures;
 import souther.compiler.check.Symbols;
+import souther.compiler.inputs.NumericTerm;
 import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.LinearForm;
 import souther.compiler.core.Core;
@@ -34,6 +35,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -237,11 +239,13 @@ record DecisionSubjects(InputDomain inputs, Symbols symbols, DeclarationAccess d
         if (stands != null) {
             return new DecisionArgument.OfASubject(stands);
         }
-        return AffineForms.outcome(e, at, aNumberAndNothingElse())
-                instanceof AffineForms.Outcome.Composed<Void, InputReads>(LinearForm<Void> form)
-                && form.coefs().isEmpty()
+        LinearForm<NumericTerm> form = AffineForms.outcome(e, at, ofTheNumbersOfTheInput())
+                instanceof AffineForms.Outcome.Composed<NumericTerm, InputReads>(var composed)
+                ? composed : null;
+        return form != null && form.coefs().isEmpty()
                 ? new DecisionArgument.OfANumber(form.constant())
-                : new DecisionArgument.WorkedOut(workedOut(e, at, new HashSet<>()));
+                : new DecisionArgument.WorkedOut(workedOut(e, at, new HashSet<>()),
+                        Optional.ofNullable(form));
     }
 
     /**
@@ -313,14 +317,14 @@ record DecisionSubjects(InputDomain inputs, Symbols symbols, DeclarationAccess d
     }
 
     /**
-     * The arithmetic with no atoms at all, which composes a number and nothing else.
+     * The arithmetic over the numbers a row writes at one position, and nothing else.
      *
      * <p>The same walk a comparison is read with, asked for less: what a name denotes is the one
      * answer there is about a name, so a number reached through a binding is the number. Where it
      * meets anything the language does not settle, it stops and there is no number here.
      */
-    private AffineForms.Reading<Void, InputReads> aNumberAndNothingElse() {
-        return new AffineForms.Reading<Void, InputReads>() {
+    private AffineForms.Reading<NumericTerm, InputReads> ofTheNumbersOfTheInput() {
+        return new AffineForms.Reading<NumericTerm, InputReads>() {
 
             @Override
             public Symbols symbols() {
@@ -333,8 +337,10 @@ record DecisionSubjects(InputDomain inputs, Symbols symbols, DeclarationAccess d
             }
 
             @Override
-            public LinearForm<Void> leafOf(Core node, InputReads at) {
-                return null;
+            public LinearForm<NumericTerm> leafOf(Core node, InputReads at) {
+                NumericTerm.ValueOf number = of(node, at) instanceof DecisionSubject subject
+                        ? WhatARowAsks.writtenAt(subject) : null;
+                return number == null ? null : LinearForm.atom(number);
             }
 
             @Override

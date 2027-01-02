@@ -3,7 +3,6 @@ package souther.compiler.partition;
 import souther.compiler.abort.GetsPast;
 import souther.compiler.check.Carrier;
 import souther.compiler.check.DeclaredBounds;
-import souther.compiler.check.RuleReadingSource;
 import souther.compiler.inputs.Denotation;
 import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.NumericTerm;
@@ -372,31 +371,32 @@ record FormRange(ExactRatio least, ExactRatio greatest) {
      * container is not written out, or the numbers of some element, as {@code ofAnElement} says
      * them, are not known.
      */
-    static FormRange ofWrittenOut(Denotation container, RuleReadingSource rules,
+    static FormRange ofWrittenOut(Denotation container, InputReading read,
                                   BinaryOperator<FormRange> together, ExactRatio nothing,
                                   Function<Denotation, FormRange> ofAnElement) {
-        if (!(WrittenOutElements.of(container, rules.symbols(), rules.newtypes())
+        if (!(WrittenOutElements.of(container, read.symbols(), read.newtypes())
                 instanceof WrittenOutElements.Walked.Each written)) {
             return null;
         }
+        List<ReadMeaning.Occurrence> elements = written.occurrencesWhere(KeptTruths.readIn(read));
         List<FormRange> each = new ArrayList<>();
-        for (ReadMeaning.Occurrence one : written.asWritten()) {
+        for (ReadMeaning.Occurrence one : elements) {
             FormRange numbers = ofAnElement.apply(one.value());
             if (numbers == null) {
                 return null;
             }
             each.add(numbers);
         }
-        return ofThoseThere(written.asWritten(), each, rules, together, nothing);
+        return ofThoseThere(elements, each, read, together, nothing);
     }
 
     /** The same, {@code each} of the {@code elements} in their order being the numbers one comes to
      *  where it is there: only those a run has together are put together
      *  ({@link ThereTogether}). */
     static FormRange ofThoseThere(List<ReadMeaning.Occurrence> elements, List<FormRange> each,
-                                  RuleReadingSource rules, BinaryOperator<FormRange> together,
+                                  InputReading read, BinaryOperator<FormRange> together,
                                   ExactRatio nothing) {
-        return ThereTogether.of(elements, each, rules.symbols(), rules.newtypes(),
+        return ThereTogether.of(elements, each, read.symbols(), read.newtypes(),
                 new ThereTogether.Amounts<>(new FormRange(nothing, nothing), together,
                         FormRange::hull));
     }

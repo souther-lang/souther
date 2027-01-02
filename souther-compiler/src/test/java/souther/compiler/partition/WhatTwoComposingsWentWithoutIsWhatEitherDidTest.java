@@ -151,7 +151,8 @@ class WhatTwoComposingsWentWithoutIsWhatEitherDidTest {
         DemandGap characters = new DemandGap.Uncomposed(demand,
                 DemandGap.WhyNotComposed.NoPairComposedBeforeAFigureEnded.by(
                         Set.of(CompositionBudget.CHARACTERS_A_PROPOSAL_HOLDS)));
-        AnswersDemanded demands = new AnswersDemanded(List.of(demand), List.of(), Set.of());
+        AnswersDemanded demands = new AnswersDemanded(List.of(demand), List.of(), Set.of(),
+                List.of());
 
         for (List<DemandGap> met : List.of(List.of(characters, oneValue, elements, nothingComposed),
                 List.of(nothingComposed, elements, oneValue, characters))) {

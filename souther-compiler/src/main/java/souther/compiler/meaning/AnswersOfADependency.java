@@ -5,9 +5,7 @@ import souther.compiler.types.ValueName;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
  * Every answer of one dependency that something asked of a row is about.
@@ -28,19 +26,6 @@ public record AnswersOfADependency(ValueName.Behavior dependency, Set<InjectedAn
             throw new IllegalArgumentException(
                     "what is asked of " + dependency + " is asked of answers of it: " + answers);
         }
-    }
-
-    /**
-     * What the dependency was asked for each of them: the arguments of each, told apart by what
-     * they are and not by which evaluation was given them.
-     *
-     * <p>A value standing the dependency in is given by these and by nothing else — one value on a
-     * row, one for each of these in a table — so two evaluations of one question are answered alike
-     * whatever stands it in, and only answers to two questions may be told apart.
-     */
-    public Set<List<DecisionArgument>> questions() {
-        return answers.stream().map(InjectedAnswer::arguments)
-                .collect(Collectors.toUnmodifiableSet());
     }
 
     /** The one answer {@code answer}. */

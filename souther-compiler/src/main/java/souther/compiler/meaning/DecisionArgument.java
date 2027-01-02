@@ -1,6 +1,10 @@
 package souther.compiler.meaning;
 
+import souther.compiler.inputs.NumericTerm;
 import souther.compiler.numeric.ExactRatio;
+import souther.compiler.numeric.LinearForm;
+
+import java.util.Optional;
 
 /**
  * What a dependency was asked about, as what tells two askings apart.
@@ -56,8 +60,15 @@ public sealed interface DecisionArgument {
      * and not tell evaluations apart. Two askings in one evaluation that are two questions — a closure
      * handed each of the values a list was written with — differ in a value a name stands for, and
      * so in how it is spelled here.
+     *
+     * @param number the value as a form of numbers a row writes, where it is one
      */
-    record WorkedOut(String spelled) implements DecisionArgument {
+    record WorkedOut(String spelled, Optional<LinearForm<NumericTerm>> number)
+            implements DecisionArgument {
+
+        public WorkedOut(String spelled) {
+            this(spelled, Optional.empty());
+        }
 
         public WorkedOut {
             if (spelled == null || spelled.isEmpty()) {

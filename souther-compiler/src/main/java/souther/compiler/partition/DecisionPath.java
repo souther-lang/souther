@@ -277,7 +277,7 @@ final class DecisionPath {
                 takenUp.add(left.condition());
             }
         }
-        return new AnswersDemanded(asked.stated(), declined, takenUp);
+        return new AnswersDemanded(asked.stated(), declined, takenUp, asked.read());
     }
 
     /**
@@ -291,17 +291,20 @@ final class DecisionPath {
      * @param stated what those values have to satisfy
      * @param left   why some part about an answer is not put to a composer, or null where every
      *               one is
+     * @param read   the condition as the way took it in, where that is anything and some part of
+     *               it is stated
      */
-    private record Asked(List<AnswerDemand> stated, DemandGap.WhyNotStated left) {
+    private record Asked(List<AnswerDemand> stated, DemandGap.WhyNotStated left,
+                         List<AnswersDemanded.AsReadOnTheWay> read) {
 
-        private static final Asked OF_THE_INPUT = new Asked(List.of(), null);
+        private static final Asked OF_THE_INPUT = new Asked(List.of(), null, List.of());
 
         private Asked {
             stated = List.copyOf(stated);
         }
 
         private static Asked of(AnswerDemand demand) {
-            return new Asked(List.of(demand), null);
+            return new Asked(List.of(demand), null, List.of());
         }
 
         private boolean ofTheInput() {
@@ -337,7 +340,8 @@ final class DecisionPath {
                 case DecisionCondition.AnOrderedComparison(var term, var _, var _) ->
                         term instanceof DecisionAtom.OfAnAnswer
                                 ? new Asked(List.of(),
-                                        new DemandGap.WhyNotStated.APlaceOnTheAnswersOwnOrder())
+                                        new DemandGap.WhyNotStated.APlaceOnTheAnswersOwnOrder(),
+                                        List.of())
                                 : Asked.OF_THE_INPUT;
             };
             case DecidedCondition.Held(var condition, var held) -> asked(
@@ -366,12 +370,12 @@ final class DecisionPath {
      */
     private static Asked asked(Proposition taken, Consulted one, DemandGap.WhyNotStated left) {
         AnswerAsAnInput.OfTheAnswers asked = AnswerAsAnInput.ofTheAnswers(taken);
-        List<OnTheWay.TakenIn> readOnTheWay = asked.parts().isEmpty() ? List.of()
-                : takenIn(one.states());
+        List<OnTheWay.TakenIn> read = asked.parts().isEmpty() ? List.of() : takenIn(one.states());
         return new Asked(asked.parts().stream()
                 .<AnswerDemand>map(part -> new AnswerDemand.AStatement(part.of(), one.anchor(),
-                        part.statement(), readOnTheWay)).toList(),
-                asked.leftSome() ? left : null);
+                        part.statement())).toList(),
+                asked.leftSome() ? left : null, read.isEmpty() ? List.of()
+                        : List.of(new AnswersDemanded.AsReadOnTheWay(asked.together(), read)));
     }
 
     /**

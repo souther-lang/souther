@@ -457,6 +457,48 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
     }
 
     /**
+     * The number is put at a value by the statement that names it, and what the way asks beside that
+     * statement is asked of the row all the same: it is stated nowhere else.
+     */
+    @Test
+    void whatIsAskedBesideAStatementPutAtAValueStaysOnTheWay() {
+        Compilation compilation = ACompiledModel.checks(Compilation.ofSource("""
+                module p
+
+                data One = { a: Int }
+
+                behavior u : (at: Int) -> One
+
+                behavior v : (at: Int) -> One
+
+                behavior f : (n: Int, xs: List<Int>) -> Bool
+                    depends on u, v
+                let f (n, xs, u, v) = if List.all(each -> each,
+                    [List.any(x -> x > 5, xs), u(1).a > 3, v(1).a <= n]) then true else false
+                """, "Main"));
+        InputReading reading = compilation.db().ask(new Adequacy.Inputs("p")).value().get("f")
+                .reading(RuleReadings.of(compilation, "p"));
+        for (DecisionReading.Ruled ruled : compilation.db().ask(
+                new Adequacy.DecisionReadings("p")).value().get("f").found()) {
+            if (ruled.demands().stated().size() < 2) {
+                continue;
+            }
+            Reachability.Reaching way = (Reachability.Reaching) Reachability.of(ruled.states(),
+                    reading.quantities().region());
+            List<InputNumbersAnAnswerTurnsOn> tried = InputNumbersAnAnswerTurnsOn.of(
+                    ruled.demands(), way, _ -> null, StatementsOfAnInput.of(reading)).tried();
+
+            assertFalse(way.boundedOnTheWay().isEmpty(), "some element is above five");
+            assertFalse(tried.getFirst().values().isEmpty(), "and the number is put at a value");
+            tried.forEach(each -> assertTrue(each.reaching().boundedOnTheWay()
+                    .containsAll(way.boundedOnTheWay()), () -> "asked of the row: "
+                            + each.reaching().boundedOnTheWay()));
+            return;
+        }
+        throw new AssertionError("a way on which both are asked");
+    }
+
+    /**
      * And where the value the bounds first suggest is one the statement does not hold at, the next
      * is tried. "Strictly below" is not met at ten by elements of at least ten, so the number is put
      * at eleven, which the pair has to move to once the answer has failed to compose for ten.

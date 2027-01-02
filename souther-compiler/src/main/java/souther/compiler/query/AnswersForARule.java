@@ -21,6 +21,7 @@ import souther.compiler.meaning.DecisionArgument;
 import souther.compiler.meaning.InjectedAnswer;
 import souther.compiler.partition.StandInAttempt;
 import souther.compiler.partition.StoodInAnswer;
+import souther.compiler.partition.WhatARowAsks;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 
@@ -151,17 +152,19 @@ final class AnswersForARule {
      * never was are alike to whoever is handed the rest.
      */
     Iterable<StandInAttempt> of(AnswersDemanded demanded, LookingForARow looking) {
-        return of(demanded, Map.of(), looking);
+        return of(demanded, Map.of(), WhatARowAsks.AS_WRITTEN, looking);
     }
 
     /**
      * The same, for a row that writes {@code pinned} at the numbers of the input a way's statement
-     * about an answer names: what the answer has to be turns on them.
+     * about an answer names, and asks the dependencies what {@code onTheRow} says it does: what
+     * the answer has to be turns on them, and which calls are answered alike.
      */
     Iterable<StandInAttempt> of(AnswersDemanded demanded, Map<NumericTerm, ExactRatio> pinned,
+                                WhatARowAsks onTheRow,
                                 LookingForARow looking) {
         Map<ValueName.Behavior, Map<Set<List<DecisionArgument>>, List<AnswerDemand>>> asked =
-                demanded.byWhatIsAsked();
+                demanded.byWhatIsAsked(onTheRow);
         List<List<Alternative>> apiece = new ArrayList<>();
         // What is known where no row of this comes of any of it, which is the evidence of the
         // dependencies decided so far. A demand one of them composed a value for is one something

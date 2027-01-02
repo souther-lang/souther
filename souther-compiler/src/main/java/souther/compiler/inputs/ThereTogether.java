@@ -55,57 +55,54 @@ public final class ThereTogether<R> {
         this.amounts = amounts;
     }
 
-    /** What {@code occurrences} come to together, {@code each} of them, in their order, being what
-     *  one comes to where it is there — or null where that is not known. */
+    /** Whether some run brings everything in {@code keptWhere} out the way an element was kept by
+     *  it: none does where two of them ask one question and want two answers. */
+    public static boolean onSomeRun(List<ReadMeaning.Occurrence.Kept> keptWhere, Symbols symbols,
+                                    DeclarationNewtypes newtypes) {
+        return keptWhere.size() < 2 || !keptWhere.stream()
+                .map(kept -> RunsWhere.keeping(kept, symbols, newtypes))
+                .reduce(RunsWhere.EVERY, RunsWhere::and).isNone();
+    }
+
+    /** What {@code occurrences}, each there on some run ({@link #onSomeRun}), come to together,
+     *  {@code each} of them, in their order, being what one comes to where it is there — or null
+     *  where that is not known. */
     public static <R> R of(List<ReadMeaning.Occurrence> occurrences, List<R> each,
                            Symbols symbols, DeclarationNewtypes newtypes, Amounts<R> amounts) {
         ThereTogether<R> reading = new ThereTogether<>(amounts);
         List<Element<R>> elements = new ArrayList<>();
         for (int at = 0; at < each.size(); at++) {
-            Element<R> element = reading.element(each.get(at), occurrences.get(at).keptWhere(),
-                    symbols, newtypes);
-            if (element != null) {
-                elements.add(element);
-            }
+            elements.add(reading.element(each.get(at), occurrences.get(at).keptWhere(), symbols,
+                    newtypes));
         }
         return reading.of(elements, MOST_WAYS);
     }
 
-    /** The element kept by {@code keptWhere}, or null where it is there on no run. */
+    /** The element kept by {@code keptWhere}. */
     private Element<R> element(R comesTo, List<ReadMeaning.Occurrence.Kept> keptWhere,
                                Symbols symbols, DeclarationNewtypes newtypes) {
         Map<WhatDecides<?>, HowItCameOut<?>> where = new LinkedHashMap<>();
         boolean certain = true;
         for (ReadMeaning.Occurrence.Kept kept : keptWhere) {
-            RunsWhere there;
-            switch (kept) {
-                case ReadMeaning.Occurrence.Kept.ATruth(var truth, boolean holds, var _) -> {
-                    ATruthAsked asked = ATruthAsked.of(truth, symbols, newtypes);
-                    told(WhichWay.ofATruth(asked.question()));
-                    there = asked.where(holds);
-                }
-                case ReadMeaning.Occurrence.Kept.AnArm(var fork, int part) -> {
-                    RunsWhere.OfEachArm arms = RunsWhere.takingEach(fork.value(), fork.at(),
-                            symbols, newtypes);
-                    // Where no one question tells the arms apart, what is said of an arm is what a
-                    // run taking it answers and not that one answering so takes it: the arm is left
-                    // one a run may take, whatever the others do.
-                    if (arms.told() == null) {
-                        certain = false;
-                        continue;
-                    }
-                    told(arms.told());
-                    there = arms.each().get(part);
-                }
+            WhichWay told = switch (kept) {
+                case ReadMeaning.Occurrence.Kept.ATruth(var truth, var _, var _) ->
+                        WhichWay.ofATruth(ATruthAsked.of(truth, symbols, newtypes).question());
+                case ReadMeaning.Occurrence.Kept.AnArm(var fork, var _) -> RunsWhere.takingEach(
+                        fork.value(), fork.at(), symbols, newtypes).told();
+            };
+            // Where no one question tells the arms of a choice apart, what is said of an arm is
+            // what a run taking it answers and not that one answering so takes it: the arm is left
+            // one a run may take, whatever the others do.
+            if (told == null) {
+                certain = false;
+                continue;
             }
-            there.where().forEach((what, how) -> where.merge(what, how, RunsWhere::both));
+            ways.merge(told.what(), told,
+                    (had, here) -> had.equals(here) ? had : had.together(here));
+            RunsWhere.keeping(kept, symbols, newtypes).where()
+                    .forEach((what, how) -> where.merge(what, how, RunsWhere::both));
         }
-        return where.values().stream().anyMatch(HowItCameOut::isNone) ? null
-                : new Element<>(comesTo, where, certain);
-    }
-
-    private void told(WhichWay way) {
-        ways.merge(way.what(), way, (had, here) -> had.equals(here) ? had : had.together(here));
+        return new Element<>(comesTo, where, certain);
     }
 
     /** What {@code elements} come to, those that share a question read together in no more than
