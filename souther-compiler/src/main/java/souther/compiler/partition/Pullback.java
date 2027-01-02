@@ -17366,7 +17366,7 @@ final class Pullback {
             // Which of the elements the one at the end is, nothing here says.
             BindingId parameter = each.element().binding();
             at = at.handing(parameter, new Denotation(element, at),
-                    ApplicationsOn.of(new Denotation(call, at)).toOneUnsaid(parameter),
+                    ApplicationsOn.untold(at, parameter, 0),
                     read.rules().newtypes());
             element = each.step().body();
         }

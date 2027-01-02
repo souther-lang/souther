@@ -51,9 +51,9 @@ public final class AnEvaluation {
     /**
      * One application the call is asked on.
      *
-     * @param applying the call applying the closure, or empty where no one call is said to
+     * @param applying the call applying the closure, or empty where it is whichever does
      * @param written  which of the elements written out it is handed, or empty for an element of a
-     *                 container that is not written out
+     *                 container that is not written out and for the one value the call hands over
      */
     private record On(Optional<ModelOccurrence> applying, OptionalInt written) {
 
@@ -80,7 +80,11 @@ public final class AnEvaluation {
                 case ApplicationsOn.One.ToTheWritten(var application, var _) -> on.add(new On(
                         Optional.of(application.call()), OptionalInt.of(application.written())));
                 case ApplicationsOn.One.ToAnElement(var applying, var _, var _) ->
-                        on.add(new On(applying, OptionalInt.empty()));
+                        on.add(new On(Optional.of(applying), OptionalInt.empty()));
+                case ApplicationsOn.One.TheOnly(var applying, var _) ->
+                        on.add(new On(Optional.of(applying), OptionalInt.empty()));
+                case ApplicationsOn.One.Whichever _ ->
+                        on.add(new On(Optional.empty(), OptionalInt.empty()));
                 case ApplicationsOn.One.Untold _ -> {
                     return null;
                 }

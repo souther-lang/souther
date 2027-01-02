@@ -321,6 +321,9 @@ class OnlyTheBinderReadsTheAuthoringVocabularyTest {
             new Reader("souther.compiler.check.ProvingTheLibrary",
                     "how many times a walk the library writes applies its closure, for which"
                             + " operations a proof reads through to their own walk"),
+            new Reader("souther.compiler.check.ClosureUses",
+                    "how many times an operation applies its closure, for whether one application"
+                            + " of it is the only one"),
             new Reader("souther.compiler.check.InvariantChecker",
                     "what a call hands its closure, for a construction inside the closure"),
             new Reader("souther.compiler.check.WalkElements",

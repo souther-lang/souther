@@ -595,9 +595,13 @@ public final class InputReads {
     public List<AppliedOver> containersAppliedOver(Core.Block block) {
         for (Core.Binder param : block.params()) {
             if (param != null && param.binding() != null) {
+                ClosureUses uses = names.usesOf(param.binding());
+                if (uses == null) {
+                    return List.of();
+                }
                 List<HeldIn> handed = names.handedFrom(param.binding());
                 InputReads applied = whereItIsApplied(block);
-                return names.enteredOver(param.binding()).stream()
+                return uses.enteredOver().stream()
                         .map(container -> new AppliedOver(new Denotation(container, applied),
                                 handed.stream().anyMatch(each -> each.ofAnOption()
                                         && each.container().equals(container))))
@@ -816,23 +820,20 @@ public final class InputReads {
         if (handed.isEmpty()) {
             return new Applications.NoneHanded();
         }
-        List<Applications.Made> applications = List.of(new Applications.Made(
-                whereItIsApplied(block), List.of(), Optional.empty()));
+        List<List<ReadMeaning.Occurrence>> handedTogether = List.of(List.of());
         for (int at = 0; at < handed.size(); at++) {
-            List<Applications.Made> wider = new ArrayList<>();
-            for (Applications.Made each : applications) {
+            List<List<ReadMeaning.Occurrence>> wider = new ArrayList<>();
+            for (List<ReadMeaning.Occurrence> each : handedTogether) {
                 for (ReadMeaning.Occurrence occurrence : occurrencesOf.get(at)) {
-                    List<ReadMeaning.Occurrence.Kept> keptBy = new ArrayList<>(each.keptWhere());
-                    keptBy.addAll(occurrence.keptWhere());
-                    BindingId element = handed.get(at).binding();
-                    wider.add(new Applications.Made(each.reads().handing(element,
-                            occurrence.value(), madeOf(block, each.reads())
-                                    .toTheWritten(element, occurrence.written()),
-                            newtypes), keptBy, Optional.empty()));
+                    List<ReadMeaning.Occurrence> further = new ArrayList<>(each);
+                    further.add(occurrence);
+                    wider.add(further);
                 }
             }
-            applications = wider;
+            handedTogether = wider;
         }
+        InputReads applied = whereItIsApplied(block);
+        Core by = appliedBy(block);
         Map<BindingId, Long> through = new HashMap<>();
         for (int at = 0; at < handed.size(); at++) {
             through.put(handed.get(at).binding(), (long) occurrencesOf.get(at).size());
@@ -842,9 +843,23 @@ public final class InputReads {
                 && how == HowAClosureIsApplied.TO_EVERY_ELEMENT
                 ? counted(block, occurrencesOf.getFirst()) : null;
         List<Applications.Made> each = new ArrayList<>();
-        for (int at = 0; at < applications.size(); at++) {
-            Applications.Made one = applications.get(at);
-            each.add(new Applications.Made(one.reads().on(onEach), one.keptWhere(),
+        for (int at = 0; at < handedTogether.size(); at++) {
+            List<ReadMeaning.Occurrence> together = handedTogether.get(at);
+            InputReads reads = this;
+            List<ReadMeaning.Occurrence.Kept> keptBy = new ArrayList<>();
+            for (int of = 0; of < together.size(); of++) {
+                reads = reads.handing(handed.get(of).binding(), together.get(of).value(), newtypes);
+                keptBy.addAll(together.get(of).keptWhere());
+            }
+            // One application, however many parameters it hands a value: the one handing over what
+            // is written at a place, where every value is the one there.
+            BindingId element = handed.getFirst().binding();
+            int written = together.getFirst().written();
+            reads = reads.entered((by != null
+                    && together.stream().allMatch(one -> one.written() == written))
+                    ? ApplicationsOn.of(new Denotation(by, applied)).toTheWritten(element, written)
+                    : ApplicationsOn.untold(applied, element, at));
+            each.add(new Applications.Made(reads.on(onEach), keptBy,
                     which == null ? Optional.empty() : which.get(at)));
         }
         // An operation applying its closure to one element at most picks it out by something else
@@ -861,20 +876,24 @@ public final class InputReads {
 
     /**
      * This, on the applications {@code block}, written here, is applied on: those this is on, and
-     * where it is applied inside another closure, an application of that, which nothing here is on
-     * ({@link ClosureUses#insideAnother}).
+     * then one of each closure it is applied inside and this is outside of
+     * ({@link ClosureUses#appliedInside}), as a reading going into those comes to it. Where it is
+     * applied inside one closure and another, it is read on whichever of those it is applied on.
      */
     private InputReads whereItIsApplied(Core.Block block) {
         ClosureUses uses = usesOf(block);
-        return (uses == null || !uses.insideAnother()) ? this
-                : entered(ApplicationsOn.ofNoOneCall(this).toTheElement(elementHandedTo(block)));
-    }
-
-    /** What applies {@code block}, at {@code at}. */
-    private ApplicationsOn.Made madeOf(Core.Block block, InputReads at) {
-        Core by = appliedBy(block);
-        return by == null ? ApplicationsOn.ofNoOneCall(at)
-                : ApplicationsOn.of(new Denotation(by, at));
+        if (uses == null) {
+            return this;
+        }
+        Optional<List<Core.Block>> inside = uses.appliedInside();
+        if (inside.isEmpty()) {
+            return entered(ApplicationsOn.whichever(this, elementHandedTo(block)));
+        }
+        InputReads at = this;
+        for (Core.Block each : inside.get()) {
+            at = at.insideTheClosure(each);
+        }
+        return at;
     }
 
     /** The first parameter of {@code block}, or null where it has none. */
@@ -885,10 +904,18 @@ public final class InputReads {
 
     /**
      * This, inside {@code block} written here, on an application of it that hands it no one of the
-     * values a container was written with: it is read of the elements its parameters name.
+     * values a container was written with: it is read of the elements its parameters name. The one
+     * its operation makes, where one call of the model alone applies it, and otherwise whichever.
      */
     private InputReads insideTheClosure(Core.Block block) {
-        return insideTheClosure(block, madeOf(block, whereItIsApplied(block)));
+        BindingId element = elementHandedTo(block);
+        if (element == null) {
+            return this;
+        }
+        InputReads at = whereItIsApplied(block);
+        Core by = appliedBy(block);
+        return by == null ? entered(ApplicationsOn.whichever(at, element))
+                : insideTheClosure(block, ApplicationsOn.of(new Denotation(by, at)));
     }
 
     /** The same, where {@code operation} is what applies it. */
@@ -897,11 +924,13 @@ public final class InputReads {
         return element == null ? this : entered(operation.toTheElement(element));
     }
 
-    /** The call that alone applies {@code block}, or null where no one call does. */
+    /** The call that alone applies {@code block} and is one the model makes
+     *  ({@link ClosureUses#callOfTheModel}), or null where no one call is. */
     private Core appliedBy(Core.Block block) {
         ClosureUses uses = usesOf(block);
         return uses == null ? null
-                : uses.theOnlyApplication().map(ClosureUses.Application::call).orElse(null);
+                : uses.theOnlyApplication().map(ClosureUses.Application::call)
+                        .filter(call -> ClosureUses.callOfTheModel(call).isPresent()).orElse(null);
     }
 
     /**
@@ -2090,9 +2119,8 @@ public final class InputReads {
                                   ElementsWrittenOut.Place.Applied<InputReads> on,
                                   ElementsWrittenOut.Stood<InputReads> operation) {
             WhatANameIs held = at.holding(handed, newtypes);
-            // An option holds one value at most, so the operation applies the closure the once.
             return (held == null ? at : at.binding(parameter, held)).entered(ApplicationsOn.of(
-                    new Denotation(operation.value(), operation.at())).toTheWritten(parameter, 0));
+                    new Denotation(operation.value(), operation.at())).toTheElement(parameter));
         }
 
         @Override
@@ -2397,11 +2425,12 @@ public final class InputReads {
 
         /** What {@code call} hands the closure it applies, told by the call: where an answer of a
          *  dependency is asked on an application, it is asked on the element that is handed
-         *  whether or not it reads it. */
+         *  whether or not it reads it. Empty where it is handed by whichever call applies the
+         *  closure. */
         record HandedBy(Optional<ModelOccurrence> call) implements ContainerOf {
 
             public HandedBy {
-                Objects.requireNonNull(call, "the call is said, or said not to be known");
+                Objects.requireNonNull(call, "the call is said, or that it is whichever");
             }
         }
     }
@@ -2487,13 +2516,23 @@ public final class InputReads {
         }
         List<ElementsNamed.Named> out = new ArrayList<>();
         for (ApplicationsOn.One each : names.applications().each()) {
-            if (each instanceof ApplicationsOn.One.ToAnElement(var call, var _,
-                    BindingId element)) {
-                out.add(new ElementsNamed.Named(new ElementsNamed.Slot(
-                        new ContainerOf.HandedBy(call), HeldIn.Part.ELEMENT), element));
+            switch (each) {
+                case ApplicationsOn.One.ToAnElement(var call, var _, var element) ->
+                        out.add(handedBy(Optional.of(call), element));
+                case ApplicationsOn.One.Whichever(var element) ->
+                        out.add(handedBy(Optional.empty(), element));
+                // Told apart from every other by more than the name for what it hands over.
+                case ApplicationsOn.One.ToTheWritten _, ApplicationsOn.One.TheOnly _,
+                     ApplicationsOn.One.Untold _ -> { }
             }
         }
         return Collections.unmodifiableList(out);
+    }
+
+    private static ElementsNamed.Named handedBy(Optional<ModelOccurrence> call,
+                                                BindingId element) {
+        return new ElementsNamed.Named(new ElementsNamed.Slot(new ContainerOf.HandedBy(call),
+                HeldIn.Part.ELEMENT), element);
     }
 
     /**

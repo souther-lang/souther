@@ -461,12 +461,6 @@ final class BindingEnvironment {
         return body.elements().handedBy(binding);
     }
 
-    /** The containers the closure {@code binding} is a parameter of is applied over, where every
-     *  application of it is an operation's ({@link ElementBindings#enteredOver}). */
-    List<Core> enteredOver(BindingId binding) {
-        return body.elements().enteredOver(binding);
-    }
-
     /** Every use of the closure {@code binding} is a parameter of, or null where no operation
      *  applies it ({@link ElementBindings#usesOf}). */
     ClosureUses usesOf(BindingId binding) {

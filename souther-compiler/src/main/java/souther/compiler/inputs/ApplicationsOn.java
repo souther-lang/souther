@@ -9,7 +9,7 @@ import souther.compiler.types.ModelOccurrence;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -58,17 +58,40 @@ public record ApplicationsOn(List<One> each) {
          * The one handing the closure the element {@code element} is a name for, of a container no
          * reading here writes out: what is stated on it is stated of that element.
          *
-         * @param call    the call of the model that makes it, or empty where no one call is said to
+         * @param call    the call of the model that makes it
          * @param element the name for the element, which what is read on the application is told
          *                by ({@link ElementsNamed})
          */
-        record ToAnElement(Optional<ModelOccurrence> call, BindingId parameter, BindingId element)
+        record ToAnElement(ModelOccurrence call, BindingId parameter, BindingId element)
                 implements One {
 
             public ToAnElement {
                 Objects.requireNonNull(parameter, "a closure is handed an element on some name");
-                Objects.requireNonNull(call, "the call is said, or said not to be known");
+                Objects.requireNonNull(call, "an application is of some call");
                 Objects.requireNonNull(element, "an element is told by a name for it");
+            }
+        }
+
+        /** The one {@code call} makes each time it is evaluated, where it makes one at most
+         *  ({@link ClosureUses#appliesItsClosureOnceAtMost}): which value it hands over, and by
+         *  what name that is read, tells it from no other. */
+        record TheOnly(ModelOccurrence call, BindingId parameter) implements One {
+
+            public TheOnly {
+                Objects.requireNonNull(parameter, "a closure is handed a value on some name");
+                Objects.requireNonNull(call, "an application is of some call");
+            }
+        }
+
+        /**
+         * Any one of them, whichever operation makes it and whatever that is inside: what is read
+         * on it is what the closure states wherever it is applied, and every statement read so is of
+         * the one application. It is none of those some operation is said to make.
+         */
+        record Whichever(BindingId parameter) implements One {
+
+            public Whichever {
+                Objects.requireNonNull(parameter, "a closure is handed an element on some name");
             }
         }
 
@@ -92,29 +115,45 @@ public record ApplicationsOn(List<One> each) {
         return new Made(operation.value(), operation.at());
     }
 
-    /** The same, of whatever applies a closure at {@code at} where no one operation is said to. */
-    static Made ofNoOneCall(InputReads at) {
-        return new Made(null, at);
+    /** Those {@code at} is on, and one handing {@code parameter} a value that it is not said which
+     *  is, {@code among} telling it from the others read beside it. */
+    public static ApplicationsOn untold(InputReads at, BindingId parameter, int among) {
+        return with(at, () -> new One.Untold(parameter, among));
     }
 
-    /** What applying a closure makes, by which of the applications it is. */
+    /** Those {@code at} is on, and any one application of the closure {@code parameter} is a
+     *  parameter of ({@link One.Whichever}). */
+    static ApplicationsOn whichever(InputReads at, BindingId parameter) {
+        return with(at, () -> new One.Whichever(parameter));
+    }
+
+    private static ApplicationsOn with(InputReads at, Supplier<One> one) {
+        BindingEnvironment here = at.names();
+        return here.dependencies().isEmpty() ? NONE : here.applications().and(one.get());
+    }
+
+    /**
+     * What applying a closure makes, by which of the applications it is.
+     *
+     * <p>A reader says what it has of the value handed over, and not which application that makes
+     * it: that is worked out here alone, so two readers coming to one application by different ways
+     * are on one.
+     */
     public static final class Made {
 
-        /** What applies it, or null where that is no one operation. */
         private final Core operation;
         private final InputReads at;
 
         private Made(Core operation, InputReads at) {
-            this.operation = operation;
+            this.operation = Objects.requireNonNull(operation, "some operation applies a closure");
             this.at = Objects.requireNonNull(at, "a closure is applied somewhere");
         }
 
         /** The one handing {@code parameter} the {@code written}th of the elements the container
          *  is written out as. */
         public ApplicationsOn toTheWritten(BindingId parameter, int written) {
-            return and(() -> call().<One>map(model -> new One.ToTheWritten(
-                    new AnApplicationOfACall(model, written), parameter))
-                    .orElseGet(() -> new One.Untold(parameter, written)));
+            return and(parameter, written, call -> new One.ToTheWritten(
+                    new AnApplicationOfACall(call, written), parameter));
         }
 
         /** The one handing {@code parameter} the element it is itself the name for. */
@@ -124,21 +163,18 @@ public record ApplicationsOn(List<One> each) {
 
         /** The one handing {@code parameter} the element {@code element} names. */
         ApplicationsOn toTheElement(BindingId parameter, BindingId element) {
-            return and(() -> new One.ToAnElement(call(), parameter, element));
+            return and(parameter, 0, call -> new One.ToAnElement(call, parameter, element));
         }
 
-        /** One handing {@code parameter} an element it is not said which. */
-        public ApplicationsOn toOneUnsaid(BindingId parameter) {
-            return and(() -> new One.Untold(parameter, 0));
-        }
-
-        private Optional<ModelOccurrence> call() {
-            return operation == null ? Optional.empty() : ClosureUses.callOfTheModel(operation);
-        }
-
-        private ApplicationsOn and(Supplier<One> one) {
-            BindingEnvironment here = at.names();
-            return here.dependencies().isEmpty() ? NONE : here.applications().and(one.get());
+        /** With the one a call of the model makes, told as {@code told} does where it may make
+         *  more than one; and untold, apart from the others by {@code among}, where no call of the
+         *  model is said to make it. */
+        private ApplicationsOn and(BindingId parameter, int among,
+                                   Function<ModelOccurrence, One> told) {
+            return with(at, () -> ClosureUses.callOfTheModel(operation)
+                    .map(call -> ClosureUses.appliesItsClosureOnceAtMost(operation)
+                            ? new One.TheOnly(call, parameter) : told.apply(call))
+                    .orElseGet(() -> new One.Untold(parameter, among)));
         }
     }
 
