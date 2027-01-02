@@ -6,30 +6,28 @@ import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.numeric.WholeNumberSet;
 
 import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.IntStream;
 
 /**
  * The counts a container is looked for at: how many elements it holds, or how often it holds one.
  *
- * <p>One set says both which counts a walk goes over ({@link #walked}) and whether the most
- * elements a container is composed with left some of them out ({@link #someAreLarger}). A walk was
- * stopped by that figure exactly where a count looked for is past it, so what the rows ask and
- * what there is room for are met before either is read: each alone may run past the figure where no
- * count is in both.
- *
- * @param least the fewest looked for
- * @param most  the most there is room for
- * @param asked what each count is asked to be one of, all of them at once
+ * <p>The counts there can be — asked, and with room for them — and not those a walk reaches. What
+ * the most elements a container is composed with allows is a part of them ({@link #walked}), and
+ * the figure stopped the walk exactly where there is another part ({@link #someAreLarger}). So
+ * what makes a count one there cannot be is said here before either is read, and where several
+ * counts take their elements from one container, each is held to what the others leave of the
+ * figure.
  */
-record CountsLookedFor(int least, long most, List<NumericSet> asked) {
+record CountsLookedFor(WholeNumberSet counts) {
 
     private static final int MOST_ELEMENTS =
             CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH.maximum();
 
-    CountsLookedFor {
-        asked = List.copyOf(asked);
-    }
+    /** No count at all. */
+    static final CountsLookedFor NONE = new CountsLookedFor(WholeNumberSet.NONE);
 
     /** Every count that is one of {@code asked}, or every count where it is null. */
     static CountsLookedFor of(NumericSet asked) {
@@ -38,41 +36,84 @@ record CountsLookedFor(int least, long most, List<NumericSet> asked) {
 
     /** Every count that is one of each of {@code asked}. */
     static CountsLookedFor of(List<NumericSet> asked) {
-        return new CountsLookedFor(0, Long.MAX_VALUE, asked);
+        WholeNumberSet counts = from(BigInteger.ZERO, null);
+        for (NumericSet each : asked) {
+            WholeNumberSet numbers = each.wholeNumbers(Carrier.WHOLE);
+            counts = counts.and(numbers == null ? asFarAsToldOf(each) : numbers);
+        }
+        return new CountsLookedFor(counts);
+    }
+
+    /** The counts of {@code asked} where an end of it is not worked out: each a container is
+     *  composed with is asked about by itself, and any past those may be one. */
+    private static WholeNumberSet asFarAsToldOf(NumericSet asked) {
+        return WholeNumberSet.ofRuns(WholeNumberRuns.of(IntStream.rangeClosed(0, MOST_ELEMENTS)
+                        .filter(many -> asked.holds(Count.of(many), Carrier.WHOLE))
+                        .mapToObj(BigInteger::valueOf).toList()))
+                .or(from(BigInteger.valueOf(MOST_ELEMENTS + 1L), null));
+    }
+
+    private static WholeNumberSet from(BigInteger least, BigInteger most) {
+        return WholeNumberSet.ofRuns(WholeNumberRuns.one(least, most));
     }
 
     /** Those of these from {@code least} to {@code most}. */
-    CountsLookedFor between(int least, long most) {
-        return new CountsLookedFor(Math.max(this.least, least), Math.min(this.most, most), asked);
+    CountsLookedFor between(long least, long most) {
+        return new CountsLookedFor(
+                counts.and(from(BigInteger.valueOf(least), BigInteger.valueOf(most))));
     }
 
     /** Those of these from {@code least} on. */
-    CountsLookedFor from(int least) {
-        return between(least, most);
+    CountsLookedFor from(long least) {
+        return new CountsLookedFor(counts.and(from(BigInteger.valueOf(least), null)));
+    }
+
+    /** Those of these no greater than every one of {@code others}. */
+    CountsLookedFor within(CountsLookedFor others) {
+        BigInteger most = others.counts.greatest();
+        return others.isNone() ? others
+                : new CountsLookedFor(counts.and(from(BigInteger.ZERO, most)));
+    }
+
+    boolean isNone() {
+        return counts.isNone();
     }
 
     boolean holds(int many) {
-        return least <= many && many <= most
-                && asked.stream().allMatch(each -> each.holds(Count.of(many), Carrier.WHOLE));
+        return counts.holds(BigInteger.valueOf(many));
+    }
+
+    /** The fewest of these, there being one, or as many as a container can hold where it is more:
+     *  several of them are added up. */
+    long least() {
+        return counts.least().min(BigInteger.valueOf(Integer.MAX_VALUE)).longValueExact();
     }
 
     /** Those a container is composed with, the fewest first. */
     List<Integer> walked() {
-        return IntStream.rangeClosed(least, MOST_ELEMENTS).filter(this::holds).boxed().toList();
+        return walkedBeside(0);
     }
 
-    /** Whether one of these is more than a container is composed with, as far as what is asked
-     *  can be told. */
+    /** Those a container is composed with where it holds {@code others} elements beside them. */
+    List<Integer> walkedBeside(long others) {
+        List<Integer> out = new ArrayList<>();
+        for (BigInteger at = counts.leastAtOrAbove(BigInteger.ZERO);
+                at != null && at.compareTo(BigInteger.valueOf(MOST_ELEMENTS - others)) <= 0;
+                at = counts.leastAtOrAbove(at.add(BigInteger.ONE))) {
+            out.add(at.intValueExact());
+        }
+        return Collections.unmodifiableList(out);
+    }
+
+    /** Whether one of these is more than a container is composed with. */
     boolean someAreLarger() {
-        if (most <= MOST_ELEMENTS) {
-            return false;
-        }
-        WholeNumberSet past = WholeNumberSet.ofRuns(WholeNumberRuns.one(
-                BigInteger.valueOf(Math.max(least, MOST_ELEMENTS + 1L)), BigInteger.valueOf(most)));
-        for (NumericSet each : asked) {
-            WholeNumberSet numbers = each.wholeNumbers(Carrier.WHOLE);
-            past = numbers == null ? past : past.and(numbers);
-        }
-        return !past.isNone();
+        return someAreLargerBeside(0);
+    }
+
+    /** Whether one of these, with {@code others} elements beside them, is more than a container is
+     *  composed with. */
+    boolean someAreLargerBeside(long others) {
+        return counts.leastAtOrAbove(
+                BigInteger.valueOf(Math.max(0, MOST_ELEMENTS + 1 - others))) != null;
     }
 }

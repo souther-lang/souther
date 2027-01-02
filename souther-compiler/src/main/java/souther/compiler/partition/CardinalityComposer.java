@@ -1,6 +1,7 @@
 package souther.compiler.partition;
 
 import souther.compiler.check.Carrier;
+import souther.compiler.check.DeclaredBounds;
 import souther.compiler.check.ElementsApart;
 import souther.compiler.diag.msg.SearchMessage;
 import souther.compiler.check.RuleReadingContext;
@@ -48,6 +49,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.SequencedMap;
@@ -458,7 +460,9 @@ final class CardinalityComposer {
             }
             least = Math.max(least, meeting.get(i).getAsInt());
         }
-        CountsLookedFor sizes = CountsLookedFor.of(size).from(least);
+        DeclaredBounds.CountRange declared = DeclaredBounds.countsHeld(view, reading, null);
+        CountsLookedFor sizes = CountsLookedFor.of(size)
+                .between(Math.max(least, declared.least()), declared.most());
         if (sizes.someAreLarger()) {
             refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
         }
@@ -1711,11 +1715,21 @@ final class CardinalityComposer {
             return notChosen(new SearchMessage.NoListOrSetToHoldAnElementAsOften(
                     String.valueOf(container), String.valueOf(sourceType)));
         }
+        // How often and how many in all, each as far as the rules leave the other: no more alike
+        // than the container holds, and one where its elements are apart at what they are alike at.
+        DeclaredBounds.CountRange left =
+                ContainersAddingUp.howMany(view, container, within, reading, null);
+        CountsLookedFor sizes = left == null ? CountsLookedFor.NONE
+                : CountsLookedFor.of(size).between(left.least(), left.most());
+        boolean once = ElementsApart.at(view, ofElements.keptApart(), reading).stream()
+                .anyMatch(run -> container.element().then(run).isAtOrUnder(place));
+        CountsLookedFor counts = CountsLookedFor.of(wanted)
+                .between(1, once ? 1 : Long.MAX_VALUE).within(sizes);
         // Alike at a place inside the element, the elements holding one value there are chosen
         // together, as many as asked, among the values each is read at whole.
         if (!place.equals(container.element())) {
-            return alikeUnderOneValue(sourceType, view, holding, container, place, kept, wanted,
-                    size, ofElements, measuring, within, reading);
+            return alikeUnderOneValue(sourceType, view, holding, container, place, kept, counts,
+                    sizes, size != null, ofElements, measuring, within, reading);
         }
         NumericTerm own = new NumericTerm.ValueOf(container.element());
         TermOrders orders = measuring.ordersOf(own);
@@ -1726,12 +1740,7 @@ final class CardinalityComposer {
         if (NumericDomain.FormProjection.runLeftBy(within.projectionOf(own)) == null) {
             return none(new SearchMessage.NoValueForAnElement(String.valueOf(container)));
         }
-        // One value to repeat and as many different ones beside it as the size asked for leaves
-        // room for; elements kept apart — a set's, or a list's its rules keep apart — hold each
-        // value once, so they hold nothing repeated. The element is the number, so apart at any run
-        // of it is apart as numbers.
-        boolean distinct =
-                !ElementsApart.at(view, ofElements.keptApart(), reading).isEmpty();
+        // One value to repeat and as many different ones beside it as the size leaves room for.
         Set<CompositionCapacity> unheld = new LinkedHashSet<>();
         Set<CompositionRepertoire> unnamed = EnumSet.noneOf(CompositionRepertoire.class);
         TypeView ofTheElement = ruleSource.viewOf(holding.element());
@@ -1750,35 +1759,11 @@ final class CardinalityComposer {
                         : valuesToCount(null, ofElements, container, place, carrier,
                                 ofTheElement, repeated,
                                 measuring, within, reading, unheld, unnamed, refused));
-        List<FixtureTemplate> built = new ArrayList<>();
-        CountsLookedFor counts = CountsLookedFor.of(wanted).from(1);
-        CountsLookedFor sizes = CountsLookedFor.of(size);
-        for (int often : candidates.isEmpty() ? List.<Integer>of() : counts.walked()) {
-            if (distinct && often > 1) {
-                break;
-            }
-            for (int total : sizes.from(often).walked()) {
-                if (built.size() >= MOST_OFFERED || total - often > beside.size()) {
-                    break;
-                }
-                FixtureTemplate one = ElementsSideBySide.written(asOften(candidates.getFirst(),
-                        often, beside.subList(0, total - often)), view, reading);
-                if (one != null) {
-                    built.add(one);
-                }
-                // The smallest container that is that many repeated is the one a row is written
-                // with, so a larger one is offered only where a size was asked for.
-                if (size == null) {
-                    break;
-                }
-            }
-        }
-        // Containers holding an element more often than a container is composed with are not
-        // looked at, which is the figure a reader raises where that is what the asked-for counts
-        // run to.
-        if (counts.someAreLarger() || (size != null && sizes.someAreLarger())) {
-            refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
-        }
+        List<FixtureTemplate> built = candidates.isEmpty() ? List.of()
+                : alikeAmong(counts, sizes, size != null, refused, (often, total) ->
+                        total - often > beside.size() ? null
+                                : ElementsSideBySide.written(asOften(candidates.getFirst(), often,
+                                        beside.subList(0, total - often)), view, reading));
         CompositionShortfall rest = CompositionShortfall.of(refused, unnamed, unheld);
         if (!built.isEmpty()) {
             return new TermRealizations.Realization.Built(built, rest);
@@ -1793,9 +1778,47 @@ final class CardinalityComposer {
     }
 
     /**
+     * What {@code writes} writes of one value as often as {@code counts} says in a container of as
+     * many elements as {@code sizes} says, no count being past every size.
+     *
+     * <p>A container holding a value that often is still one with an element beside it taken away,
+     * so where no size was asked for the smallest answers if any does, and a larger one is left
+     * out by nothing.
+     */
+    private static List<FixtureTemplate> alikeAmong(CountsLookedFor counts, CountsLookedFor sizes,
+                                                    boolean sizeAsked,
+                                                    Set<CompositionBudget> refused,
+                                                    BiFunction<Integer, Integer,
+                                                            FixtureTemplate> writes) {
+        List<FixtureTemplate> built = new ArrayList<>();
+        for (int often : counts.walked()) {
+            for (int total : sizes.from(often).walked()) {
+                if (built.size() >= MOST_OFFERED) {
+                    break;
+                }
+                FixtureTemplate one = writes.apply(often, total);
+                if (one != null) {
+                    built.add(one);
+                    if (!sizeAsked) {
+                        break;
+                    }
+                }
+            }
+        }
+        if (!counts.isNone()) {
+            CountsLookedFor beside = sizes.from(counts.least());
+            if (counts.someAreLarger()
+                    || (sizeAsked ? beside.someAreLarger() : beside.walked().isEmpty())) {
+                refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
+            }
+        }
+        return Collections.unmodifiableList(built);
+    }
+
+    /**
      * Containers holding, at {@code place} inside their elements, some value as often as
-     * {@code wanted} asks among the elements {@code kept} keeps — every element where it is null —
-     * and as many elements as {@code size} asks where it is not null.
+     * {@code counts} says among the elements {@code kept} keeps — every element where it is null —
+     * and as many elements as {@code sizes} says ({@link #alikeAmong}).
      *
      * <p>The elements holding that value are one group chosen among the groups of elements under
      * one value ({@link HeldUnder}), with as many as asked of them kept; the rest are each the one
@@ -1805,8 +1828,8 @@ final class CardinalityComposer {
      */
     private static TermRealizations.Realization alikeUnderOneValue(
             Type sourceType, TypeView view, Shape.Sequence holding, TermPath container,
-            TermPath place, KeptOccurrences kept, NumericSet wanted, NumericSet size,
-            ElementRules ofElements, Quantities measuring, SearchRegion within,
+            TermPath place, KeptOccurrences kept, CountsLookedFor counts, CountsLookedFor sizes,
+            boolean sizeAsked, ElementRules ofElements, Quantities measuring, SearchRegion within,
             RuleReadingContext reading) {
         List<Asked> asked = kept == null ? List.of()
                 : List.of(new Asked.SoManyMeeting(kept.perElement(), ANY_COUNT, Optional.empty(),
@@ -1840,36 +1863,14 @@ final class CardinalityComposer {
                 values -> withNumbersBeside(ofTheElement.holding(sourceType, values), beside),
                 container, value, asked, !stand.anyMayRepeat(), refused);
         Groups<HeldUnder> groups = under.groups();
-        List<FixtureTemplate> built = new ArrayList<>();
-        CountsLookedFor counts = CountsLookedFor.of(wanted).from(1);
-        CountsLookedFor sizes = CountsLookedFor.of(size);
-        for (int often : counts.walked()) {
-            for (int total : sizes.from(often).walked()) {
-                if (built.size() >= MOST_OFFERED) {
-                    break;
-                }
-                // The groups are listed smallest first, and any of them may be the one under the
-                // value: one holding more elements than are kept is one a container of this size
-                // may take where one holding no more cannot.
-                FixtureTemplate one = null;
-                for (int asOften = 0; asOften < groups.weights().size() && one == null;
-                        asOften++) {
-                    one = asOftenUnderOneValue(groups, under, asOften, often, total,
-                            kept != null, stand, draws, sourceType, reading);
-                }
-                if (one != null) {
-                    built.add(one);
-                }
-                // The smallest container that is that many alike is the one a row is written with,
-                // so a larger one is offered only where a size was asked for.
-                if (size == null && one != null) {
-                    break;
-                }
-            }
-        }
-        if (counts.someAreLarger() || (size != null && sizes.someAreLarger())) {
-            refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
-        }
+        // The groups are listed smallest first, and any of them may be the one under the value: one
+        // holding more elements than are kept is one a container of this size may take where one
+        // holding no more cannot.
+        List<FixtureTemplate> built = alikeAmong(counts, sizes, sizeAsked, refused,
+                (often, total) -> IntStream.range(0, groups.weights().size())
+                        .mapToObj(asOften -> asOftenUnderOneValue(groups, under, asOften, often,
+                                total, kept != null, stand, draws, sourceType, reading))
+                        .filter(Objects::nonNull).findFirst().orElse(null));
         if (!groups.unread().isEmpty()) {
             unnamed.add(CompositionRepertoire.ELEMENTS_CHOSEN_FOR_A_COUNT);
         }
@@ -1984,43 +1985,9 @@ final class CardinalityComposer {
                         within, reading, unheld, unnamed, refused));
         NestedContainersAddingUp.Written containers = new NestedContainersAddingUp(place)
                 .writtenIn(sourceType, ofElements.keptApart(), within, reading);
-        Tries draws = new Tries(MOST_SHARES);
-        List<FixtureTemplate> built = new ArrayList<>();
-        CompositionShortfall rest = CompositionShortfall.NONE;
-        UnbuiltAttempts unbuilt = new UnbuiltAttempts();
-        CountsLookedFor counts = CountsLookedFor.of(wanted).from(1);
-        for (int often : counts.walked()) {
-            if (built.size() >= MOST_OFFERED) {
-                break;
-            }
-            // The fewest leaves that give each container the room its count asks, and no more of
-            // them than another value is left for.
-            for (int extra = 0; extra <= beside.size() && often + extra <= MOST_ELEMENTS;
-                    extra++) {
-                TermRealizations.Realization one = containers.holding(
-                        List.of(ElementsSideBySide.InOneOf.these(asOften(candidates.getFirst(),
-                                often, beside.subList(0, extra)))),
-                        often + extra, MOST_OFFERED - built.size(), draws, _ -> true);
-                if (one instanceof TermRealizations.Realization.Built made) {
-                    built.addAll(made.values());
-                    rest = rest.and(made.rest());
-                    break;
-                }
-                unbuilt.add(one);
-            }
-        }
-        if (counts.someAreLarger()) {
-            refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
-        }
-        if (draws.cutShort()) {
-            refused.add(CompositionBudget.SHARES_A_COUNT_IS_TRIED_AT);
-        }
-        rest = rest.and(CompositionShortfall.of(refused, unnamed, unheld));
-        if (!built.isEmpty()) {
-            return new TermRealizations.Realization.Built(built, rest);
-        }
-        return unbuilt.came(rest, none(new SearchMessage.NoContainersHoldAValueAsOften(
-                String.valueOf(place))));
+        return ValuesCountedFor.in(containers, List.of(candidates.getFirst()),
+                List.of(CountsLookedFor.of(wanted).from(1)), beside, refused, unnamed, unheld,
+                new SearchMessage.NoContainersHoldAValueAsOften(String.valueOf(place)));
     }
 
     /**
@@ -2100,34 +2067,18 @@ final class CardinalityComposer {
         }
         NestedContainersAddingUp.Written containers = new NestedContainersAddingUp(place)
                 .writtenIn(sourceType, ofElements.keptApart(), within, reading);
-        Tries draws = new Tries(MOST_SHARES);
-        ValuesCountedFor search = new ValuesCountedFor(counted, wanted, beside,
-                (elements, room) -> containers.holding(
-                        List.of(ElementsSideBySide.InOneOf.these(elements)), elements.size(), room,
-                        draws, _ -> true));
-        search.counting(0, new ArrayList<>());
-        if (search.cutShort) {
-            refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
-        }
-        if (draws.cutShort()) {
-            refused.add(CompositionBudget.SHARES_A_COUNT_IS_TRIED_AT);
-        }
-        if (search.spent) {
-            refused.add(CompositionBudget.COUNTS_OF_KEYS_TRIED);
-        }
-        CompositionShortfall rest = search.rest.and(
-                CompositionShortfall.of(refused, unnamed, unheld));
-        if (!search.built.isEmpty()) {
-            return new TermRealizations.Realization.Built(search.built, rest);
-        }
-        return search.unbuilt.came(rest, none(new SearchMessage.NoContainersHoldTheKeysAsOften(
-                String.valueOf(place))));
+        return ValuesCountedFor.in(containers, counted,
+                wanted.stream().map(CountsLookedFor::of).toList(), beside, refused, unnamed, unheld,
+                new SearchMessage.NoContainersHoldTheKeysAsOften(String.valueOf(place)));
     }
 
     /**
-     * The counts of several values tried one value at a time, each as often as every count asked of
-     * it allows and the rules leave it a place, the leaves between them no more than a container
-     * is composed with, and no more combinations than {@link #MOST_COUNTS_OF_KEYS}.
+     * The counts of several values tried one value at a time, each as often as it is looked for and
+     * with others beside them, and no more combinations than {@link #MOST_COUNTS_OF_KEYS}.
+     *
+     * <p>The values take their elements from the same containers, so a value is looked for as often
+     * as the containers have room for beside those before it and the fewest of each after it, and
+     * is tried as often as the most elements a container is composed with leaves beside the same.
      *
      * <p>The combinations multiply with the keys, and a walk that built nothing is stopped by
      * neither the leaves nor the containers offered, which count what was built; so the
@@ -2144,7 +2095,10 @@ final class CardinalityComposer {
         private final List<ObservedValue> values;
         private final List<CountsLookedFor> wanted;
         private final List<ObservedValue> beside;
+        private final long fewest;
+        private final long most;
         private final Composes composes;
+        private final long[] fewestAfter;
         final List<FixtureTemplate> built = new ArrayList<>();
         CompositionShortfall rest = CompositionShortfall.NONE;
         final UnbuiltAttempts unbuilt = new UnbuiltAttempts();
@@ -2156,19 +2110,70 @@ final class CardinalityComposer {
          * A search that has tried nothing yet.
          *
          * @param values the values counted for, no two alike
-         * @param wanted the counts asked of each
+         * @param wanted how often each is looked for
          * @param beside the values that may stand beside them
+         * @param fewest the fewest elements the containers hold between them
+         * @param most   the most of them
          */
-        ValuesCountedFor(List<ObservedValue> values, List<List<NumericSet>> wanted,
-                         List<ObservedValue> beside, Composes composes) {
+        ValuesCountedFor(List<ObservedValue> values, List<CountsLookedFor> wanted,
+                         List<ObservedValue> beside, long fewest, long most, Composes composes) {
             this.values = values;
-            this.wanted = wanted.stream().map(CountsLookedFor::of).toList();
+            this.wanted = wanted;
             this.beside = beside;
+            this.fewest = fewest;
+            this.most = most;
             this.composes = composes;
+            this.fewestAfter = new long[values.size() + 1];
+            if (this.wanted.stream().noneMatch(CountsLookedFor::isNone)) {
+                for (int at = values.size() - 1; at >= 0; at--) {
+                    fewestAfter[at] = fewestAfter[at + 1] + this.wanted.get(at).least();
+                }
+            }
+        }
+
+        /** What the search for {@code values} in {@code containers} comes to, {@code refused} and
+         *  the two beside it being what listing the values met, and {@code nothing} what is said
+         *  where there are no such containers. */
+        static TermRealizations.Realization in(NestedContainersAddingUp.Written containers,
+                                               List<ObservedValue> values,
+                                               List<CountsLookedFor> wanted,
+                                               List<ObservedValue> beside,
+                                               Set<CompositionBudget> refused,
+                                               Set<CompositionRepertoire> unnamed,
+                                               Set<CompositionCapacity> unheld,
+                                               SearchMessage nothing) {
+            Tries draws = new Tries(MOST_SHARES);
+            ValuesCountedFor search = new ValuesCountedFor(values,
+                    wanted.stream().map(each -> each.between(0, containers.mostAlike())).toList(),
+                    beside, containers.fewest(), containers.most(),
+                    (elements, room) -> containers.holding(
+                            List.of(ElementsSideBySide.InOneOf.these(elements)), elements.size(),
+                            room, draws, _ -> true));
+            search.run();
+            if (search.cutShort) {
+                refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
+            }
+            if (draws.cutShort()) {
+                refused.add(CompositionBudget.SHARES_A_COUNT_IS_TRIED_AT);
+            }
+            if (search.spent) {
+                refused.add(CompositionBudget.COUNTS_OF_KEYS_TRIED);
+            }
+            CompositionShortfall rest = search.rest.and(
+                    CompositionShortfall.of(refused, unnamed, unheld));
+            return search.built.isEmpty() ? search.unbuilt.came(rest, none(nothing))
+                    : new TermRealizations.Realization.Built(search.built, rest);
+        }
+
+        /** Tries every combination there is, up to the figures. */
+        void run() {
+            if (wanted.stream().noneMatch(CountsLookedFor::isNone)) {
+                counting(0, List.of());
+            }
         }
 
         /** Value {@code at} and those after it counted, beside {@code held} of the ones before. */
-        void counting(int at, List<ObservedValue> held) {
+        private void counting(int at, List<ObservedValue> held) {
             if (built.size() >= MOST_OFFERED || spent) {
                 return;
             }
@@ -2180,25 +2185,26 @@ final class CardinalityComposer {
                 composing(held);
                 return;
             }
-            for (int often : wanted.get(at).walked()) {
-                if (held.size() + often > MOST_ELEMENTS) {
-                    break;
-                }
+            long others = held.size() + fewestAfter[at + 1];
+            CountsLookedFor counts = wanted.get(at).between(0, most - others);
+            for (int often : counts.walkedBeside(others)) {
                 counting(at + 1, asOften(values.get(at), often, held));
             }
-            // A count past the most a container is composed with is asked and not tried.
-            cutShort |= wanted.get(at).someAreLarger();
+            cutShort |= counts.someAreLargerBeside(others);
         }
 
         private void composing(List<ObservedValue> held) {
-            for (int extra = 0; extra <= beside.size() && held.size() + extra <= MOST_ELEMENTS;
-                    extra++) {
+            CountsLookedFor all = CountsLookedFor.of(List.of()).between(
+                    Math.max(fewest, held.size()),
+                    Math.min(most, held.size() + (long) beside.size()));
+            for (int many : all.walked()) {
                 if (tried++ >= MOST_COUNTS_OF_KEYS) {
                     spent = true;
                     return;
                 }
                 TermRealizations.Realization one = composes.compose(
-                        together(held, beside.subList(0, extra)), MOST_OFFERED - built.size());
+                        together(held, beside.subList(0, many - held.size())),
+                        MOST_OFFERED - built.size());
                 if (one instanceof TermRealizations.Realization.Built made) {
                     built.addAll(made.values());
                     rest = rest.and(made.rest());
@@ -2206,6 +2212,7 @@ final class CardinalityComposer {
                 }
                 unbuilt.add(one);
             }
+            cutShort |= all.someAreLarger();
         }
     }
 

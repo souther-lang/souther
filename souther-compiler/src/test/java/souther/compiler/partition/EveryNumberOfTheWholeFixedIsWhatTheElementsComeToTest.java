@@ -38,9 +38,11 @@ import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbols;
 import souther.compiler.types.ValueName;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.LongStream;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -233,6 +235,34 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
             assertEquals(List.of(new ObservedValue.Integer(5)), spread(read, fixed,
                     read.measuring().region(), drawn(List.of(from), List.of(alike)), turns),
                     "tried first from " + from);
+        }
+    }
+
+    /**
+     * An element is moved exactly through the whole numbers answered as the one it holds is: to
+     * those with none between them answered the other way, a place no whole number stands at
+     * parting none that are answered alike.
+     */
+    @Test
+    void anElementIsMovedAsFarAsItsAnswersStayTheSame() {
+        Read read = read();
+        for (long to = 0; to <= 4; to++) {
+            ContainerAsAWhole whole = whole(read, List.of(asked(read, read.total(), to)), 1);
+            ContainerAsAWhole.Fixed fixed = whole.at(whole.choices().each().getFirst());
+            for (TurningPlace<ExactRatio> turn : Stream.of(Rel.values()).flatMap(rel ->
+                    Stream.of(ExactRatio.of(2), ExactRatio.of(new BigDecimal("2.5")))
+                            .map(at -> new TurningPlace<>(at, rel))).toList()) {
+                for (long from = 0; from <= 4; from++) {
+                    boolean alike = LongStream.rangeClosed(Math.min(from, to), Math.max(from, to))
+                            .mapToObj(each -> turn.holding().holds(
+                                    ExactRatio.of(each).compareTo(turn.at())))
+                            .distinct().count() == 1;
+                    assertEquals(alike, spread(read, fixed, read.measuring().region(),
+                                    drawn(List.of(new ObservedValue.Integer(from))),
+                                    List.of(turn)) != null,
+                            turn + " from " + from + " to " + to);
+                }
+            }
         }
     }
 

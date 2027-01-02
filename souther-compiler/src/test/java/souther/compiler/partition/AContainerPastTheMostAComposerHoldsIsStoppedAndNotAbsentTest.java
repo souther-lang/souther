@@ -49,7 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AContainerPastTheMostAComposerHoldsIsStoppedAndNotAbsentTest {
 
     private record Read(RuleReadingSource rules, RuleReadingContext reading, InputDomain input,
-                        TermPath xs, Quantities measuring) {
+                        TermPath xs, List<String> alikeAt, Quantities measuring) {
 
         void isStoppedAtTheFigure(TermRealizations.Realization composed) {
             TermRealizations.Realization.Stopped stopped = assertInstanceOf(
@@ -59,16 +59,22 @@ class AContainerPastTheMostAComposerHoldsIsStoppedAndNotAbsentTest {
         }
     }
 
-    private static Read read() {
+    private static Read read(String container, String... alikeAt) {
         Compilation compilation = ACompiledModel.compiles(Compilation.ofSources(List.of("""
                 module g
 
-                data Box = { xs: List<Int> } invariant List.length(xs) >= 17
+                data V = { k: Int }
+
+                data Apart = List<V> invariant List.allDistinctBy(.k, value)
+
+                data Many = List<Int> invariant List.length(value) >= 17
+
+                data Box = { xs: %s }
 
                 data Ok
 
                 behavior counted : (b: Box) -> Ok
-                """), ModulePath.EMPTY));
+                """.formatted(container)), ModulePath.EMPTY));
         String module = compilation.modules().get(0);
         RuleReadingSource rules = RuleReadings.of(compilation, module);
         RuleReadingContext reading = RuleReadingContext.unshared(rules,
@@ -78,12 +84,12 @@ class AContainerPastTheMostAComposerHoldsIsStoppedAndNotAbsentTest {
                 TypeCardinality.Counts.workedOutIn(reading), Membership.none());
         TermPath xs = input.positions().stream().map(Position::path)
                 .filter(each -> each.toString().equals("b.xs")).findFirst().orElseThrow();
-        return new Read(rules, reading, input, xs, input.quantities(rules));
+        return new Read(rules, reading, input, xs, List.of(alikeAt), input.quantities(rules));
     }
 
     @Test
     void seventeenNumbersOneAboveHalfOfTheirTotalAreStoppedAtTheFigure() {
-        Read read = read();
+        Read read = read("Many");
         TermPath xs = read.xs();
         RuleReadingSource rules = read.rules();
         Quantities measuring = read.measuring();
@@ -107,20 +113,41 @@ class AContainerPastTheMostAComposerHoldsIsStoppedAndNotAbsentTest {
                 read.reading()));
     }
 
-    /** Two of them alike is what a container composed holds, and seventeen in all is not. */
+    /**
+     * So many alike and so many in all are one thing asked of a container, stopped where there is
+     * one and the figure left it out: none holds more alike than it holds, nor two alike where
+     * its elements are kept apart at what they are alike at, and no figure stopped those.
+     */
     @Test
-    void seventeenNumbersTwoOfThemAlikeAreStoppedAtTheFigure() {
-        Read read = read();
-        RealizationTarget.OfANumber alike = RealizationTarget.of(
-                NumericTerm.Multiplicity.of(read.xs(), read.xs().element())).orElseThrow();
+    void howManyAlikeAndHowManyInAllAreStoppedOnlyWhereAContainerHoldsBoth() {
+        Read list = read("List<Int>");
+        alike(list, 2, 17, true);
+        alike(list, 17, 2, false);
+        Read set = read("Set<Int>");
+        alike(set, 1, 17, true);
+        alike(set, 2, 17, false);
+        Read byNumber = read("Apart", "k");
+        alike(byNumber, 1, 17, true);
+        alike(byNumber, 2, 17, false);
+    }
+
+    private static void alike(Read read, int often, int inAll, boolean stopped) {
+        RealizationTarget.OfANumber alike = RealizationTarget.of(NumericTerm.Multiplicity.of(
+                read.xs(), read.xs().element().then(read.alikeAt()))).orElseThrow();
         RealizationTarget.OfANumber holds =
                 RealizationTarget.ofAPlace(new NumericTerm.ValueOf(read.xs()));
         SequencedMap<RealizationTarget, AskedAt> demands = new LinkedHashMap<>();
-        demands.put(alike, asOften(2));
-        demands.put(holds, asOften(17));
-        read.isStoppedAtTheFigure(CardinalityComposer.composeAlike(
+        demands.put(alike, asOften(often));
+        demands.put(holds, asOften(inAll));
+        TermRealizations.Realization composed = CardinalityComposer.composeAlike(
                 read.input().typeAt(read.xs(), read.rules()), ElementRules.NONE, alike, holds,
-                demands, read.measuring(), read.measuring().region(), read.reading()));
+                demands, read.measuring(), read.measuring().region(), read.reading());
+        if (stopped) {
+            read.isStoppedAtTheFigure(composed);
+        } else {
+            assertInstanceOf(TermRealizations.Realization.None.class, composed,
+                    () -> often + " alike of " + inAll + ": " + composed);
+        }
     }
 
     private static AskedAt asOften(int count) {

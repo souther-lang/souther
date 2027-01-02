@@ -115,14 +115,16 @@ class SeveralAttemptsThatBuiltNothingAreToldByAllTheyMetTest {
     void aStopOfAnEarlierCombinationOfKeysIsKeptWhenALaterOneFindsNothing() {
         AtomicInteger calls = new AtomicInteger();
         List<ObservedValue> values = List.of(new ObservedValue.Integer(1));
-        List<List<NumericSet>> wanted = List.of(List.of(new NumericSet.At(Count.of(1))));
+        List<CountsLookedFor> wanted =
+                List.of(CountsLookedFor.of(new NumericSet.At(Count.of(1))));
         CardinalityComposer.ValuesCountedFor search = new CardinalityComposer.ValuesCountedFor(
                 values, wanted,
                 List.of(new ObservedValue.Integer(100), new ObservedValue.Integer(101)),
+                0, Long.MAX_VALUE,
                 (elements, room) ->
                         calls.getAndIncrement() == 0 ? stopped() : nothing());
 
-        search.counting(0, List.of());
+        search.run();
 
         assertTrue(calls.get() > 1, "more than one container was tried");
         assertInstanceOf(TermRealizations.Realization.Stopped.class,

@@ -168,6 +168,18 @@ final class NestedContainersAddingUp {
             return made.refused() != null ? Long.MAX_VALUE : leaves(counts, 0, true);
         }
 
+        /** The fewest they hold between them. */
+        long fewest() {
+            return made.refused() != null ? 0 : leaves(counts, 0, false);
+        }
+
+        /** The most of them that may be one value: each container once where it keeps its elements
+         *  apart, and otherwise every one. */
+        long mostAlike() {
+            return (stand == null || stand.anyMayRepeat()) ? most()
+                    : leaves(counts.subList(0, counts.size() - 1), 0, true);
+        }
+
         /** Whether which of several elements alike to what is asked of them is written is
          *  anything to the rules of the containers they are written in. */
         boolean tellsElementsApart() {

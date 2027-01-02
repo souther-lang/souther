@@ -7,11 +7,13 @@ import souther.compiler.numeric.Congruences;
 import souther.compiler.numeric.Count;
 import souther.compiler.numeric.WholeNumberSet;
 
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.List;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -47,6 +49,25 @@ class AWalkOfCountsIsStoppedOnlyWhereOneLookedForIsPastItTest {
     @Test
     void someAreWhereThereIsRoomForAnyAndNothingIsAsked() {
         assertTrue(CountsLookedFor.of((NumericSet) null).someAreLarger());
+    }
+
+    /** Each element standing beside them is one the figure no longer has room for. */
+    @Test
+    void whatStandsBesideThemIsTakenOffTheFigure() {
+        CountsLookedFor counts = CountsLookedFor.of(at(MOST - 1));
+        assertEquals(List.of(MOST - 1), counts.walkedBeside(1));
+        assertFalse(counts.someAreLargerBeside(1));
+        assertEquals(List.of(), counts.walkedBeside(2));
+        assertTrue(counts.someAreLargerBeside(2));
+    }
+
+    /** A count no container holds is past the figure and no number to fail at. */
+    @Test
+    void aCountPastEveryNumberAMachineCountsWithIsPastTheFigure() {
+        CountsLookedFor counts = CountsLookedFor.of(
+                new NumericSet.At(Count.of(new BigDecimal("1e30"))));
+        assertEquals(Integer.MAX_VALUE, counts.least());
+        assertTrue(counts.someAreLarger());
     }
 
     private static NumericSet at(int count) {

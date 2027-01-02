@@ -15,8 +15,7 @@ import java.util.function.ToIntFunction;
  *
  * <p>The place alone says that something changes there and not on which side of it: {@code n >= 2}
  * and {@code n > 2} turn at one place, and the number at it is answered as those above it by the
- * one and as those below it by the other. So whoever is told where an answer turns is told both,
- * and which numbers are answered alike is read here.
+ * one and as those below it by the other. So whoever is told where an answer turns is told both.
  *
  * @param at      the place
  * @param holding how the number stands to it where the answer is yes
@@ -26,25 +25,6 @@ record TurningPlace<T>(T at, Rel holding) {
     /** The places of {@code turns}, for a reader that chooses a number at each and between them. */
     static <T> List<T> places(List<TurningPlace<T>> turns) {
         return turns.stream().map(TurningPlace::at).toList();
-    }
-
-    /**
-     * How every number stands to the place that is answered as one standing {@code side} of it is,
-     * with none between them answered the other way.
-     *
-     * @param side which way the number stands to the place: negative below it, nought at it,
-     *             positive above it
-     */
-    Rel alikeFrom(int side) {
-        if (side != 0) {
-            boolean withThePlace = alike(side, 0);
-            return side < 0 ? (withThePlace ? Rel.LE : Rel.LT) : (withThePlace ? Rel.GE : Rel.GT);
-        }
-        return alike(0, -1) ? Rel.LE : alike(0, 1) ? Rel.GE : Rel.EQ;
-    }
-
-    private boolean alike(int side, int other) {
-        return holding.holds(side) == holding.holds(other);
     }
 
     /** Whether two values of {@code run} are answered differently, {@code against} being which way

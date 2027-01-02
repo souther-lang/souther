@@ -19,6 +19,7 @@ import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Place;
 import souther.compiler.numeric.Rel;
+import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.numeric.UnheldNumber;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.types.Type;
@@ -1416,12 +1417,18 @@ final class ContainerAsAWhole {
             return null;
         }
         ExactRatio here = ExactRatio.of(new BigDecimal(at));
-        WholeNumbersLeft out = WholeNumbersLeft.of(carrier.whereItStops());
+        NumericDomain.Bounds stops = carrier.whereItStops();
+        WholeNumberRuns alike = WholeNumberRuns.between(stops.min(), stops.max());
         for (TurningPlace<ExactRatio> turn : where) {
-            out = out == null ? null : out.meeting(ExactRatio.ONE, turn.at().negated(),
-                    turn.alikeFrom(here.compareTo(turn.at())));
+            WholeNumberRuns answered = WholeNumberRuns.standing(turn.holding().whenHolding(
+                    turn.holding().holds(here.compareTo(turn.at()))), turn.at());
+            if (answered == null) {
+                return null;
+            }
+            alike = alike.and(answered);
         }
-        return out == null ? null : new Span(out.least(), out.most());
+        WholeNumberRuns.Run around = alike.runAround(at);
+        return around == null ? null : new Span(around.from(), around.to());
     }
 
     /** The order the number each element has at {@code part} is written on, or null where it does

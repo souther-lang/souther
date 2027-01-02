@@ -241,6 +241,11 @@ public record WholeNumberRuns(List<Run> runs) {
         return runs.stream().anyMatch(run -> run.holds(number));
     }
 
+    /** The run {@code number} is in, or null where this does not hold it. */
+    public Run runAround(BigInteger number) {
+        return runs.stream().filter(run -> run.holds(number)).findFirst().orElse(null);
+    }
+
     /** Whether this holds no number. */
     public boolean isNone() {
         return runs.isEmpty();
