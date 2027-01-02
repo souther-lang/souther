@@ -238,7 +238,7 @@ public sealed interface ReadMeaning {
 
         /** The same, its value and what it was kept by read in what {@code where} makes of what
          *  each is read in. */
-        Occurrence in(UnaryOperator<InputReads> where) {
+        public Occurrence in(UnaryOperator<InputReads> where) {
             return new Occurrence(value.in(where),
                     keptWhere.stream().map(each -> each.in(where)).toList(),
                     answered, within, written);

@@ -297,6 +297,36 @@ public final class AnswerAsAnInput {
     }
 
     /**
+     * What {@code stated} asks of each answer it is about: itself where that is one, and where it is
+     * several statements holding together, those about each. What is asked of the input alone goes
+     * with the first. Null where it is about no answer, or where one of them is about two, or about
+     * what no value composed for one can be held to ({@link #onlyAnswerIn}).
+     */
+    public static Map<InjectedAnswer, Proposition> ofEachAnswer(Proposition stated) {
+        Map<InjectedAnswer, List<Proposition>> ofEach = new LinkedHashMap<>();
+        List<Proposition> ofTheInput = new ArrayList<>();
+        for (Proposition part : stated instanceof Proposition.All all ? all.parts()
+                : List.of(stated)) {
+            if (!Proposition.aboutAnAnswer(part)) {
+                ofTheInput.add(part);
+                continue;
+            }
+            InjectedAnswer only = onlyAnswerIn(part);
+            if (only == null) {
+                return null;
+            }
+            ofEach.computeIfAbsent(only, _ -> new ArrayList<>()).add(part);
+        }
+        if (ofEach.isEmpty()) {
+            return null;
+        }
+        ofEach.values().iterator().next().addAll(ofTheInput);
+        Map<InjectedAnswer, Proposition> out = new LinkedHashMap<>();
+        ofEach.forEach((answer, parts) -> out.put(answer, Proposition.all(parts)));
+        return Collections.unmodifiableMap(out);
+    }
+
+    /**
      * The numbers of the behavior's own input {@code stated} is about besides the answer, or null
      * where it is about something no value composed for one answer can be held to.
      *

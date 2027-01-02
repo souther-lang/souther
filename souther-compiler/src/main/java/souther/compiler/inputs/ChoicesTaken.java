@@ -130,6 +130,11 @@ final class ChoicesTaken {
         return arms.met(here);
     }
 
+    /** Whether some run here is among {@code runs}. */
+    boolean isOnSomeOf(RunsWhere runs) {
+        return !here.and(runs).isNone();
+    }
+
     /** Whether something on the way here says how what decides a choice came out. */
     boolean decidesAny() {
         return !here.equals(RunsWhere.EVERY);

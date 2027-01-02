@@ -585,6 +585,9 @@ class WhereAnOperatorMayStillBeHeldIsWrittenDownTest {
             new Held("souther.compiler.partition.WorkedOutToReachIt.whatATotalComesTo",
                     "works out where a total lies: what each element comes to times the most"
                             + " elements there are"),
+            new Held("souther.compiler.partition.WorkedOutToReachIt.theSumOfAListWrittenOut",
+                    "works out where a total of a list written out lies: what each element comes to,"
+                            + " added up"),
             new Held("souther.compiler.partition.WorkedOutToReachIt.originNotYetAsked",
                     "asks whether a value is a quotient by a whole number, which lies where what"
                             + " it divides does divided by what it divides by"),

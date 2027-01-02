@@ -45,6 +45,12 @@ public record OneArm(Denotation choice, Choice.Arm written, RunsWhere takenOn, D
 
     /** {@code reads} on this arm, where the choice is what the arm answers. */
     public InputReads on(InputReads reads) {
-        return reads.taking(choice, answers).knowing(takenOn);
+        return among(reads.taking(choice, answers));
+    }
+
+    /** {@code reads}, on those of its runs that take this arm: what is settled of a run that takes
+     *  it is settled of whatever else that run works out. */
+    public InputReads among(InputReads reads) {
+        return reads.knowing(takenOn);
     }
 }

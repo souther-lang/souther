@@ -45,7 +45,8 @@ final class ValueRead implements ChoicesTaken.Settled {
     /** What an expression or a name is of the tree ({@link #placeOf}), or what works the value out
      *  ({@link #workedOut}). */
     private final Object place;
-    /** Of a name, what is said of it apart from the values it is made of. */
+    /** Of a name, what is said of it apart from the values it is made of; of an expression, what
+     *  tells it from the same one over the same values ({@link #whereItIsAsked}). */
     private final List<Object> said;
     private final List<ValueRead> parts;
     /** Whether which of the two parts is which says nothing of the value. */
@@ -150,11 +151,26 @@ final class ValueRead implements ChoicesTaken.Settled {
                 MadeOf of = madeOf(name, value.here());
                 return new Step<>(of.values(), made -> new ValueRead(name, of.said(), made));
             }
-            return new Step<>(WhatABodyReads.freeIn((Core) value.place()).stream()
+            Core node = (Core) value.place();
+            return new Step<>(WhatABodyReads.freeIn(node).stream()
                     .map(name -> new Asked(name, value.here())).toList(),
-                    made -> new ValueRead(value.place(), List.of(), made));
+                    made -> new ValueRead(node, whereItIsAsked(node, value.here()), made));
         }
     };
+
+    /**
+     * What tells {@code node}, read in {@code here}, from the same expression over the same values:
+     * nothing, unless it may answer twice with two values. Such a one is an answer for each
+     * application of the closures it stands in, so it is told by those; and where nothing tells one
+     * of them, it is no value but itself.
+     */
+    private static List<Object> whereItIsAsked(Core node, BindingEnvironment here) {
+        if (!here.isOnAToldApplication()
+                || !Core.anyNode(node, WhatABodyReads::mayAnswerTwoValues)) {
+            return List.of();
+        }
+        return List.of(here.applicationsOn().<Object>map(each -> each).orElseGet(Object::new));
+    }
 
     /** What is said of a name apart from the values it is made of, and those values. */
     record MadeOf(List<Object> said, List<Asked> values) {}

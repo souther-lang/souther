@@ -1,5 +1,6 @@
 package souther.compiler.partition;
 
+import souther.compiler.inputs.ATruthAsked;
 import souther.compiler.inputs.Denotation;
 import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.ReadMeaning;
@@ -17,9 +18,10 @@ import java.util.OptionalInt;
  * <p>The one decision every reader of an occurrence takes. A truth that holds on no row drops the
  * occurrence for every reader alike — no run hands it to a closure, nothing stated of it is part of
  * a statement about some element or of a count of them, and no value of it is one a name takes —
- * and one that holds on every row is no condition. Decided by each reader for itself, one would
- * read an application another had left out, and a reading that stopped on an element no run has
- * would stop the elements that are there.
+ * and one that holds on every row is no condition. Nor is one the way here has settled, by an arm
+ * taken or by a truth that kept another element: the runs on it are the ones it came out so on.
+ * Decided by each reader for itself, one would read an application another had left out, and a
+ * reading that stopped on an element no run has would stop the elements that are there.
  */
 final class KeptTruths {
 
@@ -56,6 +58,15 @@ final class KeptTruths {
         }
         List<ReadMeaning.Occurrence.Kept> out = new ArrayList<>();
         for (ReadMeaning.Occurrence.Kept kept : keptWhere) {
+            if (kept instanceof ReadMeaning.Occurrence.Kept.ATruth(Denotation truth, boolean holds,
+                                                                   OptionalInt _)
+                    && ATruthAsked.settled(truth, read.symbols(), read.newtypes()).orElse(null)
+                            instanceof Boolean settled) {
+                if (settled != holds) {
+                    return null;
+                }
+                continue;
+            }
             switch (stated(kept, read)) {
                 case Proposition.Always(boolean holds) when !holds -> {
                     return null;

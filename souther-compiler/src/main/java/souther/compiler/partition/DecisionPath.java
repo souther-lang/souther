@@ -273,7 +273,7 @@ final class DecisionPath {
         Set<ConditionOccurrence> takenUp = new LinkedHashSet<>();
         Asked asked = asked(each);
         switch (asked) {
-            case Asked.Stated(var demand) -> stated.add(demand);
+            case Asked.Stated(var demands) -> stated.addAll(demands);
             case Asked.NotStated(var why) ->
                     declined.add(new DemandGap.Unstated(each.anchor(), why));
             case Asked.OfTheInput _ -> { }
@@ -303,8 +303,18 @@ final class DecisionPath {
      */
     private sealed interface Asked {
 
-        /** What a value standing the dependency in has to satisfy. */
-        record Stated(AnswerDemand demand) implements Asked {}
+        /** What the values standing the dependencies in have to satisfy, one for each answer the
+         *  condition is about. */
+        record Stated(List<AnswerDemand> demands) implements Asked {
+
+            public Stated {
+                demands = List.copyOf(demands);
+            }
+
+            Stated(AnswerDemand demand) {
+                this(List.of(demand));
+            }
+        }
 
         /** A condition about an answer this reading has no way of putting to a composer. */
         record NotStated(DemandGap.WhyNotStated why) implements Asked {}
@@ -350,12 +360,15 @@ final class DecisionPath {
                 // The side the path took, as a comparison's is: what a row has to satisfy is that,
                 // and not the column's own reading.
                 Proposition taken = held ? condition.statement() : condition.statement().denied();
-                InjectedAnswer only = AnswerAsAnInput.onlyAnswerIn(taken);
-                yield only == null
+                Map<InjectedAnswer, Proposition> ofEach =
+                        AnswerAsAnInput.ofEachAnswer(taken);
+                yield ofEach == null
                         ? new Asked.NotStated(
                                 new DemandGap.WhyNotStated.AStatementOfSeveralParts())
-                        : new Asked.Stated(new AnswerDemand.AStatement(only, anchor, taken,
-                                takenIn(one.states())));
+                        : new Asked.Stated(ofEach.entrySet().stream()
+                                .<AnswerDemand>map(each -> new AnswerDemand.AStatement(
+                                        each.getKey(), anchor, each.getValue(),
+                                        takenIn(one.states()))).toList());
             }
             case DecidedCondition.Unread _ -> OF_THE_INPUT;
         };

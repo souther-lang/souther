@@ -208,6 +208,11 @@ public final class WrittenOutElements {
         }
 
         @Override
+        public InputReads applied(InputReads at, Core operation, int index) {
+            return at.onTheApplication(operation, index);
+        }
+
+        @Override
         public InputReads choosing(InputReads at, Choice.Decides decidedBy) {
             return at.choosing(decidedBy, symbols, newtypes);
         }
@@ -215,6 +220,11 @@ public final class WrittenOutElements {
         @Override
         public Optional<Object> folded(ElementsWrittenOut.Stood<InputReads> value) {
             return value.at().folded(value.value(), symbols, newtypes);
+        }
+
+        @Override
+        public Optional<Boolean> settled(ElementsWrittenOut.Stood<InputReads> truth) {
+            return ATruthAsked.settled(denotation(truth), symbols, newtypes);
         }
 
         @Override

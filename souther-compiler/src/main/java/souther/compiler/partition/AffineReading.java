@@ -1932,9 +1932,10 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                 BindingId accumulator = walk.accumulator().binding();
                 LinearForm<NumericTerm> so = seed;
                 try {
-                    for (Core element : list.elements()) {
+                    for (int i = 0; i < list.elements().size(); i++) {
                         InputReads handing = at.handing(walk.element().binding(),
-                                new Denotation(element, listAt), ruleSource.newtypes());
+                                new Denotation(list.elements().get(i), listAt),
+                                ruleSource.newtypes()).onTheApplication(node, i);
                         carried.put(accumulator, so);
                         told.after(accumulator);
                         Attempt stepped = Attempt.ofAPart(
@@ -2141,7 +2142,7 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                                 new Core.Int(k, Type.INT, making.pos()), at),
                                 ruleSource.newtypes());
                     }
-                    made.add(new Denotation(closure.body(), handing));
+                    made.add(new Denotation(closure.body(), handing.onTheApplication(making, k)));
                 }
                 return totalOfApplications(call, told.operations.size(), made);
             }

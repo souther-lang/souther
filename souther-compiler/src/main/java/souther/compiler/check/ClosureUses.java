@@ -129,23 +129,29 @@ public record ClosureUses(List<Application> applications, boolean usedElsewhere)
          * construct of the model the call is.
          */
         public Optional<ModelOccurrence> callOfTheModel() {
-            ConstructOccurrence at = switch (Core.withoutStanding(call)) {
-                case Core.Call it -> it.occurrence();
-                case Core.PreservedCall it -> it.occurrence();
-                default -> null;
-            };
-            if (at == null) {
-                return Optional.empty();
-            }
-            Optional<ModelOccurrence> stated = ModelOccurrence.statedAt(at);
-            return stated.isPresent() || !ModelOccurrence.calledByTheModel(at) ? stated
-                    : ModelOccurrence.operationCalledAround(at);
+            return ClosureUses.callOfTheModel(call);
         }
 
         private static boolean parameterOf(Core.Block step, BindingId binding) {
             return step.params().stream()
                     .anyMatch(param -> param != null && binding.equals(param.binding()));
         }
+    }
+
+    /** The call of the model that makes the applications {@code call} makes
+     *  ({@link Application#callOfTheModel}). */
+    public static Optional<ModelOccurrence> callOfTheModel(Core call) {
+        ConstructOccurrence at = switch (Core.withoutStanding(call)) {
+            case Core.Call it -> it.occurrence();
+            case Core.PreservedCall it -> it.occurrence();
+            default -> null;
+        };
+        if (at == null) {
+            return Optional.empty();
+        }
+        Optional<ModelOccurrence> stated = ModelOccurrence.statedAt(at);
+        return (stated.isPresent() || !ModelOccurrence.calledByTheModel(at)) ? stated
+                : ModelOccurrence.operationCalledAround(at);
     }
 
     /**

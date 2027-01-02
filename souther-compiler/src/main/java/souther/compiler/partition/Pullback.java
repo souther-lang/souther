@@ -7888,7 +7888,8 @@ final class Pullback {
                 List<Derivation> ofEach = new ArrayList<>();
                 for (ReadMeaning.Occurrence occurrence : occurrences) {
                     InputReads handing = closure.at().handing(assembled.element().binding(),
-                            occurrence.value(), read.rules().newtypes());
+                            occurrence.value(), read.rules().newtypes())
+                            .onTheApplication(container.value(), occurrence.written());
                     Denotation answered = handing.standing(assembled.step().body(),
                             read.rules().symbols(), read.rules().newtypes());
                     ALawRead onIt = new ALawRead(this, reads.taking(inside, answered)
@@ -8839,7 +8840,8 @@ final class Pullback {
                     if (handing == null) {
                         return unread(e, reads, aClosureNotMet());
                     }
-                    application = handing;
+                    // Which of the elements the value is, is not said here.
+                    application = handing.onTheApplication(null, 0);
                 }
                 return of(law);
             } finally {
@@ -8863,51 +8865,16 @@ final class Pullback {
         }
 
         /**
-         * {@code law} read on each of {@code applications} of the closure it names.
-         *
-         * <p>What a law says of the applications is the same at every reading of the comparison
-         * that differs only in what the applications on the way to it handed to names it does not
-         * read, as a sum is ({@link Pullback#sumOfWrittenOut}). Such a reading is taken again
-         * and costs no reading; the first one is charged for what it made.
-         */
-        private WrittenOutRead onEachApplication(List<InputReads.Applications.Made> applications,
-                                                 LawProposition<DeclaredArgument> law) {
-            if (application != null) {
-                return onEachApplicationAfresh(applications, law);
-            }
-            return sharedApplications.shared(e, reads,
-                    new ApplicationsKey(law, applications, elements),
-                    () -> onEachApplicationAfresh(applications, law),
-                    read -> read instanceof WrittenOutRead.Each(List<Derivation> each)
-                            && each.stream().allMatch(Pullback.this::readToTheEnd));
-        }
-
-        private WrittenOutRead onEachApplicationAfresh(
-                List<InputReads.Applications.Made> applications,
-                LawProposition<DeclaredArgument> law) {
-            WhyUnread past = made(applications.size());
-            if (past != null) {
-                return new WrittenOutRead.Stops(past);
-            }
-            List<Derivation> ofEach = new ArrayList<>();
-            InputReads outer = application;
-            try {
-                for (InputReads.Applications.Made one : applications) {
-                    application = one.reads();
-                    ofEach.add(whereItIsKept(of(law), one.keptWhere()));
-                }
-            } finally {
-                application = outer;
-            }
-            return new WrittenOutRead.Each(ofEach);
-        }
-
-        /**
          * {@code law} read of each of {@code occurrences}, the elements of the container
          * {@code container}: of the value itself where the law names the element, of what the
          * closure states on the application that hands it that value where the law names what the
          * closure answers, and of both together, on that application, where it names both — each
          * together with what its occurrence is still kept by.
+         *
+         * <p>Where a closure is named, what is read of the elements is the same at every reading of
+         * the comparison that differs only in what the applications on the way to it handed to
+         * names it does not read, as a sum is ({@link Pullback#sumOfWrittenOut}). Such a reading is
+         * taken again and costs no reading; the first one is charged for what it made.
          *
          * @param occurrences the ones there on some row ({@link #there})
          */
@@ -8940,65 +8907,54 @@ final class Pullback {
             if (!(Core.withoutStanding(closure.value()) instanceof Core.Block block)) {
                 return new WrittenOutRead.Stops(aClosureNotMet());
             }
-            if (namesTheElement(law, container)) {
-                return onTheApplicationHandingEach(container, occurrences, closure, block, law);
-            }
-            // What the closure states on each application a run may make, where which it makes is
-            // not said as much as where it is — each where the element it is handed is kept.
-            List<InputReads.Applications.Made> applications;
-            switch (applicationsHere(block, closure.at())) {
-                case InputReads.Applications.Each(var each, var _) -> applications = each;
-                case InputReads.Applications.Unsaid(var each) -> applications = each;
-                case InputReads.Applications.NoneHanded _ -> applications =
-                        List.of(new InputReads.Applications.Made(closure.at(), List.of(),
-                                Optional.empty()));
-                // Applied to nothing, so nothing it states is part of what is read.
-                case InputReads.Applications.NoneMade _ -> applications = List.of();
-                case InputReads.Applications.MoreThanAreRead _ -> {
-                    return new WrittenOutRead.Stops(WhyUnread.pastTheReadings());
-                }
-                case InputReads.Applications.PastWhatIsWrittenOut _ -> {
-                    return new WrittenOutRead.Stops(
-                            new WhyUnread.MoreElementsThanAreWrittenOut());
-                }
-            }
-            return onEachApplication(applications, law);
+            Supplier<WrittenOutRead> afresh = () ->
+                    onTheApplicationHandingEach(container, occurrences, closure, block, law);
+            return application != null ? afresh.get() : sharedApplications.shared(e, reads,
+                    new LawOverElements(law, elements), afresh,
+                    read -> read instanceof WrittenOutRead.Each(List<Derivation> each)
+                            && each.stream().allMatch(Pullback.this::readToTheEnd));
         }
 
         /**
-         * {@code law}, naming both an element of {@code container} and what {@code block}, the
-         * closure, answers, read of each of {@code occurrences}: the element that value, and the
-         * closure on the application that hands it that value — the two paired, as the law pairs
-         * them, and together with what the occurrence was kept by.
+         * {@code law}, naming what {@code block}, the closure, answers, read of each of
+         * {@code occurrences}: an element of {@code container} is that value, and the closure is on
+         * the application this operation makes that hands it that value — the two paired, as the law
+         * pairs them, and together with what the occurrence was kept by. The closure may be handed
+         * to other operations too, and what they apply it to is no part of what this one reads.
          */
         private WrittenOutRead onTheApplicationHandingEach(DeclaredArgument container,
                                                            List<ReadMeaning.Occurrence> occurrences,
                                                            Denotation closure, Core.Block block,
                                                            LawProposition<DeclaredArgument> law) {
-            return splitInto(reads, occurrences.size(), valuesOf(closure, occurrences),
-                    WrittenOutRead.Stops::new, () -> {
-                List<Derivation> ofEach = new ArrayList<>();
-                InputReads outer = application;
-                try {
-                    for (ReadMeaning.Occurrence occurrence : occurrences) {
-                        Denotation value = occurrence.value();
-                        InputReads handing =
-                                handing(container, closureIn(law), closure, block, value);
-                        if (handing == null) {
-                            return new WrittenOutRead.Stops(aClosureNotMet());
-                        }
-                        elements.put(container, new ElementAt.AValue(value.value(), value.at()));
-                        application = handing;
-                        ofEach.add(whereItIsKept(of(law), occurrence.keptWhere()));
-                    }
-                } finally {
-                    elements.remove(container);
-                    application = outer;
+            BindingId element =
+                    applied.parameterHandedAnElement(container, closureIn(law), block);
+            if (element == null) {
+                return new WrittenOutRead.Stops(aClosureNotMet());
+            }
+            // As many as the applications on the way here come to with these, however few of them
+            // what is split further in turns on.
+            InputReads onEach = closure.at().onOneOfTheApplications(element, occurrences.size());
+            WhyUnread past = waysApart.get().many() * onEach.applications() > readings()
+                    ? WhyUnread.pastTheReadings() : made(occurrences.size());
+            if (past != null) {
+                return new WrittenOutRead.Stops(past);
+            }
+            List<Derivation> ofEach = new ArrayList<>();
+            InputReads outer = application;
+            try {
+                for (ReadMeaning.Occurrence occurrence : occurrences) {
+                    Denotation value = occurrence.value();
+                    elements.put(container, new ElementAt.AValue(value.value(), value.at()));
+                    application = onEach.handing(element, value, read.rules().newtypes())
+                            .onTheApplication(e, occurrence.written());
+                    ofEach.add(whereItIsKept(of(law), occurrence.keptWhere()));
                 }
-                return new WrittenOutRead.Each(ofEach);
-            });
+            } finally {
+                elements.remove(container);
+                application = outer;
+            }
+            return new WrittenOutRead.Each(ofEach);
         }
-
 
         /**
          * {@code form states 0}, over numbers of the arguments, read as a relation over the
@@ -9722,7 +9678,7 @@ final class Pullback {
             }
             List<Denotation> taken = new ArrayList<>();
             for (ReadMeaning.Occurrence occurrence : occurrences) {
-                Denotation each = takenOf(at, ofTheElement, occurrence.value());
+                Denotation each = takenOf(at, ofTheElement, occurrence);
                 if (each == null) {
                     return null;
                 }
@@ -9785,21 +9741,22 @@ final class Pullback {
 
         /**
          * What {@code ofTheElement} takes of the element of the container at {@code at} that is
-         * {@code value}: the value itself, or the closure's answer on the application handing it
+         * {@code one}: the value itself, or the closure's answer on the application handing it
          * that value — or null where it takes something else.
          */
         private Denotation takenOf(DeclaredArgument at, LawSubject<DeclaredArgument> ofTheElement,
-                                  Denotation value) {
+                                  ReadMeaning.Occurrence one) {
             return switch (ofTheElement) {
-                case LawSubject.ElementOf<DeclaredArgument> _ -> value;
+                case LawSubject.ElementOf<DeclaredArgument> _ -> one.value();
                 case LawSubject.WhatTheClosureAnswers<DeclaredArgument>(DeclaredArgument named) -> {
                     Denotation closure = reads.denotes(applied.argument(named),
                             read.rules().symbols(), read.rules().newtypes());
                     if (!(Core.withoutStanding(closure.value()) instanceof Core.Block block)) {
                         yield null;
                     }
-                    InputReads handing = handing(at, named, closure, block, value);
-                    yield handing == null ? null : new Denotation(block.body(), handing);
+                    InputReads handing = handing(at, named, closure, block, one.value());
+                    yield handing == null ? null : new Denotation(block.body(),
+                            handing.onTheApplication(e, one.written()));
                 }
                 case LawSubject.KeyOf<DeclaredArgument> _,
                      LawSubject.Argument<DeclaredArgument> _ -> null;
@@ -9856,9 +9813,7 @@ final class Pullback {
                         return new Sized.NotSized(
                                 new WhyUnread.AtNoPosition(WhyUnread.AtNoPosition.Place.CONTAINER));
                     }
-                    return sumOverWrittenOut(at,
-                            occurrences.stream().map(ReadMeaning.Occurrence::value).toList(),
-                            ofTheElement);
+                    return sumOverWrittenOut(at, occurrences, ofTheElement);
                 }
                 case WrittenOutElements.Walked.NotWrittenOut _ -> {
                 }
@@ -9880,13 +9835,14 @@ final class Pullback {
         }
 
         /**
-         * What {@code ofTheElement} adds up to over {@code values}, the values a container of the
+         * What {@code ofTheElement} adds up to over {@code every}, the values a container of the
          * argument {@code at} was written out with: its number of each, read with the element that
          * value and a closure it names on the application handing it that value, added together.
          */
-        private Sized sumOverWrittenOut(DeclaredArgument at, List<Denotation> values,
+        private Sized sumOverWrittenOut(DeclaredArgument at, List<ReadMeaning.Occurrence> every,
                                         LawNumber<DeclaredArgument> ofTheElement) {
-            return splitInto(reads, values.size(), values, Sized.NotSized::new,
+            return splitInto(reads, every.size(),
+                    every.stream().map(ReadMeaning.Occurrence::value).toList(), Sized.NotSized::new,
                     () -> {
                 DeclaredArgument named = closureIn(ofTheElement);
                 Denotation closure = named == null ? null : reads.denotes(applied.argument(named),
@@ -9900,13 +9856,14 @@ final class Pullback {
                 LinearForm<Quantity> total = LinearForm.constant(ExactRatio.ZERO);
                 InputReads outer = application;
                 try {
-                    for (Denotation value : values) {
+                    for (ReadMeaning.Occurrence one : every) {
+                        Denotation value = one.value();
                         if (block != null) {
                             InputReads handing = handing(at, named, closure, block, value);
                             if (handing == null) {
                                 return new Sized.NotSized(aClosureNotMet());
                             }
-                            application = handing;
+                            application = handing.onTheApplication(e, one.written());
                         }
                         elements.put(at, new ElementAt.AValue(value.value(), value.at()));
                         Sized each = number(LinearForm.atom(ofTheElement));
@@ -10314,42 +10271,6 @@ final class Pullback {
                     closureIn(ofTheElement);
         };
     }
-
-    /** Whether {@code law} names an element of {@code container} anywhere in it. */
-    private static boolean namesTheElement(LawProposition<DeclaredArgument> law,
-                                           DeclaredArgument container) {
-        return law.anyStated(each -> switch (each) {
-            case LawProposition.Always<DeclaredArgument> _,
-                 LawProposition.All<DeclaredArgument> _,
-                 LawProposition.Any<DeclaredArgument> _,
-                 LawProposition.SomeElement<DeclaredArgument> _ -> false;
-            case LawProposition.Observed<DeclaredArgument> observed ->
-                    observed.of().equals(new LawSubject.ElementOf<>(container));
-            case LawProposition.Compared<DeclaredArgument> compared -> compared.form().coefs()
-                    .keySet().stream().anyMatch(number -> switch (number) {
-                        case LawNumber.AnArgument<DeclaredArgument> _ -> false;
-                        case LawNumber.SizeOf<DeclaredArgument>(var of) ->
-                                of.equals(new LawSubject.ElementOf<>(container));
-                        case LawNumber.CodePointsOf<DeclaredArgument>(var of, var _) ->
-                                of.equals(new LawSubject.ElementOf<>(container));
-                        case LawNumber.HowManyMeet<DeclaredArgument> inner ->
-                                namesTheElement(inner.ofTheElement(), container);
-                        case LawNumber.HowManyDifferent<DeclaredArgument>(var _, var of) ->
-                                of.equals(new LawSubject.ElementOf<>(container));
-                        case LawNumber.SumOver<DeclaredArgument>(var _, var of) ->
-                                namesTheElement(new LawProposition.Compared<>(
-                                        LinearForm.atom(of), Rel.EQ), container);
-                    });
-            case LawProposition.Same<DeclaredArgument> same ->
-                    same.one().equals(new LawSubject.ElementOf<>(container))
-                            || same.other().equals(new LawSubject.ElementOf<>(container));
-            case LawProposition.Inside<DeclaredArgument> inside ->
-                    inside.inner().equals(new LawSubject.ElementOf<>(container))
-                            || inside.outer().equals(new LawSubject.ElementOf<>(container));
-        });
-    }
-
-
 
     /** That the container at {@code held} holds something, as its size above nought — or null
      *  where its size is no term of this input. */
@@ -12429,13 +12350,13 @@ final class Pullback {
         aggregatesKept++;
         Derivation once = total.counted()
                 ? (keptReading.get() == null ? null : countInTheReading(total, again))
-                : (keptReading.get() == null && truthsDecided.isEmpty()
+                : (keptReading.get() == null
                         ? keptOnceFor(total, reads, at, fixed, again) : null);
         if (once != null) {
             return once;
         }
-        WaysOfKeeping ways = new WaysOfKeeping(total.occurrences());
-        Boolean[] decided = alreadyDecided(ways);
+        WaysOfKeeping ways = new WaysOfKeeping(total.occurrences(), this.read);
+        Boolean[] decided = ways.undecided();
         // The elements the leaves of the tree read, as a total of elements kept by nothing reads
         // them ({@link #sumOfWrittenOut}); a count reads none of them.
         List<Denotation> splitting = List.of(new Denotation(total.call(), total.at()));
@@ -12512,7 +12433,7 @@ final class Pullback {
         if (reading.counted != null) {
             every.addAll(reading.counted);
         }
-        WaysOfKeeping ways = new WaysOfKeeping(every);
+        WaysOfKeeping ways = new WaysOfKeeping(every, this.read);
         Boolean[] decided = ways.undecided();
         // What is made here is the reading, a condition for each truth and a form for each
         // element; the cases are made where a reader asks for them. Where the reading is one of
@@ -12654,13 +12575,9 @@ final class Pullback {
             conditions[next] = observe(truth.value(), AnswerAspect.TRUTH, truth.at());
         }
         for (int way = 0; way < 2; way++) {
-            ATruthDecided now = new ATruthDecided(ways.truth(next), way == 0);
-            decided[next] = now.holds();
-            try (Restore _ = truthsDecided.pushing(now)) {
-                conditionsOf(ways, decided, conditions);
-            } finally {
-                decided[next] = null;
-            }
+            decided[next] = way == 0;
+            conditionsOf(ways, decided, conditions);
+            decided[next] = null;
             if (Arrays.stream(conditions).allMatch(Objects::nonNull)) {
                 return;
             }
@@ -12668,31 +12585,12 @@ final class Pullback {
     }
 
     /**
-     * What a truth that keeps an element decided, in the way of keeping being read: the total and
-     * the count of one list are given in the same ways, so a truth one of them decided is not
-     * decided again by the other.
-     */
-    private record ATruthDecided(Denotation truth, boolean holds) {}
-
-    /** The truths decided in the ways of keeping being read, newest on top. */
-    private final Layers<ATruthDecided> truthsDecided = state.stack();
-
-    /** {@code ways} with the truths that are decided in the way being read decided as they are. */
-    private Boolean[] alreadyDecided(WaysOfKeeping ways) {
-        Boolean[] decided = ways.undecided();
-        for (int i = 0; i < decided.length; i++) {
-            for (ATruthDecided each : truthsDecided.oldestFirst()) {
-                if (each.truth().equals(ways.truth(i))) {
-                    decided[i] = each.holds();
-                }
-            }
-        }
-        return decided;
-    }
-
-    /**
      * The total read with the truths {@code decided} so far and the next one that is evaluated
      * still to decide.
+     *
+     * <p>What a truth came out as is settled of every run on the way it decides, so the elements
+     * the way keeps and {@code again} are read on those runs: the total and the count of one list
+     * are kept by the same truths, and what one of them decided is not decided again by the other.
      *
      * @param conditions what each truth states, read the first time it is a node and the same at
      *                   every way that reaches it
@@ -12709,13 +12607,12 @@ final class Pullback {
             }
             Derivation[] each = new Derivation[2];
             for (int way = 0; way < 2; way++) {
-                ATruthDecided now = new ATruthDecided(ways.truth(next), way == 0);
-                decided[next] = now.holds();
-                try (Restore _ = truthsDecided.pushing(now)) {
-                    each[way] = keptAs(total, ways, decided, conditions, at, fixed, again);
-                } finally {
-                    decided[next] = null;
-                }
+                boolean holds = way == 0;
+                UnaryOperator<InputReads> here = reads -> ways.on(reads, next, holds);
+                decided[next] = holds;
+                each[way] = keptAs(total.on(here), ways, decided, conditions, at, fixed,
+                        readOn(here, again));
+                decided[next] = null;
             }
             // The truth decides a choice its comparison writes, as the condition of an if does:
             // each way is read under its own arm, and what the truth states is how the arm is
@@ -12734,6 +12631,13 @@ final class Pullback {
                 again);
     }
 
+    /** {@code again}, read on the runs {@code here} leaves of those of what is read. */
+    private static Function<UnaryOperator<InputReads>, Derivation> readOn(
+            UnaryOperator<InputReads> here,
+            Function<UnaryOperator<InputReads>, Derivation> again) {
+        return taking -> again.apply(reads -> taking.apply(here.apply(reads)));
+    }
+
     /**
      * The elements of {@code total} that the ways decided keep, from the one at {@code from}, added
      * up and read in {@code again}: {@code forms} are what the elements before it came to, and
@@ -12743,7 +12647,9 @@ final class Pullback {
      * <p>An element with a choice in it is read once for each arm of the choice, each arm where a
      * run takes it, as a choice stood at anywhere else is ({@link #goingIn}). The arm is taken as
      * the choice and nothing wider, so what stands around the choice in the element is read as it
-     * is written.
+     * is written. What it is to take the arm is settled of the run, and so of the elements after this
+     * one and of what is read of the total: a choice there that asks what this one asked goes the
+     * way it went here.
      */
     private Derivation sumOfKept(Inside.ATotalByKeeping total, WaysOfKeeping ways,
                                  Boolean[] decided, int from, Denotation replacing,
@@ -12775,10 +12681,11 @@ final class Pullback {
                             Derivation cases = byItsCases(choice, at, Optional.empty(),
                                     arm -> way.read(() -> {
                                         elementsMet.get().rewind(beforeTheElement);
-                                        return sumOfKept(total, ways, decided, next,
+                                        return sumOfKept(total.on(arm::among), ways, decided, next,
                                                 new Denotation(element.value(),
                                                         arm.on(application)),
-                                                before, metBefore, at, fixed, again);
+                                                before, metBefore, at, fixed,
+                                                readOn(arm::among, again));
                                     }));
                             return cases == null ? null
                                     : new Derivation.AComparisonOfAChoice(cases);
@@ -13029,7 +12936,8 @@ final class Pullback {
     private final SharedReads<ReadingState.Inputs, Guards, Left, Derivation> sharedObservations =
             new SharedReads<>(new TheScene());
 
-    /** What a law says on each application of a closure, kept ({@link ALawRead#onEachApplication}). */
+    /** What a law says on each application of a closure, kept
+     *  ({@link ALawRead#ofEachWrittenOut}). */
     @NoPartOfAReading(Why.MEMO)
     private final SharedReads<ReadingState.Inputs, Guards, Left, WrittenOutRead>
             sharedApplications = new SharedReads<>(new TheScene());
@@ -13138,31 +13046,12 @@ final class Pullback {
         return !trying.stoppedBesidesItsSize(derivation);
     }
 
-    /** What a law says on {@code applications}, and what else the reading of it turns on. */
-    private static final class ApplicationsKey {
+    /** What a law says of the elements of a container, and what each element already met is. */
+    private record LawOverElements(LawProposition<DeclaredArgument> law,
+                                   Map<DeclaredArgument, ElementAt> elements) {
 
-        private final LawProposition<DeclaredArgument> law;
-        private final List<InputReads.Applications.Made> applications;
-        private final Map<DeclaredArgument, ElementAt> elements;
-
-        ApplicationsKey(LawProposition<DeclaredArgument> law,
-                        List<InputReads.Applications.Made> applications,
-                        Map<DeclaredArgument, ElementAt> elements) {
-            this.law = law;
-            this.applications = List.copyOf(applications);
-            this.elements = Map.copyOf(elements);
-        }
-
-        @Override
-        public boolean equals(Object other) {
-            return other instanceof ApplicationsKey that && law.equals(that.law)
-                    && elements.equals(that.elements)
-                    && sameApplications(applications, that.applications);
-        }
-
-        @Override
-        public int hashCode() {
-            return law.hashCode();
+        private LawOverElements {
+            elements = Map.copyOf(elements);
         }
     }
 
@@ -13238,23 +13127,6 @@ final class Pullback {
      *  ({@link #aggregateInACase}), which a reading that asked none of them does not stand in. */
     @NoPartOfAReading(Why.COUNTER)
     private int aggregatesAsked;
-
-    /** Whether {@code now} are the applications {@code then} were, each but for what was handed
-     *  to the names it is read in. */
-    private static boolean sameApplications(List<InputReads.Applications.Made> then,
-                                            List<InputReads.Applications.Made> now) {
-        if (then.size() != now.size()) {
-            return false;
-        }
-        for (int i = 0; i < then.size(); i++) {
-            if (!then.get(i).reads().butForWhatIsHanded()
-                            .equals(now.get(i).reads().butForWhatIsHanded())
-                    || !then.get(i).keptWhere().equals(now.get(i).keptWhere())) {
-                return false;
-            }
-        }
-        return true;
-    }
 
     /**
      * What {@code added}, a container the body wrote out, adds up to ({@link #totalOfWrittenOut}).
@@ -13339,7 +13211,8 @@ final class Pullback {
             LinearForm<Quantity> carried = seed;
             for (ReadMeaning.Occurrence occurrence : occurrences) {
                 InputReads handing = call.at().handing(walk.element().binding(), occurrence.value(),
-                        read.rules().newtypes());
+                        read.rules().newtypes())
+                        .onTheApplication(call.value(), occurrence.written());
                 try (Restore _ = carriedSoFar.binding(accumulator, carried)) {
                     if (!(AffineForms.outcome(walk.step().body(), handing, quantities())
                             instanceof AffineForms.Outcome.Composed<Quantity, InputReads>(
@@ -14780,6 +14653,13 @@ final class Pullback {
             public Denotation value() {
                 return new Denotation(call, at);
             }
+
+            /** The same, each element read on the runs {@code here} leaves of those it was read
+             *  on. */
+            ATotalByKeeping on(UnaryOperator<InputReads> here) {
+                return new ATotalByKeeping(call, at,
+                        occurrences.stream().map(each -> each.in(here)).toList(), counted);
+            }
         }
     }
 
@@ -15526,7 +15406,8 @@ final class Pullback {
         List<InputReads> applications = new ArrayList<>();
         for (ReadMeaning.Occurrence occurrence : occurrences) {
             applications.add(call.at().handing(walk.element().binding(), occurrence.value(),
-                    read.rules().newtypes()));
+                    read.rules().newtypes())
+                    .onTheApplication(call.value(), occurrence.written()));
         }
         return new Inside.AFiniteSelection(call,
                 new Denotation(walk.seed(), call.at()), step, carried, applications);
@@ -17168,7 +17049,8 @@ final class Pullback {
             List<Derivation> conditions = new ArrayList<>();
             for (ReadMeaning.Occurrence occurrence : occurrences) {
                 conditions.add(truth(chosen.condition(), call.at().handing(walk.element().binding(),
-                        occurrence.value(), read.rules().newtypes())));
+                        occurrence.value(), read.rules().newtypes())
+                        .onTheApplication(call.value(), occurrence.written())));
             }
             List<Derivation> picks = new ArrayList<>();
             List<Derivation> passes = new ArrayList<>();
@@ -17480,8 +17362,9 @@ final class Pullback {
         Core element = new Core.Read("own", named.name(), holding.element(), call.pos());
         InputReads at = named.reads();
         for (ElementBindings.StepOnEachElement each : steps.reversed()) {
+            // Which of the elements the one at the end is, nothing here says.
             at = at.handing(each.element().binding(), new Denotation(element, at),
-                    read.rules().newtypes());
+                    read.rules().newtypes()).onTheApplication(null, 0);
             element = each.step().body();
         }
         return new AnEndOfAContainer(new Denotation(call, where), base, container,

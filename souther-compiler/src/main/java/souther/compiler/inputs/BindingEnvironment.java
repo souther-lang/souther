@@ -7,14 +7,17 @@ import souther.compiler.check.ElementProvenance;
 import souther.compiler.check.OrderOfElements;
 import souther.compiler.core.Core;
 import souther.compiler.types.ACallOfAnOperation;
+import souther.compiler.types.AnApplicationOfACall;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.ValueName;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -70,6 +73,10 @@ final class BindingEnvironment {
     private final boolean handsAnyOver;
     /** Whether an application of a closure handed any name what it is on the way here. */
     private final boolean onAnApplication;
+    /** The application of each closure entered on the way here, the outermost first, and empty for
+     *  one nothing tells: where a row stands a dependency in, and none anywhere else, since an
+     *  answer of one is all that is told by it ({@link AnEvaluation}). */
+    private final List<Optional<AnApplicationOfACall>> applications;
     /** The body last entered on the way here: by a call, or by what handed a name of it a value.
      *  No part of what this is. */
     private final Entered entered;
@@ -203,7 +210,8 @@ final class BindingEnvironment {
         BindingEnvironment made = butForWhatIsHanded;
         if (made == null) {
             made = new BindingEnvironment(body, bound.butForWhatIsHanded(boundBeforeHanded, this),
-                    Handed.LEFT_OUT, boundBeforeHanded, handsAnyOver, onAnApplication, entered);
+                    Handed.LEFT_OUT, boundBeforeHanded, handsAnyOver, onAnApplication,
+                    List.of(), entered);
             butForWhatIsHanded = made;
         }
         return made;
@@ -215,25 +223,28 @@ final class BindingEnvironment {
     }
 
     private BindingEnvironment(Bindings bound, BodyRead body) {
-        this(body, bound, Handed.NONE, bound, false, false, new Entered());
+        this(body, bound, Handed.NONE, bound, false, false, List.of(), new Entered());
     }
 
     private BindingEnvironment(BodyRead body, Bindings bound, Handed handed,
                                Bindings boundBeforeHanded, boolean handsAnyOver,
-                               boolean onAnApplication, Entered entered) {
+                               boolean onAnApplication,
+                               List<Optional<AnApplicationOfACall>> applications,
+                               Entered entered) {
         this.body = body;
         this.bound = bound;
         this.handed = handed;
         this.boundBeforeHanded = boundBeforeHanded;
         this.handsAnyOver = handsAnyOver;
         this.onAnApplication = onAnApplication;
+        this.applications = applications;
         this.entered = entered;
     }
 
     /** This with {@code body} for what is known of the body. */
     private BindingEnvironment in(BodyRead body, Entered entered) {
         return new BindingEnvironment(body, bound, handed, boundBeforeHanded, handsAnyOver,
-                onAnApplication, entered);
+                onAnApplication, applications, entered);
     }
 
     /**
@@ -555,7 +566,8 @@ final class BindingEnvironment {
         Handed left = handed.without(binding);
         return new BindingEnvironment(body, bound.with(binding, held), left,
                 left == handed ? boundBeforeHanded : bound, handsAnyOver || over,
-                onAnApplication || held.onAnApplication(), over ? new Entered() : entered);
+                onAnApplication || held.onAnApplication(), applications,
+                over ? new Entered() : entered);
     }
 
     /**
@@ -566,7 +578,29 @@ final class BindingEnvironment {
     BindingEnvironment handing(BindingId binding, Core value) {
         Bindings with = bound.with(binding, WhatANameIs.NOTHING_SAID.byAnApplication());
         return new BindingEnvironment(body, with, handed.with(binding, value), with, handsAnyOver,
-                true, entered);
+                true, applications, entered);
+    }
+
+    /** The same, on {@code application} of a closure, or on one nothing tells. */
+    BindingEnvironment onTheApplication(Optional<AnApplicationOfACall> application) {
+        List<Optional<AnApplicationOfACall>> further = new ArrayList<>(applications);
+        further.add(application);
+        return new BindingEnvironment(body, bound, handed, boundBeforeHanded, handsAnyOver,
+                onAnApplication, List.copyOf(further), entered);
+    }
+
+    /** Whether a closure was entered on the way here where an answer is told by which application
+     *  it is of. */
+    boolean isOnAToldApplication() {
+        return !applications.isEmpty();
+    }
+
+    /** The application of each closure entered on the way here, the outermost first, or empty where
+     *  nothing tells one of them. */
+    Optional<List<AnApplicationOfACall>> applicationsOn() {
+        return applications.stream().allMatch(Optional::isPresent)
+                ? Optional.of(applications.stream().flatMap(Optional::stream).toList())
+                : Optional.empty();
     }
 
     /** The same, with {@code binding} an element of the container {@code held} names, as a
@@ -640,7 +674,8 @@ final class BindingEnvironment {
             return true;
         }
         boolean equal = hashCode() == that.hashCode() && handsAnyOver == that.handsAnyOver
-                && onAnApplication == that.onAnApplication && body.equals(that.body)
+                && onAnApplication == that.onAnApplication && applications.equals(that.applications)
+                && body.equals(that.body)
                 && handed.equals(that.handed) && bound.equals(that.bound);
         if (equal) {
             equalTo.foundTo(that.equalTo);

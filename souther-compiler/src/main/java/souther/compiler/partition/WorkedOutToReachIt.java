@@ -1240,8 +1240,8 @@ final class WorkedOutToReachIt {
     /**
      * The numbers {@code value}, a total of whole numbers held to an {@code Int}
      * ({@link GetsPast.WhereTheTotalFits}), comes to as it is added up, before its type holds it:
-     * from what each element comes to times as many as there may be, and nought, or the sum of a
-     * list written out. Null where it is no such total, or that is not known.
+     * what each of a list written out comes to added up, or what an element comes to times as many
+     * as there may be, and nought. Null where it is no such total, or that is not known.
      */
     FormRange whatATotalComesTo(Denotation value) {
         if (!(Core.withoutStanding(value.value()) instanceof Core.PreservedCall call)
@@ -1251,40 +1251,41 @@ final class WorkedOutToReachIt {
             return null;
         }
         Denotation listed = new Denotation(call.args().get(list), value.at());
+        FormRange written = theSumOfAListWrittenOut(listed);
+        if (written != null) {
+            return written;
+        }
         Worth each = whatEachElementIsWorth(listed,
                 new Question(onTheWay, numbersAsked.folds()));
-        if (each != null) {
-            FormRange one = each.added().answerHeldWithin(each.rangeOf(), AN_INT.least(),
-                    AN_INT.greatest());
-            if (one == null || each.most() == null) {
-                return null;
-            }
-            FormRange total = FormRange.combined(BinOp.MUL, one,
-                    new FormRange(ExactRatio.ZERO, ExactRatio.of(each.most())));
-            return total == null ? null
-                    : total.hull(new FormRange(ExactRatio.ZERO, ExactRatio.ZERO));
-        }
-        return theSumOfAListWrittenOut(listed);
+        FormRange one = (each == null || each.most() == null) ? null : each.added()
+                .answerHeldWithin(each.rangeOf(), AN_INT.least(), AN_INT.greatest());
+        FormRange total = one == null ? null : FormRange.combined(BinOp.MUL, one,
+                new FormRange(ExactRatio.ZERO, ExactRatio.of(each.most())));
+        return total == null ? null : total.hull(new FormRange(ExactRatio.ZERO, ExactRatio.ZERO));
     }
 
-    /** The sum of {@code listed}, a list written out, every element there and a number the fold
-     *  works out; null where it is not that. */
+    /** The sum of {@code listed}, a list written out: what each element comes to
+     *  ({@link #numbersOf}) added up, and nought for one that is not there on every row; null where
+     *  it is no such list, or one of them is not known. */
     private FormRange theSumOfAListWrittenOut(Denotation listed) {
         if (!(WrittenOutElements.of(listed, read.rules().symbols(), read.rules().newtypes())
                 instanceof WrittenOutElements.Walked.Each written)) {
             return null;
         }
-        BigInteger sum = BigInteger.ZERO;
+        FormRange nought = new FormRange(ExactRatio.ZERO, ExactRatio.ZERO);
+        FormRange sum = nought;
         for (ReadMeaning.Occurrence each : written.asWritten()) {
-            Denotation element = each.value();
-            if (!each.keptWhere().isEmpty()
-                    || !(element.at().folded(element.value(), read.rules().symbols(),
-                            read.rules().newtypes()).orElse(null) instanceof Long number)) {
+            FormRange one = numbersOf(each.value());
+            if (one == null) {
                 return null;
             }
-            sum = sum.add(BigInteger.valueOf(number));
+            sum = FormRange.combined(BinOp.ADD, sum,
+                    each.keptWhere().isEmpty() ? one : one.hull(nought));
+            if (sum == null) {
+                return null;
+            }
         }
-        return new FormRange(ExactRatio.of(sum), ExactRatio.of(sum));
+        return sum;
     }
 
     /**

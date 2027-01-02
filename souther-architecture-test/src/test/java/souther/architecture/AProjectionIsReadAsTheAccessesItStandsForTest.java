@@ -420,6 +420,9 @@ class AProjectionIsReadAsTheAccessesItStandsForTest {
                         + " nothing of where it is written, so a projection is where its base is");
         row(out, c + "inputs/InputReads", "applicationsRead",
                 "(" + core + "Ljava/util/Set;Ljava/util/Set;)V", Reading.STRUCTURE, BINDINGS);
+        row(out, c + "inputs/ValueRead", "whereItIsAsked", "(" + core + "L" + c
+                + "inputs/BindingEnvironment;)Ljava/util/List;", Reading.STRUCTURE,
+                CHOICES_AND_CALLS);
         row(out, c + "check/Clauses", "substituted", "(" + core + "Ljava/util/Map;)" + core,
                 Reading.STRUCTURE, REWRITES_THE_BASE);
         row(out, c + "check/ElementBindings", "walk", "(" + core + "Ljava/util/Map;Ljava/util/Map;L"

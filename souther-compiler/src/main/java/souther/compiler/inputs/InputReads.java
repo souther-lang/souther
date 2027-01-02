@@ -380,6 +380,34 @@ public final class InputReads {
     }
 
     /**
+     * This, on the application {@code operation} makes of its closure to the {@code written}th of the
+     * elements its container is written out as, or on one that nothing tells where
+     * {@code operation} is null.
+     *
+     * <p>What a closure's body works out of what it is handed is told by what it is handed, and needs
+     * no telling of the application. An answer of a dependency does: one call in the body is an
+     * answer for each application, whatever each was handed ({@link AnEvaluation}).
+     */
+    public InputReads onTheApplication(Core operation, int written) {
+        return names.dependencies().isEmpty() ? this : with(names.onTheApplication(
+                (operation == null ? Optional.<ModelOccurrence>empty()
+                        : ClosureUses.callOfTheModel(operation))
+                        .map(call -> new AnApplicationOfACall(call, written))));
+    }
+
+    /** This, on one of {@code many} applications of a closure that hand {@code element} a value
+     *  each, which is how many readings a split of what reads {@code element} is made on
+     *  ({@link #applicationsThatRead}). */
+    public InputReads onOneOfTheApplications(BindingId element, long many) {
+        return on(choices.onEachApplication(Map.of(element, many)));
+    }
+
+    /** How many applications of the closures on the way here this is on one of. */
+    public long applications() {
+        return choices.applications();
+    }
+
+    /**
      * The same, reading {@code name}, a name where it was found to be one of several values
      * ({@link ReadMeaning.OneOf}), as {@code value}, one of those.
      *
@@ -773,6 +801,7 @@ public final class InputReads {
         if (handed.isEmpty()) {
             return new Applications.NoneHanded();
         }
+        Core by = appliedBy(block);
         List<Applications.Made> applications =
                 List.of(new Applications.Made(this, List.of(), Optional.empty()));
         for (int at = 0; at < handed.size(); at++) {
@@ -782,7 +811,8 @@ public final class InputReads {
                     List<ReadMeaning.Occurrence.Kept> keptBy = new ArrayList<>(each.keptWhere());
                     keptBy.addAll(occurrence.keptWhere());
                     wider.add(new Applications.Made(each.reads().handing(
-                            handed.get(at).binding(), occurrence.value(), newtypes), keptBy,
+                            handed.get(at).binding(), occurrence.value(), newtypes)
+                                    .onTheApplication(by, occurrence.written()), keptBy,
                             Optional.empty()));
                 }
             }
@@ -814,6 +844,13 @@ public final class InputReads {
         return new Applications.Each(each, how);
     }
 
+    /** The call that alone applies {@code block}, or null where no one call does. */
+    private Core appliedBy(Core.Block block) {
+        ClosureUses uses = usesOf(block);
+        return uses == null ? null
+                : uses.theOnlyApplication().map(ClosureUses.Application::call).orElse(null);
+    }
+
     /**
      * Which application of {@code block} the one handed each of {@code handed} is: the call of the
      * model applying it ({@link ClosureUses.Application#callOfTheModel}) and the place the element
@@ -823,9 +860,9 @@ public final class InputReads {
      */
     private List<Optional<AnApplicationOfACall>> counted(Core.Block block,
                                                          List<ReadMeaning.Occurrence> handed) {
-        ClosureUses uses = usesOf(block);
-        Optional<ModelOccurrence> call = uses == null ? Optional.empty()
-                : uses.theOnlyApplication().flatMap(ClosureUses.Application::callOfTheModel);
+        Core by = appliedBy(block);
+        Optional<ModelOccurrence> call = by == null ? Optional.empty()
+                : ClosureUses.callOfTheModel(by);
         List<Optional<AnApplicationOfACall>> out = new ArrayList<>();
         for (ReadMeaning.Occurrence each : handed) {
             out.add(call.map(model -> new AnApplicationOfACall(model, each.written())));
@@ -927,6 +964,16 @@ public final class InputReads {
     /** This reading, on the runs here that are among {@code runs}. */
     InputReads knowing(RunsWhere runs) {
         return on(choices.knowing(runs));
+    }
+
+    /** Whether the runs here are only those on which something came out some way. */
+    boolean decidesAny() {
+        return choices.decidesAny();
+    }
+
+    /** Whether some run here is among {@code runs}. */
+    boolean isOnSomeRunOf(RunsWhere runs) {
+        return choices.isOnSomeOf(runs);
     }
 
     /**
@@ -1329,8 +1376,9 @@ public final class InputReads {
         }
         // A call inside one of the language's own operations is none the model writes.
         Optional<ModelOccurrence> written = ModelOccurrence.statedAt(call.occurrence());
-        return written.isEmpty() ? null : new AnAnswerAt(
-                new AnEvaluation(dependency, written.get()), call.args(), reads, steps);
+        Optional<List<AnApplicationOfACall>> on = reads.names.applicationsOn();
+        return (written.isEmpty() || on.isEmpty()) ? null : new AnAnswerAt(
+                new AnEvaluation(dependency, written.get(), on.get()), call.args(), reads, steps);
     }
 
     /**
@@ -1930,6 +1978,11 @@ public final class InputReads {
         }
 
         @Override
+        public InputReads applied(InputReads at, Core operation, int index) {
+            return at.onTheApplication(operation, index);
+        }
+
+        @Override
         public InputReads choosing(InputReads at, Choice.Decides decidedBy) {
             return at.choosing(decidedBy, symbols, newtypes);
         }
@@ -1937,6 +1990,12 @@ public final class InputReads {
         @Override
         public Optional<Object> folded(ElementsWrittenOut.Stood<InputReads> value) {
             return value.at().folded(value.value(), symbols, newtypes);
+        }
+
+        @Override
+        public Optional<Boolean> settled(ElementsWrittenOut.Stood<InputReads> truth) {
+            return ATruthAsked.settled(new Denotation(truth.value(), truth.at()), symbols,
+                    newtypes);
         }
 
         @Override
@@ -4640,7 +4699,8 @@ public final class InputReads {
         List<Denotation> each = new ArrayList<>();
         for (Denotation value : walked) {
             each.add(new Denotation(walk.step().body(),
-                    at.handing(walk.element().binding(), value, newtypes)));
+                    at.handing(walk.element().binding(), value, newtypes)
+                            .onTheApplication(standing.value(), each.size())));
         }
         return new AnsweredByAWalk(walk, ReadMeaning.OneOf.ofEvery(each));
     }
