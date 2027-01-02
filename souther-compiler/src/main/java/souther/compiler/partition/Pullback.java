@@ -4561,9 +4561,15 @@ final class Pullback {
     }
 
     /** The same, of a split into {@code more} ways nothing else the condition is split by tells
-     *  apart. */
+     *  apart, {@code reading} being the reading of them all. */
     private <T> T splitInto(InputReads reads, long more, List<Denotation> splitting,
-                            Function<WhyUnread, T> stopped, Function<OneWay, T> ways) {
+                            Function<WhyUnread, T> stopped, Supplier<T> reading) {
+        return splitAmong(reads, more, splitting, stopped, way -> way.read(reading));
+    }
+
+    /** The same, where what tells the ways apart is read beside them, and so before the split. */
+    private <T> T splitAmong(InputReads reads, long more, List<Denotation> splitting,
+                             Function<WhyUnread, T> stopped, Function<OneWay, T> ways) {
         return split(reads, waysApart.get().into(more), more, splitting, stopped, ways);
     }
 
@@ -4577,11 +4583,10 @@ final class Pullback {
      */
     private <T> T splitByTheArmsOf(Denotation choice, InputReads reads,
                                    Function<WhyUnread, T> stopped, Function<OneWay, T> ways) {
-        Symbols symbols = read.rules().symbols();
-        DeclarationNewtypes newtypes = read.rules().newtypes();
         return split(reads, Core.withoutStanding(choice.value()) instanceof Core.If
-                        ? waysApart.get() : waysApart.get().byTheArmsOf(choice, symbols, newtypes),
-                choice.at().howManyArmsARunMayTake(choice.value(), symbols, newtypes),
+                        ? waysApart.get() : waysApart.get().byTheArmsOf(choice, read),
+                choice.at().howManyArmsARunMayTake(choice.value(), read.symbols(),
+                        read.newtypes()),
                 List.of(choice), stopped, ways);
     }
 
@@ -7878,7 +7883,7 @@ final class Pullback {
             Denotation closure = container.at().standing(assembled.closure(),
                     read.rules().symbols(), read.rules().newtypes());
             return splitInto(reads, occurrences.size(), valuesOf(closure, occurrences),
-                    past -> unread(e, reads, past), way -> way.read(() -> {
+                    past -> unread(e, reads, past), () -> {
                 Denotation inside = new Denotation(applied.argument(some.container()), reads);
                 List<Derivation> ofEach = new ArrayList<>();
                 for (ReadMeaning.Occurrence occurrence : occurrences) {
@@ -7895,7 +7900,7 @@ final class Pullback {
                         ? new Derivation.OverElementsWrittenOut(ofEach, true,
                                 HowTheElementsAreAsked.NOT_SAID)
                         : new Derivation.SomeElementOfTheListsAnswered(ofEach);
-            }));
+            });
         }
 
         /**
@@ -8916,7 +8921,7 @@ final class Pullback {
             if (named == null) {
                 return splitInto(reads, occurrences.size(), occurrences.stream()
                         .map(ReadMeaning.Occurrence::value).toList(), WrittenOutRead.Stops::new,
-                        way -> way.read(() -> {
+                        () -> {
                     List<Derivation> ofEach = new ArrayList<>();
                     for (ReadMeaning.Occurrence occurrence : occurrences) {
                         Denotation value = occurrence.value();
@@ -8928,7 +8933,7 @@ final class Pullback {
                         }
                     }
                     return new WrittenOutRead.Each(ofEach);
-                }));
+                });
             }
             Denotation closure = reads.denotes(applied.argument(named), read.rules().symbols(),
                     read.rules().newtypes());
@@ -8971,7 +8976,7 @@ final class Pullback {
                                                            Denotation closure, Core.Block block,
                                                            LawProposition<DeclaredArgument> law) {
             return splitInto(reads, occurrences.size(), valuesOf(closure, occurrences),
-                    WrittenOutRead.Stops::new, way -> way.read(() -> {
+                    WrittenOutRead.Stops::new, () -> {
                 List<Derivation> ofEach = new ArrayList<>();
                 InputReads outer = application;
                 try {
@@ -8991,7 +8996,7 @@ final class Pullback {
                     application = outer;
                 }
                 return new WrittenOutRead.Each(ofEach);
-            }));
+            });
         }
 
 
@@ -9882,7 +9887,7 @@ final class Pullback {
         private Sized sumOverWrittenOut(DeclaredArgument at, List<Denotation> values,
                                         LawNumber<DeclaredArgument> ofTheElement) {
             return splitInto(reads, values.size(), values, Sized.NotSized::new,
-                    way -> way.read(() -> {
+                    () -> {
                 DeclaredArgument named = closureIn(ofTheElement);
                 Denotation closure = named == null ? null : reads.denotes(applied.argument(named),
                         read.rules().symbols(), read.rules().newtypes());
@@ -9920,7 +9925,7 @@ final class Pullback {
                     application = outer;
                 }
                 return new Sized.AsAForm(total);
-            }));
+            });
         }
 
         /** How many what stands at {@code at} holds, as a number of the input. A place inside what
@@ -12437,8 +12442,8 @@ final class Pullback {
         return splitInto(reads,
                 counted(reads, splitting, limit -> ways.work(decided, limit, !total.counted())),
                 splitting, past -> partOf(at, new Derivation.Stopped(past, fixed)),
-                way -> new Derivation.AComparisonOfAChoice(way.read(() -> keptAs(total, ways,
-                        decided, new Derivation[ways.truthCount()], at, fixed, again))));
+                () -> new Derivation.AComparisonOfAChoice(keptAs(total, ways, decided,
+                        new Derivation[ways.truthCount()], at, fixed, again)));
     }
 
     /**
@@ -12525,7 +12530,7 @@ final class Pullback {
         long readings = (shared != null || readingsASplitIsOneOf(reads, splitting) == 1) ? made
                 : counted(reads, splitting, limit -> ways.work(decided, limit, true));
         return splitInto(reads, readings, splitting,
-                past -> partOf(at, new Derivation.Stopped(past, fixed)), way -> way.read(() -> {
+                past -> partOf(at, new Derivation.Stopped(past, fixed)), () -> {
             if (shared != null) {
                 System.arraycopy(sharedConditions.take(shared), 0, conditions, 0,
                         conditions.length);
@@ -12561,7 +12566,7 @@ final class Pullback {
                         form -> whatAnIntTotalWorksOut(form, ofTheInput));
             }
             return written;
-        }));
+        });
     }
 
     /**
@@ -13277,7 +13282,7 @@ final class Pullback {
             return null;
         }
         return splitInto(at, occurrences.size(), List.of(container), _ -> null,
-                way -> way.read(() -> {
+                () -> {
             List<LinearForm<Quantity>> forms = new ArrayList<>();
             for (ReadMeaning.Occurrence occurrence : occurrences) {
                 Denotation element = occurrence.value();
@@ -13290,7 +13295,7 @@ final class Pullback {
             }
             return LinearForm.sum(forms) instanceof ExactAnswer.Held<LinearForm<Quantity>>(var sum)
                     ? sum : null;
-        }));
+        });
     }
 
     /**
@@ -13324,7 +13329,7 @@ final class Pullback {
             return null;
         }
         return splitInto(call.at(), occurrences.size(), List.of(container), _ -> null,
-                way -> way.read(() -> {
+                () -> {
             if (!(AffineForms.outcome(walk.seed(), call.at(), quantities())
                     instanceof AffineForms.Outcome.Composed<Quantity, InputReads>(
                             LinearForm<Quantity> seed))) {
@@ -13345,7 +13350,7 @@ final class Pullback {
                 }
             }
             return carried;
-        }));
+        });
     }
 
     /**
@@ -14838,7 +14843,7 @@ final class Pullback {
             case Inside.AFiniteSelection(Denotation walk, Denotation seed, Core.If step,
                                          BindingId carried, List<InputReads> applications) -> {
                 int candidates = applications.size() + 1;
-                yield splitInto(reads, candidates, List.of(walk, seed), stopped, way -> {
+                yield splitAmong(reads, candidates, List.of(walk, seed), stopped, way -> {
                     Derivation ending =
                             way.read(() -> readAgain(again, on -> on.taking(walk, seed)));
                     // Each application said to be the walk's, numbered as the elements are written:
@@ -14868,20 +14873,20 @@ final class Pullback {
                 });
             }
             case Inside.OneOfTheValues(Denotation name, List<Denotation> values) ->
-                    splitInto(reads, values.size(), values, stopped, way -> way.read(() -> {
+                    splitInto(reads, values.size(), values, stopped, () -> {
                         List<Derivation> each = new ArrayList<>();
                         for (Denotation value : values) {
                             each.add(readAgain(again, on -> on.settling(name, value)));
                         }
                         return new Derivation.OnEachValueWrittenOut(each);
-                    }));
+                    });
             // Once for each case, with the call standing for the arithmetic the case answers, where
             // the arguments stand as the case says and as none before it does — which is what the
             // library proved its body answers ({@link Choice#casesOf}).
             case Inside.ACallDefinedByCases(Core call, ValueName.Stdlib operation,
                                             List<Choice.ADefinitionCase> cases, InputReads where) -> {
                 Denotation called = new Denotation(call, where);
-                yield splitInto(reads, cases.size(), List.of(called), stopped, way -> {
+                yield splitAmong(reads, cases.size(), List.of(called), stopped, way -> {
                     List<Derivation.MatchArms.Arm> each = new ArrayList<>();
                     for (Choice.ADefinitionCase one : cases) {
                         each.add(new Derivation.MatchArms.Arm(reachedIn(one, where, at),
@@ -17159,7 +17164,7 @@ final class Pullback {
             return null;
         }
         return splitInto(call.at(), occurrences.size() + 1L, List.of(container),
-                past -> partOf(at, new Derivation.Stopped(past, false)), way -> way.read(() -> {
+                past -> partOf(at, new Derivation.Stopped(past, false)), () -> {
             List<Derivation> conditions = new ArrayList<>();
             for (ReadMeaning.Occurrence occurrence : occurrences) {
                 conditions.add(truth(chosen.condition(), call.at().handing(walk.element().binding(),
@@ -17188,7 +17193,7 @@ final class Pullback {
                         joined(ConditionJoin.BOTH, passes.get(i), reached));
             }
             return reached == null ? null : partOf(at, reached);
-        }));
+        });
     }
 
     /** The comparison of the field {@code chosen} takes of {@code row}, standing at {@code where},
@@ -17319,7 +17324,7 @@ final class Pullback {
         };
         return splitInto(reads, 2 * readAs, List.of(seed, value, other),
                 past -> partOf(at, new Derivation.Stopped(past, false)),
-                way -> way.read(() -> readAtEachEndOf(states, endedSo)));
+                () -> readAtEachEndOf(states, endedSo));
     }
 
     /**

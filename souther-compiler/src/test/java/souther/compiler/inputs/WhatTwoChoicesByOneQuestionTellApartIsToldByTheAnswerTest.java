@@ -2,6 +2,11 @@ package souther.compiler.inputs;
 
 import org.junit.jupiter.api.Test;
 
+import souther.compiler.ACompiledModel;
+import souther.compiler.check.RuleReadings;
+import souther.compiler.query.Adequacy;
+import souther.compiler.query.Compilation;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -33,7 +38,8 @@ class WhatTwoChoicesByOneQuestionTellApartIsToldByTheAnswerTest {
                     other.stream().map(each -> met(way, each)).filter(each -> !each.isNone())
                             .forEach(both::add);
                 }
-                WhichWay together = WhichWay.of(QUESTION, one).and(WhichWay.of(QUESTION, other));
+                WhichWay together = WhichWay.of(QUESTION, one)
+                        .together(WhichWay.of(QUESTION, other));
                 assertEquals(WhichWay.of(QUESTION, both), together, () -> one + " and " + other);
                 assertEquals(both.size(), together.many(), () -> one + " and " + other);
             }
@@ -49,6 +55,39 @@ class WhatTwoChoicesByOneQuestionTellApartIsToldByTheAnswerTest {
                 () -> askedFor(8) + " times for eight ways and " + askedFor(16) + " for sixteen");
     }
 
+    /** How they come out together is of the two, so being on another arm asks after nothing. */
+    @Test
+    void askedAgainOfOneReadingNoAnswerIsAskedAfter() {
+        Compilation compilation = ACompiledModel.checks(Compilation.ofSource("""
+                module w1
+                behavior m : (n: Int) -> Int
+                let m (n) = n
+                """, "Main"));
+        InputReading read = compilation.db().ask(new Adequacy.Inputs("w1")).value().get("m")
+                .reading(RuleReadings.of(compilation, "w1"));
+        WhichWay one = WhichWay.of(QUESTION, twoByTwo(2, 0));
+        WhichWay other = WhichWay.of(QUESTION, twoByTwo(2, 1));
+        assertEquals(4, one.and(other, read).many());
+        ACase.asked = 0;
+        assertEquals(4, one.and(other, read).many());
+        assertEquals(0, ACase.asked);
+    }
+
+    /** The arms of a choice written in another order part the answers the same, and two that are
+     *  equal say the same of every answer. */
+    @Test
+    void theOrderTheWaysAreListedInIsNoPartOfThem() {
+        for (List<HowItCameOut<?>> ways : partitionsOf(List.of(1, 2, 3))) {
+            WhichWay one = WhichWay.of(QUESTION, ways);
+            WhichWay other = WhichWay.of(QUESTION, ways.reversed());
+            assertEquals(one, other);
+            for (int answer = 1; answer <= 4; answer++) {
+                HowItCameOut<?> how = HowItCameOut.as(answer);
+                assertEquals(one.met(how), other.met(how), () -> ways + " and " + how);
+            }
+        }
+    }
+
     private static int askedFor(int ways) {
         ACase.asked = 0;
         shifted(ways);
@@ -57,7 +96,7 @@ class WhatTwoChoicesByOneQuestionTellApartIsToldByTheAnswerTest {
 
     private static WhichWay shifted(int ways) {
         return WhichWay.of(QUESTION, twoByTwo(ways, 0))
-                .and(WhichWay.of(QUESTION, twoByTwo(ways, 1)));
+                .together(WhichWay.of(QUESTION, twoByTwo(ways, 1)));
     }
 
     private static List<HowItCameOut<?>> twoByTwo(int ways, int from) {

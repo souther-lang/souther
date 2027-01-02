@@ -124,7 +124,7 @@ class WhatDecidesAChoiceIsToldByTheValueTest {
         WaysApart ways = WaysApart.ONE;
         List<Long> many = new ArrayList<>();
         for (Denotation choice : choices) {
-            ways = ways.byTheArmsOf(choice, read.rules().symbols(), read.rules().newtypes());
+            ways = ways.byTheArmsOf(choice, read.input());
             many.add(ways.many());
         }
         assertEquals(List.of(2L, 3L, 6L), many);
@@ -260,7 +260,12 @@ class WhatDecidesAChoiceIsToldByTheValueTest {
                 read.rules().newtypes());
     }
 
-    private record Read(Core body, InputReads reads, RuleReadingSource rules) {}
+    private record Read(Core body, InputReads reads, InputReading input) {
+
+        RuleReadingSource rules() {
+            return input.rules();
+        }
+    }
 
     private static List<Set<WhatDecides<?>>> decidingTheChoicesOf(String body) {
         Read read = read(body);
@@ -333,6 +338,6 @@ class WhatDecidesAChoiceIsToldByTheValueTest {
         InputDomain inputs = compilation.db().ask(new Adequacy.Inputs("demo")).value().get("g");
         return new Read(analysis.core(), InputReads.ofParametersWhereCallsStand(
                 inputs.parameterReads(), inputs.declared(rules),
-                ElementBindings.of(analysis, rules.newtypes()), inputs.dependencies()), rules);
+                ElementBindings.of(analysis, rules.newtypes()), inputs.dependencies()), inputs.reading(rules));
     }
 }

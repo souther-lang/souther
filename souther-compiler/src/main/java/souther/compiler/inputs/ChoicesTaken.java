@@ -5,9 +5,7 @@ import souther.compiler.numeric.LinearForm;
 import souther.compiler.types.BindingId;
 
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.BitSet;
-import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -82,9 +80,6 @@ final class ChoicesTaken {
      *  kept of each value, so a value read here again is read in the same reading. No part of what
      *  this is. */
     private volatile Map<WhatAValueTurnsOn.On, ChoicesTaken> narrowed;
-    /** What is settled here of what each value asked of turns on ({@link #settledOf}). No part of
-     *  what this is. */
-    private volatile Map<WhatAValueTurnsOn.On, Set<Settled>> settledOf;
 
     /**
      * What is taken on one way.
@@ -189,72 +184,31 @@ final class ChoicesTaken {
 
     private ChoicesTaken bearingOn(WhatAValueTurnsOn.On own,
                                    Function<Denotation, WhatAValueTurnsOn.On> turnsOn) {
+        // Once all that is settled here is found to bear on it, nothing further on can add to it.
+        int every = taken.size() + here.asked().size() + settled.size();
         Set<Settled> all = new HashSet<>();
+        Set<WhatAValueTurnsOn.On> met = new HashSet<>();
         Deque<WhatAValueTurnsOn.On> open = new ArrayDeque<>(List.of(own));
         while (!open.isEmpty()) {
             WhatAValueTurnsOn.On each = open.pop();
             if (each.anything()) {
                 return this;
             }
-            List<Settled> further = settledOf(each).stream().filter(all::add).toList();
-            standingInFor(further).forEach(value -> open.push(turnsOn.apply(value)));
+            // A part two values share is gone through once.
+            if (!met.add(each)) {
+                continue;
+            }
+            for (Settled one : each.own()) {
+                if (settles(one) && all.add(one)) {
+                    standingInFor(one).forEach(value -> open.push(turnsOn.apply(value)));
+                }
+            }
+            if (all.size() == every) {
+                return this;
+            }
+            each.parts().forEach(open::push);
         }
         return keeping(all);
-    }
-
-    /**
-     * What is settled here of what a value turning on {@code on} turns on. What is settled of two
-     * values together is what is settled of either, so it is put together of what is settled of
-     * each part, and a part two values share is gone through once.
-     */
-    private Set<Settled> settledOf(WhatAValueTurnsOn.On on) {
-        Map<WhatAValueTurnsOn.On, Set<Settled>> known = settledOf;
-        if (known == null) {
-            known = new ConcurrentHashMap<>();
-            settledOf = known;
-        }
-        return new SettledOfEach(this, known).of(on);
-    }
-
-    /** {@link #settledOf}, asked of each thing a value turns on. */
-    private record SettledOfEach(ChoicesTaken here, Map<WhatAValueTurnsOn.On, Set<Settled>> kept)
-            implements OfEachValue<WhatAValueTurnsOn.On, Set<Settled>> {
-
-        @Override
-        public Set<Settled> known(WhatAValueTurnsOn.On on) {
-            return kept.get(on);
-        }
-
-        @Override
-        public void keep(WhatAValueTurnsOn.On on, Set<Settled> settled) {
-            kept.put(on, settled);
-        }
-
-        @Override
-        public Step<WhatAValueTurnsOn.On, Set<Settled>> step(WhatAValueTurnsOn.On on) {
-            return new Step<>(on.parts(), made -> {
-                Set<Settled> widest = Set.of();
-                for (Set<Settled> each : made) {
-                    widest = each.size() > widest.size() ? each : widest;
-                }
-                Set<Settled> all = new HashSet<>();
-                for (Set<Settled> each : made) {
-                    if (each != widest) {
-                        all.addAll(each);
-                    }
-                }
-                for (Settled each : on.own()) {
-                    if (here.settles(each)) {
-                        all.add(each);
-                    }
-                }
-                if (widest.containsAll(all)) {
-                    return widest;
-                }
-                all.addAll(widest);
-                return Collections.unmodifiableSet(all);
-            });
-        }
     }
 
     /** Whether anything is settled of {@code what} here. */
@@ -274,21 +228,14 @@ final class ChoicesTaken {
                         only(settled, kept));
     }
 
-    /** The values read in the place of those of {@code values} taken as another or read as one of
-     *  several. */
-    private List<Denotation> standingInFor(List<Settled> values) {
-        List<Denotation> out = new ArrayList<>();
-        for (Settled each : values) {
-            if (each instanceof ValueRead value) {
-                if (taken.get(value) instanceof TakenAs.AValue(Denotation other)) {
-                    out.add(other);
-                }
-                if (settled.get(value) instanceof Denotation other) {
-                    out.add(other);
-                }
-            }
+    /** The values read in the place of {@code what}, where it is taken as another or read as one
+     *  of several. */
+    private List<Denotation> standingInFor(Settled what) {
+        if (!(what instanceof ValueRead value)) {
+            return List.of();
         }
-        return Collections.unmodifiableList(out);
+        Denotation as = taken.get(value) instanceof TakenAs.AValue(Denotation other) ? other : null;
+        return Stream.of(as, settled.get(value)).filter(Objects::nonNull).toList();
     }
 
     /** These, with nothing settled of a value that reads one of {@code names}. */

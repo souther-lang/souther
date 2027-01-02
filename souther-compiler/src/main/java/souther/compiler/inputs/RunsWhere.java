@@ -6,6 +6,7 @@ import souther.compiler.check.Symbols;
 import souther.compiler.core.Core;
 
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -102,28 +103,38 @@ record RunsWhere(Map<WhatDecides<?>, HowItCameOut<?>> where) {
      * @param choice the choice
      * @param each   in the order it holds its arms
      * @param asked  what is asked to tell which of them a run takes
-     * @param told   which of them it is by the answer, where one question tells it; null where it
-     *               takes the answers to several, or an answer does not tell two of them apart
+     * @param told   which way a run goes by the answer, where one question tells which of them it
+     *               takes; null where it takes the answers to several, or an answer does not tell
+     *               two of them apart
+     * @param on     the number of the arm each of those ways is
      */
     record OfEachArm(Choice choice, List<RunsWhere> each, Set<WhatDecides<?>> asked,
-                     WhichWay told) {
+                     WhichWay told, Map<HowItCameOut<?>, Integer> on) {
 
         private static OfEachArm of(Choice choice, List<RunsWhere> each) {
             Set<WhatDecides<?>> asked = each.stream().flatMap(arm -> arm.where.keySet().stream())
                     .collect(Collectors.toUnmodifiableSet());
             boolean byOne = asked.size() == 1
                     && each.stream().noneMatch(arm -> arm.where.isEmpty());
-            return new OfEachArm(choice, each, asked, byOne ? WhichWay.of(asked.iterator().next(),
-                    each.stream().<HowItCameOut<?>>map(
-                            arm -> arm.where.values().iterator().next()).toList()) : null);
+            List<HowItCameOut<?>> ways = !byOne ? List.of() : each.stream()
+                    .<HowItCameOut<?>>map(arm -> arm.where.values().iterator().next()).toList();
+            WhichWay told = byOne ? WhichWay.of(asked.iterator().next(), ways) : null;
+            Map<HowItCameOut<?>, Integer> on = new HashMap<>();
+            for (int part = 0; told != null && part < ways.size(); part++) {
+                if (!ways.get(part).isNone()) {
+                    on.put(ways.get(part), part);
+                }
+            }
+            return new OfEachArm(choice, each, asked, told, Collections.unmodifiableMap(on));
         }
 
         /** The numbers of the arms some run among {@code here} takes. */
         BitSet met(RunsWhere here) {
-            if (told != null && here.where.get(told.what()) instanceof HowItCameOut<?> how) {
-                return told.met(how);
-            }
             BitSet met = new BitSet(each.size());
+            if (told != null && here.where.get(told.what()) instanceof HowItCameOut<?> how) {
+                told.met(how).forEach(way -> met.set(on.get(way)));
+                return met;
+            }
             IntStream.range(0, each.size()).filter(part -> !here.and(each.get(part)).isNone())
                     .forEach(met::set);
             return met;

@@ -1,8 +1,5 @@
 package souther.compiler.inputs;
 
-import souther.compiler.check.DeclarationNewtypes;
-import souther.compiler.check.Symbols;
-
 import java.util.HashMap;
 import java.util.Map;
 
@@ -42,15 +39,15 @@ public record WaysApart(long others, Map<WhatDecides<?>, WhichWay> told) {
      * <p>Two choices told by one question split it into as many ways as there are for both to come
      * out: a run on an arm of the one is on some arms of the other and not on the rest.
      */
-    public WaysApart byTheArmsOf(Denotation choice, Symbols symbols,
-                                 DeclarationNewtypes newtypes) {
-        RunsWhere.OfEachArm arms =
-                RunsWhere.takingEach(choice.value(), choice.at(), symbols, newtypes);
+    public WaysApart byTheArmsOf(Denotation choice, InputReading read) {
+        RunsWhere.OfEachArm arms = RunsWhere.takingEach(choice.value(), choice.at(),
+                read.symbols(), read.newtypes());
         if (arms.told() == null) {
             return into(arms.each().size());
         }
         Map<WhatDecides<?>, WhichWay> both = new HashMap<>(told);
-        both.merge(arms.told().what(), arms.told(), WhichWay::and);
+        both.merge(arms.told().what(), arms.told(),
+                (one, other) -> one.and(other, read));
         return new WaysApart(others, both);
     }
 }
