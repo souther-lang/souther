@@ -1,13 +1,15 @@
 package souther.compiler.inputs;
 
+import souther.compiler.hash.ValueHash;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /**
@@ -22,56 +24,47 @@ import java.util.stream.Stream;
  */
 final class WhichWay {
 
-    /** Where no way is: no run gives the answer. */
-    private static final int NONE = -1;
-
     private final WhatDecides<?> what;
-    /** The ways some answer is on, numbered for this alone. */
-    private final List<HowItCameOut<?>> ways;
-    private final Map<Object, Integer> named;
-    private final int rest;
+    /** The ways some answer is on. */
+    private final Set<HowItCameOut<?>> ways;
+    /** The way each answer that is named is on. */
+    private final Map<Object, HowItCameOut<?>> named;
+    /** The way every other is on; null where no run gives another. */
+    private final HowItCameOut<?> rest;
     private final int hash;
 
-    private WhichWay(WhatDecides<?> what, List<HowItCameOut<?>> ways, Map<Object, Integer> named,
-                     int rest) {
+    private WhichWay(WhatDecides<?> what, Set<HowItCameOut<?>> ways,
+                     Map<Object, HowItCameOut<?>> named, HowItCameOut<?> rest) {
         this.what = what;
         this.ways = ways;
         this.named = named;
         this.rest = rest;
-        this.hash = 31 * what.hashCode() + ways.stream().mapToInt(WhichWay::spread).sum();
-    }
-
-    /** A hash of {@code way} that, added up, tells two ways of parting the same answers apart: a
-     *  set's own is the sum over what it holds, which is one however they are parted. */
-    private static int spread(HowItCameOut<?> way) {
-        int mixed = way.hashCode() * 0x9E3779B9;
-        return mixed ^ (mixed >>> 15);
+        this.hash = ValueHash.ofItsParts(WhichWay.class, what.hashCode(), ways.hashCode());
     }
 
     /** The ways {@code each} are, those no answer is on left out, or null where an answer is on two
      *  of them. */
     static WhichWay of(WhatDecides<?> what, List<HowItCameOut<?>> each) {
-        List<HowItCameOut<?>> ways = each.stream().filter(how -> !how.isNone()).toList();
-        Map<Object, Integer> named = new HashMap<>();
-        int rest = NONE;
-        for (int way = 0; way < ways.size(); way++) {
-            HowItCameOut<?> how = ways.get(way);
-            if (!how.among()) {
-                if (rest != NONE) {
+        Map<Object, HowItCameOut<?>> named = new HashMap<>();
+        HowItCameOut<?> rest = null;
+        for (HowItCameOut<?> way : each) {
+            if (!way.among()) {
+                if (rest != null) {
                     return null;
                 }
                 rest = way;
                 continue;
             }
-            for (Object answer : how.outcomes()) {
+            for (Object answer : way.outcomes()) {
                 if (named.put(answer, way) != null) {
                     return null;
                 }
             }
         }
         // The rest are the answers no other way names.
-        return (rest != NONE && !ways.get(rest).outcomes().equals(named.keySet())) ? null
-                : new WhichWay(what, ways, named, rest);
+        return (rest != null && !rest.outcomes().equals(named.keySet())) ? null
+                : new WhichWay(what, each.stream().filter(way -> !way.isNone())
+                        .collect(Collectors.toUnmodifiableSet()), named, rest);
     }
 
     /** The question. */
@@ -84,7 +77,8 @@ final class WhichWay {
         return ways.size();
     }
 
-    private int of(Object answer) {
+    /** The way {@code answer} is on, or null where no run gives it. */
+    private HowItCameOut<?> of(Object answer) {
         return named.getOrDefault(answer, rest);
     }
 
@@ -92,10 +86,8 @@ final class WhichWay {
     Set<HowItCameOut<?>> met(HowItCameOut<?> how) {
         Stream<?> answers = how.among() ? how.outcomes().stream() : named.keySet().stream()
                 .filter(answer -> !how.outcomes().contains(answer));
-        IntStream met = answers.mapToInt(this::of);
-        return (how.among() ? met : IntStream.concat(met, IntStream.of(rest)))
-                .filter(way -> way != NONE).distinct().mapToObj(ways::get)
-                .collect(Collectors.toUnmodifiableSet());
+        return Stream.concat(answers.map(this::of), Stream.ofNullable(how.among() ? null : rest))
+                .filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
     }
 
     /**
@@ -119,16 +111,17 @@ final class WhichWay {
     WhichWay together(WhichWay other) {
         Set<Object> answers = new HashSet<>(named.keySet());
         answers.addAll(other.named.keySet());
-        Map<List<Integer>, Set<Object>> together = new HashMap<>();
+        Map<List<HowItCameOut<?>>, Set<Object>> together = new HashMap<>();
         for (Object answer : answers) {
-            List<Integer> on = List.of(of(answer), other.of(answer));
-            if (!on.contains(NONE)) {
-                together.computeIfAbsent(on, _ -> new HashSet<>()).add(answer);
+            HowItCameOut<?> here = of(answer);
+            HowItCameOut<?> there = other.of(answer);
+            if (here != null && there != null) {
+                together.computeIfAbsent(List.of(here, there), _ -> new HashSet<>()).add(answer);
             }
         }
         List<HowItCameOut<?>> both = new ArrayList<>();
         together.values().forEach(each -> both.add(HowItCameOut.oneOf(each)));
-        if (rest != NONE && other.rest != NONE) {
+        if (rest != null && other.rest != null) {
             both.add(HowItCameOut.noneOf(answers));
         }
         return of(what, both);
@@ -137,7 +130,7 @@ final class WhichWay {
     @Override
     public boolean equals(Object other) {
         return this == other || (other instanceof WhichWay that && hash == that.hash
-                && what.equals(that.what) && Set.copyOf(ways).equals(Set.copyOf(that.ways)));
+                && what.equals(that.what) && ways.equals(that.ways));
     }
 
     @Override

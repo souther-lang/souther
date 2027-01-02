@@ -73,6 +73,27 @@ class WhatTwoChoicesByOneQuestionTellApartIsToldByTheAnswerTest {
         assertEquals(0, ACase.asked);
     }
 
+    /** Each answer of a way half of them are on, asked which way it is on: twice the answers are
+     *  asked after twice as often, and not once more for each other answer on the way. */
+    @Test
+    void whichWayAnAnswerIsOnAsksAfterThatAnswer() {
+        assertTrue(askedForEachOfTwoHalves(16) < 3 * askedForEachOfTwoHalves(8));
+    }
+
+    private static int askedForEachOfTwoHalves(int half) {
+        WhichWay halves = WhichWay.of(QUESTION, List.of(casesFrom(0, half), casesFrom(half, half)));
+        ACase.asked = 0;
+        for (int which = 0; which < 2 * half; which++) {
+            assertEquals(1, halves.met(HowItCameOut.as(new ACase(which))).size());
+        }
+        return ACase.asked;
+    }
+
+    private static HowItCameOut<?> casesFrom(int first, int many) {
+        return HowItCameOut.oneOf(
+                IntStream.range(first, first + many).mapToObj(ACase::new).toList());
+    }
+
     /** The arms of a choice written in another order part the answers the same, and two that are
      *  equal say the same of every answer. */
     @Test

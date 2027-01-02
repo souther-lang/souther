@@ -1,8 +1,9 @@
 package souther.compiler.inputs;
 
+import souther.compiler.hash.ValueHash;
+
 import java.util.Collection;
 import java.util.HashSet;
-import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -14,15 +15,30 @@ import java.util.Set;
  * asked. So a choice that names its arms in another order, or fewer of them, is asked the same
  * thing.
  *
- * @param <O>      what an answer to the question is
- * @param outcomes the outcomes named
- * @param among    whether it is one of them, and not none of them
+ * @param <O> what an answer to the question is
  */
-record HowItCameOut<O>(Set<O> outcomes, boolean among) {
+final class HowItCameOut<O> {
 
-    HowItCameOut {
-        Objects.requireNonNull(outcomes, "something is settled of some outcomes");
-        outcomes = Set.copyOf(outcomes);
+    private final Set<O> outcomes;
+    private final boolean among;
+    /** {@link #hashCode}, which reaches every outcome, worked out the first time it is asked: one
+     *  of these is what an answer is filed under and is asked for it once for each answer. Nought
+     *  where it is not worked out. */
+    private int hash;
+
+    private HowItCameOut(Set<O> outcomes, boolean among) {
+        this.outcomes = outcomes;
+        this.among = among;
+    }
+
+    /** The outcomes named. */
+    Set<O> outcomes() {
+        return outcomes;
+    }
+
+    /** Whether it is one of them, and not none of them. */
+    boolean among() {
+        return among;
     }
 
     static <O> HowItCameOut<O> as(O outcome) {
@@ -50,11 +66,33 @@ record HowItCameOut<O>(Set<O> outcomes, boolean among) {
         } else {
             both.removeAll(other.outcomes);
         }
-        return new HowItCameOut<>(both, among);
+        return new HowItCameOut<>(Set.copyOf(both), among);
     }
 
     /** Whether nothing comes out so. */
     boolean isNone() {
         return among && outcomes.isEmpty();
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        return this == other || (other instanceof HowItCameOut<?> that && among == that.among
+                && outcomes.equals(that.outcomes));
+    }
+
+    @Override
+    public int hashCode() {
+        int had = hash;
+        if (had == 0) {
+            had = ValueHash.ofItsParts(HowItCameOut.class, outcomes.hashCode(),
+                    Boolean.hashCode(among));
+            hash = had;
+        }
+        return had;
+    }
+
+    @Override
+    public String toString() {
+        return (among ? "one of " : "none of ") + outcomes;
     }
 }

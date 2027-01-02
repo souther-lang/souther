@@ -2,6 +2,7 @@ package souther.compiler.inputs;
 
 import souther.compiler.core.Core;
 import souther.compiler.core.WhatABodyReads;
+import souther.compiler.hash.ValueHash;
 import souther.compiler.identity.MadeOfParts;
 import souther.compiler.types.BindingId;
 
@@ -61,12 +62,12 @@ final class ValueRead implements ChoicesTaken.Settled {
         this.said = said;
         this.parts = List.copyOf(parts);
         this.aPair = aPair;
-        int h = 31 * (place instanceof Core node ? Core.hashWithoutWalking(node) : place.hashCode())
-                + said.hashCode();
-        for (ValueRead each : parts) {
-            h = (aPair ? h : 31 * h) + each.hash;
-        }
-        this.hash = h;
+        int own = ValueHash.ofItsParts(ValueRead.class, place instanceof Core node
+                ? Core.hashWithoutWalking(node) : place.hashCode(), said.hashCode());
+        this.hash = ValueHash.ofItsParts(ValueRead.class, own, aPair
+                ? ValueHash.ofAnUnorderedPair(ValueRead.class, parts.getFirst().hash,
+                        parts.getLast().hash)
+                : parts.hashCode());
     }
 
     /** The value {@code how} works out of {@code parts}, wherever it is written: {@code how} says

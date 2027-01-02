@@ -1,6 +1,7 @@
 package souther.compiler.inputs;
 
 import souther.compiler.core.Core;
+import souther.compiler.hash.ValueHash;
 import souther.compiler.numeric.LinearForm;
 import souther.compiler.types.BindingId;
 
@@ -100,17 +101,17 @@ final class ChoicesTaken {
         this.here = here;
         this.widths = Map.copyOf(widths);
         this.settled = Map.copyOf(settled);
-        this.hash = Objects.hash(spread(this.taken), spread(here.where()), this.widths,
-                this.settled);
+        this.hash = ValueHash.ofItsParts(ChoicesTaken.class, ofEach(this.taken),
+                ofEach(here.where()), ofEach(this.widths), ofEach(this.settled));
     }
 
-    /** A hash of {@code of} that tells two apart where one holds of each key what the other holds
-     *  of the next: readings kept by these differ in nothing else. */
-    private static int spread(Map<?, ?> of) {
+    /** A hash of {@code of} that says which key each value is of, which a map's own does not:
+     *  readings kept by these differ in nothing else. */
+    private static int ofEach(Map<?, ?> of) {
         int all = 0;
         for (Map.Entry<?, ?> each : of.entrySet()) {
-            int one = (31 * each.getKey().hashCode() + each.getValue().hashCode()) * 0x9E3779B9;
-            all += one ^ (one >>> 15);
+            all += ValueHash.ofItsParts(ChoicesTaken.class, each.getKey().hashCode(),
+                    each.getValue().hashCode());
         }
         return all;
     }
@@ -191,7 +192,8 @@ final class ChoicesTaken {
         Deque<WhatAValueTurnsOn.On> open = new ArrayDeque<>(List.of(own));
         while (!open.isEmpty()) {
             WhatAValueTurnsOn.On each = open.pop();
-            if (each.anything()) {
+            // Where all that is settled here bears on a part, it bears on what is made of it.
+            if (each.anything() || narrowed.get(each) == this) {
                 return this;
             }
             // A part two values share is gone through once.

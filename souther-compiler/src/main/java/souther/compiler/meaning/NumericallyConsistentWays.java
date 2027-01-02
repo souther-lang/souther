@@ -1,5 +1,6 @@
 package souther.compiler.meaning;
 
+import souther.compiler.hash.ValueHash;
 import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.Rel;
 import souther.compiler.partition.CompositionBudget;
@@ -642,26 +643,17 @@ public final class NumericallyConsistentWays {
         private State(Map<Form, Interval> forms, Map<Dividend, Long> remainders) {
             this.forms = forms;
             this.remainders = remainders;
+            // Each entry by which form or dividend it is of, which a map's own hash does not say.
             int hash = 0;
             for (Map.Entry<Form, Interval> each : forms.entrySet()) {
-                hash += mixed(31 * each.getKey().hashCode() + each.getValue().hashCode());
+                hash += ValueHash.ofItsParts(State.class, each.getKey().hashCode(),
+                        each.getValue().hashCode());
             }
             for (Map.Entry<Dividend, Long> each : remainders.entrySet()) {
-                hash += mixed(31 * each.getKey().hashCode() + each.getValue().hashCode());
+                hash += ValueHash.ofItsParts(State.class, each.getKey().hashCode(),
+                        each.getValue().hashCode());
             }
             this.hash = hash;
-        }
-
-        /**
-         * One entry's hash spread over every bit. A map's own hash adds each key's hash bitwise
-         * apart from its value's, and states giving a few forms one of two intervals each then
-         * share a hash far more often than not.
-         */
-        private static int mixed(int entry) {
-            int out = entry * 0x9E3779B9;
-            out ^= out >>> 16;
-            out *= 0x85EBCA6B;
-            return out ^ (out >>> 13);
         }
 
         /** This with every part {@code condition} states together chosen; null where they leave a
