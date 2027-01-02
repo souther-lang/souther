@@ -2017,9 +2017,8 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
             // with each application of the step carrying the seed into the first step, which is
             // what a condition on what the walk carried is read against
             // ({@link ClosureApplications#taking}).
-            case Core.PreservedCall call when SeededWalk.enteredHoweverFar(call, closure ->
-                    Core.withoutStanding(reads.standing(closure, symbols, in.newtypes()).value())
-                            instanceof Core.Block block ? block : null)
+            case Core.PreservedCall call when SeededWalk.enteredHoweverFar(call,
+                    reads.blocks(symbols, in.newtypes()))
                     instanceof SeededWalk seeded -> ScopeStep.forEachChild(e, (child, step) -> {
                         InputReads inside = reads.entering(step, symbols, in.newtypes());
                         ClosureApplications through =

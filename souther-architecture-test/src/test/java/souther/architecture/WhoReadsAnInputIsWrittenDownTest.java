@@ -51,9 +51,9 @@ class WhoReadsAnInputIsWrittenDownTest {
      * Every method that reads an input, and why.
      *
      * <p>The revision's work, which is where a behavior's own input is read for every measure of
-     * it. And the subject a dependency's answer is composed against, which is an input nobody
-     * declared — the answer's type, standing as one parameter — read once for the behavior it is
-     * composed beside.
+     * it. And the subject a dependency's answers are composed against, which is an input nobody
+     * declared — the type of each answer, standing as a parameter — read once for the behavior it
+     * is composed beside.
      */
     private static final Set<String> READING_AN_INPUT = Set.of(
             AMethod.of(INPUTS + "AnInputRead", "workedOut",
@@ -61,7 +61,7 @@ class WhoReadsAnInputIsWrittenDownTest {
                     + " -> " + READ,
             AMethod.of(QUERY + "Adequacy", "standingFor",
                     "(L" + QUERY + "Db;Ljava/lang/String;Lsouther/compiler/partition/MeasuredInput;"
-                            + "Lsouther/compiler/types/Type;)L" + QUERY
+                            + "Ljava/util/List;)L" + QUERY
                             + "AnswerSubjects$Standing;")
                     + " -> " + READ);
 

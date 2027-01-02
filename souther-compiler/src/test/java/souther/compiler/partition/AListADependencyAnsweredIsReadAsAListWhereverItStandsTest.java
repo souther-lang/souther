@@ -16,6 +16,9 @@ import souther.compiler.meaning.DecisionAtom;
 import souther.compiler.meaning.DecisionSubject;
 import souther.compiler.meaning.InjectedAnswer;
 import souther.compiler.meaning.Proposition;
+import souther.compiler.meaning.Relation;
+import souther.compiler.meaning.Quantity;
+import souther.compiler.numeric.LinearForm;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.RuleRequirement;
@@ -122,10 +125,9 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
         assertEquals(2, ways.size());
         for (AnswersDemanded each : ways) {
             assertTrue(each.declined().isEmpty(), () -> "nothing was left unstated: " + each);
-            AnswerDemand.AComparison comparison = assertInstanceOf(
-                    AnswerDemand.AComparison.class, each.stated().getFirst());
+            LinearForm<Quantity> compared = formComparedIn(each.stated().getFirst());
             assertInstanceOf(DecisionAtom.TakenOfAnAnswer.class,
-                    comparison.form().coefs().keySet().iterator().next(),
+                    compared.coefs().keySet().iterator().next(),
                     "the count is the one the library takes of a list");
         }
     }
@@ -204,6 +206,12 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
         assertEquals(TraversalDirection.FORWARD, twice);
     }
 
+    private static LinearForm<Quantity> formComparedIn(AnswerDemand demand) {
+        Proposition.Compared compared = assertInstanceOf(Proposition.Compared.class,
+                assertInstanceOf(AnswerDemand.AStatement.class, demand).statement());
+        return assertInstanceOf(Relation.Affine.class, compared.relation()).form();
+    }
+
     /** The direction of the one total weighed by position that every way of {@code body} states. */
     private static TraversalDirection directionOfTheTotalIn(String body) {
         List<AnswersDemanded> ways = waysOf(body);
@@ -211,11 +219,10 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
         Set<TraversalDirection> directions = new HashSet<>();
         for (AnswersDemanded each : ways) {
             assertTrue(each.declined().isEmpty(), () -> body + " left unstated: " + each);
-            AnswerDemand.AComparison comparison = assertInstanceOf(
-                    AnswerDemand.AComparison.class, each.stated().getFirst());
+            LinearForm<Quantity> compared = formComparedIn(each.stated().getFirst());
             DecisionAtom.ComputedOverAnAnswer total = assertInstanceOf(
                     DecisionAtom.ComputedOverAnAnswer.class,
-                    comparison.form().coefs().keySet().iterator().next(), body);
+                    compared.coefs().keySet().iterator().next(), body);
             directions.add(total.direction());
         }
         assertEquals(1, directions.size(), () -> body + " is one number: " + directions);
@@ -223,19 +230,20 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
     }
 
     /**
-     * Two totals weighed by position, one over each of two calls of a dependency, are a form over
-     * what two calls answered, which is one value held against itself and not two answers: the
-     * same refusal a count of each is given.
+     * Two numbers read of two calls of one dependency are of two answers, and what relates them is
+     * asked of both — the same place read in each or not, and whichever number is taken there.
      */
     @Test
-    void twoCallsOfATotalWeighedByPositionAreNotTwoAnswers() {
+    void whatRelatesTwoCallsIsAskedOfBothAnswers() {
         String total = "List.sum(List.mapIndexed((i, x) -> i * x, sched1(c).value))";
-        for (AnswersDemanded each : waysOf(total + " >= " + total + " + 1")) {
-            assertEquals(List.of(new DemandGap.WhyNotStated.AFormOverMoreThanOneAnswer()),
-                    each.declined().stream().map(DemandGap.Unstated::why).toList(),
-                    () -> "a form over what two calls answered is one value held against itself: "
-                            + each);
-            assertTrue(each.stated().isEmpty(), () -> "and nothing is composed to it: " + each);
+        String length = "List.length(sched1(c).value)";
+        for (String body : List.of(total + " >= " + total + " + 1",
+                length + " >= " + length + " + 1", total + " >= " + length)) {
+            for (AnswersDemanded each : waysOf(body)) {
+                assertEquals(List.of(), each.declined(), body);
+                assertEquals(List.of(2), each.stated().stream()
+                        .map(asked -> asked.of().answers().size()).toList(), body);
+            }
         }
     }
 
@@ -269,8 +277,8 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
                     AnswerDemand.AStatement.class, each.stated().getFirst());
             // Asked only which answer and which numbers of the input it is about, with no reading
             // to take a number by.
-            assertNotNull(AnswerAsAnInput.onlyAnswerIn(statement.statement()),
-                    () -> "it is about one answer: " + statement.statement());
+            assertNotNull(AnswerAsAnInput.answersIn(statement.statement()),
+                    () -> "it is about what one dependency answered: " + statement.statement());
             assertFalse(AnswerAsAnInput.inputNumbersIn(statement.statement()).isEmpty(),
                     () -> "and a number of the input: " + statement.statement());
         }
@@ -299,7 +307,7 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
                 for (AnswerDemand stated : each.stated()) {
                     if (stated instanceof AnswerDemand.AStatement statement) {
                         asked++;
-                        assertNotNull(AnswerAsAnInput.onlyAnswerIn(statement.statement()),
+                        assertNotNull(AnswerAsAnInput.answersIn(statement.statement()),
                                 () -> body + ": " + statement.statement());
                         assertFalse(AnswerAsAnInput.inputNumbersIn(statement.statement())
                                 .isEmpty(), () -> body + ": " + statement.statement());
@@ -335,19 +343,6 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
                 () -> "one way is an element whose mapped value is at most five: " + values);
         assertEquals(1, values.stream().filter(someMappedAtMostFive.negate()).count(),
                 () -> "and in the other none is: " + values);
-    }
-
-    /** Two askings that read one place of what a dependency answered read one value against itself. */
-    @Test
-    void twoCallsReadingOnePlaceAreNotTwoAnswers() {
-        for (AnswersDemanded each : waysOf(
-                "List.length(sched1(c).value) >= List.length(sched1(c).value) + 1")) {
-            assertEquals(List.of(new DemandGap.WhyNotStated.AFormOverMoreThanOneAnswer()),
-                    each.declined().stream().map(DemandGap.Unstated::why).toList(),
-                    () -> "a form over what two calls answered is one value held against itself: "
-                            + each);
-            assertTrue(each.stated().isEmpty(), () -> "and nothing is composed to it: " + each);
-        }
     }
 
     /** A statement that is also about a number of the input is still a statement of the answer. */
@@ -459,6 +454,48 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
         assertTrue(rows.stream().anyMatch(row -> someElementMeets(row, (element, on) ->
                         on >= 10 && element <= on)),
                 () -> "a row reaches the way with a number the elements can be at most: " + rows);
+    }
+
+    /**
+     * The number is put at a value by the statement that names it, and what the way asks beside that
+     * statement is asked of the row all the same: it is stated nowhere else.
+     */
+    @Test
+    void whatIsAskedBesideAStatementPutAtAValueStaysOnTheWay() {
+        Compilation compilation = ACompiledModel.checks(Compilation.ofSource("""
+                module p
+
+                data One = { a: Int }
+
+                behavior u : (at: Int) -> One
+
+                behavior v : (at: Int) -> One
+
+                behavior f : (n: Int, xs: List<Int>) -> Bool
+                    depends on u, v
+                let f (n, xs, u, v) = if List.all(each -> each,
+                    [List.any(x -> x > 5, xs), u(1).a > 3, v(1).a <= n]) then true else false
+                """, "Main"));
+        InputReading reading = compilation.db().ask(new Adequacy.Inputs("p")).value().get("f")
+                .reading(RuleReadings.of(compilation, "p"));
+        for (DecisionReading.Ruled ruled : compilation.db().ask(
+                new Adequacy.DecisionReadings("p")).value().get("f").found()) {
+            if (ruled.demands().stated().size() < 2) {
+                continue;
+            }
+            Reachability.Reaching way = (Reachability.Reaching) Reachability.of(ruled.states(),
+                    reading.quantities().region());
+            List<InputNumbersAnAnswerTurnsOn> tried = InputNumbersAnAnswerTurnsOn.of(
+                    ruled.demands(), way, _ -> null, StatementsOfAnInput.of(reading)).tried();
+
+            assertFalse(way.boundedOnTheWay().isEmpty(), "some element is above five");
+            assertFalse(tried.getFirst().values().isEmpty(), "and the number is put at a value");
+            tried.forEach(each -> assertTrue(each.reaching().boundedOnTheWay()
+                    .containsAll(way.boundedOnTheWay()), () -> "asked of the row: "
+                            + each.reaching().boundedOnTheWay()));
+            return;
+        }
+        throw new AssertionError("a way on which both are asked");
     }
 
     /**
@@ -747,6 +784,25 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
     }
 
     /**
+     * Several statements holding together each have to, so one about the pair is left and what
+     * another asks of one of the answers is asked all the same.
+     */
+    @Test
+    void aStatementAboutTwoAnswersLeavesWhatIsAskedBesideItAsked() {
+        String source = MODEL_OF_TWO.replace("BODY", """
+                List.any(each -> each, [
+                    List.any(x -> List.any(y -> x <= y, sched2(c).value), sched1(c).value),
+                    List.any(x -> x > on, sched2(c).value)])""");
+        AnswersDemanded neither = DecisionReadings.of(source, "f").found().stream()
+                .map(DecisionReading.Ruled::demands)
+                .filter(each -> !each.stated().isEmpty()).findFirst().orElseThrow();
+        assertEquals(List.of(new DemandGap.WhyNotStated.AStatementOfSeveralParts()),
+                neither.declined().stream().map(DemandGap.Unstated::why).toList());
+        assertEquals(List.of("sched2"), neither.stated().stream()
+                .map(each -> each.of().dependency().name()).toList());
+    }
+
+    /**
      * Every answer is said under one name for a composer, so a statement about some element of
      * one answer and some element of another is two answers under that name, and is no statement
      * about one: a composer is handed neither it nor a quantifier over the name holding another.
@@ -764,7 +820,7 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
                 new DecisionSubject.AnAnswer(one, List.of()), aboutOther, true);
 
         assertNull(AnswerAsAnInput.inputNumbersIn(aboutBoth), aboutBoth::toString);
-        assertNull(AnswerAsAnInput.onlyAnswerIn(aboutBoth), aboutBoth::toString);
+        assertNull(AnswerAsAnInput.answersIn(aboutBoth), aboutBoth::toString);
         assertEquals(Set.of(), AnswerAsAnInput.inputNumbersIn(aboutOther), aboutOther::toString);
     }
 
@@ -865,7 +921,7 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
                     () -> "a value is composed for " + each.way() + ": " + attempt);
             assertTrue(attempt.unaccounted().isEmpty(),
                     () -> "and it meets every demand: " + attempt.unaccounted());
-            out.add(elementsOf(composed.value().text()));
+            out.add(elementsOf(composed.values().getFirst().text()));
         }
         return out;
     }
@@ -882,7 +938,9 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
         List<Tried> out = new ArrayList<>();
         for (AnswersDemanded each : waysOf(body)) {
             out.add(new Tried(each, AnAnswerComposed.of(subject, StatementsOfAnInput.of(reading),
-                    Map.of(), each.stated(), Generator.CandidateCheck.ANY)));
+                    Map.of(), each.ofEachDependency(WhatARowAsks.AS_WRITTEN).values().stream()
+                            .findFirst().orElse(AnswersDemanded.Asked.NOTHING).ofOneValue(),
+                    Generator.CandidateCheck.ANY)));
         }
         return out;
     }

@@ -1,17 +1,25 @@
 package souther.compiler.query;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import souther.compiler.ACompiledModel;
+import souther.compiler.meaning.Proposition;
+import souther.compiler.partition.AnswerDemand;
 import souther.compiler.partition.AnswersDemanded;
 import souther.compiler.partition.AnswersStoodIn;
 import souther.compiler.partition.DecisionReading;
 import souther.compiler.partition.Generator;
 import souther.compiler.partition.LookingForARow;
+import souther.compiler.partition.MeasuredInput;
+import souther.compiler.partition.Reachability;
 import souther.compiler.partition.StoodInAnswer;
+import souther.compiler.partition.WhatARowAsks;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -152,7 +160,7 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
         AnswersDemanded both = db.ask(new Adequacy.DecisionReadings("m")).value().get("find")
                 .found().stream()
                 .map(DecisionReading.Ruled::demands)
-                .filter(each -> each.byAnswer().size() == 2).findFirst().orElseThrow();
+                .filter(each -> each.stated().size() == 2).findFirst().orElseThrow();
         AtomicBoolean ranOut = new AtomicBoolean();
         AnswersForARule answers = Adequacy.answering(db, "m", "find",
                 Adequacy.subjectOf(db, "m", "find"),
@@ -164,6 +172,133 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
         answers.of(both, new LookingForARow()).forEach(each -> came.add(each.outcome()));
         assertEquals(List.of(new AnswersStoodIn.NothingComposed(Generator.UnresolvedCombination
                 .Reason.THE_SEARCH_LEFT_SOMETHING_UNTRIED)), came);
+    }
+
+    /**
+     * What relates two calls is asked of the one value a row writes for both: two fields of it may
+     * differ, and it is not past itself, which two answers of a table may be. A table answers by
+     * what it was asked, so two calls that ask the same are answered alike by one too.
+     */
+    @Test
+    void whatRelatesTwoCallsIsMetByOneValueOrWantsATable() {
+        assertInstanceOf(AnswersStoodIn.Stood.class, cameOfTheWayHolding("load(1).a < load(2).b"));
+        assertEquals(new AnswersStoodIn.NothingComposed(Generator.UnresolvedCombination
+                .Reason.A_TABLE_IS_WHAT_THIS_NEEDS), cameOfTheWayHolding("load(1).a < load(2).a"));
+        assertEquals(new AnswersStoodIn.NothingComposed(Generator.UnresolvedCombination
+                .Reason.NOTHING_STANDS_IN_FOR_A_DEPENDENCY),
+                cameOfTheWayHolding("load(1).a < load(1).a"));
+    }
+
+    /** One of several conditions that hold together is met as it is where it stands alone. */
+    @Test
+    void aConditionHoldingBesideAnotherIsMetAsItIsAlone() {
+        for (String condition : List.of("load(1).a < load(2).b", "load(1).a < load(2).a")) {
+            assertEquals(cameOfTheWayHolding(condition).getClass(), cameOfTheWayHolding(
+                    "List.all(each -> each, [%s, load(1).b > 3])".formatted(condition)).getClass(),
+                    condition);
+        }
+    }
+
+    /**
+     * What a table is asked is what the row hands the call, so two calls are told apart by it only
+     * where the way leaves the row two values for them, however they are written.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = ';', value = {
+            "Int    ; at == 1     ; 1        ; false",
+            "Int    ; at == other ; other    ; false",
+            "Int    ; at == 1     ; at + 0   ; false",
+            "Int    ; at == 1     ; other    ; true",
+            "Int    ; at > 1      ; 1        ; true",
+            "String ; at == \"A\" ; \"A\"    ; false",
+            "String ; at == other ; other    ; false",
+            "String ; at == other ; \"A\"    ; true",
+            "Bool   ; at          ; true     ; false"})
+    void twoCallsARowAsksAlikeAreNotToldApart(String type, String way, String second,
+                                              boolean apart) {
+        assertEquals(new AnswersStoodIn.NothingComposed(apart
+                        ? Generator.UnresolvedCombination.Reason.A_TABLE_IS_WHAT_THIS_NEEDS
+                        : Generator.UnresolvedCombination.Reason.NOTHING_STANDS_IN_FOR_A_DEPENDENCY),
+                cameOfTheWayHolding(type, way, "load(at).a < load(%s).a".formatted(second)));
+    }
+
+    /**
+     * What a row hands a call is a value with a type as well as parts, so two values of one shape
+     * are two questions where they are of two types.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = ';', value = {
+            "Made    ; A { id = 1 } ; B { id = 1 } ; true",
+            "Made    ; A { id = 1 } ; A { id = 1 } ; false",
+            "Colour  ; Red          ; Blue         ; true",
+            "Colour  ; Red          ; Red          ; false",
+            "Wrapped ; U(1)         ; O(1)         ; true",
+            "Wrapped ; U(1)         ; U(1)         ; false"})
+    void twoValuesOfOneShapeAreTwoQuestionsWhereTheyAreOfTwoTypes(String type, String first,
+                                                                  String second, boolean apart) {
+        assertEquals(new AnswersStoodIn.NothingComposed(apart
+                        ? Generator.UnresolvedCombination.Reason.A_TABLE_IS_WHAT_THIS_NEEDS
+                        : Generator.UnresolvedCombination.Reason.NOTHING_STANDS_IN_FOR_A_DEPENDENCY),
+                cameOfTheWayHolding(type, "true",
+                        "load(%s).a < load(%s).a".formatted(first, second)));
+    }
+
+    /**
+     * That no one value meets the way is not that a table does: a table answers each question with
+     * one value too, and where no values for them meet the way together there is no table to ask for.
+     */
+    @Test
+    void aTableIsAskedForOnlyWhereOneWouldMeetTheWay() {
+        assertEquals(new AnswersStoodIn.NothingComposed(
+                        Generator.UnresolvedCombination.Reason.NOTHING_STANDS_IN_FOR_A_DEPENDENCY),
+                cameOfTheWayHolding("load(0).a < load(1).a && load(1).a < load(0).a"));
+        assertEquals(new AnswersStoodIn.NothingComposed(
+                        Generator.UnresolvedCombination.Reason.A_TABLE_IS_WHAT_THIS_NEEDS),
+                cameOfTheWayHolding("load(0).a < load(1).a && load(1).a < load(2).a"));
+    }
+
+    private static AnswersStoodIn cameOfTheWayHolding(String condition) {
+        return cameOfTheWayHolding("Int", "true", condition);
+    }
+
+    private static AnswersStoodIn cameOfTheWayHolding(String type, String way, String condition) {
+        Db db = checked("""
+                module m
+
+                data Both = { a: Int, b: Int }
+                data A = { id: Int }
+                data B = { id: Int }
+                data Made = A | B
+                data Red
+                data Blue
+                data Colour = Red | Blue
+                data U = Int
+                data O = Int
+                data Wrapped = U | O
+
+                behavior load : (at: %1$s) -> Both
+
+                behavior find : (at: %1$s, other: %1$s) -> Bool
+                    depends on load
+                let find (at, other, load) =
+                    if %2$s then (if %3$s then true else false) else false
+                """.formatted(type, way, condition));
+        DecisionReading.Ruled ruled = db.ask(new Adequacy.DecisionReadings("m")).value()
+                .get("find").found().stream()
+                .filter(each -> !each.demands().stated().isEmpty()
+                        && each.demands().stated().stream().allMatch(demand -> demand
+                        instanceof AnswerDemand.AStatement(var _, var _,
+                                Proposition.Compared compared)
+                        && !compared.relation().proposition().whenHolding(compared.holds())
+                                .holds(0))).findFirst().orElseThrow();
+        List<AnswersStoodIn> came = new ArrayList<>();
+        MeasuredInput subject = Adequacy.subjectOf(db, "m", "find");
+        Reachability.Reaching past = assertInstanceOf(Reachability.Reaching.class,
+                Reachability.of(ruled.states(), subject.quantities().region()));
+        Adequacy.answering(db, "m", "find", subject, _ -> Generator.CandidateCheck.ANY)
+                .of(ruled.demands(), Map.of(), WhatARowAsks.along(past), new LookingForARow())
+                .forEach(each -> came.add(each.outcome()));
+        return came.getFirst();
     }
 
     /** A value found for one case says nothing of the case whose building ran out. */

@@ -80,6 +80,14 @@ public final class ElementsWrittenOut {
          *  step to an element, hands its parameter one. */
         E handing(E at, BindingId element, Stood<E> value, Place.Applied<E> on);
 
+        /** The same, where {@code operation} is what applies the step, to the {@code index}th
+         *  element of what it walks: for a reader that tells what is evaluated in a step's body by
+         *  the application it is evaluated on. */
+        default E handing(E at, BindingId element, Stood<E> value, Place.Applied<E> on,
+                          Stood<E> operation, int index) {
+            return handing(at, element, value, on);
+        }
+
         /** {@code at} with what choosing the arm {@code decidedBy} decides entered, as the arm's
          *  answer is read. */
         E choosing(E at, Choice.Decides decidedBy);
@@ -87,6 +95,12 @@ public final class ElementsWrittenOut {
         /** What {@code value} comes to at compile time where it stands ({@link FoldedValue}), or
          *  empty where it is no constant. */
         Optional<Object> folded(Stood<E> value);
+
+        /** How {@code truth} came out on the way to where it stands, where that says so of every run
+         *  there; empty for a reader that knows nothing of the runs it reads. */
+        default Optional<Boolean> settled(Stood<E> truth) {
+            return Optional.empty();
+        }
 
         /** What the walk handing {@code element} its elements answers, as the body the reading at
          *  {@code at} is of says ({@link ElementBindings#assembledAt}), or null where it says
@@ -477,7 +491,8 @@ public final class ElementsWrittenOut {
         for (Kept<E> kept : one.keptWhere()) {
             switch (kept) {
                 case Kept.ATruth<E>(Stood<E> truth, boolean wanted, OptionalInt _) -> {
-                    if (!(reading.folded(truth).orElse(null) instanceof Boolean holds)) {
+                    if (!(reading.folded(truth).or(() -> reading.settled(truth)).orElse(null)
+                            instanceof Boolean holds)) {
                         decided = false;
                     } else if (holds != wanted) {
                         return false;
@@ -585,8 +600,8 @@ public final class ElementsWrittenOut {
             Place.Applied<E> on =
                     new Place.Applied<>(new Stood<>(pieces.step(), at), each.place());
             // The step's body read on the application handing it this element.
-            Stood<E> answered = new Stood<>(pieces.body(),
-                    reading.handing(stepAt, element, each.value(), on));
+            Stood<E> answered = new Stood<>(pieces.body(), reading.handing(stepAt, element,
+                    each.value(), on, new Stood<>(value, at), i));
             switch (pieces.piece()) {
                 case THE_CLOSURES_ANSWER -> {
                     if (progress.pastTheFigure()) {

@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 /**
  * Every use of one closure of a body: each application one of the language's operations makes of
@@ -54,10 +55,12 @@ public record ClosureUses(List<Application> applications, boolean usedElsewhere)
      * @param step      the closure as the block it is, whose body runs on each application
      * @param held      the bindings the closure is handed what {@code container} holds on: the
      *                  element, and the key a map files it under
+     * @param inside    the closures the call stands in and this one is written outside of, the
+     *                  outermost first: the application is made again on each application of them
      */
     public record Application(ValueName operation, OccurrenceLineage lineage, Core container,
                               HowAClosureIsApplied applied, Core call, BindingId position,
-                              Core.Block step, Set<BindingId> held) {
+                              Core.Block step, Set<BindingId> held, List<Core.Block> inside) {
 
         public Application {
             Objects.requireNonNull(operation, "an application is some operation's");
@@ -67,6 +70,7 @@ public record ClosureUses(List<Application> applications, boolean usedElsewhere)
             Objects.requireNonNull(call, "by some call");
             Objects.requireNonNull(step, "a closure an operation applies is a block it reads");
             held = Set.copyOf(held);
+            inside = List.copyOf(inside);
             if (position != null && !parameterOf(step, position)) {
                 throw new IllegalArgumentException("the position is handed to a parameter of the"
                         + " closure applied: " + position);
@@ -129,23 +133,61 @@ public record ClosureUses(List<Application> applications, boolean usedElsewhere)
          * construct of the model the call is.
          */
         public Optional<ModelOccurrence> callOfTheModel() {
-            ConstructOccurrence at = switch (Core.withoutStanding(call)) {
-                case Core.Call it -> it.occurrence();
-                case Core.PreservedCall it -> it.occurrence();
-                default -> null;
-            };
-            if (at == null) {
-                return Optional.empty();
-            }
-            Optional<ModelOccurrence> stated = ModelOccurrence.statedAt(at);
-            return stated.isPresent() || !ModelOccurrence.calledByTheModel(at) ? stated
-                    : ModelOccurrence.operationCalledAround(at);
+            return ClosureUses.callOfTheModel(call);
         }
 
         private static boolean parameterOf(Core.Block step, BindingId binding) {
             return step.params().stream()
                     .anyMatch(param -> param != null && binding.equals(param.binding()));
         }
+    }
+
+    /** The call of the model that makes the applications {@code call} makes
+     *  ({@link Application#callOfTheModel}). */
+    public static Optional<ModelOccurrence> callOfTheModel(Core call) {
+        ConstructOccurrence at = switch (Core.withoutStanding(call)) {
+            case Core.Call it -> it.occurrence();
+            case Core.PreservedCall it -> it.occurrence();
+            default -> null;
+        };
+        if (at == null) {
+            return Optional.empty();
+        }
+        Optional<ModelOccurrence> stated = ModelOccurrence.statedAt(at);
+        return (stated.isPresent() || !ModelOccurrence.calledByTheModel(at)) ? stated
+                : ModelOccurrence.operationCalledAround(at);
+    }
+
+    /**
+     * Whether what {@code call} applies hands its closure one value at most each time it is
+     * evaluated: what an option holds, or the one element it picks out.
+     */
+    public static boolean appliesItsClosureOnceAtMost(Core call) {
+        ValueName operation = switch (Core.withoutStanding(call)) {
+            case Core.Call it when it.fn() instanceof Core.Reached reached -> reached.denotes();
+            case Core.PreservedCall it -> it.declared().operation();
+            default -> null;
+        };
+        Combinator rule = Combinators.of(operation);
+        return (rule != null && rule.applied() == HowAClosureIsApplied.AT_MOST_ONE)
+                || DefaultBoundOperationFacts.get().answersTheClosureOnWhatItHolds(operation)
+                        != null;
+    }
+
+    /**
+     * The closures every application an operation makes of this one is made inside
+     * ({@link Application#inside}), or empty where two are made inside different ones.
+     */
+    public Optional<List<Core.Block>> appliedInside() {
+        List<Core.Block> first = applications.getFirst().inside();
+        return applications.stream().allMatch(each -> theSame(first, each.inside()))
+                ? Optional.of(first) : Optional.empty();
+    }
+
+    /** Whether the two hold the same closures, each the one written at one place. */
+    private static boolean theSame(List<Core.Block> one, List<Core.Block> other) {
+        return one.size() == other.size()
+                && IntStream.range(0, one.size()).allMatch(at -> one.get(at) == other.get(at));
     }
 
     /**

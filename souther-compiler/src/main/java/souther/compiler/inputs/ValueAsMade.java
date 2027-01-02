@@ -7,7 +7,6 @@ import souther.compiler.check.DeclarationNewtypes;
 import souther.compiler.check.HowAValueIsMade;
 import souther.compiler.check.Symbols;
 import souther.compiler.core.Core;
-import souther.compiler.core.WhatABodyReads;
 import souther.compiler.numeric.Rel;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.Type;
@@ -75,9 +74,8 @@ record ValueAsMade(Symbols symbols, DeclarationNewtypes newtypes)
             return positive ? standingFor(under)
                     : new Step<>(List.of(under), made -> denied(made.getFirst()));
         }
-        HowAValueIsMade.Of made = HowAValueIsMade.of(at.value());
-        if (made == null || (made.how() instanceof HowAValueIsMade.Called
-                && !isOneAnswerOf(made.parts(), at))) {
+        HowAValueIsMade.Of made = at.made(symbols, newtypes);
+        if (made == null) {
             return itself(at);
         }
         List<Denotation> parts = made.parts().stream()
@@ -99,13 +97,6 @@ record ValueAsMade(Symbols symbols, DeclarationNewtypes newtypes)
 
     private static Step<Denotation, ValueRead> itself(Denotation value) {
         return new Step<>(List.of(), _ -> value.what());
-    }
-
-    /** Whether what a call works out of {@code args} is one answer wherever it is made of them:
-     *  what a function among them asks for one call, it asks again for another. */
-    private boolean isOneAnswerOf(List<Core> args, Denotation call) {
-        return args.stream().allMatch(each -> WhatABodyReads.appliesToOneAnswer(
-                call.at().standing(each, symbols, newtypes).value()));
     }
 
     /** What an option holds, which is a value of its own: which case it is says nothing of whether

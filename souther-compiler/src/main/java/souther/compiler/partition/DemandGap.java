@@ -1,6 +1,5 @@
 package souther.compiler.partition;
 
-import souther.compiler.inputs.NumericTerm;
 import souther.compiler.publish.CanonicalSelection;
 import souther.compiler.publish.PublicationOrders;
 
@@ -77,10 +76,9 @@ public sealed interface DemandGap {
     sealed interface WhyNotStated {
 
         /**
-         * A comparison over more than this one answer.
+         * A comparison over answers of more than one dependency.
          *
-         * <p>A form over two answers, or over an answer and a number of the input, is one statement
-         * about the pair: which value either may take depends on what the other took, and nothing
+         * <p>A form over two of them is one statement about the pair: which value either may take depends on what the other took, and nothing
          * here composes two values to it together. Split into a demand apiece, each half would be
          * met by a value the pair does not satisfy.
          */
@@ -96,8 +94,8 @@ public sealed interface DemandGap {
         record APlaceOnTheAnswersOwnOrder() implements WhyNotStated {}
 
         /**
-         * A statement about an answer that is not about that answer and the input beside it: it
-         * also names a value the body bound or a second answer, or holds the answer to a value of
+         * A statement about an answer that is not about what its dependency answered and the input
+         * beside it: it also names a value the body bound or an answer of a second dependency, or holds the answer to a value of
          * the input other than by the input's numbers.
          *
          * <p>Which value the answer may take turns on what the other took, for the reason a
@@ -123,20 +121,8 @@ public sealed interface DemandGap {
          * <p>Which is the region's answer and not a reading of the form's shape. A difference
          * between two positions holding records is read from end to end and is a distance on
          * nothing, and what an author has to act on is that the model's own type carries no order.
-         *
-         * <p>The term is what the refusal named and is what tells two refusals of one demand apart.
-         * It is not said to an author: it is spelled in the subject the answer was composed over,
-         * whose head is a name of the composer's own.
          */
-        record NoOrderUnderATermOfTheAnswer(NumericTerm term) implements WhyNotComposed {
-
-            public NoOrderUnderATermOfTheAnswer {
-                if (term == null) {
-                    throw new IllegalArgumentException(
-                            "a term standing on no order is some term of the answer");
-                }
-            }
-        }
+        record NoOrderUnderATermOfTheAnswer() implements WhyNotComposed {}
 
         /**
          * The demand was taken into the region and no value was composed at the positions it is

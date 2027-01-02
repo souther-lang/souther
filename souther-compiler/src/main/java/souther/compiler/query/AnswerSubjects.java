@@ -2,43 +2,42 @@ package souther.compiler.query;
 
 import souther.compiler.inputs.CasesLeft;
 import souther.compiler.partition.AnswerDemand;
+import souther.compiler.partition.AnswersDemanded;
+import souther.compiler.partition.EveryWayOfChoosing;
 import souther.compiler.partition.MeasuredInput;
 import souther.compiler.partition.StatementsOfAnInput;
-import souther.compiler.types.TypeSymbol;
+import souther.compiler.types.Type;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
- * What a value for one dependency's answer is composed over.
+ * What the values of one dependency's answers are composed over.
  *
- * <p>One subject where the answer is a type a position stands at, and one per case where it is a
- * union of them. A behavior may answer with an anonymous union — {@code Shipped | NotWritten} —
- * which no parameter names and no position holds, so there is no one subject to compose over; what
- * there is, is a value of one of its cases, and each of those is a type a position stands at.
+ * <p>A position for each value, of the answer's type where a position stands at that, and of one of
+ * its cases where it is a union of them. A behavior may answer with an anonymous union —
+ * {@code Shipped | NotWritten} — which no parameter names and no position holds, so what there is,
+ * is a value of one of its cases, and each of those is a type a position stands at.
  *
  * <p><b>Which case is not this type's to choose, and is not chosen here at all.</b> A way that reads
- * the answer as one of them says which ({@link AnswerDemand.ACase}) and leaves one subject; a way
- * that says nothing about it leaves every case a value can be composed over, because that is what
- * the way states. Narrowed to one here, which case a row stands the dependency in with would follow
- * from something about the cases that is not about the model — and what a row goes on to reach
- * follows from the case.
+ * the answer as one of them says which ({@link AnswerDemand.ACase}) and leaves one; a way that says
+ * nothing about it leaves every case, because that is what the way states. Narrowed to one here,
+ * which case a row stands the dependency in with would follow from something about the cases that is
+ * not about the model — and what a row goes on to reach follows from the case.
  *
- * @param whole  the subject for the answer as it stands, or null where it is a union
- * @param cases  the cases of a union, in the order they are enumerated in, and empty where the
- *               answer is not one. The order decides which of several equally good rows a reader is
- *               offered and decides nothing about what is searched, every case being searched
- * @param byCase the subject for each case a value can be composed over, which is not every case:
- *               one nothing could be read for has no entry, and is not a case this quietly moves
- *               past
+ * @param types   the type of the answer, or of each case of it where it is a union, in the order
+ *                those are enumerated in. The order decides which of several equally good rows a
+ *                reader is offered and decides nothing about what is searched
+ * @param aUnion  whether it is one
+ * @param over    the subject standing for a value of each type it is handed, or null where nothing
+ *                could be read for one of them
  */
-record AnswerSubjects(Standing whole, List<TypeSymbol> cases,
-                      Map<TypeSymbol, Standing> byCase) {
+record AnswerSubjects(List<Type> types, boolean aUnion, Function<List<Type>, Standing> over) {
 
     /**
-     * What a value of one type is composed over, and what a statement about it asks of the value.
+     * What values are composed over, and what a statement about them asks of the values.
      *
      * <p>The two beside each other and not one inside the other: a subject is held apart from the
      * reading it was made by, and a statement made over it is turned into demands by that reading.
@@ -46,68 +45,57 @@ record AnswerSubjects(Standing whole, List<TypeSymbol> cases,
     record Standing(MeasuredInput subject, StatementsOfAnInput statements) {}
 
     AnswerSubjects {
-        cases = List.copyOf(cases);
-        byCase = Map.copyOf(byCase);
+        types = List.copyOf(types);
+    }
+
+    /** The subject for the whole of the answer, or null where it is a union or nothing could be
+     *  read for it. */
+    Standing whole() {
+        return aUnion ? null : over.apply(types);
     }
 
     /**
-     * Every subject a value meeting {@code demands} could be composed over, with the demands left
-     * for it to meet, and empty where nothing here composes one.
+     * Every choice of a type for each value {@code asked} looks for, with the demands left for the
+     * values to meet.
      *
-     * <p>Candidates and not a choice. What a way states about the answer is what narrows them: a
+     * <p>Candidates and not a choice. What a way states about an answer is what narrows them: a
      * way naming a case leaves that case alone, and a way saying nothing leaves all of them — so a
      * caller holding several is holding what the model left open rather than a question this
      * declined to answer.
      *
-     * <p>Every demand on which case the answer is narrows them, and together they leave the cases
+     * <p>Every demand on which case an answer is narrows them, and together they leave the cases
      * each of them leaves: a fork leaving {@code Station} or {@code Hospital} and one inside it
      * leaving {@code Station} leave {@code Station}. A case chosen answers all of them, so none of
      * them travels on: passed to a composer working over the case's own type, it would ask for a
-     * narrowing of a position the case does not have.
+     * narrowing of a position the case does not have. A way that asks something else of a union
+     * answer — its truth, or a comparison over it — is one nothing here composes for: the demand
+     * stays in hand, and no value meets it.
      */
-    List<Feasible> against(List<AnswerDemand> demands) {
-        if (whole != null) {
-            return List.of(new Feasible(null, whole, demands));
+    Feasible against(AnswersDemanded.Asked asked) {
+        List<List<Type>> ofEach = new ArrayList<>();
+        for (int value = 0; value < asked.many(); value++) {
+            ofEach.add(new ArrayList<>(types));
         }
-        CasesLeft left = null;
         List<AnswerDemand> rest = new ArrayList<>();
-        for (AnswerDemand each : demands) {
-            if (each instanceof AnswerDemand.ACase(var _, var _, var steps, var to)
+        for (AnswerDemand each : asked.demands()) {
+            if (aUnion && each instanceof AnswerDemand.ACase(var of, var _, var steps, CasesLeft to)
                     && steps.isEmpty()) {
-                left = left == null ? to : left.meet(to);
-                if (left == null) {
-                    return List.of();
-                }
+                Set<?> left = to.leavesOfASum();
+                of.answers().forEach(answer -> ofEach.get(asked.values().get(answer)).removeIf(
+                        type -> !(type instanceof Type.Ref(var name) && left.contains(name))));
             } else {
                 rest.add(each);
             }
         }
-        // Nothing says which case where nothing narrowed them, so a value of any of them is a value
-        // the way admits, and each of them is a candidate. A way that asks something else of a
-        // union answer — its truth, or a comparison over it — is one nothing here composes for: the
-        // demand stays in hand, and no value meets it.
-        List<Feasible> out = new ArrayList<>();
-        Set<TypeSymbol> narrowed = left == null ? null : left.leavesOfASum();
-        for (TypeSymbol each : cases) {
-            Standing standing = byCase.get(each);
-            if (standing != null && (narrowed == null || narrowed.contains(each))) {
-                out.add(new Feasible(each, standing, left == null ? demands : rest));
-            }
-        }
-        return List.copyOf(out);
+        return new Feasible(EveryWayOfChoosing.inTurn(ofEach),
+                new AnswersDemanded.Asked(rest, asked.values()));
     }
 
     /**
-     * One subject a value could be composed over, and what is left for that value to meet.
+     * What the demands on which case an answer is leave.
      *
-     * <p>The case is carried beside the subject because it is what tells two candidates for one
-     * answer apart. Two askings of one dependency are answered by one value where they are answered
-     * by a value of one case, and which case that is is a fact about the candidate rather than
-     * about the words the value is printed with.
-     *
-     * @param caseOfTheAnswer which case of the union this composes a value of, or null where the
-     *                        answer is not a union and there is one subject for the whole of it
+     * @param ways each choice of a type for every value looked for
+     * @param left what is left for the values to meet, whichever was chosen
      */
-    record Feasible(TypeSymbol caseOfTheAnswer, Standing standing,
-                    List<AnswerDemand> demands) {}
+    record Feasible(Iterable<List<Type>> ways, AnswersDemanded.Asked left) {}
 }

@@ -111,8 +111,8 @@ class AConditionOnADependencysAnswerIsTheColumnTheTableHoldsTest {
         Proposition.Truth truth = assertInstanceOf(Proposition.Truth.class, stated(fork));
         DecisionSubject.AnAnswer answer =
                 assertInstanceOf(DecisionSubject.AnAnswer.class, truth.of());
-        assertEquals(List.of(new DecisionArgument.WorkedOut("String.trim[d.title]")),
-                answer.answered().arguments());
+        assertEquals(List.of("String.trim[d.title]"), answer.answered().arguments().stream()
+                .map(DecisionArgument::spelled).toList());
         assertEquals(Set.of(answer), columnsOf(fork));
     }
 

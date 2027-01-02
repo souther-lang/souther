@@ -57,6 +57,11 @@ public final class WrittenOutElements {
 
             /** The occurrences there on some row ({@link ReadMeaning.OneOf#occurrencesWhere}). */
             public List<ReadMeaning.Occurrence> occurrencesWhere(ReadMeaning.WhereKept kept) {
+                return thereWhere(kept).stream().map(ReadMeaning.There::occurrence).toList();
+            }
+
+            /** The same, each with the runs it is there on. */
+            public List<ReadMeaning.There> thereWhere(ReadMeaning.WhereKept kept) {
                 return ReadMeaning.decided(each, kept);
             }
 
@@ -208,6 +213,16 @@ public final class WrittenOutElements {
         }
 
         @Override
+        public InputReads handing(InputReads at, BindingId element,
+                                  ElementsWrittenOut.Stood<InputReads> value,
+                                  ElementsWrittenOut.Place.Applied<InputReads> on,
+                                  ElementsWrittenOut.Stood<InputReads> operation, int index) {
+            return at.handing(element, denotation(value),
+                    ApplicationsOn.of(denotation(operation)).toTheWritten(element, index),
+                    newtypes);
+        }
+
+        @Override
         public InputReads choosing(InputReads at, Choice.Decides decidedBy) {
             return at.choosing(decidedBy, symbols, newtypes);
         }
@@ -215,6 +230,11 @@ public final class WrittenOutElements {
         @Override
         public Optional<Object> folded(ElementsWrittenOut.Stood<InputReads> value) {
             return value.at().folded(value.value(), symbols, newtypes);
+        }
+
+        @Override
+        public Optional<Boolean> settled(ElementsWrittenOut.Stood<InputReads> truth) {
+            return ATruthAsked.settled(denotation(truth), symbols, newtypes);
         }
 
         @Override

@@ -1,15 +1,21 @@
 package souther.compiler.partition;
 
+import souther.compiler.inputs.ATruthAsked;
 import souther.compiler.inputs.Denotation;
+import souther.compiler.inputs.InputReading;
+import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.ReadMeaning;
+import souther.compiler.inputs.WhatDecides;
 import souther.compiler.meaning.KeptWays;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * The ways the elements of a container written out are kept: each truth that keeps one decided
- * once, and a truth decided only where it is evaluated.
+ * The ways the elements of a container written out are kept: each question that is asked to keep one
+ * ({@link ATruthAsked}) decided once, and decided only where it is evaluated.
  *
  * <p>An occurrence is kept by truths in the order they were decided, the innermost filter's first
  * ({@link ReadMeaning.Occurrence#keptWhere}). A later truth is the step of a filter that is handed
@@ -24,32 +30,41 @@ import java.util.List;
  * first. A run that stops in a step is no way of reading a value, and is the business of whoever
  * reads what stops a run.
  *
- * <p>One truth shared by occurrences (an element kept by the same outer filter after several inner
- * ones) is one truth, decided once.
+ * <p>Truths that ask one question are one truth here, decided once, whatever element each was asked
+ * at: a run answers it once, so the elements are kept or dropped by it together. One that asks it of
+ * the element, or that may be answered again on each application, is a question for each.
  *
  * <p>What the truths state is held here, and what decides the ways is {@link KeptWays}, which is
  * all a statement over the ways keeps of them.
  */
 final class WaysOfKeeping {
 
-    private final List<Denotation> truths = new ArrayList<>();
+    /** A truth as it was first met, and what it asks. */
+    private record Met(Denotation truth, ATruthAsked asked) {}
+
+    private final List<Met> truths;
     private final KeptWays kept;
 
-    WaysOfKeeping(List<ReadMeaning.Occurrence> occurrences) {
+    WaysOfKeeping(List<ReadMeaning.Occurrence> occurrences, InputReading read) {
+        Map<WhatDecides<?>, Integer> numbers = new HashMap<>();
+        List<Met> met = new ArrayList<>();
         List<List<KeptWays.Keep>> keptBy = new ArrayList<>();
         for (ReadMeaning.Occurrence occurrence : occurrences) {
             List<KeptWays.Keep> keeps = new ArrayList<>();
             for (ReadMeaning.Occurrence.Kept each : occurrence.keptWhere()) {
                 ReadMeaning.Occurrence.Kept.ATruth truth = truthOf(each);
-                int index = truths.indexOf(truth.truth());
-                if (index < 0) {
-                    index = truths.size();
-                    truths.add(truth.truth());
-                }
-                keeps.add(new KeptWays.Keep(index, truth.holds()));
+                ATruthAsked asked =
+                        ATruthAsked.of(truth.truth(), read.symbols(), read.newtypes());
+                int index = numbers.computeIfAbsent(asked.question(), _ -> {
+                    met.add(new Met(truth.truth(), asked));
+                    return met.size() - 1;
+                });
+                boolean asTheFirst = asked.holding() == met.get(index).asked().holding();
+                keeps.add(new KeptWays.Keep(index, truth.holds() == asTheFirst));
             }
             keptBy.add(keeps);
         }
+        truths = List.copyOf(met);
         kept = new KeptWays(keptBy, truths.size());
     }
 
@@ -70,7 +85,13 @@ final class WaysOfKeeping {
     }
 
     Denotation truth(int index) {
-        return truths.get(index);
+        return truths.get(index).truth();
+    }
+
+    /** {@code reads}, on those of its runs on which truth {@code index} came out as
+     *  {@code holds}. */
+    InputReads on(InputReads reads, int index, boolean holds) {
+        return truths.get(index).asked().on(reads, holds);
     }
 
     /** The decisions of no truth yet. */

@@ -28,6 +28,7 @@ import souther.compiler.core.Core;
 import souther.compiler.core.Evaluated;
 import souther.compiler.inputs.Denotation;
 import souther.compiler.inputs.ElementProjection;
+import souther.compiler.inputs.ApplicationsOn;
 import souther.compiler.inputs.ElementsMet;
 import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.inputs.WhatARelationLeavesUndivided;
@@ -697,10 +698,10 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                         || name.binding() == null) {
                     return;
                 }
-                for (Core handed : at.containersTheElementCameFrom(name)) {
-                    if (Core.withoutStanding(handed) instanceof Core.ListLit list
+                for (Denotation handed : at.containersTheElementCameFrom(name)) {
+                    if (Core.withoutStanding(handed.value()) instanceof Core.ListLit list
                             && built.add(list)) {
-                        builtFrom(list.elements(), at);
+                        builtFrom(list.elements(), handed.at());
                     }
                 }
             }
@@ -1932,9 +1933,12 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                 BindingId accumulator = walk.accumulator().binding();
                 LinearForm<NumericTerm> so = seed;
                 try {
-                    for (Core element : list.elements()) {
-                        InputReads handing = at.handing(walk.element().binding(),
-                                new Denotation(element, listAt), ruleSource.newtypes());
+                    for (int i = 0; i < list.elements().size(); i++) {
+                        BindingId element = walk.element().binding();
+                        InputReads handing = at.handing(element,
+                                new Denotation(list.elements().get(i), listAt),
+                                ApplicationsOn.of(new Denotation(node, at))
+                                        .toTheWritten(element, i), ruleSource.newtypes());
                         carried.put(accumulator, so);
                         told.after(accumulator);
                         Attempt stepped = Attempt.ofAPart(
@@ -2113,15 +2117,16 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                     InputReads at) {
                 BindingId element = WalkElements.elementBindingOf(making, at, ruleSource.symbols(),
                         ruleSource.newtypes());
-                Core listed = element == null ? null : at.containerOfTheElementHandedTo(element);
+                Denotation listed = element == null ? null
+                        : at.containerOfTheElementHandedTo(element);
                 ElementAnswer closure = listed == null ? null : at.answerAt(element);
                 if (closure == null || !(WhatARunMayEndFor
                         .completionApartFromTheClosuresWrittenAtIt(making)
                         instanceof GetsPast.Always)) {
                     return new Attempt.NotApplicable();
                 }
-                InputNumber.CodePointsWalked walked = InputNumber.codePointsWalked(listed, inputs,
-                        at, ruleSource);
+                InputNumber.CodePointsWalked walked = InputNumber.codePointsWalked(
+                        listed.value(), inputs, listed.at(), ruleSource);
                 if (walked == null) {
                     return new Attempt.NotApplicable();
                 }
@@ -2132,10 +2137,11 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                 if (declined.isPresent()) {
                     return new Attempt.Declined(declined.get());
                 }
-                Denotation list = new Denotation(listed, at);
                 List<Denotation> made = new ArrayList<>();
                 for (int k = 0; k < walked.indices().size(); k++) {
-                    InputReads handing = at.handingTheCodePointAt(element, list, k);
+                    InputReads handing = at.handingTheCodePointAt(element, listed, k,
+                            ApplicationsOn.of(new Denotation(making, at))
+                                    .toTheWritten(element, k));
                     if (closure.position() != null) {
                         handing = handing.handing(closure.position(), new Denotation(
                                 new Core.Int(k, Type.INT, making.pos()), at),

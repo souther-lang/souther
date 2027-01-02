@@ -925,7 +925,9 @@ public record ElementBindings(Map<BindingId, List<HeldIn>> containers,
     }
 
     /**
-     * The block {@code closure} is, following the names it was given through.
+     * The block {@code closure} is, following the names it was given through and past what is named
+     * around it: a block a {@code let} answers is that block, and reads the name the {@code let}
+     * binds.
      *
      * <p>Through what the body bound rather than through a reading of the names in force. This is a
      * walk of one body collecting a relation, and the binding a name reads is the same binding
@@ -941,14 +943,24 @@ public record ElementBindings(Map<BindingId, List<HeldIn>> containers,
     static Core.Block blockOf(Core closure, Map<BindingId, Core> held) {
         Core at = Core.withoutStanding(closure);
         Set<BindingId> met = new HashSet<>();
-        while (at instanceof Core.Read read) {
-            if (!met.add(read.binding())) {
-                throw new IllegalStateException(
-                        "a name bound to itself through the names it is bound to: "
-                                + read.binding());
+        while (true) {
+            switch (at) {
+                case Core.Read read -> {
+                    if (!met.add(read.binding())) {
+                        throw new IllegalStateException(
+                                "a name bound to itself through the names it is bound to: "
+                                        + read.binding());
+                    }
+                    at = Core.withoutStanding(held.get(read.binding()));
+                }
+                case Core.LetIn let -> at = Core.withoutStanding(let.body());
+                case Core.Block block -> {
+                    return block;
+                }
+                case null, default -> {
+                    return null;
+                }
             }
-            at = Core.withoutStanding(held.get(read.binding()));
         }
-        return at instanceof Core.Block block ? block : null;
     }
 }

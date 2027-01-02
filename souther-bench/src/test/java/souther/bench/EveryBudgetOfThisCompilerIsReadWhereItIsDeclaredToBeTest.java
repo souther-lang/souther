@@ -515,11 +515,21 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
             Map.entry("souther.compiler.partition.AnAnswerComposed#of("
                             + "Lsouther/compiler/partition/MeasuredInput;"
                             + "Lsouther/compiler/partition/StatementsOfAnInput;"
-                            + "Ljava/util/Map;Ljava/util/List;"
+                            + "Ljava/util/Map;Lsouther/compiler/partition/AnswersDemanded$Asked;"
                             + "Lsouther/compiler/partition/Generator$CandidateCheck;)"
                             + "Lsouther/compiler/partition/AnAnswerComposed$Attempt;",
                     "past the figure does not look along the ways of a statement, and says that"
                             + " nothing was composed against it"),
+            Map.entry("souther.compiler.query.AnswersForARule#composing("
+                            + "Lsouther/compiler/query/RequiredDependencies$Required;"
+                            + "Lsouther/compiler/partition/AnswersDemanded$Asked;"
+                            + "Ljava/util/Map;"
+                            + "Lsouther/compiler/partition/Generator$CandidateCheck;"
+                            + "Lsouther/compiler/partition/LookingForARow;)"
+                            + "Lsouther/compiler/query/AnswersForARule$Composing;",
+                    "looks along that many choices of a case for each of several answers, and"
+                            + " hands over whether some were left, which says that the search left"
+                            + " something untried"),
             Map.entry("souther.compiler.partition.InputNumbersAnAnswerTurnsOn#solvedAtTheEnds("
                             + "Lsouther/compiler/numeric/ExactRatio;"
                             + "Lsouther/compiler/numeric/ExactRatio;"

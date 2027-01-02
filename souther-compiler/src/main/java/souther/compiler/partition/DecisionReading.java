@@ -149,13 +149,16 @@ public record DecisionReading(String behavior, List<Ruled> found, List<Excluded>
             List<AnswerDemand> stated = new ArrayList<>();
             List<DemandGap.Unstated> declined = new ArrayList<>();
             Set<ConditionOccurrence> takenUp = new LinkedHashSet<>();
+            List<AnswersDemanded.AsReadOnTheWay> read = new ArrayList<>();
             for (RuleStep each : steps) {
                 stated.addAll(each.demands().stated());
                 declined.addAll(each.demands().declined());
                 takenUp.addAll(each.demands().takenUp());
+                read.addAll(each.demands().read());
             }
-            return stated.isEmpty() && declined.isEmpty()
-                    ? AnswersDemanded.NOTHING : new AnswersDemanded(stated, declined, takenUp);
+            return (stated.isEmpty() && declined.isEmpty())
+                    ? AnswersDemanded.NOTHING
+                    : new AnswersDemanded(stated, declined, takenUp, read);
         }
 
         /**

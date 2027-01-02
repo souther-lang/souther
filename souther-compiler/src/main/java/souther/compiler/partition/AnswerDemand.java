@@ -3,11 +3,8 @@ package souther.compiler.partition;
 import souther.compiler.inputs.CasesLeft;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.AnswerAsAnInput;
-import souther.compiler.meaning.DecisionAtom;
-import souther.compiler.meaning.InjectedAnswer;
+import souther.compiler.meaning.AnswersOfADependency;
 import souther.compiler.meaning.Proposition;
-import souther.compiler.numeric.LinearForm;
-import souther.compiler.numeric.Rel;
 
 import java.util.List;
 
@@ -30,8 +27,8 @@ import java.util.List;
  */
 public sealed interface AnswerDemand {
 
-    /** Whose answer this is about. */
-    InjectedAnswer of();
+    /** The answers this is about: every one it relates, and not which value may stand for them. */
+    AnswersOfADependency of();
 
     /** Which question a report about the condition this came from asks for its place. */
     ConditionReportAnchor anchor();
@@ -42,7 +39,7 @@ public sealed interface AnswerDemand {
      * @param at the fields read off the answer to reach what was forked on, in the order they are
      *           written. Empty where the fork is on the answer itself
      */
-    record ACase(InjectedAnswer of, ConditionReportAnchor anchor, List<TermPath.Step> at,
+    record ACase(AnswersOfADependency of, ConditionReportAnchor anchor, List<TermPath.Step> at,
                  CasesLeft to) implements AnswerDemand {
 
         public ACase {
@@ -54,7 +51,7 @@ public sealed interface AnswerDemand {
     }
 
     /** The answer, at a place inside it, read for its truth. */
-    record ATruth(InjectedAnswer of, ConditionReportAnchor anchor, List<TermPath.Step> at,
+    record ATruth(AnswersOfADependency of, ConditionReportAnchor anchor, List<TermPath.Step> at,
                   boolean held) implements AnswerDemand {
 
         public ATruth {
@@ -66,61 +63,28 @@ public sealed interface AnswerDemand {
     }
 
     /**
-     * A statement about what one answer holds, as it has to come out of a value composed for it.
+     * A statement about what the answers of one dependency hold, as it has to come out of a value composed for it.
      *
      * <p>What some element of a container the answer holds meets, or what its count comes to: more
      * than one comparison, truth or case, and said whole. The reading of what a statement asks of
      * a row is the one a statement about the input has, so what is carried is the statement and
      * not a second vocabulary for what it asks.
      *
-     * <p>Of one answer and the input beside it. A number of the input it names is put at a value
+     * <p>Of one dependency and the input beside it. A number of the input it names is put at a value
      * before the answer is composed, and the row is held to the same statement with that value in
-     * ({@link AnswerAsAnInput#ofTheRow}); a statement that also names a
-     * second answer is one about the pair, for the reason a comparison over them is, and is not
-     * stated as a demand.
+     * ({@link AnswerAsAnInput#ofTheRow}); a statement that also names an
+     * answer of a second dependency is one about the pair, for the reason a comparison over them
+     * is, and is not stated as a demand.
      *
      * @param statement   what has to hold, on the side the path took
-     * @param readOnTheWay what the way took in of the same condition, read with the answer left
-     *                     out: what the row is asked of it with the values in replaces these, and
-     *                     only these, since another condition written alike is not this one
      */
-    record AStatement(InjectedAnswer of, ConditionReportAnchor anchor, Proposition statement,
-                      List<OnTheWay.TakenIn> readOnTheWay)
+    record AStatement(AnswersOfADependency of, ConditionReportAnchor anchor, Proposition statement)
             implements AnswerDemand {
 
         public AStatement {
-            if (of == null || anchor == null || statement == null || readOnTheWay == null) {
+            if (of == null || anchor == null || statement == null) {
                 throw new IllegalArgumentException("a statement asked of an answer is some"
                         + " statement");
-            }
-            readOnTheWay = List.copyOf(readOnTheWay);
-        }
-    }
-
-    /**
-     * A comparison over numbers of one answer, as the relation that has to hold of them.
-     *
-     * <p>The relation the way took and not the column's canonical one. What a column is read as
-     * faces one way whichever side of it a path took; what a row has to satisfy is the side this
-     * path took, and a demand carrying the column's reading would compose a value for the other
-     * arm as often as not.
-     *
-     * <p>Of one answer, because that is what this can state. A comparison whose numbers come from
-     * two answers, or from an answer and the input, is one statement about the pair — which value
-     * either may take depends on what the other took — and there is nothing here that composes two
-     * of them together. Such a condition is not stated as a demand at all, the way a condition the
-     * arithmetic could not take in is not stated as a narrowing.
-     *
-     * @param form what the comparison states, as {@code form rel 0}
-     * @param rel  the relation this path took
-     */
-    record AComparison(InjectedAnswer of, ConditionReportAnchor anchor,
-                       LinearForm<DecisionAtom> form, Rel rel) implements AnswerDemand {
-
-        public AComparison {
-            if (of == null || anchor == null || form == null || rel == null) {
-                throw new IllegalArgumentException(
-                        "a comparison asked of an answer is a relation over a form");
             }
         }
     }

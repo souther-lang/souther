@@ -45,7 +45,8 @@ final class ValueRead implements ChoicesTaken.Settled {
     /** What an expression or a name is of the tree ({@link #placeOf}), or what works the value out
      *  ({@link #workedOut}). */
     private final Object place;
-    /** Of a name, what is said of it apart from the values it is made of. */
+    /** Of a name, what is said of it apart from the values it is made of; of an expression, what
+     *  tells it from the same one over the same values ({@link #whereItIsAsked}). */
     private final List<Object> said;
     private final List<ValueRead> parts;
     /** Whether which of the two parts is which says nothing of the value. */
@@ -150,11 +151,29 @@ final class ValueRead implements ChoicesTaken.Settled {
                 MadeOf of = madeOf(name, value.here());
                 return new Step<>(of.values(), made -> new ValueRead(name, of.said(), made));
             }
-            return new Step<>(WhatABodyReads.freeIn((Core) value.place()).stream()
+            Core node = (Core) value.place();
+            return new Step<>(WhatABodyReads.freeIn(node).stream()
                     .map(name -> new Asked(name, value.here())).toList(),
-                    made -> new ValueRead(value.place(), List.of(), made));
+                    made -> new ValueRead(node, whereItIsAsked(node, value.here()), made));
         }
     };
+
+    /**
+     * What tells {@code node}, read in {@code here}, from the same expression over the same values:
+     * nothing, unless it may answer twice with two values. Such a one is an answer for each
+     * application of the closures it stands in, so it is told by those.
+     */
+    private static List<Object> whereItIsAsked(Core node, BindingEnvironment here) {
+        return (here.applications().isEmpty()
+                || !Core.anyNode(node, WhatABodyReads::mayAnswerTwoValues))
+                ? List.of() : List.of(here.applications());
+    }
+
+    /** Whether this is an expression that is an answer for each application it is read on, and is
+     *  told by those ({@link #whereItIsAsked}). */
+    boolean isAskedOnEachApplication() {
+        return place instanceof Core && !said.isEmpty();
+    }
 
     /** What is said of a name apart from the values it is made of, and those values. */
     record MadeOf(List<Object> said, List<Asked> values) {}
@@ -180,7 +199,8 @@ final class ValueRead implements ChoicesTaken.Settled {
             parts.add(new Asked(placeOf(handed), here));
         } else if (held.at().isEmpty()) {
             here.handedFrom(name).forEach(each ->
-                    parts.add(new Asked(placeOf(each.container()), here)));
+                    parts.add(new Asked(placeOf(each.container()),
+                            here.whereItIsHandedOver(name))));
             if (parts.isEmpty() && here.boundAnywhereInTheBody(name) instanceof Core beside) {
                 parts.add(new Asked(placeOf(beside), here));
             }

@@ -23,8 +23,8 @@ public final class Evaluations {
     /** The {@code ordinal}th construct of a body {@code dependency}'s module writes, as a call of
      *  {@code dependency}. */
     public static AnEvaluation of(ValueName.Behavior dependency, int ordinal) {
-        return new AnEvaluation(dependency, new ModelOccurrence(new SourceConstructOrigin(
+        return AnEvaluation.of(dependency, new ModelOccurrence(new SourceConstructOrigin(
                 new WrittenOwner.Body(dependency.module(), "b"), ordinal, 0,
-                SourceConstruct.CALL), ExpansionLineage.ORIGINAL));
+                SourceConstruct.CALL), ExpansionLineage.ORIGINAL), ApplicationsOn.NONE);
     }
 }

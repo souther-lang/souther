@@ -1,6 +1,10 @@
 package souther.compiler.inputs;
 
+import souther.compiler.check.DeclarationNewtypes;
+import souther.compiler.check.HowAValueIsMade;
+import souther.compiler.check.Symbols;
 import souther.compiler.core.Core;
+import souther.compiler.core.WhatABodyReads;
 
 import java.util.Objects;
 import java.util.function.UnaryOperator;
@@ -45,6 +49,24 @@ public record Denotation(Core value, InputReads at) {
      *  whatever is taken of a choice there. */
     ValueRead what() {
         return at.names().valueOf(value);
+    }
+
+    /**
+     * How this is made of which values, where it is one value wherever it is made so of them. Null
+     * where it is made no such way ({@link HowAValueIsMade}), and where a function it is handed
+     * asks something: what that asks for one call, it asks again for another.
+     */
+    public HowAValueIsMade.Of made(Symbols symbols, DeclarationNewtypes newtypes) {
+        HowAValueIsMade.Of made = HowAValueIsMade.of(value);
+        boolean asksAgain = made != null && made.how() instanceof HowAValueIsMade.Called
+                && !made.parts().stream().allMatch(each -> WhatABodyReads.appliesToOneAnswer(
+                        at.standing(each, symbols, newtypes).value()));
+        return asksAgain ? null : made;
+    }
+
+    /** The application of each closure this is read on. */
+    public ApplicationsOn readOn() {
+        return at.names().applications();
     }
 
     /**

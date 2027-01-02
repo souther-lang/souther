@@ -21,7 +21,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.Function;
 
 /**
  * What a search down a tree ({@link RecursionOverATree}) collects into the list it answers, read off
@@ -139,11 +138,6 @@ final class CollectedBelowATree {
             this.newtypes = newtypes;
         }
 
-        private Function<Core, Core.Block> blocksAt(InputReads at) {
-            return closure -> Core.withoutStanding(at.standing(closure, symbols, newtypes).value())
-                    instanceof Core.Block block ? block : null;
-        }
-
         /** What {@code core} stands for, read where {@code at} stands, or null where it is none
          *  of the values above. */
         Abs eval(Core core, InputReads at, Map<BindingId, Abs> env) {
@@ -163,7 +157,7 @@ final class CollectedBelowATree {
         }
 
         private Abs evalOperation(Core e, InputReads here, Map<BindingId, Abs> env) {
-            SeededWalk walk = SeededWalk.of(e, blocksAt(here));
+            SeededWalk walk = SeededWalk.of(e, here.blocks(symbols, newtypes));
             if (walk != null) {
                 return evalWalk(walk, here, env);
             }
@@ -183,7 +177,7 @@ final class CollectedBelowATree {
             }
             AnOperationApplied.Mapped mapped = applied.mapsAnOption();
             if (mapped != null) {
-                Core.Block closure = blocksAt(here).apply(mapped.closure());
+                Core.Block closure = here.blocks(symbols, newtypes).apply(mapped.closure());
                 if (closure == null || closure.params().size() != 1
                         || closure.params().getFirst().binding() == null
                         || !(eval(mapped.option(), here, env) instanceof Abs.MaybeEntry)) {

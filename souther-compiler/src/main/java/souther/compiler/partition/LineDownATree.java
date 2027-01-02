@@ -20,7 +20,6 @@ import souther.compiler.types.Type;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 
 /**
  * The line of nodes a search down a tree ({@link RecursionOverATree}) answers, read off its body:
@@ -129,11 +128,6 @@ final class LineDownATree {
             this.newtypes = newtypes;
         }
 
-        private Function<Core, Core.Block> blocksAt(InputReads at) {
-            return closure -> Core.withoutStanding(at.standing(closure, symbols, newtypes).value())
-                    instanceof Core.Block block ? block : null;
-        }
-
         /**
          * Whether {@code cond} asks whether a field of the node is the value handed beside it, and
          * nothing else: an equality of two values as they stand, one a chain of fields from the
@@ -210,7 +204,7 @@ final class LineDownATree {
         }
 
         private Abs evalOperation(Core e, InputReads here, Map<BindingId, Abs> env) {
-            SeededWalk walk = SeededWalk.of(e, blocksAt(here));
+            SeededWalk walk = SeededWalk.of(e, here.blocks(symbols, newtypes));
             if (walk != null) {
                 return evalWalk(walk, here, env);
             }

@@ -36,11 +36,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WhatAWayAsksOfAnAnswerAndNothingMetReachesTheReaderTest {
 
     /** A demand the reading states and the answer's own region cannot carry. */
-    private static final String RECORDS_COMPARED = """
+    private static final String RECORDS_OF_AN_ELEMENT_COMPARED = """
             module example.records
 
             data K = { id: Int }
-            data R = { k: K, j: K }
+            data P = { k: K, j: K }
+            data R = { ps: List<P> }
             data Yes
             data No
             data Answer = Yes | No
@@ -51,7 +52,7 @@ class WhatAWayAsksOfAnAnswerAndNothingMetReachesTheReaderTest {
                 depends on look
             let decides (at, look) = {
                 let found = look(at)
-                if found.k == found.j then Yes else No
+                if List.any(p -> p.k == p.j, found.ps) then Yes else No
             }
             """;
 
@@ -160,7 +161,7 @@ class WhatAWayAsksOfAnAnswerAndNothingMetReachesTheReaderTest {
      */
     @Test
     void nothingIsComposedForADemandTheRegionCannotCarry() {
-        AdequacyReport.BehaviorReport behavior = reportOf(RECORDS_COMPARED);
+        AdequacyReport.BehaviorReport behavior = reportOf(RECORDS_OF_AN_ELEMENT_COMPARED);
 
         assertFalse(behavior.ruleSettlements().isEmpty(),
                 "the body decides, so it has rules a row is looked for at");
@@ -186,13 +187,13 @@ class WhatAWayAsksOfAnAnswerAndNothingMetReachesTheReaderTest {
     /** What the composer could not carry is named, and where it is written. */
     @Test
     void aDemandTheAnswersRegionCannotCarryIsNamedWhereItIsWritten() {
-        String said = whereNothingCouldShowARow(RECORDS_COMPARED);
+        String said = whereNothingCouldShowARow(RECORDS_OF_AN_ELEMENT_COMPARED);
 
         assertTrue(said.contains(LEFT_OUT), () -> said);
         assertTrue(said.contains("a comparison of places inside an answer whose values stand on no"
                         + " order this measures them on"),
                 () -> "in the words of the stage that let it go: " + said);
-        assertTrue(said.contains("15:16"),
+        assertTrue(said.contains("16:26"),
                 () -> "and at the place the condition is written: " + said);
     }
 
@@ -218,6 +219,18 @@ class WhatAWayAsksOfAnAnswerAndNothingMetReachesTheReaderTest {
 
         assertFalse(page.contains(LEFT_OUT),
                 () -> "the demand was stated and a value was composed against it: " + page);
+    }
+
+    /** Two records of the answer are one value or two, which the answer is composed to be. */
+    @Test
+    void twoRecordsOfTheAnswerComparedAreNotLeftOut() {
+        String page = human(NUMBERS_COMPARED.replace("n: Int, m: Int", "n: At, m: At")
+                .replace("data Yes", "data At = { id: Int }\ndata Yes")
+                .replace("found.n < found.m", "found.n == found.m"));
+
+        assertFalse(page.contains(LEFT_OUT), () -> page);
+        assertFalse(page.contains("nothing could show a row can be written at a decision rule"),
+                () -> page);
     }
 
     /**
@@ -271,9 +284,9 @@ class WhatAWayAsksOfAnAnswerAndNothingMetReachesTheReaderTest {
      */
     @Test
     void aRowComposedWithoutTheDemandDoesNotRefuteTheRuleItWentPast() {
-        AdequacyReport.BehaviorReport behavior = reportOf(RECORDS_COMPARED + """
+        AdequacyReport.BehaviorReport behavior = reportOf(RECORDS_OF_AN_ELEMENT_COMPARED + """
 
-                let same = R { k = K { id = 1 }, j = K { id = 1 } }
+                let same = R { ps = [P { k = K { id = 1 }, j = K { id = 1 } }] }
 
                 fake look
                     | _ -> same

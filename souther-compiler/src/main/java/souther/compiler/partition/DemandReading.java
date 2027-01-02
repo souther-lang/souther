@@ -2982,6 +2982,10 @@ final class DemandReading {
                 ? RowDemand.OneValueAtBoth.of(at.get(0), at.get(1), met == Rel.EQ) : null;
     }
 
+    /** What a relation over a quantity the region measures on no order is left for. */
+    static final WhyNotTaken ON_NO_ORDER =
+            new WhyNotTaken.OutsideDomain(WhyNotTaken.DomainLimit.A_QUANTITY_ON_NO_ORDER);
+
     /**
      * A region's refusal in the words an account of the way is written in.
      *
@@ -2992,8 +2996,7 @@ final class DemandReading {
      */
     private static WhyNotTaken whyDeclined(SearchRegion.Refusal why) {
         return switch (why) {
-            case SearchRegion.Refusal.NoOrderUnderATerm _ ->
-                    new WhyNotTaken.OutsideDomain(WhyNotTaken.DomainLimit.A_QUANTITY_ON_NO_ORDER);
+            case SearchRegion.Refusal.NoOrderUnderATerm _ -> ON_NO_ORDER;
         };
     }
 }

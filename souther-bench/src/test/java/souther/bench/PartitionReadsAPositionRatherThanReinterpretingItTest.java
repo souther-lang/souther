@@ -123,9 +123,12 @@ class PartitionReadsAPositionRatherThanReinterpretingItTest {
                             + " lists end to end, as the library declares it",
                     "souther.compiler.check.BoundOperationFacts#putsListsEndToEnd",
                     Traversal.OPAQUE),
-            new Authority("whether every function a call is handed is a closure written at it",
-                    "souther.compiler.check.WhatARunMayEndFor#closuresWrittenAt",
+            new Authority("which functions a call is handed are no closure written at it",
+                    "souther.compiler.check.WhatARunMayEndFor#functionsWrittenElsewhere",
                     Traversal.OPAQUE),
+            new Authority("whether what is handed to an operation leaves it one answer, asking"
+                            + " nothing that may answer it otherwise a second time",
+                    "souther.compiler.core.WhatABodyReads#appliesToOneAnswer", Traversal.OPAQUE),
             new Authority("what is proved of the library's operations, read off their bodies",
                     "souther.compiler.check.OperationFactBinder#bindAll", Traversal.OPAQUE),
             new Authority("whether the check of the declarations discharges every clause of a"

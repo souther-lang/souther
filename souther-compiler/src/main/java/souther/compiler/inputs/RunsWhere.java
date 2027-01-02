@@ -38,15 +38,8 @@ record RunsWhere(Map<WhatDecides<?>, HowItCameOut<?>> where) {
     }
 
     /** The runs on which {@code what} came out as {@code how} says. */
-    private static <O> RunsWhere of(WhatDecides<O> what, HowItCameOut<O> how) {
+    static <O> RunsWhere of(WhatDecides<O> what, HowItCameOut<O> how) {
         return new RunsWhere(Map.of(what, how));
-    }
-
-    /** The runs on which {@code truth} holds, or does not. */
-    private static RunsWhere aTruth(ValueRead truth, boolean holding) {
-        ValueRead asked = ValueAsMade.undenied(truth);
-        return of(new WhatDecides.WhetherItHolds(asked),
-                HowItCameOut.as(asked == truth ? holding : !holding));
     }
 
     /** The runs among both. */
@@ -59,7 +52,7 @@ record RunsWhere(Map<WhatDecides<?>, HowItCameOut<?>> where) {
     /** What is said of one question by two answers to it, which are of one kind since the question
      *  says which ({@link #of}). */
     @SuppressWarnings("unchecked")
-    private static <O> HowItCameOut<O> both(HowItCameOut<O> one, HowItCameOut<?> other) {
+    static <O> HowItCameOut<O> both(HowItCameOut<O> one, HowItCameOut<?> other) {
         return one.and((HowItCameOut<O>) other);
     }
 
@@ -172,7 +165,8 @@ record RunsWhere(Map<WhatDecides<?>, HowItCameOut<?>> where) {
                                      Set<Refinement> before) {
         return switch (by) {
             case Choice.Decides.ACondition condition ->
-                    aTruth(values.of(new Denotation(condition.cond(), at)), condition.holding());
+                    ATruthAsked.of(values.of(new Denotation(condition.cond(), at)))
+                            .where(condition.holding());
             case Choice.Decides.ACase matched -> {
                 WhatDecides.WhichCaseItIs which = new WhatDecides.WhichCaseItIs(
                         values.of(new Denotation(matched.scrutinee(), at)));
@@ -216,9 +210,9 @@ record RunsWhere(Map<WhatDecides<?>, HowItCameOut<?>> where) {
         RunsWhere out = EVERY;
         for (Choice.ArgumentRelation each : by.relations()) {
             if (each.left() != null && each.right() != null) {
-                out = out.and(aTruth(ValueAsMade.comparing(each.rel(),
+                out = out.and(ATruthAsked.of(ValueAsMade.comparing(each.rel(),
                         values.of(new Denotation(each.left(), at)),
-                        values.of(new Denotation(each.right(), at))), true));
+                        values.of(new Denotation(each.right(), at)))).where(true));
             }
         }
         return out;

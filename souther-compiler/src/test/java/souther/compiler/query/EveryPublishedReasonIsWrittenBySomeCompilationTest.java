@@ -474,16 +474,13 @@ class EveryPublishedReasonIsWrittenBySomeCompilationTest {
                     if List.any(positive, xs) && List.any(positive, ys) then Yes else No
                 }
                 """.formatted(ANSWER)));
-        // A value chosen by a membership of a list and held to a membership of the same list: the
-        // two memberships are two elements of one list, which no form over its position holds.
+        // One element of a list held to another of it, which no form over its position holds.
         out.put(UndividedPosition.Reason.RULE_RELATING_TWO_ELEMENTS_OF_ONE_CONTAINER, of("""
                 module m
 
                 behavior f : (hs: List<Int>, ns: List<Int>) -> List<Int>
                 let f (hs, ns) =
-                    ns
-                        |> List.map(n -> if Bool.not(List.contains(n, hs)) then n else n + 1)
-                        |> List.filter(d -> List.contains(d, hs))
+                    List.filter(d -> List.any(h -> List.any(k -> h > k + d, hs), hs), ns)
                 """));
         // A number of a range's element held to a membership, behind a walk that stops at the
         // first element that holds: a remainder whose dividend is a number the body works out and

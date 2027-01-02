@@ -6,6 +6,7 @@ import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
@@ -23,8 +24,13 @@ import java.util.Optional;
  */
 public sealed interface HowAValueIsMade {
 
-    /** A value written out: a number, a text or a truth. */
-    record Written(Object value) implements HowAValueIsMade {}
+    record AWholeNumber(long value) implements HowAValueIsMade {}
+
+    record ADecimal(BigDecimal value) implements HowAValueIsMade {}
+
+    record AText(String value) implements HowAValueIsMade {}
+
+    record ATruth(boolean value) implements HowAValueIsMade {}
 
     record ADate(Type.Prim kind, String text) implements HowAValueIsMade {}
 
@@ -94,10 +100,10 @@ public sealed interface HowAValueIsMade {
     static Of of(Core standing) {
         // A call standing for an operator is the operator, however the source wrote it.
         return switch (Terms.asOperator(standing)) {
-            case Core.Int written -> written(written.value());
-            case Core.Decimal written -> written(written.value());
-            case Core.Str written -> written(written.value());
-            case Core.Bool written -> written(written.value());
+            case Core.Int written -> new Of(new AWholeNumber(written.value()), List.of());
+            case Core.Decimal written -> new Of(new ADecimal(written.value()), List.of());
+            case Core.Str written -> new Of(new AText(written.value()), List.of());
+            case Core.Bool written -> new Of(new ATruth(written.value()), List.of());
             case Core.Temporal written ->
                     new Of(new ADate(written.kind(), written.text()), List.of());
             case Core.UnitValue unit -> new Of(new AUnit(unit.data()), List.of());
@@ -132,10 +138,6 @@ public sealed interface HowAValueIsMade {
                  Core.If _, Core.Match _, Core.IfConstructed _, Core.LetIn _,
                  Core.Block _, Core.Apply _, Core.Unreachable _ -> null;
         };
-    }
-
-    private static Of written(Object value) {
-        return new Of(new Written(value), List.of());
     }
 
     private static HowAValueIsMade operatorOf(Core.Binary binary) {

@@ -7,6 +7,7 @@ import souther.compiler.check.RuleReadings;
 import souther.compiler.inputs.Evaluations;
 import souther.compiler.inputs.InputDomain;
 import souther.compiler.inputs.TermPath;
+import souther.compiler.meaning.AnswersOfADependency;
 import souther.compiler.meaning.InjectedAnswer;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
@@ -49,7 +50,7 @@ class ATruthInsideAnAnswerIsWrittenWhereItIsComposedTest {
             AnAnswerComposed.Outcome.Composed composed =
                     assertInstanceOf(AnAnswerComposed.Outcome.Composed.class, attempt.outcome(),
                             () -> "a value is composed: " + attempt);
-            String written = composed.value().text();
+            String written = composed.values().getFirst().text();
             assertEquals(List.of("ok = " + held), fieldsNamedOk(written),
                     () -> "the value holds what was asked of the place: " + written);
         }
@@ -65,14 +66,16 @@ class ATruthInsideAnAnswerIsWrittenWhereItIsComposedTest {
 
     /** What composing a value for {@code demands} came to, with nothing to build it against. */
     private static AnAnswerComposed.Attempt composedFor(List<AnswerDemand> demands) {
-        return AnAnswerComposed.of(subject(), StatementsOfAnInput.NONE, Map.of(), demands,
+        return AnAnswerComposed.of(subject(), StatementsOfAnInput.NONE, Map.of(),
+                new AnswersDemanded.Asked(demands, Map.of(LOOKED, 0)),
                 Generator.CandidateCheck.ANY);
     }
 
+    private static final InjectedAnswer LOOKED = new InjectedAnswer(Evaluations.of(
+            new ValueName.Behavior("example.answered", "look"), 0), List.of());
+
     private static AnswerDemand truth(boolean held) {
-        return new AnswerDemand.ATruth(
-                new InjectedAnswer(Evaluations.of(
-                        new ValueName.Behavior("example.answered", "look"), 0), List.of()),
+        return new AnswerDemand.ATruth(AnswersOfADependency.of(LOOKED),
                 new ConditionReportAnchor.WhereTheReadingMetIt("m",
                         new ConditionOccurrence("b", ConditionOccurrence.Reading.DIVIDING, 0)),
                 OK, held);

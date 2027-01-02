@@ -523,16 +523,17 @@ public final class InputNumber {
         InputReads where = walked.at();
         BindingId element = WalkElements.elementBindingOf(walked.value(), where, source.symbols(),
                 source.newtypes());
-        Core listed = element == null ? null : where.containerOfTheElementHandedTo(element);
+        Denotation listed = element == null ? null
+                : where.containerOfTheElementHandedTo(element);
         ElementAnswer closure = listed == null ? null : where.answerAt(element);
         ElementValue computed = closure == null ? null
                 : ElementValue.readWithoutAPlace(closure, where.heldByTheBody(), source);
         if (computed == null) {
             return null;
         }
-        TermPath at = stringWhoseCodePointsAre(listed, where, source);
+        TermPath at = stringWhoseCodePointsAre(listed.value(), listed.at(), source);
         if (at == null || !(computed instanceof ElementValue.Affine(var form))) {
-            return codePointByCodePoint(computed, listed, where, inputs, source);
+            return codePointByCodePoint(computed, listed, inputs, source);
         }
         ElementProjection codePoint = new ElementProjection(List.of());
         if (!form.coefs().keySet().stream().allMatch(codePoint::equals)) {
@@ -571,10 +572,10 @@ public final class InputNumber {
      * a total this does not read rather than one it reads as numbers apart.
      */
     private static LinearForm<NumericTerm> codePointByCodePoint(ElementValue computed,
-                                                                Core listed, InputReads where,
+                                                                Denotation listed,
                                                                 InputDomain inputs,
                                                                 RuleReadingSource source) {
-        CodePointsWalked walked = indicesOf(listed, where, inputs, source);
+        CodePointsWalked walked = indicesOf(listed.value(), listed.at(), inputs, source);
         if (walked == null) {
             return null;
         }

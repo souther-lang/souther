@@ -1,18 +1,17 @@
 package souther.compiler.partition;
 
 import souther.compiler.collect.EachNodeOnce;
-import souther.compiler.inputs.InputNumber;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.Requirements;
 import souther.compiler.inputs.SearchRegion;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.AnswerAsAnInput;
-import souther.compiler.meaning.DecisionAtom;
+import souther.compiler.meaning.AnswersOfADependency;
+import souther.compiler.meaning.InjectedAnswer;
 import souther.compiler.meaning.Proposition;
 import souther.compiler.meaning.WhyNotTaken;
 import souther.compiler.observe.Figure;
 import souther.compiler.numeric.ExactRatio;
-import souther.compiler.numeric.LinearForm;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -24,14 +23,15 @@ import java.util.Set;
 import java.util.function.Function;
 
 /**
- * A value for one answer a rule asks something of.
+ * Values for the answers of one dependency a rule asks something of: one where every answer is to be
+ * one value, and one for each where they may differ.
  *
  * <p>The same realization a value at a position goes through, asked about a type rather than about
  * a behavior's input. What a demand asks — a case, a truth, a comparison — is what a way already
  * asks of a position, so what composes a value for one composes a value for the other, and a second
  * composer written here would be a second answer to which values a type's own rules leave.
  *
- * <p><b>An adapter and not a promotion.</b> The subject handed in stands for one value and is read
+ * <p><b>An adapter and not a promotion.</b> The subject handed in stands for the values and is read
  * by nothing else: an answer is not a position of anybody's input, and what a search may assume
  * about an input is not what a row may pin a dependency to. Where such a subject is made is where
  * every reading of a behavior's input is made, so that nothing here is a second maker of one. What
@@ -51,8 +51,14 @@ public final class AnAnswerComposed {
     /** A value for the answer, or the reason nothing here composed one. */
     public sealed interface Outcome {
 
-        /** A value that satisfies every demand this composed against. */
-        record Composed(FixtureTemplate value) implements Outcome {}
+        /** Values that together satisfy every demand this composed against, in the order of the
+         *  positions they were looked for at. */
+        record Composed(List<FixtureTemplate> values) implements Outcome {
+
+            public Composed {
+                values = List.copyOf(values);
+            }
+        }
 
         /** Nothing came of it, in the words a search comes back with. Never a statement that no
          *  value exists. */
@@ -92,51 +98,38 @@ public final class AnAnswerComposed {
     }
 
     /**
-     * A value of what {@code subject} stands for that meets {@code demands}.
+     * A value for each position of {@code subject} that together meet {@code demands}.
      *
-     * <p>The demands of one answer and no other. What a row stands two dependencies in with is two
-     * values, each composed against what the way asks of it; a comparison relating them is not a
-     * demand on either, and is one this reading leaves unstated rather than splitting.
+     * <p>The demands on the answers of one dependency and of no other. What a row stands two
+     * dependencies in with is two values, each composed against what the way asks of it; a
+     * comparison relating them is not a demand on either, and is one this reading leaves unstated
+     * rather than splitting.
      *
-     * @param subject one position, standing for what the dependency answers. Made where every
-     *                reading of an input is made, and holding one parameter because what is
-     *                composed here is one value
+     * @param subject a position for each value, standing for what the dependency answers. Made where
+     *                every reading of an input is made
      * @param statements what a statement made over the subject asks of a row, which is the reading
-     *                   of the type the subject stands for
+     *                   of the types the subject stands for
      * @param pinned the value each number of the behavior's own input that a statement names is put
-     *               at, which is the row the value is composed to stand in: what the answer has to
-     *               be turns on them, and a number left out is a statement this does not compose
+     *               at, which is the row the values are composed to stand in: what the answers have
+     *               to be turns on them, and a number left out is a statement this does not compose
      *               against
-     * @param demands what the way asks of it, every one of them about this answer
+     * @param of what the way asks, and which of the values each answer it is asked of is
      * @param check whether a value can be built as what the dependency answers. The caller's to
      *              say, and never assumed: a caller with nothing to build against says so
      *              ({@link Generator.CandidateCheck#ANY})
      */
     public static Attempt of(MeasuredInput subject, StatementsOfAnInput statements,
-                             Map<NumericTerm, ExactRatio> pinned, List<AnswerDemand> demands,
+                             Map<NumericTerm, ExactRatio> pinned, AnswersDemanded.Asked of,
                              Generator.CandidateCheck check) {
-        if (subject.parameters().size() != 1) {
-            throw new IllegalArgumentException(
-                    "an answer is one value, and this stands for " + subject.parameters().size());
-        }
-        String at = subject.parameters().getFirst();
-        Boolean truth = truthOfTheWholeAnswer(demands);
-        if (truth != null) {
-            // A truth asked of the answer itself, which is two values and holds no position — so
-            // there is nothing to narrow and nothing to place, and the value is the answer. A truth
-            // asked of a place inside one is not this, and is written where the value is composed.
-            FixtureTemplate value = FixtureTemplate.bool(truth);
-            return demands.size() == 1 && check.admits(0, value)
-                    ? Attempt.of(new Outcome.Composed(value))
-                    : Attempt.of(new Outcome.NothingComposed(
-                            Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE));
-        }
+        List<AnswerDemand> demands = of.demands();
+        Function<InjectedAnswer, String> heads =
+                answer -> subject.parameters().get(of.values().get(answer));
         Requirements required = Requirements.NONE;
         for (AnswerDemand each : demands) {
-            if (!(each instanceof AnswerDemand.ACase(var _, var _, var steps, var to))) {
+            if (!(each instanceof AnswerDemand.ACase(var about, var _, var steps, var to))) {
                 continue;
             }
-            TermPath asked = path(at, steps);
+            TermPath asked = path(heads, about, steps);
             if (!asked.admits(to) || !(required.merge(asked.refine(to).requirements())
                     instanceof Requirements.Merge.Merged(var both))) {
                 // The way asks the answer to be two cases at once, which no value is. A fact about
@@ -149,14 +142,13 @@ public final class AnAnswerComposed {
             }
             required = both;
         }
-        // Which value each Bool place inside the answer is asked to hold, which the value is
-        // composed holding. Both values asked of one place is the way asking for no value, said
-        // for the reason two cases asked of one place are above.
+        // Which value each Bool place of an answer is asked to hold, which the value is composed
+        // holding. Both values asked of one place is the way asking for no value, said for the
+        // reason two cases asked of one place are above.
         List<RowDemand.ATruth> asked = new ArrayList<>();
         for (AnswerDemand each : demands) {
-            if (each instanceof AnswerDemand.ATruth(var _, var _, var steps, var held)
-                    && !steps.isEmpty()) {
-                asked.add(new RowDemand.ATruth(path(at, steps), held));
+            if (each instanceof AnswerDemand.ATruth(var about, var _, var steps, var held)) {
+                asked.add(new RowDemand.ATruth(path(heads, about, steps), held));
             }
         }
         // What a statement asks, said of the input that stands for the answer and asked of a row
@@ -168,7 +160,7 @@ public final class AnAnswerComposed {
             if (!(each instanceof AnswerDemand.AStatement statement)) {
                 continue;
             }
-            AnswerAsAnInput.Remade remade = AnswerAsAnInput.of(statement.statement(), at,
+            AnswerAsAnInput.Remade remade = AnswerAsAnInput.of(statement.statement(), heads,
                     subject.rules().inners(), subject.symbols(), pinned);
             // A count of statements in it whose choices are past a figure: nothing was composed
             // against it before that figure, which looking further would cure.
@@ -188,8 +180,8 @@ public final class AnAnswerComposed {
                         pending.add(new Pending(statement, reads, stoppedBy));
                 case Ways.Stopped(var by) -> unaccounted.add(new DemandGap.Uncomposed(each,
                         DemandGap.WhyNotComposed.NoWayComposedBeforeAFigureEnded.by(by)));
-                case Ways.Unwritable _ -> unaccounted.add(new DemandGap.Uncomposed(each,
-                        new DemandGap.WhyNotComposed.NoValueComposedAtItsPositions()));
+                case Ways.Unwritable _ -> unaccounted.add(
+                        new DemandGap.Uncomposed(each, whyUnwritable(reads)));
             }
         }
         // The ways the statements together can be taken: one way of all of them is enough, so
@@ -205,7 +197,7 @@ public final class AnAnswerComposed {
         return composedAlongTheWays(OneOfEach.walk(entries, new WrittenTogether(asked),
                         CompositionBudget.CHOICES_ON_A_WAY_LOOKED_AT,
                         CompositionBudget.WAYS_A_WAY_IS_LOOKED_ALONG),
-                way -> composedAlong(subject, at, cases, asked, unaccounted, way, demands, check),
+                way -> composedAlong(subject, cases, asked, unaccounted, way, check),
                 unaccounted, pending);
     }
 
@@ -515,10 +507,9 @@ public final class AnAnswerComposed {
      *
      * @param way what the statements ask along this way, each with the statement asking it
      */
-    private static Attempt composedAlong(MeasuredInput subject, String at, Requirements required,
+    private static Attempt composedAlong(MeasuredInput subject, Requirements required,
                                          List<RowDemand.ATruth> truthsAsked,
                                          List<DemandGap> unaccountedBefore, List<Asked> way,
-                                         List<AnswerDemand> demands,
                                          Generator.CandidateCheck check) {
         List<RowDemand.ATruth> asked = new ArrayList<>(truthsAsked);
         List<DemandGap> unaccounted = new ArrayList<>(unaccountedBefore);
@@ -559,41 +550,10 @@ public final class AnAnswerComposed {
                     .narrowing(region);
             cuts.add(each);
         }
-        for (AnswerDemand each : demands) {
-            if (!(each instanceof AnswerDemand.AComparison(var _, var anchor, var form, var rel))) {
-                continue;
-            }
-            LinearForm<NumericTerm> over = overThisAnswer(subject, at, form);
-            if (over == null) {
-                // A number the library takes of what stands there by no account this has a term
-                // for, so nothing says what a value would have to be.
-                unaccounted.add(new DemandGap.Uncomposed(each,
-                        new DemandGap.WhyNotComposed.NoValueComposedAtItsPositions()));
-                continue;
-            }
-            // Nothing composed where the region cannot carry what was asked. A demand dropped here
-            // and the composition carried on would look for a value in a region wider than the
-            // demand — and what came back would be offered as a value that answers it, which is
-            // the one thing a caller may not be handed. Conservative widening is a reading's
-            // privilege and not a composer's: a reading says what it could not take in and the
-            // region it leaves is still every row that arrives, while a value composed against
-            // rules the demand is not in answers nothing.
-            //
-            // Every one of them asked all the same. What the caller is owed is which demands were
-            // not composed against, and stopping at the first would name whichever came first in
-            // the order the walk met the conditions.
-            switch (region.assuming(over, rel)) {
-                case SearchRegion.Assumption.Taken(SearchRegion taken) -> {
-                    region = taken;
-                    cuts.add(new Taken(
-                            new OnTheWay.TakenIn(anchor, new RowDemand.Relational(
-                                    new TakenConstraint.Affine(over, rel)), NamedElements.NONE),
-                            each));
-                }
-                case SearchRegion.Assumption.Refused(var why) ->
-                        unaccounted.add(new DemandGap.Uncomposed(each, whyRefused(why)));
-            }
-        }
+        // Nothing composed where the region cannot carry what was asked. A demand dropped here and
+        // the composition carried on would look for a value in a region wider than the demand — and
+        // what came back would be offered as a value that answers it, which is the one thing a
+        // caller may not be handed.
         if (!unaccounted.isEmpty()) {
             return Attempt.nothing(Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE,
                     unaccounted);
@@ -624,27 +584,20 @@ public final class AnAnswerComposed {
      */
     private record Taken(OnTheWay.TakenIn cut, AnswerDemand demand) {}
 
-    /**
-     * A region's refusal in the words an account of a demand is written in.
-     *
-     * <p>Two vocabularies because they answer to two readers, which is the arrangement the account
-     * of the way is under as well: what a region says is about its own algebra and names the term
-     * it has no order for, and what an account says is what an author is to make of a demand no
-     * value was composed against.
-     */
-    private static DemandGap.WhyNotComposed whyRefused(SearchRegion.Refusal why) {
-        return switch (why) {
-            case SearchRegion.Refusal.NoOrderUnderATerm(var term) ->
-                    new DemandGap.WhyNotComposed.NoOrderUnderATermOfTheAnswer(term);
-        };
+    /** Why no value is composed toward {@code reads}, none of whose ways is written toward: a
+     *  quantity the region measures on no order is one the author's type gives none, and is said
+     *  as that. */
+    private static DemandGap.WhyNotComposed whyUnwritable(List<DemandReading.Read> reads) {
+        return reads != null && reads.stream().anyMatch(each ->
+                each instanceof DemandReading.Read.Unread(var whys, var _)
+                        && whys.contains(DemandReading.ON_NO_ORDER))
+                ? new DemandGap.WhyNotComposed.NoOrderUnderATermOfTheAnswer()
+                : new DemandGap.WhyNotComposed.NoValueComposedAtItsPositions();
     }
 
     /**
-     * The one value the subject's realization came to, or why it came to none.
-     *
-     * <p>One parameter and one value, which is what the reading built here has. A subject of more
-     * would be a subject somebody else made, and the answer read off the first of its values would
-     * be an answer about whichever position came first.
+     * The values the subject's realization came to, one for each of its positions, or why it came to
+     * none.
      */
     private static Attempt composed(MeasuredInput subject, List<Taken> cuts,
                                     Reachability.Reaching reaching,
@@ -654,8 +607,8 @@ public final class AnAnswerComposed {
         List<DemandGap> unaccounted =
                 notComposedAgainst(cuts, attempt.unrepresented().onTheWay());
         if (attempt instanceof Generator.BoundaryAttempt.Built(var row, var _, var _)
-                && row.inputs().size() == 1) {
-            return new Attempt(new Outcome.Composed(row.inputs().getFirst()), unaccounted);
+                && row.inputs().size() == subject.parameters().size()) {
+            return new Attempt(new Outcome.Composed(row.inputs()), unaccounted);
         }
         return Attempt.nothing(attempt instanceof Generator.BoundaryAttempt.Unresolved(
                 var why, var _) ? why.reason()
@@ -698,62 +651,10 @@ public final class AnAnswerComposed {
         return List.copyOf(out);
     }
 
-    /**
-     * Which way a truth asked of the whole answer came out, or null where nothing asks one.
-     *
-     * <p>Of the answer itself and not of a place inside it. A {@code Bool} divides a position into
-     * two values and puts nothing under it, so the demand is the value; a truth read off a field is
-     * a demand about a position this reading has no way of placing, and saying it here would
-     * compose a value that satisfies the field's type and not the demand.
-     */
-    private static Boolean truthOfTheWholeAnswer(List<AnswerDemand> demands) {
-        for (AnswerDemand each : demands) {
-            if (each instanceof AnswerDemand.ATruth(var _, var _, var at, var held)
-                    && at.isEmpty()) {
-                return held;
-            }
-        }
-        return null;
-    }
-
-    /** The place inside the answer, under the name the subject gives the whole of it. */
-    private static TermPath path(String head, List<TermPath.Step> steps) {
-        return TermPath.of(head, steps);
-    }
-
-    /**
-     * A comparison's quantity in the terms of the reading built here.
-     *
-     * <p>The same quantity and not a second reading of it. Each atom is a place inside this answer,
-     * which is a position of the one value this composes — so what the comparison states about the
-     * dependency's answer is what it states about that position, spelled in the vocabulary the
-     * realization works in.
-     */
-    private static LinearForm<NumericTerm> overThisAnswer(MeasuredInput subject, String head,
-                                                          LinearForm<DecisionAtom> form) {
-        Map<NumericTerm, ExactRatio> coefs = new LinkedHashMap<>();
-        for (Map.Entry<DecisionAtom, ExactRatio> each : form.coefs().entrySet()) {
-            TermPath place = path(head, each.getKey().ofTheAnswer().steps());
-            NumericTerm term = switch (each.getKey()) {
-                case DecisionAtom.OfAnAnswer _ -> new NumericTerm.ValueOf(place);
-                // The number the library takes of what stands at the place, which is the term
-                // the same call over a position of an input is.
-                case DecisionAtom.TakenOfAnAnswer taken -> NumericTerm.TakenOf.asItStands(
-                        taken.operation(), place, taken.arguments(), taken.at(),
-                        subject.rules().inners(), subject.symbols());
-                case DecisionAtom.ComputedOverAnAnswer computed ->
-                        InputNumber.overWhatWasComputed(computed.operation(), place,
-                                computed.computation(), computed.each(), computed.direction(),
-                                subject.rules().inners(), subject.symbols());
-                case DecisionAtom.OfTheInput _ -> throw new IllegalStateException(
-                        "a demand of one answer is over what that answer holds, and "
-                                + each.getKey() + " is a number of the input");
-            };
-            if (term == null) {
-                return null;
-            }
-            coefs.put(term, each.getValue());
-        }
-        return new LinearForm<>(form.constant(), coefs);
+    /** The place inside the one answer {@code of}, under the name the subject gives the whole of
+     *  it. */
+    private static TermPath path(Function<InjectedAnswer, String> heads, AnswersOfADependency of,
+                                 List<TermPath.Step> steps) {
+        return TermPath.of(heads.apply(of.answers().iterator().next()), steps);
     }
 }

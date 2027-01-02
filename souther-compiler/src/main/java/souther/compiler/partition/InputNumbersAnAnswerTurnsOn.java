@@ -1,5 +1,6 @@
 package souther.compiler.partition;
 
+import souther.compiler.collect.EachNodeOnce;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.SearchRegion;
 import souther.compiler.meaning.AnswerAsAnInput;
@@ -19,12 +20,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * The numbers of the input a statement about an answer turns on, put at values before the answer is
@@ -150,6 +153,7 @@ public final class InputNumbersAnAnswerTurnsOn {
             pool.addAll(allowedByTheWay(region, term));
             candidates.add(inTheOrderOffered(region, term, pool));
         }
+        Set<OnTheWay.TakenIn> restated = restatedWithValues(naming, demands.read(), ofTheRow);
         CompositionBudget pairsFigure = CompositionBudget.PAIRS_OF_INPUT_NUMBERS_AND_AN_ANSWER_TRIED;
         CompositionBudget lookedFigure = CompositionBudget.CHOICES_OF_INPUT_NUMBERS_LOOKED_AT;
         int mostPairs = pairsFigure.maximum();
@@ -158,7 +162,8 @@ public final class InputNumbersAnAnswerTurnsOn {
         // never put to the way.
         Tries looked = new Tries(lookedFigure.maximum());
         EveryWayOfChoosing.each(candidates, looked, choice -> {
-            InputNumbersAnAnswerTurnsOn pair = pinned(reaching, terms, choice, naming, ofTheRow);
+            InputNumbersAnAnswerTurnsOn pair = pinned(reaching, terms, choice, naming, restated,
+                    ofTheRow);
             if (pair == null) {
                 return true;
             }
@@ -189,6 +194,7 @@ public final class InputNumbersAnAnswerTurnsOn {
                                                      List<NumericTerm> terms,
                                                      List<ExactRatio> choice,
                                                      List<AnswerDemand.AStatement> naming,
+                                                     Set<OnTheWay.TakenIn> restated,
                                                      StatementsOfAnInput ofTheRow) {
         SearchRegion region = reaching.region();
         Map<NumericTerm, ExactRatio> values = new LinkedHashMap<>();
@@ -229,16 +235,6 @@ public final class InputNumbersAnAnswerTurnsOn {
                 }
             }
         }
-        // What the way took of a statement here is what the row is asked of it with the answer
-        // left out, and what it is asked with the values in is that and more: the same statement,
-        // read by the same reading. Kept beside it, the part the way could read would be written
-        // first and on its own — the container holding one, say — and the element the values are
-        // for would have to be written beside it as a second value of that location. Only the
-        // entries that statement's own condition put on the way, and not every entry placed where
-        // it is written: a helper's comparison met at a second call is placed there too, and asks
-        // its own call's values. One that asks exactly what an entry here asks is that entry.
-        Set<OnTheWay.TakenIn> restated = new LinkedHashSet<>();
-        naming.forEach(statement -> restated.addAll(statement.readOnTheWay()));
         List<OnTheWay.TakenIn> cuts = new ArrayList<>();
         for (OnTheWay.TakenIn each : reaching.boundedOnTheWay()) {
             if (!restated.contains(each)) {
@@ -249,6 +245,51 @@ public final class InputNumbersAnAnswerTurnsOn {
         return new InputNumbersAnAnswerTurnsOn(values, new Reachability.Reaching(region,
                 reaching.requirements(), reaching.truths(), cuts, reaching.ways(),
                 reaching.declined(), Optional.empty()));
+    }
+
+    /**
+     * What the way took in of the statements in {@code naming}, which the row is asked with the
+     * values in instead.
+     *
+     * <p>What the way took of a statement is what the row is asked of it with the answer left out,
+     * and what it is asked with the values in is that and more: the same statement, read by the
+     * same reading. Kept beside it, the part the way could read would be written first and on its
+     * own — the container holding one, say — and the element the values are for would have to be
+     * written beside it as a second value of that location.
+     *
+     * <p>Of the entries the statement's own condition put there, and not every entry placed where
+     * it is written: a helper's comparison met at a second call is placed there too, and asks its
+     * own call's values. And of those the ones that statement asks and no statement beside it that
+     * is not asked with the values in, which the entry is all there is of.
+     */
+    private static Set<OnTheWay.TakenIn> restatedWithValues(
+            List<AnswerDemand.AStatement> naming, List<AnswersDemanded.AsReadOnTheWay> read,
+            StatementsOfAnInput ofTheRow) {
+        Set<Proposition> withValues = naming.stream().map(AnswerDemand.AStatement::statement)
+                .collect(Collectors.toSet());
+        Set<OnTheWay.TakenIn> out = new LinkedHashSet<>();
+        for (AnswersDemanded.AsReadOnTheWay condition : read) {
+            Map<Boolean, Set<RowDemand>> asked = condition.together().stream().collect(
+                    Collectors.partitioningBy(withValues::contains, Collectors.flatMapping(
+                            each -> demandsIn(ofTheRow.asked(each)).stream(),
+                            Collectors.toSet())));
+            condition.entries().stream().filter(each -> asked.get(true).contains(each.demand())
+                    && !asked.get(false).contains(each.demand())).forEach(out::add);
+        }
+        return out;
+    }
+
+    /** Everything {@code reads}, or null for none, ask of a row, inside each of several ways too. */
+    private static Set<RowDemand> demandsIn(List<DemandReading.Read> reads) {
+        Set<RowDemand> out = new LinkedHashSet<>();
+        EachNodeOnce.visit(reads == null ? List.of() : reads,
+                Collections.newSetFromMap(new IdentityHashMap<>()), DemandReading.Read::inside,
+                each -> {
+                    if (each instanceof DemandReading.Read.Demands(var demand, var _)) {
+                        out.add(demand);
+                    }
+                });
+        return out;
     }
 
     /**

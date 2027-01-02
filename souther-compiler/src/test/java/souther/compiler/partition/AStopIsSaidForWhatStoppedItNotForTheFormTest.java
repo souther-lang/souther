@@ -54,8 +54,8 @@ class AStopIsSaidForWhatStoppedItNotForTheFormTest {
         return out.stream().sorted().distinct().toList();
     }
 
-    /** A value chosen by a membership of a list and held to a membership of the same list: two
-     *  elements of one list, at the elements and not at the list. */
+    /** A comparison of one element of a list with another of it: at the elements and not at the
+     *  list. */
     @Test
     void twoElementsOfOneListAreSaidAtTheElementsAndNotAtTheList() {
         assertEquals(List.of("hs[*] " + TWO_ELEMENTS, "ns[*] " + TWO_ELEMENTS),
@@ -64,9 +64,7 @@ class AStopIsSaidForWhatStoppedItNotForTheFormTest {
 
                         behavior f : (hs: List<Int>, ns: List<Int>) -> List<Int>
                         let f (hs, ns) =
-                            ns
-                                |> List.map(n -> if Bool.not(List.contains(n, hs)) then n else n + 1)
-                                |> List.filter(d -> List.contains(d, hs))
+                            List.filter(d -> List.any(h -> List.any(k -> h > k + d, hs), hs), ns)
                         """, THE_WORDS_THESE_ARE_ABOUT));
     }
 
@@ -88,9 +86,9 @@ class AStopIsSaidForWhatStoppedItNotForTheFormTest {
                         """, THE_WORDS_THESE_ARE_ABOUT));
     }
 
-    /** A test of the value beside the membership that chose it, and the membership written as
-     *  {@code List.any} or as {@code Set.contains}, are the same two elements of one container
-     *  said the same: the report is made, with no place left to an internal error. */
+    /** A membership of what is made from an element of the same list, written as
+     *  {@code List.any} or as {@code List.contains}, is the same two elements of one container
+     *  said the same. */
     @Test
     void theFormTheMembershipIsWrittenInChangesWhatIsSaidNeitherInWordNorPlace() {
         assertEquals(List.of("hs[*] " + TWO_ELEMENTS, "ns[*] " + TWO_ELEMENTS),
@@ -99,19 +97,15 @@ class AStopIsSaidForWhatStoppedItNotForTheFormTest {
 
                         behavior f : (hs: List<Int>, ns: List<Int>) -> List<Int>
                         let f (hs, ns) =
-                            ns
-                                |> List.map(n -> if n >= 1 && Bool.not(List.any(k -> k == n, hs)) then n else n + 1)
-                                |> List.filter(d -> List.any(h -> h == d, hs))
+                            List.filter(d -> List.any(h -> List.any(k -> k == h + d, hs), hs), ns)
                         """, THE_WORDS_THESE_ARE_ABOUT));
         assertEquals(List.of("hs[*] " + TWO_ELEMENTS, "ns[*] " + TWO_ELEMENTS),
                 notReadOf("""
                         module h7
 
-                        behavior f : (hs: Set<Int>, ns: List<Int>) -> List<Int>
+                        behavior f : (hs: List<Int>, ns: List<Int>) -> List<Int>
                         let f (hs, ns) =
-                            ns
-                                |> List.map(n -> if n >= 1 && Set.contains(n, hs) then n else n + 1)
-                                |> List.filter(d -> Set.contains(d, hs))
+                            List.filter(d -> List.any(h -> List.contains(h + d, hs), hs), ns)
                         """, THE_WORDS_THESE_ARE_ABOUT));
     }
 
@@ -187,8 +181,8 @@ class AStopIsSaidForWhatStoppedItNotForTheFormTest {
                 let f (hs, ns) =
                     if List.length(hs) >= 2 then
                         ns
-                            |> List.map(n -> if Bool.not(List.contains(n, hs)) then n else n + 1)
-                            |> List.filter(d -> List.contains(d, hs))
+                            |> List.map(n -> if List.contains(n, hs) then n else n + 1)
+                            |> List.filter(d -> List.any(h -> List.any(k -> h > k + d, hs), hs))
                     else [ ]
                 """, "Main");
         model.measure(Adequacy.Asked.reportOnly(Adequacy.Level.WITNESS));

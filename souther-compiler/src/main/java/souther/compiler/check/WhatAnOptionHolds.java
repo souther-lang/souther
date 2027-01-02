@@ -44,8 +44,10 @@ public final class WhatAnOptionHolds {
         H madeByAClosure(ElementsWrittenOut.Stood<E> answered, H handed);
 
         /** {@code at} with {@code parameter} standing for {@code handed}, as a closure handed what an
-         *  option holds is read on {@code on}, that application of it. */
-        E holding(E at, BindingId parameter, H handed, ElementsWrittenOut.Place.Applied<E> on);
+         *  option holds is read on {@code on}, the one application {@code operation} makes
+         *  of it. */
+        E holding(E at, BindingId parameter, H handed, ElementsWrittenOut.Place.Applied<E> on,
+                  ElementsWrittenOut.Stood<E> operation);
 
         /**
          * What {@code option}, followed through its names, holds where no operation this follows
@@ -99,6 +101,7 @@ public final class WhatAnOptionHolds {
                 new ElementsWrittenOut.Place.Held<>(new ElementsWrittenOut.Stood<>(
                         applied.args().get(held), looked.at()), 0));
         return reading.madeByAClosure(new ElementsWrittenOut.Stood<>(block.body(), reading.holding(
-                step.at(), block.params().getFirst().binding(), handed, on)), handed);
+                step.at(), block.params().getFirst().binding(), handed, on, looked)),
+                handed);
     }
 }

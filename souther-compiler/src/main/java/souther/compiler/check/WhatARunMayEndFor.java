@@ -357,8 +357,14 @@ public final class WhatARunMayEndFor {
 
     /** Whether every function {@code kept} is handed is a closure written at the call. */
     private static boolean closuresWrittenAt(Core.PreservedCall kept) {
-        return kept.args().stream().allMatch(arg -> !(arg.type() instanceof Type.FnOf)
-                || Core.withoutStanding(arg) instanceof Core.Block);
+        return functionsWrittenElsewhere(kept.args()).isEmpty();
+    }
+
+    /** The functions among {@code args}, what a call is handed, that are no closure written at it:
+     *  a name for one, or a value worked out to be one. */
+    public static List<Core> functionsWrittenElsewhere(List<Core> args) {
+        return args.stream().filter(arg -> arg.type() instanceof Type.FnOf
+                && !(Core.withoutStanding(arg) instanceof Core.Block)).toList();
     }
 
     /** What an operation of the library a call keeps ends a run for, over every call of it

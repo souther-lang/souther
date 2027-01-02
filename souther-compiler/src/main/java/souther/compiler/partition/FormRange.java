@@ -3,10 +3,14 @@ package souther.compiler.partition;
 import souther.compiler.abort.GetsPast;
 import souther.compiler.check.Carrier;
 import souther.compiler.check.DeclaredBounds;
+import souther.compiler.inputs.Denotation;
 import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.Quantities;
+import souther.compiler.inputs.ReadMeaning;
 import souther.compiler.inputs.TermOrders;
+import souther.compiler.inputs.ThereTogether;
+import souther.compiler.inputs.WrittenOutElements;
 import souther.compiler.meaning.DecisionAtom;
 import souther.compiler.meaning.Quantity;
 import souther.compiler.numeric.Count;
@@ -23,9 +27,11 @@ import souther.compiler.types.BindingId;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BinaryOperator;
 import java.util.function.Function;
 
 /**
@@ -357,6 +363,51 @@ record FormRange(ExactRatio least, ExactRatio greatest) {
     static FormRange negated(FormRange range) {
         return range == null ? null
                 : new FormRange(range.greatest.negated(), range.least.negated());
+    }
+
+    /**
+     * The numbers the elements of {@code container} come to on every run, put together by
+     * {@code together} from {@code nothing}, what they come to where there are none. Null where the
+     * container is not written out, or the numbers of some element, as {@code ofAnElement} says
+     * them, are not known.
+     */
+    static FormRange ofWrittenOut(Denotation container, InputReading read,
+                                  BinaryOperator<FormRange> together, ExactRatio nothing,
+                                  Function<Denotation, FormRange> ofAnElement) {
+        if (!(WrittenOutElements.of(container, read.symbols(), read.newtypes())
+                instanceof WrittenOutElements.Walked.Each written)) {
+            return null;
+        }
+        List<ReadMeaning.There> elements = written.thereWhere(KeptTruths.readIn(read));
+        List<FormRange> each = new ArrayList<>();
+        for (ReadMeaning.There one : elements) {
+            FormRange numbers = ofAnElement.apply(one.occurrence().value());
+            if (numbers == null) {
+                return null;
+            }
+            each.add(numbers);
+        }
+        return ofThoseThere(elements, each, together, nothing);
+    }
+
+    /** The same, {@code each} of the {@code elements} in their order being the numbers one comes to
+     *  where it is there: only those a run has together are put together
+     *  ({@link ThereTogether}). */
+    static FormRange ofThoseThere(List<ReadMeaning.There> elements, List<FormRange> each,
+                                  BinaryOperator<FormRange> together, ExactRatio nothing) {
+        return ThereTogether.of(elements, each, new ThereTogether.Amounts<>(
+                new FormRange(nothing, nothing), together, FormRange::hull));
+    }
+
+    /** The numbers a sum of one of these and one of {@code other}'s comes to ({@link #combined}). */
+    FormRange plus(FormRange other) {
+        return combined(BinOp.ADD, this, other);
+    }
+
+    /** The numbers a product of one of these and one of {@code other}'s comes to
+     *  ({@link #combined}). */
+    FormRange times(FormRange other) {
+        return combined(BinOp.MUL, this, other);
     }
 
     /**

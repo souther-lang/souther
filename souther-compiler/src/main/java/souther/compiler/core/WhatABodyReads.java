@@ -85,7 +85,8 @@ public final class WhatABodyReads {
                 && !Core.anyNode(closure.body(), WhatABodyReads::mayAnswerTwoValues);
     }
 
-    private static boolean mayAnswerTwoValues(Core node) {
+    /** Whether {@code node}, apart from what it is worked out of, may answer twice with two values. */
+    public static boolean mayAnswerTwoValues(Core node) {
         return switch (Core.withoutStanding(node)) {
             case Core.Call call -> !(call.fn() instanceof Core.Reached reached
                     && reached.denotes().answersAlikeWhereverAsked());

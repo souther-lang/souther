@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * A way through two calls of one dependency that needs them to answer apart is a way this compiler
  * has no row for, and never a way the model rules out.
  *
- * <p>Two calls are two answers, so the way through the first denied and the second held is a way
+ * <p>Two calls asking two things are two answers, so the way through the first denied and the second held is a way
  * of the decision. A row stands the dependency in with one value, which answers both alike — so no
  * row this compiler writes takes that way, and what it needs is a table answering each call. That
  * is something composing a row came to, and said as the model refusing the way it would tell an
@@ -36,12 +36,12 @@ class AWayNeedingTwoCallsToAnswerApartWantsATableTest {
             data Neither
             data Picked = Yes | No | Neither
 
-            behavior nextId : () -> Int
+            behavior nextId : (after: Int) -> Int
 
             behavior pick : () -> Picked
                 depends on nextId
             let pick (nextId) =
-                if nextId() > 5 then Yes else if nextId() > 5 then No else Neither
+                if nextId(0) > 5 then Yes else if nextId(1) > 5 then No else Neither
             """;
 
     @Test

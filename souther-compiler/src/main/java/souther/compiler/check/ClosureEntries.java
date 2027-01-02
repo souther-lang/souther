@@ -46,6 +46,10 @@ final class ClosureEntries {
     private final Map<BindingId, Core> held;
     private final Map<Core.Block, List<ClosureUses.Application>> over = new IdentityHashMap<>();
     private final Set<Core.Block> used = Collections.newSetFromMap(new IdentityHashMap<>());
+    /** The closures what is visited is written in, the innermost last. */
+    private final List<Core.Block> around = new ArrayList<>();
+    /** How many closures each closure given a name is written in. */
+    private final Map<Core.Block, Integer> writtenIn = new IdentityHashMap<>();
 
     private ClosureEntries(Map<BindingId, Core> held) {
         this.held = held;
@@ -88,7 +92,7 @@ final class ClosureEntries {
                                 handed.container(), handed.applied(), e,
                                 handed.position() == null ? null
                                         : handed.position().binding(), handed.step(),
-                                held(handed)));
+                                held(handed), insideFrom(handed.step())));
                 Core.forEachChild(e, child -> visit(child,
                         Core.withoutStanding(child) == Core.withoutStanding(handed.closure())
                                 ? Standing.THE_CLOSURE_OF_AN_OPERATION : Standing.ELSEWHERE));
@@ -99,29 +103,33 @@ final class ClosureEntries {
             case Core.LetIn let -> {
                 visit(let.value(), blockOf(let.value()) != null ? Standing.WHERE_IT_IS_NAMED
                         : Standing.ELSEWHERE);
-                visit(let.body(), Standing.ELSEWHERE);
+                // What it answers is the value, so its use is the one the value is put to.
+                visit(let.body(), standing);
             }
             // Standing as a wider type changes nothing about which use the value is.
             case Core.Widen _ -> Core.forEachChild(e, child -> visit(child, standing));
+            case Core.Block written -> {
+                writtenIn.put(written, around.size());
+                around.add(written);
+                Core.forEachChild(e, child -> visit(child, Standing.ELSEWHERE));
+                around.removeLast();
+            }
             default -> Core.forEachChild(e, child -> visit(child, Standing.ELSEWHERE));
         }
     }
 
     /**
-     * The block {@code e} is, or that the name it reads was given, through any number of names;
-     * null where it is neither.
+     * The closures what is visited stands in and {@code closure} is written outside of. A name
+     * reaches no further out than what binds it, so the closures a named one is written in are the
+     * outermost of those its name is read in; and one not met yet is written where it is applied.
      */
+    private List<Core.Block> insideFrom(Core.Block closure) {
+        return around.subList(writtenIn.getOrDefault(closure, around.size()), around.size());
+    }
+
+    /** The block {@code e} is ({@link ElementBindings#blockOf}), or null where it is none. */
     private Core.Block blockOf(Core e) {
-        Set<BindingId> met = new HashSet<>();
-        Core at = Core.withoutStanding(e);
-        while (at instanceof Core.Read read) {
-            if (read.binding() == null || !met.add(read.binding())) {
-                return null;
-            }
-            Core given = held.get(read.binding());
-            at = given == null ? null : Core.withoutStanding(given);
-        }
-        return at instanceof Core.Block block ? block : null;
+        return ElementBindings.blockOf(e, held);
     }
 
     /**

@@ -1,20 +1,13 @@
 package souther.compiler.partition;
 
-import souther.compiler.inputs.ElementValue;
-import souther.compiler.inputs.TermPath;
-import souther.compiler.inputs.TraversalDirection;
 import souther.compiler.meaning.AnswerAsAnInput;
-import souther.compiler.semantics.TakenArguments;
-import souther.compiler.types.Type;
-import souther.compiler.types.ValueName;
+import souther.compiler.meaning.AnswersOfADependency;
 import souther.compiler.meaning.DecisionAtom;
 import souther.compiler.meaning.DecisionSubject;
-import souther.compiler.meaning.InjectedAnswer;
 import souther.compiler.meaning.Proposition;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -268,155 +261,121 @@ final class DecisionPath {
      * one it was given would be whichever the two lists happened to line up at.
      */
     private static AnswersDemanded demands(Consulted each) {
-        List<AnswerDemand> stated = new ArrayList<>();
-        List<DemandGap.Unstated> declined = new ArrayList<>();
-        Set<ConditionOccurrence> takenUp = new LinkedHashSet<>();
         Asked asked = asked(each);
-        switch (asked) {
-            case Asked.Stated(var demand) -> stated.add(demand);
-            case Asked.NotStated(var why) ->
-                    declined.add(new DemandGap.Unstated(each.anchor(), why));
-            case Asked.OfTheInput _ -> { }
+        if (asked.ofTheInput()) {
+            return AnswersDemanded.NOTHING;
         }
+        List<DemandGap.Unstated> declined = asked.left() == null ? List.of()
+                : List.of(new DemandGap.Unstated(each.anchor(), asked.left()));
+        Set<ConditionOccurrence> takenUp = new LinkedHashSet<>();
         // Which condition it is, the way the reading names one, and taken off the walk's own entry
         // for the same consulted condition. A decline is the only entry that names one, and it is
         // the only entry this has anything to reconcile with: what the walk took in it took in, and
         // there is nothing there for the answer side to answer for.
-        if (!(asked instanceof Asked.OfTheInput)) {
-            for (OnTheWay state : each.states()) {
-                if (state instanceof OnTheWay.Declined left) {
-                    takenUp.add(left.condition());
-                }
+        for (OnTheWay state : each.states()) {
+            if (state instanceof OnTheWay.Declined left) {
+                takenUp.add(left.condition());
             }
         }
-        return stated.isEmpty() && declined.isEmpty()
-                ? AnswersDemanded.NOTHING : new AnswersDemanded(stated, declined, takenUp);
+        return new AnswersDemanded(asked.stated(), declined, takenUp, asked.read());
     }
 
     /**
-     * What one consulted condition asks of an answer.
+     * What one consulted condition asks of the answers it is about.
      *
-     * <p>Three answers and not a demand beside an absence. A condition about the input alone asks
-     * nothing of any answer and a condition about an answer this cannot state is a shortfall of
-     * this reading, and an absence standing for both is a second reading of the same column
-     * deciding which it was — two answers to one question with nothing holding them together.
+     * <p>What is stated and what is left beside one another, since a condition of several parts may
+     * come to both: a part this cannot state is a shortfall of this reading, and the values standing
+     * the dependencies in are asked the rest all the same. A condition about the input alone comes
+     * to neither, and this side has nothing to say about it.
+     *
+     * @param stated what those values have to satisfy
+     * @param left   why some part about an answer is not put to a composer, or null where every
+     *               one is
+     * @param read   the condition as the way took it in, where that is anything and some part of
+     *               it is stated
      */
-    private sealed interface Asked {
+    private record Asked(List<AnswerDemand> stated, DemandGap.WhyNotStated left,
+                         List<AnswersDemanded.AsReadOnTheWay> read) {
 
-        /** What a value standing the dependency in has to satisfy. */
-        record Stated(AnswerDemand demand) implements Asked {}
+        private static final Asked OF_THE_INPUT = new Asked(List.of(), null, List.of());
 
-        /** A condition about an answer this reading has no way of putting to a composer. */
-        record NotStated(DemandGap.WhyNotStated why) implements Asked {}
+        private Asked {
+            stated = List.copyOf(stated);
+        }
 
-        /** A condition about the input alone, which this side has nothing to say about. */
-        record OfTheInput() implements Asked {}
+        private static Asked of(AnswerDemand demand) {
+            return new Asked(List.of(demand), null, List.of());
+        }
+
+        private boolean ofTheInput() {
+            return stated.isEmpty() && left == null;
+        }
     }
-
-    private static final Asked OF_THE_INPUT = new Asked.OfTheInput();
 
     private static Asked asked(Consulted one) {
         ConditionReportAnchor anchor = one.anchor();
         return switch (one.answer()) {
             case DecidedCondition.Narrowed(var condition, var to) ->
                     condition.of() instanceof DecisionSubject.AnAnswer at
-                            ? new Asked.Stated(
-                                    new AnswerDemand.ACase(at.answered(), anchor, at.steps(), to))
-                            : OF_THE_INPUT;
+                            ? Asked.of(new AnswerDemand.ACase(
+                                    AnswersOfADependency.of(at.answered()), anchor, at.steps(), to))
+                            : Asked.OF_THE_INPUT;
             // A truth of the answer itself, or of a place inside one: the value the answer is, or
             // the value written at that place where the answer is composed.
             case DecidedCondition.Stood(var condition, var held) ->
                     condition.of() instanceof DecisionSubject.AnAnswer at
-                            ? new Asked.Stated(new AnswerDemand.ATruth(at.answered(), anchor,
-                                    at.steps(), held))
-                            : OF_THE_INPUT;
+                            ? Asked.of(new AnswerDemand.ATruth(
+                                    AnswersOfADependency.of(at.answered()), anchor, at.steps(),
+                                    held))
+                            : Asked.OF_THE_INPUT;
+            // The side the path took, which is what a row has to satisfy. The column faces the way
+            // its statement does whichever side was taken.
             case DecidedCondition.Compared(var condition, var held) -> switch (condition) {
-                case DecisionCondition.AComparison it -> compared(it, held, one);
+                case DecisionCondition.AComparison it -> asked(
+                        AnswerAsAnInput.ofAComparison(it.form(), it.proposition(), held), one,
+                        new DemandGap.WhyNotStated.AFormOverMoreThanOneAnswer());
                 // A place on a carrier's own order, which is a value and not a form. What this
                 // stage composes against an answer is a form, so a column of that shape is left
                 // unstated here for the reason a form over two answers is.
                 case DecisionCondition.AnOrderedComparison(var term, var _, var _) ->
                         term instanceof DecisionAtom.OfAnAnswer
-                                ? new Asked.NotStated(
-                                        new DemandGap.WhyNotStated.APlaceOnTheAnswersOwnOrder())
-                                : OF_THE_INPUT;
+                                ? new Asked(List.of(),
+                                        new DemandGap.WhyNotStated.APlaceOnTheAnswersOwnOrder(),
+                                        List.of())
+                                : Asked.OF_THE_INPUT;
             };
-            // A statement of several parts: the input's where it is about nothing a dependency
-            // answered, and otherwise one this side composes no value to whole.
-            case DecidedCondition.Held(var condition, var held) -> {
-                if (!Proposition.aboutAnAnswer(condition.statement())) {
-                    yield OF_THE_INPUT;
-                }
-                // The side the path took, as a comparison's is: what a row has to satisfy is that,
-                // and not the column's own reading.
-                Proposition taken = held ? condition.statement() : condition.statement().denied();
-                InjectedAnswer only = AnswerAsAnInput.onlyAnswerIn(taken);
-                yield only == null
-                        ? new Asked.NotStated(
-                                new DemandGap.WhyNotStated.AStatementOfSeveralParts())
-                        : new Asked.Stated(new AnswerDemand.AStatement(only, anchor, taken,
-                                takenIn(one.states())));
-            }
-            case DecidedCondition.Unread _ -> OF_THE_INPUT;
+            case DecidedCondition.Held(var condition, var held) -> asked(
+                    held ? condition.statement() : condition.statement().denied(), one,
+                    new DemandGap.WhyNotStated.AStatementOfSeveralParts());
+            case DecidedCondition.Unread _ -> Asked.OF_THE_INPUT;
         };
     }
 
     /**
-     * A comparison as a demand on the value a row stands one dependency in with, or what stopped
-     * it from being one.
+     * What {@code taken}, holding, asks of the answers it is about: each part that has to hold, as
+     * a demand on the value a row stands one dependency in with.
      *
-     * <p>Of one dependency and of nothing beside it. A row writes one value for a dependency, which
-     * answers every call of it, so a form over places of what two calls answered is a form over
-     * places of that one value — {@code look(at).k == look(at).j} asks for a value whose two fields
-     * agree. Not where two calls read one place: that is the value held against itself, which two
-     * answers are not, and it is left as what it says.
+     * <p>Of every answer the part relates, which are of one dependency. Whether the one value a row
+     * writes for the dependency can be all of them is for whoever composes it: {@code look(at).k ==
+     * look(at).j} is met by a value whose two fields agree, and {@code look(at).k > look(at).k} over
+     * two evaluations by no one value.
      *
-     * <p>A form over two dependencies is one statement about the pair and nothing here composes two
+     * <p>A part over two dependencies is one statement about the pair and nothing here composes two
      * values to it together — so it is left unstated, which is what a way carries as a condition a
-     * row may not satisfy rather than as one that is not there. A form over an answer and a number
+     * row may not satisfy rather than as one that is not there. A part over an answer and a number
      * of the input is a statement of the answer: the number is put at a value the way leaves it, and
      * the answer composed for that ({@link InputNumbersAnAnswerTurnsOn}).
      *
-     * <p>A form naming no answer at all is neither of those. It is the input's, and this side has
-     * nothing to say about it.
+     * @param left why a part that is about an answer is not stated, where one is not
      */
-    private static Asked compared(DecisionCondition.AComparison condition, boolean held,
-                                  Consulted one) {
-        ConditionReportAnchor anchor = one.anchor();
-        InjectedAnswer only = null;
-        Set<Place> places = new HashSet<>();
-        boolean anyOfAnAnswer = false;
-        boolean namesTheInput = false;
-        for (DecisionAtom atom : condition.form().coefs().keySet()) {
-            DecisionSubject.AnAnswer at = atom.ofTheAnswer();
-            if (at == null) {
-                namesTheInput = true;
-                continue;
-            }
-            anyOfAnAnswer = true;
-            if ((only != null && !only.dependency().equals(at.answered().dependency()))
-                    || !places.add(placeOf(atom, at))) {
-                return new Asked.NotStated(
-                        new DemandGap.WhyNotStated.AFormOverMoreThanOneAnswer());
-            }
-            only = only == null ? at.answered() : only;
-        }
-        if (!anyOfAnAnswer) {
-            return OF_THE_INPUT;
-        }
-        // A number of the input beside the answer's is a statement about the pair, which is met by
-        // putting that number at a value and composing the answer for it, as any statement that
-        // names one is.
-        if (namesTheInput) {
-            return new Asked.Stated(new AnswerDemand.AStatement(only, anchor,
-                    AnswerAsAnInput.ofAComparison(condition.form(), condition.proposition(),
-                            held), takenIn(one.states())));
-        }
-        // The side the path took, which is what a row has to satisfy. The column faces the way its
-        // proposition does whichever side was taken, so the denial is taken here rather than left
-        // for a composer to work out from a flag travelling beside the form.
-        return new Asked.Stated(new AnswerDemand.AComparison(only, anchor, condition.form(),
-                held ? condition.proposition() : condition.proposition().denied()));
+    private static Asked asked(Proposition taken, Consulted one, DemandGap.WhyNotStated left) {
+        AnswerAsAnInput.OfTheAnswers asked = AnswerAsAnInput.ofTheAnswers(taken);
+        List<OnTheWay.TakenIn> read = asked.parts().isEmpty() ? List.of() : takenIn(one.states());
+        return new Asked(asked.parts().stream()
+                .<AnswerDemand>map(part -> new AnswerDemand.AStatement(part.of(), one.anchor(),
+                        part.statement())).toList(),
+                asked.leftSome() ? left : null, read.isEmpty() ? List.of()
+                        : List.of(new AnswersDemanded.AsReadOnTheWay(asked.together(), read)));
     }
 
     /**
@@ -433,35 +392,6 @@ final class DecisionPath {
             }
         }, OnTheWay.OneOf.class::isInstance);
         return out;
-    }
-
-    /**
-     * A place inside an answer, and how a number is taken of it where one is taken: the place read
-     * as itself and the same place counted are two numbers.
-     *
-     * <p>Not which evaluation of the dependency it is. A row writes one value for a dependency,
-     * so two calls reading one place read the value held against itself.
-     */
-    private record Place(ValueName.Stdlib operation, TakenArguments arguments,
-                         List<TermPath.Step> steps, Computed computed) {}
-
-    /** What a total that turns on where each element stands is a total of, beside the place of
-     *  the list: the computation, what it stands as, and the direction the elements are handed
-     *  in. Two such totals of one list are two numbers. The answer itself is not part of it, since
-     *  which call of the dependency it is has no part in which value a row writes. */
-    private record Computed(ElementValue computation, Type each, TraversalDirection direction) {}
-
-    private static Place placeOf(DecisionAtom atom, DecisionSubject.AnAnswer at) {
-        return switch (atom) {
-            case DecisionAtom.TakenOfAnAnswer taken ->
-                    new Place(taken.operation(), taken.arguments(), at.steps(), null);
-            case DecisionAtom.ComputedOverAnAnswer computed ->
-                    new Place(computed.operation(), TakenArguments.NONE, at.steps(),
-                            new Computed(computed.computation(), computed.each(),
-                                    computed.direction()));
-            case DecisionAtom.OfAnAnswer _, DecisionAtom.OfTheInput _ ->
-                    new Place(null, null, at.steps(), null);
-        };
     }
 
     /**

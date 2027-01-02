@@ -947,8 +947,7 @@ public final class GuardThresholds {
                 && !reads.standsIn(behavior)) {
             return true;
         }
-        if (SeededWalk.of(node, closure -> Core.withoutStanding(closure)
-                instanceof Core.Block block ? block : null) != null) {
+        if (SeededWalk.of(node, reads.blocks(read.symbols(), read.newtypes())) != null) {
             return true;
         }
         // A closure's body is read where it is applied, and is no part of this value.
