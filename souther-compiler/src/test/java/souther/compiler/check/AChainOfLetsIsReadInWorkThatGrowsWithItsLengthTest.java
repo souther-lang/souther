@@ -273,10 +273,11 @@ class AChainOfLetsIsReadInWorkThatGrowsWithItsLengthTest {
     }
 
     /** What a name comes to on an arm is read once whichever reader asks for it, so the readers of
-     *  a chain, one for each name of it, read no more than the square of its length. */
+     *  a chain, one for each name of it, read no more than the square of its length. Asked past
+     *  the shortest chains, whose first name, made of none, is much of what there is. */
     @Test
     void aChainThroughAHelperThatChoosesByOneTruthIsReadOnceOnEachArm() {
-        assertTrue(namesReadThroughAHelper(4) <= 4 * namesReadThroughAHelper(2));
+        assertTrue(namesReadThroughAHelper(8) <= 4 * namesReadThroughAHelper(4));
     }
 
     private static long namesReadThroughAHelper(int links) {

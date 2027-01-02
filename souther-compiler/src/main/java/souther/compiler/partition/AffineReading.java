@@ -37,6 +37,7 @@ import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.NumericTerms;
+import souther.compiler.inputs.OneArm;
 import souther.compiler.inputs.ReadMeaning;
 import souther.compiler.inputs.RunSource;
 import souther.compiler.inputs.TermPath;
@@ -1822,7 +1823,7 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                         tellWhatIsWorkedOutBesideWhatIsHeldAside(node, at);
                     }
                     if (aside.choice != null) {
-                        aside.rangeIs(rangeOfTheArms(aside.choice, at));
+                        aside.rangeIs(rangeOfTheArms(new Denotation(node, at)));
                     } else if (aside.range == null) {
                         Denotation held = new Denotation(node, at);
                         aside.originIs(reached.originOf(held), reached.attainmentsOf(held));
@@ -2567,29 +2568,31 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
             }
 
             /**
-             * The numbers the arms of {@code choice} answer between them, each where it is taken
+             * The numbers the arms of {@code choice} some run may take answer between them, each
+             * where it is taken
              * ({@link #whereItIsTaken}), or null where an arm is no form of places with ends.
              */
-            private FormRange rangeOfTheArms(Choice choice, InputReads at) {
+            private FormRange rangeOfTheArms(Denotation choice) {
                 FormRange hull = null;
                 // Read apart: what an arm works out is not told of the comparison being read, and
                 // the arms are alternatives, so each is read as one of its own.
                 ElementsMet armsMet = new ElementsMet();
                 ElementsMet.Mark none = armsMet.mark();
-                AffineForms.Reading<NumericTerm, InputReads> apart = reading(stoppedAt.read(),
-                        new LinkedHashSet<>(), armsMet, new WhatWasTold());
-                for (Choice.Arm arm : choice.arms()) {
+                List<Choice.Arm> written = Choice.of(Core.withoutStanding(choice.value())).arms();
+                for (OneArm arm : choice.at().armsARunMayTake(choice.value(), symbols(),
+                        ruleSource.newtypes())) {
+                    Denotation answers = arm.answers();
                     armsMet.rewind(none);
-                    if (!(AffineForms.outcome(arm.answers(), at, apart)
-                            instanceof AffineForms.Outcome.Composed<NumericTerm, InputReads> answer)) {
-                        return null;
-                    }
-                    FormRange range = FormRange.of(answer.form(), stoppedAt.read());
+                    LinearForm<NumericTerm> form = formOf(answers.value(), answers.at(),
+                            stoppedAt.read(), armsMet);
+                    FormRange range = form == null ? null
+                            : FormRange.of(form, stoppedAt.read());
                     if (range == null) {
                         return null;
                     }
-                    FormRange taken = Core.withoutStanding(arm.answers()).type() == Type.INT
-                            ? whereItIsTaken(range, answer.form(), arm.decidedBy(), at, apart)
+                    FormRange taken = Core.withoutStanding(answers.value()).type() == Type.INT
+                            ? whereItIsTaken(range, form,
+                                    written.get(arm.part()).decidedBy(), choice.at(), armsMet)
                             : range;
                     if (taken != null) {
                         hull = hull == null ? taken : hull.hull(taken);
@@ -2607,9 +2610,9 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
              * way: a case of a value, an attempt built or departed from, and a case of a library
              * operation state nothing of a number the arm answers.
              */
-            private static FormRange whereItIsTaken(
+            private FormRange whereItIsTaken(
                     FormRange range, LinearForm<NumericTerm> form, Choice.Decides decides,
-                    InputReads at, AffineForms.Reading<NumericTerm, InputReads> apart) {
+                    InputReads at, ElementsMet met) {
                 Core.If fork;
                 boolean holding;
                 switch (decides) {
@@ -2635,8 +2638,8 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                     return range;
                 }
                 Rel rel = (holding ? read.claim() : read.claim().denied()).statedRelation();
-                LinearForm<NumericTerm> left = composedBy(read.left(), at, apart);
-                LinearForm<NumericTerm> right = composedBy(read.right(), at, apart);
+                LinearForm<NumericTerm> left = formOf(read.left(), at, stoppedAt.read(), met);
+                LinearForm<NumericTerm> right = formOf(read.right(), at, stoppedAt.read(), met);
                 ExactRatio number;
                 if (form.equals(left) && right != null && right.coefs().isEmpty()) {
                     number = right.constant();

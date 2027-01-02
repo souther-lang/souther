@@ -11,12 +11,17 @@ import souther.compiler.query.Adequacy;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
  * Two choices are decided together where their conditions are one value, and nothing a condition
@@ -106,7 +111,7 @@ class WhatDecidesAChoiceIsToldByTheValueTest {
     /** Three cases parted one from two and another from two are three ways and not four, and a
      *  choice by another value beside them is as many of each as it has arms. */
     @Test
-    void choicesByOneValueAreAsManyReadingsAsTheyTellCasesApart() {
+    void choicesByOneValueAreAsManyWaysAsTheyTellCasesApart() {
         Read read = read("""
                 (match t with
                  | C -> 1
@@ -116,13 +121,13 @@ class WhatDecidesAChoiceIsToldByTheValueTest {
                  | A -> 1
                  | B -> 2)""");
         List<Denotation> choices = choicesOf(read.body(), read.reads());
-        InputReads split = read.reads();
-        List<Long> readings = new ArrayList<>();
+        WaysApart ways = WaysApart.ONE;
+        List<Long> many = new ArrayList<>();
         for (Denotation choice : choices) {
-            split = armsOf(choice, read).getLast().on(split);
-            readings.add(split.readingsASplitIsOneOf(List.of(choice)));
+            ways = ways.byTheArmsOf(choice, read.rules().symbols(), read.rules().newtypes());
+            many.add(ways.many());
         }
-        assertEquals(List.of(2L, 3L, 6L), readings);
+        assertEquals(List.of(2L, 3L, 6L), many);
     }
 
     /** One comparison has as many spellings as its sides and its denial give it, and a run on an
@@ -159,6 +164,40 @@ class WhatDecidesAChoiceIsToldByTheValueTest {
                  | C -> 1
                  | D -> 2
                  | G -> 3)"""));
+    }
+
+    /** What a list holds stands where the arms a run takes have it stand, and nothing is said of
+     *  the one arm none takes. */
+    @Test
+    void whatAListHoldsStandsWhereTheArmsARunTakesHaveIt() {
+        assertEquals(elementsOf("if n < 3 then xs else xs"),
+                elementsOf("if n < 3 then (if n < 3 then xs else [k]) else xs"));
+        assertNotEquals(elementsOf("if n < 3 then xs else xs"),
+                elementsOf("if n < 3 then xs else [k]"));
+    }
+
+    private static Object elementsOf(String list) {
+        Read read = read("List.sum(" + list + ")");
+        Core summed = switch (Core.withoutStanding(read.body())) {
+            case Core.PreservedCall sum -> sum.args().getFirst();
+            case Core other -> throw new AssertionError("a sum is a call: " + other);
+        };
+        return read.reads().everyElementOf(summed, read.rules().newtypes());
+    }
+
+    /** Two that differ in one text at the bottom are found to be two however many ways lead down to
+     *  it: forty names, each read twice by the next, the two texts hashing to one number. */
+    @Test
+    void twoValuesSharingTheirPartsAreToldApart() {
+        String names = "{\n    let a0 = \"Aa\" == \"Aa\"\n    let b0 = \"Aa\" == \"BB\"\n"
+                + IntStream.rangeClosed(1, 40).mapToObj(i -> Stream.of("a", "b")
+                        .map(of -> "    let %1$s%2$d = %1$s%3$d == %1$s%3$d\n"
+                                .formatted(of, i, i - 1)).collect(Collectors.joining()))
+                        .collect(Collectors.joining());
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            List<Set<WhatDecides<?>>> by = decidingTheChoicesOf(names + "    either(a40, b40)\n}");
+            assertNotEquals(by.getFirst(), by.getLast());
+        });
     }
 
     /** A value is read in one reading past arms that say nothing of it: of none of the values it

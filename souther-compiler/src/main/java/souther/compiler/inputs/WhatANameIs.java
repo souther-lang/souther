@@ -87,7 +87,11 @@ record WhatANameIs(Optional<TermPath> at, Optional<Given> given,
         BUILT_BY_AN_ATTEMPT,
 
         /** A call, an application of a closure or an arm opening a value handed it. */
-        HANDED_OVER
+        HANDED_OVER,
+
+        /** An arm opened it: it is an option, and the name stands for the value the option holds,
+         *  which is another value than the option is. */
+        OPENED_BY_AN_ARM
     }
 
     /** Of which nothing is said. */
@@ -182,7 +186,8 @@ record WhatANameIs(Optional<TermPath> at, Optional<Given> given,
         return new WhatANameIs(at, given, opened, entry, inAnAnswer, oneOf, picked, turnsOn, true);
     }
 
-    /** What the name was given, however it came to hold it, or null. */
+    /** What the name was given, however it came to hold it, or null: what the name is made of,
+     *  and the value it is but where an arm opened it ({@link How#OPENED_BY_AN_ARM}). */
     Denotation value() {
         return given.map(Given::value).orElse(null);
     }

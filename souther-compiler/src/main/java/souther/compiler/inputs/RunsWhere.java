@@ -6,10 +6,13 @@ import souther.compiler.check.Symbols;
 import souther.compiler.core.Core;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -21,7 +24,7 @@ import java.util.stream.Collectors;
  * that get to an arm are the ones that got to the choice and are among the arm's ({@link #and}); an
  * arm is taken by some run here where those are any ({@link #isNone}); and how many ways two
  * choices tell the runs here apart is how many of those there are, over the arms of each
- * ({@link ChoicesTaken#splitInto}).
+ * ({@link WaysApart}).
  *
  * @param where how each question was answered
  */
@@ -91,26 +94,39 @@ record RunsWhere(Map<WhatDecides<?>, HowItCameOut<?>> where) {
                             DeclarationNewtypes newtypes) {
         return switch (by) {
             case Choice.Decides.ACondition(Core.If fork, boolean holding) ->
-                    takingEach(fork, at, symbols, newtypes).get(holding ? 0 : 1);
+                    takingEach(fork, at, symbols, newtypes).each().get(holding ? 0 : 1);
             case Choice.Decides.ACase(Core.Match match, Core.Case arm) ->
-                    takingEach(match, at, symbols, newtypes).get(indexOf(arm, match.cases()));
+                    takingEach(match, at, symbols, newtypes).of(arm);
             case Choice.Decides.ItWasBuilt(Core.IfConstructed attempt) ->
-                    takingEach(attempt, at, symbols, newtypes).getFirst();
+                    takingEach(attempt, at, symbols, newtypes).each().getFirst();
             case Choice.Decides.ItDeparted(Core.IfConstructed attempt, Core.ElseArm on) ->
-                    takingEach(attempt, at, symbols, newtypes)
-                            .get(1 + indexOf(on, attempt.els()));
+                    takingEach(attempt, at, symbols, newtypes).of(on);
             case Choice.Decides.ByArgumentRelations relations ->
                     related(relations, at, new ValueAsMade(symbols, newtypes));
         };
     }
 
-    private static int indexOf(Object arm, List<?> among) {
-        for (int at = 0; at < among.size(); at++) {
-            if (among.get(at) == arm) {
-                return at;
+    /**
+     * The runs that take each arm of one choice.
+     *
+     * @param each in the order {@link Choice} numbers the arms
+     * @param of   by the node the arm is written as, where it is one of its own
+     */
+    record OfEachArm(List<RunsWhere> each, Map<Object, RunsWhere> of) {
+
+        /** Of arms {@code each}, the last of them written as {@code written}. */
+        static OfEachArm of(List<RunsWhere> each, List<?> written) {
+            Map<Object, RunsWhere> of = new IdentityHashMap<>();
+            int from = each.size() - written.size();
+            for (int at = 0; at < written.size(); at++) {
+                of.put(written.get(at), each.get(from + at));
             }
+            return new OfEachArm(List.copyOf(each), Collections.unmodifiableMap(of));
         }
-        throw new IllegalArgumentException("an arm is one of the choice it is an arm of");
+
+        RunsWhere of(Object arm) {
+            return Objects.requireNonNull(of.get(arm), "an arm is one of the choice it is of");
+        }
     }
 
     /**
@@ -119,11 +135,11 @@ record RunsWhere(Map<WhatDecides<?>, HowItCameOut<?>> where) {
      * choice is read, since what an arm of a {@code match} is taken on is what the arms before it
      * leave.
      */
-    static List<RunsWhere> takingEach(Core choice, InputReads at, Symbols symbols,
-                                      DeclarationNewtypes newtypes) {
+    static OfEachArm takingEach(Core choice, InputReads at, Symbols symbols,
+                                DeclarationNewtypes newtypes) {
         Core fork = Core.withoutStanding(choice);
-        ValueRead.Known<List<RunsWhere>> kept = at.names().armsTaken();
-        List<RunsWhere> known = kept.at(fork);
+        ValueRead.Known<OfEachArm> kept = at.names().armsTaken();
+        OfEachArm known = kept.at(fork);
         if (known == null) {
             known = workedOut(fork, at, new ValueAsMade(symbols, newtypes));
             kept.keep(fork, known);
@@ -131,19 +147,21 @@ record RunsWhere(Map<WhatDecides<?>, HowItCameOut<?>> where) {
         return known;
     }
 
-    private static List<RunsWhere> workedOut(Core fork, InputReads at, ValueAsMade values) {
+    private static OfEachArm workedOut(Core fork, InputReads at, ValueAsMade values) {
         return switch (Core.withoutStanding(fork)) {
             case Core.If iff -> {
                 ValueRead truth = values.of(new Denotation(iff.cond(), at));
-                yield List.of(aTruth(truth, true), aTruth(truth, false));
+                yield OfEachArm.of(List.of(aTruth(truth, true), aTruth(truth, false)), List.of());
             }
-            case Core.Match match -> ofTheCases(match, new WhatDecides.WhichCaseItIs(
-                    values.of(new Denotation(match.scrutinee(), at))));
-            case Core.IfConstructed attempt -> ofAnAttempt(attempt,
+            case Core.Match match -> OfEachArm.of(ofTheCases(match,
+                    new WhatDecides.WhichCaseItIs(
+                            values.of(new Denotation(match.scrutinee(), at)))), match.cases());
+            case Core.IfConstructed attempt -> OfEachArm.of(ofAnAttempt(attempt,
                     new WhatDecides.WhatBuildingItComesTo(
-                            values.of(new Denotation(attempt.construct(), at))));
-            case Core call -> Choice.of(call).arms().stream().map(arm -> taking(arm.decidedBy(), at,
-                    values.symbols(), values.newtypes())).toList();
+                            values.of(new Denotation(attempt.construct(), at)))), attempt.els());
+            case Core call -> OfEachArm.of(Choice.of(call).arms().stream().map(arm ->
+                    taking(arm.decidedBy(), at, values.symbols(), values.newtypes())).toList(),
+                    List.of());
         };
     }
 

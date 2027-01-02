@@ -107,7 +107,7 @@ record WhatAValueTurnsOn(Symbols symbols, DeclarationNewtypes newtypes)
             if (Choice.of(node) != null) {
                 own.add(at.what());
                 own.addAll(RunsWhere.askedOf(
-                        RunsWhere.takingEach(node, at.at(), symbols, newtypes)));
+                        RunsWhere.takingEach(node, at.at(), symbols, newtypes).each()));
             } else if (node instanceof Core.PreservedCall || node instanceof Core.Call) {
                 own.add(at.what());
             }

@@ -89,7 +89,7 @@ final class BindingEnvironment {
     /** {@link #valuesAsWorkedOut}, once one was. */
     private volatile ValueRead.Known<ValueRead> workedOut;
     /** {@link #armsTaken}, once it was asked. */
-    private volatile ValueRead.Known<List<RunsWhere>> armsTaken;
+    private volatile ValueRead.Known<RunsWhere.OfEachArm> armsTaken;
     /** {@link #turningOn}, once it was asked. */
     private volatile ValueRead.Known<WhatAValueTurnsOn.On> turningOn;
 
@@ -355,8 +355,8 @@ final class BindingEnvironment {
 
     /** The runs that take each arm of the choices read here ({@link RunsWhere#takingEach}), of
      *  those asked after: no part of what this is. */
-    ValueRead.Known<List<RunsWhere>> armsTaken() {
-        ValueRead.Known<List<RunsWhere>> known = armsTaken;
+    ValueRead.Known<RunsWhere.OfEachArm> armsTaken() {
+        ValueRead.Known<RunsWhere.OfEachArm> known = armsTaken;
         if (known == null) {
             known = new ValueRead.Known<>();
             armsTaken = known;
@@ -415,6 +415,8 @@ final class BindingEnvironment {
         return switch (held.given().get().how()) {
             case GIVEN_BY_THE_BODY, BUILT_BY_AN_ATTEMPT -> new BindingRole.Alias(value);
             case HANDED_OVER -> new BindingRole.HandedOver(value);
+            // What the option holds is given by no expression.
+            case OPENED_BY_AN_ARM -> new BindingRole.Unknown();
         };
     }
 

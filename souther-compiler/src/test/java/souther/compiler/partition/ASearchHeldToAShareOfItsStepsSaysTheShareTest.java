@@ -51,7 +51,8 @@ class ASearchHeldToAShareOfItsStepsSaysTheShareTest {
     /**
      * A string of eleven digits and then {@code tail}, whose first {@value #WEIGHED} code points,
      * weighed, are divided by {@code divisor}; the remainder and the code points at {@code beside}
-     * added up are held against a number.
+     * added up are held against a number some of the strings come to, so that it is the search and
+     * not the ends of the sum that has to say whether any does.
      */
     private static String model(String tail, int divisor, List<Integer> beside) {
         StringBuilder sum = new StringBuilder();
@@ -71,7 +72,7 @@ class ASearchHeldToAShareOfItsStepsSaysTheShareTest {
                     let codes = String.codePoints(p.value)
                     let r = Int.floorMod(List.sum(List.mapIndexed((i, x) -> (i + 2) * x,
                         List.take(%d, codes))), %d)
-                    if %sr == 300 then 1 else 0
+                    if %sr == 250 then 1 else 0
                 }
                 """.formatted(WEIGHED, tail, WEIGHED, divisor, sum);
     }

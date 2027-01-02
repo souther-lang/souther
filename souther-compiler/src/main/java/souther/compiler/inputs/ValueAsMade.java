@@ -59,8 +59,15 @@ record ValueAsMade(Symbols symbols, DeclarationNewtypes newtypes)
         Core node = Core.withoutStanding(at.value());
         if (node instanceof Core.Read name) {
             WhatANameIs held = at.at().names().holdingOf(name.binding());
-            return (held.oneOf().isPresent() || held.value() == null) ? itself(at)
-                    : standingFor(held.value());
+            if (held.oneOf().isPresent() || held.given().isEmpty()) {
+                return itself(at);
+            }
+            return switch (held.given().get().how()) {
+                case GIVEN_BY_THE_BODY, BUILT_BY_AN_ATTEMPT, HANDED_OVER ->
+                        standingFor(held.value());
+                case OPENED_BY_AN_ARM -> new Step<>(List.of(held.value()),
+                        option -> ValueRead.workedOut(new Held(), option));
+            };
         }
         if (node.type() == Type.BOOL && BooleanMeaning.underADenial(node, true).orElse(null)
                 instanceof BooleanMeaning.UnderADenial(Core part, boolean positive)) {
@@ -101,6 +108,10 @@ record ValueAsMade(Symbols symbols, DeclarationNewtypes newtypes)
                 call.at().standing(each, symbols, newtypes).value()));
     }
 
+    /** What an option holds, which is a value of its own: which case it is says nothing of whether
+     *  the option holds it. */
+    private record Held() {}
+
     /** That one value is the same as another, or stands below it, on an order. */
     private record Stated(boolean below, TypeSymbol order, Core.BinaryReading opened) {}
 
@@ -119,15 +130,8 @@ record ValueAsMade(Symbols symbols, DeclarationNewtypes newtypes)
 
     /** That {@code left rel right}, as the value it is. */
     static ValueRead comparing(Rel rel, ValueRead left, ValueRead right) {
-        AsValues as = new AsValues(null, null);
-        return switch (rel) {
-            case LT -> as.below(left, right);
-            case GT -> as.below(right, left);
-            case LE -> as.denied(as.below(right, left));
-            case GE -> as.denied(as.below(left, right));
-            case EQ -> as.theSameValue(left, right);
-            case NE -> as.denied(as.theSameValue(left, right));
-        };
+        return compared(ComparisonClaim.stating(rel), List.of(left, right),
+                new AsValues(null, null));
     }
 
     /** What a comparison states, as the value it is: the six ways to write one come to two. */

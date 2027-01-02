@@ -9,6 +9,7 @@ import souther.compiler.check.RuleReadings;
 import souther.compiler.core.Core;
 import souther.compiler.inputs.InputDomain;
 import souther.compiler.inputs.InputReads;
+import souther.compiler.inputs.StepWhereAStopIsNotShown;
 import souther.compiler.meaning.Proposition;
 import souther.compiler.meaning.Quantity;
 import souther.compiler.meaning.Relation;
@@ -148,18 +149,42 @@ class AValueHasOneAnswerWhereverARunAsksItTest {
     /** What is stated is one thing whatever an arm no run takes answers. */
     @Test
     void whatAnArmNoRunTakesAnswersIsNoPartOfWhatIsStated() {
-        assertEquals(statedWhereTheArmNoRunTakesAnswers("n > 7"),
-                statedWhereTheArmNoRunTakesAnswers("k > 8"));
-    }
-
-    private static Proposition statedWhereTheArmNoRunTakesAnswers(String answer) {
-        return statedOf("""
+        statesTheSame("""
                 match t with
                  | A -> n > 1
                  | B | Pos -> (match t with
                      | A -> %s
                      | B -> n > 2
-                     | Pos -> n > 3)""".formatted(answer));
+                     | Pos -> n > 3)""", "n > 7", "k > 8");
+    }
+
+    /** Which case the value an option holds is, is asked of that value and not of the option: once
+     *  it has answered, it is on that arm wherever it is asked again. */
+    @Test
+    void whatAnOptionHoldsHasOneAnswerOfItsOwn() {
+        statesTheSame("""
+                match h.o with
+                 | None -> n > 1
+                 | Some v -> (match v with
+                     | A -> (match v with
+                         | A -> n > 2
+                         | B -> %s)
+                     | B -> n > 3)""", "n > 7", "k > 8");
+    }
+
+    private static void statesTheSame(String body, String one, String other) {
+        assertEquals(statedOf(body.formatted(one)), statedOf(body.formatted(other)));
+    }
+
+    /** The numbers a choice held aside comes to are those of the arms a run there takes, each read
+     *  with the name its arm binds. */
+    @Test
+    void whatAChoiceComesToIsReadOnTheArmsARunThereTakes() {
+        PartitionEvidence measured = measuredOf("(if k > 3 then 1 else"
+                + " (if Above((if Above(1) as q then q.value else 3)) as p then k + p.value"
+                + " else n)) >= 4");
+        assertTrue(measured.stopsShown().stream().noneMatch(StepWhereAStopIsNotShown.class
+                ::isInstance), measured::toString);
     }
 
     /** Two sides chosen by one value are as many comparisons as the two tell its cases apart, and
@@ -209,7 +234,14 @@ class AValueHasOneAnswerWhereverARunAsksItTest {
     }
 
     private static void everyStopIsTold(String body) {
-        PartitionEvidence measured = measured("""
+        PartitionEvidence measured = measuredOf(body);
+        assertTrue(measured.notRead().stream().noneMatch(each -> each.reason()
+                == UndividedPosition.Reason.EVALUATION_STOPS_NOT_FULLY_READ), measured::toString);
+    }
+
+    /** What is measured of a behavior of two numbers answering {@code body}. */
+    private static PartitionEvidence measuredOf(String body) {
+        return measured("""
                 module demo
 
                 data Above = Int
@@ -218,8 +250,6 @@ class AValueHasOneAnswerWhereverARunAsksItTest {
                 behavior g : (n: Int, k: Int) -> Bool
                 let g (n, k) = %s
                 """.formatted(body));
-        assertTrue(measured.notRead().stream().noneMatch(each -> each.reason()
-                == UndividedPosition.Reason.EVALUATION_STOPS_NOT_FULLY_READ), measured::toString);
     }
 
     private static PartitionEvidence measured(String model) {
@@ -273,6 +303,7 @@ class AValueHasOneAnswerWhereverARunAsksItTest {
                 data A = { v: Int }
                 data B = { w: Int }
                 data S = A | B
+                data Held = { o: S? }
                 data Pos = { value: Int } invariant value > 0
 
                 data T = A | B | Pos
@@ -282,8 +313,8 @@ class AValueHasOneAnswerWhereverARunAsksItTest {
 
                 let step (p: Bool, a: Int): Int = if p then a + 1 else a
 
-                behavior g : (p: Bool, s: S, t: T, n: Int, k: Int) -> Bool
-                let g (p, s, t, n, k) =\s""" + body + "\n", "Main"));
+                behavior g : (p: Bool, s: S, t: T, h: Held, n: Int, k: Int) -> Bool
+                let g (p, s, t, h, n, k) =\s""" + body + "\n", "Main"));
         AnalysisBody analysis = compilation.db().ask(new Bodies.Checked("demo")).value()
                 .analysisBodies().get("g");
         RuleReadingSource rules = RuleReadings.of(compilation, "demo");

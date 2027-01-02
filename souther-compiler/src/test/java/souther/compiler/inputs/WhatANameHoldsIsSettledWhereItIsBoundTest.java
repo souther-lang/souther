@@ -121,7 +121,7 @@ class WhatANameHoldsIsSettledWhereItIsBoundTest {
 
         assertEquals(new ValuesAt.NotAPosition(), standsAt(X, reads));
         assertEquals(AT_K, standsAt(X, reads.taking(new Denotation(choice, reads),
-                new Denotation(read(K), top()), 2)));
+                new Denotation(read(K), top()))));
     }
 
     /** One node read of a name that is one value and then another, as a closure's body is on two
@@ -133,7 +133,7 @@ class WhatANameHoldsIsSettledWhereItIsBoundTest {
                 top().handing(X, new Denotation(integer(3), top()), NEWTYPES));
         Denotation second = new Denotation(choice,
                 top().handing(X, new Denotation(integer(7), top()), NEWTYPES));
-        InputReads taken = top().taking(first, new Denotation(read(K), top()), 2);
+        InputReads taken = top().taking(first, new Denotation(read(K), top()));
 
         assertTrue(taken.takes(first));
         assertFalse(taken.takes(second));
@@ -149,7 +149,7 @@ class WhatANameHoldsIsSettledWhereItIsBoundTest {
         Denotation wide = new Denotation(choice,
                 top().and(binder(SPARE), read(K)).and(binder(X), given));
 
-        assertTrue(top().taking(narrow, new Denotation(read(K), top()), 2).takes(wide));
+        assertTrue(top().taking(narrow, new Denotation(read(K), top())).takes(wide));
     }
 
     /** A name read as one of what it may be, and then bound again: what was given it before is that
@@ -196,7 +196,7 @@ class WhatANameHoldsIsSettledWhereItIsBoundTest {
         Core choice = sum(read(N), read(K));
         Core value = sum(read(N), read(N));
         InputReads bound = top().and(binder(X), value)
-                .taking(new Denotation(choice, top()), new Denotation(read(K), top()), 2);
+                .taking(new Denotation(choice, top()), new Denotation(read(K), top()));
 
         assertEquals(held(X, bound.and(binder(Y), read(N))).at(),
                 held(X, bound.and(binder(SPARE), read(K))).at());

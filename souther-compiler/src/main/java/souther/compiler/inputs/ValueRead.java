@@ -2,6 +2,7 @@ package souther.compiler.inputs;
 
 import souther.compiler.core.Core;
 import souther.compiler.core.WhatABodyReads;
+import souther.compiler.identity.MadeOfParts;
 import souther.compiler.types.BindingId;
 
 import java.util.ArrayDeque;
@@ -223,78 +224,39 @@ final class ValueRead implements ChoicesTaken.Settled {
         return parts;
     }
 
-    /** Two values held against each other, and how many of the values they are made of were found
-     *  alike so far. */
-    private static final class Comparing {
+    /** What two values are one by. Two found alike stay so and are told for good, and two found
+     *  unlike are told for the question they were met in. */
+    private static final MadeOfParts<ValueRead> BY_PARTS = new MadeOfParts<>() {
 
-        private final ValueRead one;
-        private final ValueRead other;
-        private int alike;
-        /** Whether the parts are held each against the other's other one. */
-        private boolean crossed;
-
-        Comparing(ValueRead one, ValueRead other) {
-            this.one = one;
-            this.other = other;
+        @Override
+        public List<ValueRead> parts(ValueRead of) {
+            return of.parts;
         }
 
-        /** The part of the other value the next part of the one is held against. */
-        ValueRead theirs() {
-            return other.parts.get(crossed ? 1 - alike : alike);
+        @Override
+        public boolean isAPair(ValueRead of) {
+            return of.aPair;
         }
 
-        /** Whether there is another way round to hold the parts, which is then the one taken. */
-        boolean turnsRound() {
-            boolean turns = one.aPair && !crossed;
-            crossed |= turns;
-            alike = 0;
-            return turns;
+        @Override
+        public boolean alikeButForTheirParts(ValueRead one, ValueRead other) {
+            return one.isAlikeButForItsParts(other);
         }
-    }
+
+        @Override
+        public boolean knownAlike(ValueRead one, ValueRead other) {
+            return one == other || one.equalTo.to(other.equalTo);
+        }
+
+        @Override
+        public void foundAlike(ValueRead one, ValueRead other) {
+            one.equalTo.foundTo(other.equalTo);
+        }
+    };
 
     @Override
     public boolean equals(Object other) {
-        if (this == other) {
-            return true;
-        }
-        if (!(other instanceof ValueRead that)) {
-            return false;
-        }
-        if (equalTo.to(that.equalTo)) {
-            return true;
-        }
-        if (!isAlikeButForItsParts(that)) {
-            return false;
-        }
-        Deque<Comparing> open = new ArrayDeque<>();
-        open.push(new Comparing(this, that));
-        while (!open.isEmpty()) {
-            Comparing last = open.peek();
-            if (last.alike == last.one.parts.size()) {
-                last.one.equalTo.foundTo(last.other.equalTo);
-                open.pop();
-                if (!open.isEmpty()) {
-                    open.peek().alike++;
-                }
-                continue;
-            }
-            ValueRead mine = last.one.parts.get(last.alike);
-            ValueRead theirs = last.theirs();
-            if (mine == theirs || mine.equalTo.to(theirs.equalTo)) {
-                last.alike++;
-            } else if (mine.isAlikeButForItsParts(theirs)) {
-                open.push(new Comparing(mine, theirs));
-            } else {
-                // Two values are unlike where a part is, but for a pair not yet turned round.
-                while (!open.isEmpty() && !open.peek().turnsRound()) {
-                    open.pop();
-                }
-                if (open.isEmpty()) {
-                    return false;
-                }
-            }
-        }
-        return true;
+        return this == other || (other instanceof ValueRead that && BY_PARTS.alike(this, that));
     }
 
     private boolean isAlikeButForItsParts(ValueRead that) {

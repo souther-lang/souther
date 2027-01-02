@@ -3,7 +3,6 @@ package souther.compiler.inputs;
 import souther.compiler.check.AnOperationApplied;
 import souther.compiler.check.BoundOperationFacts;
 import souther.compiler.check.CallArguments;
-import souther.compiler.check.Choice;
 import souther.compiler.check.ScopeStep;
 import souther.compiler.check.DeclaredArgument;
 import souther.compiler.check.DeclarationNewtypes;
@@ -582,9 +581,9 @@ final class InputPath {
             // A value chosen between constructions is read in each case, and the answers come
             // together the way those of any choice do.
             case Core.If iff when asksAcrossCases() -> acrossCases(armsOf(iff, reads),
-                    arm -> introducing(arm.body(), arm.reads(), found));
+                    arm -> introducing(arm.value(), arm.at(), found));
             case Core.Match match when asksAcrossCases() -> acrossCases(armsOf(match, reads),
-                    arm -> introducing(arm.body(), arm.reads(), found));
+                    arm -> introducing(arm.value(), arm.at(), found));
             // A projection of a construction whose field was given another construction, which is
             // what a value built out of values written where they stand looks like.
             case Core.FieldAccess fa -> introducing(fa.target(), reads,
@@ -733,9 +732,6 @@ final class InputPath {
         return written != null ? written : placeOfAnElementsPair(get, reads);
     }
 
-    /** An arm of a choice: what it answers, and the reading inside it. */
-    private record Arm(Core body, InputReads reads) {}
-
     /**
      * What the name {@code name} holds, with the reading that is read in, or null where it is a
      * name for something else: a position, an element, or nothing known here.
@@ -754,20 +750,17 @@ final class InputPath {
     }
 
     /**
-     * The arms of the choice {@code e} is, each with the names inside it, or null where {@code e}
-     * is no choice.
+     * What the arms of the choice {@code e} is answer, each read with the names inside it and only
+     * where some run here takes it, or null where {@code e} is no choice.
      *
      * <p>The one place a walk across a choice takes its arms, so that none reads an arm in the
      * names outside it. A name a {@code match} arm binds means what {@link InputReads#choosing}
      * says it does, and a walk that read the arm without it would take the name for no position
      * and the rule about it for one nobody wrote.
      */
-    private List<Arm> armsOf(Core e, InputReads reads) {
+    private List<Denotation> armsOf(Core e, InputReads reads) {
         return switch (Core.withoutStanding(e)) {
-            case Core.If _, Core.Match _ -> Choice.of(Core.withoutStanding(e)).arms().stream()
-                    .map(arm -> new Arm(arm.answers(),
-                            reads.insideArm(arm.decidedBy(), newtypes)))
-                    .toList();
+            case Core.If _, Core.Match _ -> reads.answersOfTheArms(e, newtypes);
             default -> null;
         };
     }
@@ -991,16 +984,16 @@ final class InputPath {
         }
         // A container chosen by cases holds, on each run, what the one the case taken answers
         // holds. How the cases come together is the question's.
-        List<Arm> arms = armsOf(e, reads);
+        List<Denotation> arms = armsOf(e, reads);
         if (arms != null) {
             List<PathResolution> each = new ArrayList<>();
-            for (Arm arm : arms) {
+            for (Denotation arm : arms) {
                 // Where a value stands or came from, a list written empty holds none for it to
                 // be; every occurrence of a position is held on every run or by none.
-                boolean holdsNone = Core.withoutStanding(arm.body()) instanceof Core.ListLit written
-                        && written.elements().isEmpty();
+                boolean holdsNone = Core.withoutStanding(arm.value())
+                        instanceof Core.ListLit written && written.elements().isEmpty();
                 if (!holdsNone || asksEveryOccurrence()) {
-                    each.add(heldAt(arm.body(), wanted, arm.reads()));
+                    each.add(heldAt(arm.value(), wanted, arm.at()));
                 }
             }
             return alongEachCase(each);
@@ -1215,9 +1208,9 @@ final class InputPath {
             case Core.LetIn let -> inComponent(let.body(), index,
                     reads.and(let.binder(), let.value()), read);
             case Core.If iff when asksAcrossCases() -> acrossCases(armsOf(iff, reads),
-                    arm -> inComponent(arm.body(), index, arm.reads(), read));
+                    arm -> inComponent(arm.value(), index, arm.at(), read));
             case Core.Match match when asksAcrossCases() -> acrossCases(armsOf(match, reads),
-                    arm -> inComponent(arm.body(), index, arm.reads(), read));
+                    arm -> inComponent(arm.value(), index, arm.at(), read));
             case Core.TupleGet inner -> inComponent(inner.tuple(), inner.index(), reads,
                     (value, at) -> inComponent(value, index, at, read));
             case null, default -> null;
@@ -1232,9 +1225,10 @@ final class InputPath {
      * input carry no symbols to enter an arm under, a name the arm binds stands for nothing and a
      * value that reads one is no position, and never another name's place.
      */
-    private PathResolution acrossCases(List<Arm> arms, Function<Arm, PathResolution> each) {
+    private PathResolution acrossCases(List<Denotation> arms,
+                                       Function<Denotation, PathResolution> each) {
         List<PathResolution> answers = new ArrayList<>();
-        for (Arm one : arms) {
+        for (Denotation one : arms) {
             PathResolution answer = each.apply(one);
             if (answer == null) {
                 return null;
