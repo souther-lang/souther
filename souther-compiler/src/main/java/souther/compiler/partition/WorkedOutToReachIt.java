@@ -66,7 +66,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.Function;
@@ -329,6 +328,10 @@ final class WorkedOutToReachIt {
         private final ArmTaken last;
         /** These without the last arm, or null where there are none. */
         private final ArmsTaken past;
+        /** The name the last arm to give one gives what decided its choice, or null where none
+         *  does, and the arms past which it is entered. */
+        private final BindingId named;
+        private final ArmsTaken beforeIt;
         /** What the way to the expression leaves before any arm is entered, or null where that
          *  is what the declarations leave. Held only by the first, which has no arm. */
         private final RegionLeft root;
@@ -342,6 +345,11 @@ final class WorkedOutToReachIt {
             this.last = last;
             this.past = past;
             this.root = root;
+            Core.Binder gives = last == null ? null : Choice.of(last.fork()).arms()
+                    .get(last.part()).decidedBy().binds();
+            boolean one = gives != null && gives.binding() != null;
+            this.named = one ? gives.binding() : past == null ? null : past.named;
+            this.beforeIt = one ? past : past == null ? null : past.beforeIt;
             this.depth = past == null ? 0 : past.depth + 1;
             this.hash = past == null ? System.identityHashCode(root)
                     : past.hash * 31 + last.hashCode();
@@ -366,7 +374,18 @@ final class WorkedOutToReachIt {
 
         /** These, and arm {@code part} of {@code fork} read at {@code at} past them. */
         ArmsTaken entering(Core fork, int part, InputReads at) {
-            return new ArmsTaken(new ArmTaken(fork, part, at), this, null);
+            return new ArmsTaken(new ArmTaken(Core.withoutStanding(fork), part, at), this, null);
+        }
+
+        /** Whether {@code name} is what one of these calls the value that decided its choice: what
+         *  that works out is the choice's to answer for, and a run past the arm has worked it out. */
+        boolean name(BindingId name) {
+            for (ArmsTaken each = this; each != null && each.named != null; each = each.beforeIt) {
+                if (each.named.equals(name)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /** The region of the input every run that entered these leaves, under {@code read}: what
@@ -1892,20 +1911,10 @@ final class WorkedOutToReachIt {
                     return null;
                 }
             }
-            case Core.If _, Core.Match _ -> {
-                List<Choice.Arm> arms = Choice.of(written).arms();
-                for (Part each : partsOf(value)) {
-                    of.add(each instanceof Part.AnArm(int index, Denotation answers)
-                            ? new Denotation(answers.value(), value.at().choosing(
-                                    arms.get(index).decidedBy(), read.rules().symbols(),
-                                    read.rules().newtypes()))
-                            : each.value());
-                }
-            }
-            case Core.Int _, Core.Decimal _, Core.Bool _, Core.Str _, Core.Temporal _,
-                 Core.UnitValue _, Core.Binary _, Core.Neg _, Core.PreservedCall _,
-                 Core.FieldAccess _, Core.Construct _, Core.ListLit _, Core.OptionSome _,
-                 Core.OptionNone _, Core.Tuple _, Core.TupleGet _ ->
+            case Core.If _, Core.Match _, Core.Int _, Core.Decimal _, Core.Bool _,
+                 Core.Str _, Core.Temporal _, Core.UnitValue _, Core.Binary _, Core.Neg _,
+                 Core.PreservedCall _, Core.FieldAccess _, Core.Construct _, Core.ListLit _,
+                 Core.OptionSome _, Core.OptionNone _, Core.Tuple _, Core.TupleGet _ ->
                     partsOf(value).forEach(each -> of.add(each.value()));
             // What is applied to what the input hands it, and what a run defines elsewhere, reads
             // what is not among its parts.
@@ -1929,7 +1938,6 @@ final class WorkedOutToReachIt {
         if (inTheBodyOfALet(value) instanceof Denotation body) {
             return originOf(body, arms);
         }
-        Symbols symbols = read.rules().symbols();
         DeclarationNewtypes newtypes = read.rules().newtypes();
         if (folded(written, value.at()).orElse(null) instanceof Long number) {
             return new WhereAValueComesFrom.Fixed(new FormRange(ExactRatio.of(number),
@@ -2025,17 +2033,13 @@ final class WorkedOutToReachIt {
             // Any arm a run enters, read with the names it binds: one no run enters adds nothing.
             case Core.If _, Core.Match _ -> {
                 List<WhereAValueComesFrom> candidates = new ArrayList<>();
-                List<Choice.Arm> choices = Choice.of(written).arms();
                 for (Part.AnArm each : armsARunMayTake(value)) {
                     int arm = each.index();
                     ArmsTaken entered = arms.entering(written, arm, value.at());
                     if (entered.leaveNoRun(read)) {
                         continue;
                     }
-                    InputReads inside = value.at().choosing(choices.get(arm).decidedBy(), symbols,
-                            newtypes);
-                    WhereAValueComesFrom one = originOf(new Denotation(choices.get(arm).answers(), inside),
-                            entered);
+                    WhereAValueComesFrom one = originOf(each.value(), entered);
                     if (one == null) {
                         yield null;
                     }
@@ -2275,17 +2279,13 @@ final class WorkedOutToReachIt {
                 case Part.AStep(Evaluated.Step.OnlyWhere _, _) -> question.notOnEveryRun();
                 case Part.AnArm(int index, _) -> question.enteringArm(written, index, value.at());
             };
-            // The fields an attempt builds of come before its arms, and only an arm reads the name.
-            Core.Binder built = (part instanceof Part.AnArm
-                    && written instanceof Core.IfConstructed attempt) ? attempt.binder() : null;
-            boolean entered = question.inTo(built);
             WhereItMayEnd there = whereItMayEnd(part.value(), asked);
-            question.outOf(built, entered);
             if (!there.endsNone() || question.arms.areReadToLeaveNoRun(read)) {
                 return there;
             }
         }
-        if (written instanceof Core.Read name && question.asked.contains(name.binding())) {
+        if (written instanceof Core.Read name && (question.asked.contains(name.binding())
+                || question.arms.name(name.binding()))) {
             return WhereItMayEnd.NOWHERE;
         }
         for (Denotation bound : boundTo(value)) {
@@ -2342,19 +2342,11 @@ final class WorkedOutToReachIt {
         return parts;
     }
 
-    /** The arms of the choice {@code value} is that some run reading it may take: the one every run
-     *  takes where the way to it settles which ({@link InputReads#armTaken}), and every arm
-     *  otherwise. */
+    /** The arms of the choice {@code value} is that some run reading it may take, each entered
+     *  ({@link InputReads#armsARunMayTake}). */
     private List<Part.AnArm> armsARunMayTake(Denotation value) {
-        OptionalInt taken = value.at().armTaken(value.value(), read.rules().symbols(),
-                read.rules().newtypes());
-        List<Choice.Arm> arms = Choice.of(Core.withoutStanding(value.value())).arms();
-        List<Part.AnArm> out = new ArrayList<>();
-        for (int arm = 0; arm < arms.size(); arm++) {
-            if (taken.isEmpty() || taken.getAsInt() == arm) {
-                out.add(new Part.AnArm(arm, new Denotation(arms.get(arm).answers(), value.at())));
-            }
-        }
-        return out;
+        return value.at().armsARunMayTake(value.value(), read.rules().symbols(),
+                read.rules().newtypes()).stream()
+                .map(arm -> new Part.AnArm(arm.part(), arm.answers())).toList();
     }
 }

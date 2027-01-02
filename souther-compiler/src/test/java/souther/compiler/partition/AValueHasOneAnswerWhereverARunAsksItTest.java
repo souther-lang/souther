@@ -112,19 +112,82 @@ class AValueHasOneAnswerWhereverARunAsksItTest {
         everyStopIsTold("((if n < 0 then ((if n > 0 then k else n) - n) else 3) * n) >= k");
     }
 
-    private static void everyStopIsTold(String body) {
-        Compilation compilation = Compilation.ofSource("""
+    /** How the arguments of the operation stand is read where its first argument is a choice, and
+     *  what the whole comparison works out there is read on the arm the operation stands on. */
+    @Test
+    void whatIsWorkedOutBesideAnOperationReadByItsCasesIsToldOnTheArmItStandsOn() {
+        everyStopIsTold("(if k > 3 then Int.max((if k >= 0 then 3 else 3), (0 + n)) else 3)"
+                + " - (3 - n) == 4");
+    }
+
+    /** What an attempt builds is worked out in deciding it, and told there and not of the arm that
+     *  reads its name. */
+    @Test
+    void whatAnAttemptBuildsIsToldOfTheAttempt() {
+        everyStopIsTold("(if Above((if Above(n + 1) as q then q.value else n)) as p"
+                + " then p.value else n) - n >= k");
+    }
+
+    /** Two sides chosen by one value are as many comparisons as it has cases, and not as many as
+     *  the pairs of them, which here are more than one condition is read in. */
+    @Test
+    void twoSidesChosenByOneValueAreReadOnceForEachCase() {
+        int cases = 17;
+        StringBuilder model = new StringBuilder("module demo\n");
+        StringBuilder sum = new StringBuilder("data Of = ");
+        StringBuilder left = new StringBuilder("(match s with");
+        StringBuilder right = new StringBuilder("(match s with");
+        for (int i = 0; i < cases; i++) {
+            model.append("data C").append(i).append('\n');
+            sum.append(i == 0 ? "C" : " | C").append(i);
+            left.append("\n | C").append(i).append(" -> n + ").append(i);
+            right.append("\n | C").append(i).append(" -> k - ").append(i);
+        }
+        PartitionEvidence measured = measured(model.append(sum)
+                .append("\nbehavior g : (s: Of, n: Int, k: Int) -> Bool\nlet g (s, n, k) = ")
+                .append(left).append(") < ").append(right).append(")\n").toString());
+        assertTrue(measured.notRead().stream().noneMatch(each -> each.reason()
+                == UndividedPosition.Reason.RULE_MEANING_NOT_READ), measured::toString);
+    }
+
+    /** What an earlier step answered was worked out on the arm that step took: below nought, after
+     *  an element of more than fifty that is not flagged, whatever the flag of this one. */
+    @Test
+    void whatAnEarlierStepAnsweredIsNotOfTheArmThisOneIsOn() {
+        PartitionEvidence measured = measured("""
                 module demo
+
+                data Item = { n: Int, flag: Bool }
+                    invariant n >= 0 && n <= 100
+
+                behavior g : (items: List<Item>) -> Int
+                let g (items) = List.fold((w, i) ->
+                    if i.flag then (if i.n > w then i.n else w) else 50 - i.n, 0, items)
+                """);
+        assertTrue(measured.notRead().stream().anyMatch(each -> each.reason()
+                == UndividedPosition.Reason.RELATION_NOT_SHOWN_TO_REACH_EVERY_VALUE),
+                measured::toString);
+    }
+
+    private static void everyStopIsTold(String body) {
+        PartitionEvidence measured = measured("""
+                module demo
+
+                data Above = Int
+                    invariant value > 0
 
                 behavior g : (n: Int, k: Int) -> Bool
                 let g (n, k) = %s
-                """.formatted(body), "Main");
-        compilation.measure(new Adequacy.Asked(Adequacy.Level.OFF, false));
-        ACompiledModel.compiles(compilation);
-        PartitionEvidence measured =
-                compilation.db().ask(new Adequacy.Coverage("demo")).value().get("g");
+                """.formatted(body));
         assertTrue(measured.notRead().stream().noneMatch(each -> each.reason()
                 == UndividedPosition.Reason.EVALUATION_STOPS_NOT_FULLY_READ), measured::toString);
+    }
+
+    private static PartitionEvidence measured(String model) {
+        Compilation compilation = Compilation.ofSource(model, "Main");
+        compilation.measure(new Adequacy.Asked(Adequacy.Level.OFF, false));
+        ACompiledModel.compiles(compilation);
+        return compilation.db().ask(new Adequacy.Coverage("demo")).value().get("g");
     }
 
     /** {@code p} holds where {@code s} is an {@code A} in every run asked about, so one chain's

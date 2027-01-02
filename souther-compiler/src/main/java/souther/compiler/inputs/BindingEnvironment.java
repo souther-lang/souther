@@ -85,9 +85,11 @@ final class BindingEnvironment {
     /** The readings here that take some choice ({@link #reading(ChoicesTaken)}). */
     private volatile Map<ChoicesTaken, InputReads> readings;
     /** {@link #valuesRead}, once one was. */
-    private volatile ValueRead.Known values;
+    private volatile ValueRead.Known<ValueRead> values;
     /** {@link #valuesAsWorkedOut}, once one was. */
-    private volatile ValueRead.Known workedOut;
+    private volatile ValueRead.Known<ValueRead> workedOut;
+    /** {@link #turningOn}, once it was asked. */
+    private volatile ValueRead.Known<WhatAValueTurnsOn.On> turningOn;
 
     /** One entering of a body, told from every other and from nothing else. */
     private static final class Entered {}
@@ -324,10 +326,10 @@ final class BindingEnvironment {
     }
 
     /** The values read here that were asked after: no part of what this is. */
-    ValueRead.Known valuesRead() {
-        ValueRead.Known known = values;
+    ValueRead.Known<ValueRead> valuesRead() {
+        ValueRead.Known<ValueRead> known = values;
         if (known == null) {
-            known = new ValueRead.Known();
+            known = new ValueRead.Known<>();
             values = known;
         }
         return known;
@@ -335,11 +337,22 @@ final class BindingEnvironment {
 
     /** The values read here by what works them out ({@link WhatDecides}) that were asked after: no
      *  part of what this is. */
-    ValueRead.Known valuesAsWorkedOut() {
-        ValueRead.Known known = workedOut;
+    ValueRead.Known<ValueRead> valuesAsWorkedOut() {
+        ValueRead.Known<ValueRead> known = workedOut;
         if (known == null) {
-            known = new ValueRead.Known();
+            known = new ValueRead.Known<>();
             workedOut = known;
+        }
+        return known;
+    }
+
+    /** What the values read here turn on ({@link WhatAValueTurnsOn}), of those asked after: no
+     *  part of what this is. */
+    ValueRead.Known<WhatAValueTurnsOn.On> turningOn() {
+        ValueRead.Known<WhatAValueTurnsOn.On> known = turningOn;
+        if (known == null) {
+            known = new ValueRead.Known<>();
+            turningOn = known;
         }
         return known;
     }

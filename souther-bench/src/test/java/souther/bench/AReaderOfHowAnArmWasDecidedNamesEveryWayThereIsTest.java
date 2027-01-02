@@ -66,10 +66,10 @@ class AReaderOfHowAnArmWasDecidedNamesEveryWayThereIsTest {
                     + " choice depends on. Not what choosing an arm binds or settles, and not read"
                     + " off the fork: the node a value is one of several at says which several, and"
                     + " what each of them turns on is said per arm",
-            "souther.compiler.inputs.InputReads#choosing", "the same question Terms#chose answers,"
-                    + " in the vocabulary a reading of the inputs speaks. Two readings of one body"
-                    + " name a position in two ways and each owns what a name means to it, as they"
-                    + " do for a let's binding",
+            "souther.compiler.inputs.InputReads#withWhatItBinds", "the same question Terms#chose"
+                    + " answers, in the vocabulary a reading of the inputs speaks. Two readings of"
+                    + " one body name a position in two ways and each owns what a name means to"
+                    + " it, as they do for a let's binding",
             "souther.compiler.flow.ValueArrivals#inside", "which name a step into a child binds,"
                     + " for the reading of how a value arrives. It binds the name to a way of"
                     + " arriving and to no value, so it says nothing of what the name denotes,"
@@ -91,6 +91,13 @@ class AReaderOfHowAnArmWasDecidedNamesEveryWayThereIsTest {
                     + " terms, asked of the one reading of what a condition means over the input"));
 
     static {
+        READERS.put("souther.compiler.check.Choice$Decides#binds", "the one name an arm has for the"
+                + " value its choice was decided by, for a reader that asks whether a name is one"
+                + " of those. Not what the name denotes, which is each environment's answer");
+        READERS.put("souther.compiler.inputs.WhatDecides#settledBy", "how what decides the choice"
+                + " came out where the arm is taken, of which values: what an arm by the same value"
+                + " elsewhere is held against. Not what it states of the input, which is the"
+                + " reading of a condition's answer");
         READERS.put("souther.compiler.partition.AffineReading$1#whereItIsTaken", "the numbers an"
                 + " arm's whole-number answer comes to where the arm is taken: a condition"
                 + " comparing that answer with a number written out holds it to that side of the"

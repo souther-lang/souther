@@ -125,9 +125,16 @@ public record Choice(Kind kind, List<Arm> arms) {
             }
         }
 
-        /** The scrutinee is one of the cases this arm names. The scrutinee travels with it: what an
-         * arm binds is the value already there, refined to the case. */
-        record ACase(Core.Case arm, Core scrutinee) implements Decides {}
+        /** The value {@code match} matches is one of the cases {@code arm} names, and of none an arm
+         * before it does. The match travels with it: what an arm binds is the value already there,
+         * refined to the case, and which cases are left to an arm is said by the ones before. */
+        record ACase(Core.Match match, Core.Case arm) implements Decides {
+
+            /** The value matched. */
+            public Core scrutinee() {
+                return match.scrutinee();
+            }
+        }
 
         /** The attempt's invariant held, so the value was built and its {@code as} name stands for
          * it. */
@@ -169,6 +176,21 @@ public record Choice(Kind kind, List<Arm> arms) {
             }
         }
 
+        /**
+         * What the arm this decides calls the value the choice was decided by, or null where it
+         * names none: what an attempt built, or what a {@code match} was given. Worked out in
+         * deciding the choice, so nothing of it is worked out in the arm.
+         */
+        default Core.Binder binds() {
+            return switch (this) {
+                case ItWasBuilt(Core.IfConstructed attempt) -> attempt.binder();
+                case ACase(Core.Match _, Core.Case arm) -> arm.binder();
+                case ACondition _ -> null;
+                case ItDeparted _ -> null;
+                case ByArgumentRelations _ -> null;
+            };
+        }
+
         // One place makes each of these, and it is here. An arm is decided by the node it is
         // written under, and the node is what says which way of deciding it is: a walk that
         // spelled the record out for itself would be a second account of which arm of which node
@@ -184,7 +206,7 @@ public record Choice(Kind kind, List<Arm> arms) {
          *  scrutinee, so that an arm is never paired with a node other than the one it stands
          *  in. */
         static ACase ofCase(Core.Match match, Core.Case arm) {
-            return new ACase(arm, match.scrutinee());
+            return new ACase(match, arm);
         }
 
         /** What decides the success arm of {@code attempt}. */

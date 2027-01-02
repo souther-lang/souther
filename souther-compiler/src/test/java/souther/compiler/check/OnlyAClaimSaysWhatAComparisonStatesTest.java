@@ -103,8 +103,11 @@ class OnlyAClaimSaysWhatAComparisonStatesTest {
             new Licence("souther.compiler.check.Conditions.polar",
                     "keys a fact by the comparison a condition states, which is written as a node"
                             + " with what is asserted of it carried beside"),
-            new Licence("souther.compiler.check.Terms.comparisonTerm",
-                    "names the value a comparison in a body is, which is written as a term"));
+            new Licence("souther.compiler.check.Terms.termOf",
+                    "names the value a comparison in a body is, which is written as a term"),
+            new Licence("souther.compiler.inputs.WhatDecides.ByHowItIsMade.compared",
+                    "names the value a choice is decided by, so that two choices by one comparison"
+                            + " are decided together whichever way round each is written"));
 
     /**
      * Every way to come by one, which is what the two tests below are asked about.

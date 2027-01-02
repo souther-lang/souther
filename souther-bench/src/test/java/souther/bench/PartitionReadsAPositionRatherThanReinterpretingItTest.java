@@ -126,9 +126,6 @@ class PartitionReadsAPositionRatherThanReinterpretingItTest {
             new Authority("whether every function a call is handed is a closure written at it",
                     "souther.compiler.check.WhatARunMayEndFor#closuresWrittenAt",
                     Traversal.OPAQUE),
-            new Authority("whether a function, applied twice to the same values, comes to the"
-                            + " same",
-                    "souther.compiler.core.WhatABodyReads#appliesToOneAnswer", Traversal.OPAQUE),
             new Authority("what is proved of the library's operations, read off their bodies",
                     "souther.compiler.check.OperationFactBinder#bindAll", Traversal.OPAQUE),
             new Authority("whether the check of the declarations discharges every clause of a"

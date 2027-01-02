@@ -767,7 +767,7 @@ final class InputPath {
             case Core.If iff -> List.of(new Arm(iff.then(), reads), new Arm(iff.els(), reads));
             case Core.Match match -> match.cases().stream()
                     .map(arm -> new Arm(arm.body(), reads.insideArm(
-                            new Choice.Decides.ACase(arm, match.scrutinee()), newtypes)))
+                            Choice.Decides.ofCase(match, arm), newtypes)))
                     .toList();
             default -> null;
         };

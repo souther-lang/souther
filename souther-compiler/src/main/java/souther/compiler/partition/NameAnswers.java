@@ -91,7 +91,7 @@ final class NameAnswers {
         for (Core.Case arm : match.cases()) {
             if (arm.pattern() != null && arm.pattern().takes(TypeSymbol.SOME)) {
                 return new ValueStanding.ReadThrough<>(arm.body(), at.choosing(
-                        new Choice.Decides.ACase(arm, match.scrutinee()), symbols, newtypes));
+                        Choice.Decides.ofCase(match, arm), symbols, newtypes));
             }
         }
         return null;

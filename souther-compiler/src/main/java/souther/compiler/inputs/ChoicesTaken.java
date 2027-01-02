@@ -4,12 +4,19 @@ import souther.compiler.core.Core;
 import souther.compiler.numeric.LinearForm;
 import souther.compiler.types.BindingId;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Stream;
 
 /**
  * What a reading takes choices as on the way it is on, and how many readings of one condition that
@@ -34,11 +41,12 @@ import java.util.Set;
 final class ChoicesTaken {
 
     /** No choice taken, on the one reading a condition has then. */
-    static final ChoicesTaken NONE = new ChoicesTaken(1, null, Map.of(), Map.of());
+    static final ChoicesTaken NONE =
+            new ChoicesTaken(1, Map.of(), Map.of(), Map.of(), Map.of());
 
     /**
      * What something settled is taken as: a value as another value, or as a number of the arguments
-     * the call it is was given; what decides a choice as one of its arms.
+     * the call it is was given.
      */
     sealed interface TakenAs {
 
@@ -52,52 +60,27 @@ final class ChoicesTaken {
 
         /** A form of the values the call the node is was given, read where the call stands. */
         record AFormOfItsArguments(LinearForm<Core> form) implements TakenAs {}
-
-        /** Of what decides a choice ({@link WhatDecides}), the arm a run takes, as the choice
-         *  numbers them. */
-        record AnArm(int part) implements TakenAs {}
     }
 
-    /** What is settled on the way here: a value, as another value or a form, or what decides a
-     *  choice, as the arm it comes out to. */
-    sealed interface Settled permits ValueRead, WhatDecides {}
+    /** What something is settled of on the way here: a value taken as another or a form, a name
+     *  read as one of the values it may hold, or what decides a choice. */
+    sealed interface Settled permits ValueRead, WhatDecides {
 
-    /**
-     * That {@code what} is taken as {@code as}, over what {@code older} says: a choice as the answer
-     * of the arm the reading is on, a call of an operation defined by cases as what the case the
-     * reading is on answers, what decides the choice as the arm.
-     *
-     * @param hash of this and everything older, worked out as it is made: a chain is asked for it
-     *             wherever a reading is a key
-     */
-    private record Taken(Settled what, TakenAs as, Taken older, int hash) {
-
-        Taken(Settled what, TakenAs as, Taken older) {
-            this(what, as, older, 31 * (31 * what.hashCode() + as.hashCode())
-                    + (older == null ? 0 : older.hash()));
-        }
-
-        /** Whether {@code one} and {@code other} take the same values as the same, newest first. */
-        static boolean alike(Taken one, Taken other) {
-            Taken mine = one;
-            Taken theirs = other;
-            while (mine != theirs) {
-                if (mine == null || theirs == null || mine.hash != theirs.hash
-                        || !mine.what.equals(theirs.what) || !mine.as.equals(theirs.as)) {
-                    return false;
-                }
-                mine = mine.older;
-                theirs = theirs.older;
-            }
-            return true;
-        }
+        /** The value it is settled of. */
+        ValueRead value();
     }
 
     private final long readings;
-    private final Taken taken;
+    private final Map<ValueRead, TakenAs> taken;
+    private final Map<WhatDecides, HowItCameOut> cameOut;
     private final Map<BindingId, Long> widths;
     private final Map<ValueRead, Denotation> settled;
+    private final int hash;
     private ChoicesTaken untaken;
+    /** {@link #bearingOn}, by what the value asked of turns on, once it was asked: the set is the
+     *  one kept of the value, so a value read here again is read in the same reading. No part of
+     *  what this is. */
+    private volatile Map<Object, ChoicesTaken> narrowed;
 
     /**
      * What is taken on one way, and how many readings of a condition that makes it one of.
@@ -105,19 +88,26 @@ final class ChoicesTaken {
      * @param readings how many readings of one condition reading it here is one of: the product of
      *                 how many values each closure on the way down is applied to, and how many arms
      *                 each choice taken on the way down has
-     * @param taken    what each value is taken as, the latest first; null where none is
+     * @param taken    what each value is taken as: a choice as the answer of the arm the reading is
+     *                 on, a call of an operation defined by cases as what the case the reading is
+     *                 on answers
+     * @param cameOut  how each value that decides a choice came out, on the arms entered
      * @param widths   for each parameter a closure on the way down was applied through, how many
      *                 values it is handed: the applications of closures are among {@code readings}
      *                 as the product of these, the rest being the arms of choices taken
      * @param settled  for each name that may hold one of several values where it is bound, the one
      *                 of them it is read as ({@link #settling}), with no choice of its own
      */
-    private ChoicesTaken(long readings, Taken taken, Map<BindingId, Long> widths,
+    private ChoicesTaken(long readings, Map<ValueRead, TakenAs> taken,
+                         Map<WhatDecides, HowItCameOut> cameOut, Map<BindingId, Long> widths,
                          Map<ValueRead, Denotation> settled) {
         this.readings = readings;
-        this.taken = taken;
+        this.taken = Map.copyOf(taken);
+        this.cameOut = Map.copyOf(cameOut);
         this.widths = Map.copyOf(widths);
         this.settled = Map.copyOf(settled);
+        this.hash = Objects.hash(readings, spread(this.taken), spread(this.cameOut), this.widths,
+                this.settled);
         long applications = applicationsNotThrough(Set.of());
         if (readings % applications != 0) {
             throw new IllegalStateException("the applications of closures are among the"
@@ -126,51 +116,146 @@ final class ChoicesTaken {
         }
     }
 
+    /** A hash of {@code of} that tells two apart where one holds of each key what the other holds
+     *  of the next: readings kept by these differ in nothing else. */
+    private static int spread(Map<?, ?> of) {
+        int all = 0;
+        for (Map.Entry<?, ?> each : of.entrySet()) {
+            int one = (31 * each.getKey().hashCode() + each.getValue().hashCode()) * 0x9E3779B9;
+            all += one ^ (one >>> 15);
+        }
+        return all;
+    }
+
     long readings() {
         return readings;
     }
 
     /** What {@code e}, read in {@code here}, is taken as, or null where it is not taken. */
     TakenAs of(Core e, BindingEnvironment here) {
-        if (taken == null) {
+        if (taken.isEmpty()) {
             return null;
         }
         // Asked of every expression read, and nearly always of one at no place a choice is of: what
         // its names are is worked out only where it is.
         Object place = ValueRead.placeOf(e);
-        for (Taken at = taken; at != null; at = at.older()) {
-            if (at.what() instanceof ValueRead value && value.isAt(place)
-                    && value.equals(here.valueOf(e))) {
-                return at.as();
+        for (ValueRead each : taken.keySet()) {
+            if (each.isAt(place)) {
+                return taken.get(here.valueOf(e));
             }
         }
         return null;
     }
 
-    /** Which arm {@code what} comes out to on the way here, or null where nothing on it says. */
-    Integer armOf(WhatDecides what) {
-        for (Taken at = taken; at != null; at = at.older()) {
-            if (at.as() instanceof TakenAs.AnArm(int part) && at.what().equals(what)) {
-                return part;
-            }
-        }
-        return null;
+    /** How {@code what} came out on the way here, or null where nothing on it says. */
+    HowItCameOut of(WhatDecides what) {
+        return cameOut.get(what);
     }
 
-    /** Whether something on the way here says which arm of a choice is taken. */
+    /** Whether something on the way here says how what decides a choice came out. */
     boolean decidesAny() {
-        for (Taken at = taken; at != null; at = at.older()) {
-            if (at.as() instanceof TakenAs.AnArm) {
-                return true;
-            }
-        }
-        return false;
+        return !cameOut.isEmpty();
     }
 
     /** These, and {@code what} taken as {@code as}, on one of {@code arms} readings for each these
      *  are on. */
-    ChoicesTaken taking(Settled what, TakenAs as, int arms) {
-        return new ChoicesTaken(readings * arms, new Taken(what, as, taken), widths, settled);
+    ChoicesTaken taking(ValueRead what, TakenAs as, int arms) {
+        Map<ValueRead, TakenAs> wider = new HashMap<>(taken);
+        wider.put(what, as);
+        return new ChoicesTaken(readings * arms, wider, cameOut, widths, settled);
+    }
+
+    /** These, and that each of {@code how} came out as it says. */
+    ChoicesTaken knowing(Map<WhatDecides, HowItCameOut> how) {
+        if (how.isEmpty()) {
+            return this;
+        }
+        Map<WhatDecides, HowItCameOut> wider = new HashMap<>(cameOut);
+        how.forEach((what, as) -> wider.merge(what, as, HowItCameOut::and));
+        return wider.equals(cameOut) ? this
+                : new ChoicesTaken(readings, taken, wider, widths, settled);
+    }
+
+    /** Whether nothing is settled of any value here. */
+    boolean settlesNothing() {
+        return taken.isEmpty() && cameOut.isEmpty() && settled.isEmpty();
+    }
+
+    /**
+     * These, with what is settled of what {@code turnsOn} says a value turns on and of nothing
+     * else. What a value is taken as is read in its place, so what that turns on is kept with it.
+     */
+    ChoicesTaken bearingOn(Denotation value, Function<Denotation, WhatAValueTurnsOn.On> turnsOn) {
+        WhatAValueTurnsOn.On own = turnsOn.apply(value);
+        if (own.anything()) {
+            return this;
+        }
+        Map<Object, ChoicesTaken> known = narrowed;
+        if (known == null) {
+            known = Collections.synchronizedMap(new IdentityHashMap<>());
+            narrowed = known;
+        }
+        ChoicesTaken before = known.get(own);
+        if (before == null) {
+            before = bearingOn(own, turnsOn);
+            known.put(own, before);
+        }
+        return before;
+    }
+
+    private ChoicesTaken bearingOn(WhatAValueTurnsOn.On own,
+                                   Function<Denotation, WhatAValueTurnsOn.On> turnsOn) {
+        Set<Settled> all = new HashSet<>(own.of());
+        Deque<Denotation> standingIn = new ArrayDeque<>(standingInFor(own.of()));
+        while (!standingIn.isEmpty()) {
+            WhatAValueTurnsOn.On each = turnsOn.apply(standingIn.pop());
+            if (each.anything()) {
+                return this;
+            }
+            Set<Settled> further = new HashSet<>(each.of());
+            further.removeAll(all);
+            all.addAll(further);
+            standingIn.addAll(standingInFor(further));
+        }
+        if (all.containsAll(taken.keySet()) && all.containsAll(cameOut.keySet())
+                && all.containsAll(settled.keySet())) {
+            return this;
+        }
+        return new ChoicesTaken(readings, only(taken, all), only(cameOut, all), widths,
+                only(settled, all));
+    }
+
+    /** The values read in the place of those of {@code values} taken as another or read as one of
+     *  several. */
+    private List<Denotation> standingInFor(Set<Settled> values) {
+        List<Denotation> out = new ArrayList<>();
+        taken.forEach((what, as) -> {
+            if (values.contains(what) && as instanceof TakenAs.AValue(Denotation other)) {
+                out.add(other);
+            }
+        });
+        settled.forEach((what, as) -> {
+            if (values.contains(what)) {
+                out.add(as);
+            }
+        });
+        return Collections.unmodifiableList(out);
+    }
+
+    /** These, with nothing settled of a value that reads one of {@code names}. */
+    ChoicesTaken apartFrom(Set<BindingId> names) {
+        Set<Settled> kept = new HashSet<>();
+        Stream.of(taken.keySet(), cameOut.keySet(), settled.keySet()).flatMap(Set::stream)
+                .filter(each -> !each.value().reads(names)).forEach(kept::add);
+        return kept.size() == taken.size() + cameOut.size() + settled.size() ? this
+                : new ChoicesTaken(readings, only(taken, kept), only(cameOut, kept), widths,
+                        only(settled, kept));
+    }
+
+    private static <K, V> Map<K, V> only(Map<K, V> of, Set<Settled> kept) {
+        Map<K, V> out = new HashMap<>(of);
+        out.keySet().retainAll(kept);
+        return out;
     }
 
     /**
@@ -183,7 +268,7 @@ final class ChoicesTaken {
     ChoicesTaken settling(ValueRead name, Denotation value) {
         Map<ValueRead, Denotation> wider = new HashMap<>(settled);
         wider.put(name, value.on(NONE));
-        return new ChoicesTaken(readings, taken, widths, wider);
+        return new ChoicesTaken(readings, taken, cameOut, widths, wider);
     }
 
     /**
@@ -204,7 +289,7 @@ final class ChoicesTaken {
         }
         Map<ValueRead, Denotation> others = new HashMap<>(settled);
         others.remove(what);
-        return value.on(new ChoicesTaken(readings, taken, widths, others));
+        return value.on(new ChoicesTaken(readings, taken, cameOut, widths, others));
     }
 
     /** Whether some name is read as one of the values it may hold. */
@@ -214,11 +299,11 @@ final class ChoicesTaken {
 
     /** These, with nothing taken as another value or a form. */
     ChoicesTaken untaken() {
-        if (taken == null) {
+        if (taken.isEmpty() && cameOut.isEmpty()) {
             return this;
         }
         if (untaken == null) {
-            untaken = new ChoicesTaken(readings, null, widths, settled);
+            untaken = new ChoicesTaken(readings, Map.of(), Map.of(), widths, settled);
         }
         return untaken;
     }
@@ -228,7 +313,7 @@ final class ChoicesTaken {
     ChoicesTaken onEachApplication(long readings, Map<BindingId, Long> through) {
         Map<BindingId, Long> wider = new HashMap<>(widths);
         through.forEach((binding, width) -> wider.merge(binding, width, (a, b) -> a * b));
-        return new ChoicesTaken(readings, taken, wider, settled);
+        return new ChoicesTaken(readings, taken, cameOut, wider, settled);
     }
 
     /** How many of the readings are the applications of closures through parameters other than
@@ -248,23 +333,20 @@ final class ChoicesTaken {
 
     @Override
     public boolean equals(Object other) {
-        return this == other || (other instanceof ChoicesTaken that && readings == that.readings
-                && widths.equals(that.widths) && Taken.alike(taken, that.taken)
+        return this == other || (other instanceof ChoicesTaken that && hash == that.hash
+                && readings == that.readings && widths.equals(that.widths)
+                && taken.equals(that.taken) && cameOut.equals(that.cameOut)
                 && settled.equals(that.settled));
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(readings, taken == null ? 0 : taken.hash(), widths, settled);
+        return hash;
     }
 
     @Override
     public String toString() {
-        List<Settled> values = new ArrayList<>();
-        for (Taken at = taken; at != null; at = at.older()) {
-            values.add(at.what());
-        }
-        return "ChoicesTaken[readings=" + readings + ", taken=" + values + ", settled="
-                + settled.keySet() + "]";
+        return "ChoicesTaken[readings=" + readings + ", taken=" + taken.keySet() + ", cameOut="
+                + cameOut + ", settled=" + settled.keySet() + "]";
     }
 }

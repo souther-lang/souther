@@ -359,9 +359,9 @@ class WhereAnOperatorMayStillBeHeldIsWrittenDownTest {
             new Held("souther.compiler.check.Terms.numericMeaningOf",
                     "asks whether it computes a number, and keys the meaning by it"),
             new Held("souther.compiler.check.Terms.namedByRule", "asks whether it computes a number"),
-            new Held("souther.compiler.check.Terms.operatorTerm",
-                    "hands it to the interner, for a binary the recognition beside it found to be"
-                            + " no comparison"),
+            new Held("souther.compiler.check.Terms.termOf",
+                    "hands it to the interner, for a value HowAValueIsMade says an operator is"
+                            + " what makes it"),
             new Held("souther.compiler.check.Terms.joinedText",
                     "asks whether it joins two texts, so that a fact about a text written joined is"
                             + " filed under the text it comes to"),
@@ -605,9 +605,17 @@ class WhereAnOperatorMayStillBeHeldIsWrittenDownTest {
             new Held("souther.compiler.partition.AffineReading.1.addsAWrittenWholeNumber",
                     "asks whether a walk's step is the answer so far plus a written whole number,"
                             + " so that every answer so far lies between the seed and the answer"),
-            new Held("souther.compiler.inputs.WhatDecides.stepAt",
-                    "puts it among what tells one value from another worked out of the same"
-                            + " operands: two operators over them come to two values"),
+            new Held("souther.compiler.check.HowAValueIsMade.operatorOf",
+                    "asks whether it joins two texts or lists, and puts any other that is no"
+                            + " comparison among what tells two values of the same operands"
+                            + " apart"),
+            new Held("souther.compiler.check.HowAValueIsMade.Operated#op",
+                    "the operator a value is made by, which tells it from another made of the"
+                            + " same operands"),
+            new Held("souther.compiler.check.HowAValueIsMade.Operated.<init>",
+                    "says a value is made by it"),
+            new Held("souther.compiler.check.HowAValueIsMade.Operated.op",
+                    "answers it to who names the value"),
             new Held("souther.compiler.inputs.InputNumber.lookedUpBy",
                     "asks whether a walk's step adds the entry's value times the lookup of the"
                             + " entry's key in another map, with a written nought where it holds"

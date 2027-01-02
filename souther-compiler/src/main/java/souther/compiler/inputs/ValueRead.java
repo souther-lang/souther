@@ -8,7 +8,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -80,18 +79,18 @@ final class ValueRead implements ChoicesTaken.Settled {
         return this.place.equals(place);
     }
 
-    /** The values worked out in one environment. */
-    static final class Known {
+    /** What was answered of the values of one environment. */
+    static final class Known<A> {
 
-        private final Map<BindingId, ValueRead> names = new ConcurrentHashMap<>();
-        private final Map<Object, ValueRead> nodes =
+        private final Map<BindingId, A> names = new ConcurrentHashMap<>();
+        private final Map<Object, A> nodes =
                 Collections.synchronizedMap(new IdentityHashMap<>());
 
-        ValueRead at(Object place) {
+        A at(Object place) {
             return place instanceof BindingId name ? names.get(name) : nodes.get(place);
         }
 
-        void keep(Object place, ValueRead made) {
+        void keep(Object place, A made) {
             if (place instanceof BindingId name) {
                 names.put(name, made);
             } else {
@@ -101,112 +100,115 @@ final class ValueRead implements ChoicesTaken.Settled {
     }
 
     /** What is at a place, read in an environment. */
-    private record Asked(Object place, BindingEnvironment here) {
+    record Asked(Object place, BindingEnvironment here) {
 
         ValueRead known() {
             return here.valuesRead().at(place);
         }
-    }
 
-    /** A value being made, and as many of the values it is made of as were made so far. */
-    private static final class Making {
-
-        private final Asked of;
-        private final List<Object> said;
-        private final List<Asked> parts = new ArrayList<>();
-        private final List<ValueRead> made = new ArrayList<>();
-
-        Making(Asked of) {
-            this.of = of;
-            if (of.place() instanceof BindingId name) {
-                this.said = saidOf(name, of.here());
-            } else {
-                this.said = List.of();
-                for (BindingId name : WhatABodyReads.freeIn((Core) of.place())) {
-                    parts.add(new Asked(name, of.here()));
-                }
-            }
-        }
-
-        /**
-         * What is said of {@code name}, the values it is made of left to {@link #parts}.
-         *
-         * <p>The value an application handed it is one of them, and so is each container it is an
-         * element of where nothing says which element it is. Where nothing on the way here bound
-         * it, what the body binds it to beside the way is what its elements are read from
-         * ({@link BindingEnvironment#boundAnywhereInTheBody}).
-         */
-        private List<Object> saidOf(BindingId name, BindingEnvironment here) {
-            WhatANameIs held = here.holdingOf(name);
-            List<Object> itself = held.saidWith(given -> {
-                parts.add(new Asked(placeOf(given.value()), given.at().names()));
-                return "a value";
-            });
-            int given = parts.size();
-            Core handed = here.handedTo(name);
-            if (handed != null) {
-                parts.add(new Asked(placeOf(handed), here));
-            } else if (held.at().isEmpty()) {
-                here.handedFrom(name).forEach(each ->
-                        parts.add(new Asked(placeOf(each.container()), here)));
-                if (parts.isEmpty() && here.boundAnywhereInTheBody(name) instanceof Core beside) {
-                    parts.add(new Asked(placeOf(beside), here));
-                }
-            }
-            return List.of(itself, given, handed != null);
+        /** The name this is, as it is met there; null where it is none. */
+        NameMet nameMet() {
+            return place instanceof BindingId name ? new NameMet(name, here) : null;
         }
     }
+
+    /** Which value what is at a place is, by what is there and which value each name it reads is. */
+    private static final OfEachValue<Asked, ValueRead> BY_WHERE_IT_STANDS = new OfEachValue<>() {
+
+        @Override
+        public ValueRead known(Asked value) {
+            return value.known();
+        }
+
+        @Override
+        public void keep(Asked value, ValueRead made) {
+            value.here().valuesRead().keep(value.place(), made);
+        }
+
+        @Override
+        public NameMet nameMet(Asked value) {
+            return value.nameMet();
+        }
+
+        @Override
+        public Step<Asked, ValueRead> step(Asked value) {
+            if (value.place() instanceof BindingId name) {
+                MadeOf of = madeOf(name, value.here());
+                return new Step<>(of.values(), made -> new ValueRead(name, of.said(), made));
+            }
+            return new Step<>(WhatABodyReads.freeIn((Core) value.place()).stream()
+                    .map(name -> new Asked(name, value.here())).toList(),
+                    made -> new ValueRead(value.place(), List.of(), made));
+        }
+    };
+
+    /** What is said of a name apart from the values it is made of, and those values. */
+    record MadeOf(List<Object> said, List<Asked> values) {}
 
     /**
-     * The value what is at {@code place} ({@link #placeOf}) is in {@code here}.
+     * What the name {@code name} is made of.
      *
-     * <p>A value given is read in names bound before it, a container is written outside the closure
-     * handed its elements, and what the body binds beside the way does not read the name it binds,
-     * so this comes to an end. A name made of itself is a graph nothing here builds, and is raised
-     * as one ({@link BindingTrail}).
+     * <p>The value an application handed it is one of the values, and so is each container it is an
+     * element of where nothing says which element it is. Where nothing on the way here bound it,
+     * what the body binds it to beside the way is what its elements are read from
+     * ({@link BindingEnvironment#boundAnywhereInTheBody}).
      */
-    static ValueRead of(Object place, BindingEnvironment here) {
-        Asked asked = new Asked(place, here);
-        ValueRead known = asked.known();
-        if (known != null) {
-            return known;
-        }
-        Deque<Making> open = new ArrayDeque<>();
-        Set<NameMet> met = new HashSet<>();
-        open.push(begun(asked, met));
-        while (true) {
-            Making last = open.peek();
-            if (last.made.size() < last.parts.size()) {
-                Asked next = last.parts.get(last.made.size());
-                ValueRead part = next.known();
-                if (part == null) {
-                    open.push(begun(next, met));
-                } else {
-                    last.made.add(part);
-                }
-                continue;
-            }
-            ValueRead made = new ValueRead(last.of.place(), last.said, last.made);
-            last.of.here().valuesRead().keep(last.of.place(), made);
-            open.pop();
-            if (open.isEmpty()) {
-                return made;
-            }
-            open.peek().made.add(made);
-            if (last.of.place() instanceof BindingId name) {
-                met.remove(new NameMet(name, last.of.here()));
+    static MadeOf madeOf(BindingId name, BindingEnvironment here) {
+        List<Asked> parts = new ArrayList<>();
+        WhatANameIs held = here.holdingOf(name);
+        List<Object> itself = held.saidWith(given -> {
+            parts.add(new Asked(placeOf(given.value()), given.at().names()));
+            return "a value";
+        });
+        int given = parts.size();
+        Core handed = here.handedTo(name);
+        if (handed != null) {
+            parts.add(new Asked(placeOf(handed), here));
+        } else if (held.at().isEmpty()) {
+            here.handedFrom(name).forEach(each ->
+                    parts.add(new Asked(placeOf(each.container()), here)));
+            if (parts.isEmpty() && here.boundAnywhereInTheBody(name) instanceof Core beside) {
+                parts.add(new Asked(placeOf(beside), here));
             }
         }
+        return new MadeOf(List.of(itself, given, handed != null), parts);
     }
 
-    private static Making begun(Asked asked, Set<NameMet> met) {
-        if (asked.place() instanceof BindingId name) {
-            NameMet here = new NameMet(name, asked.here());
-            if (!met.add(here)) {
-                throw new BindingTrail.ReadThroughItself(here);
+    /** The value what is at {@code place} ({@link #placeOf}) is in {@code here}. */
+    static ValueRead of(Object place, BindingEnvironment here) {
+        return BY_WHERE_IT_STANDS.of(new Asked(place, here));
+    }
+
+    /** What works this value out, where it is a {@code kind}; null where it is anything else. */
+    <T> T of(Class<T> kind) {
+        return kind.isInstance(place) ? kind.cast(place) : null;
+    }
+
+    @Override
+    public ValueRead value() {
+        return this;
+    }
+
+    /** Whether this is made, however far down, of what one of {@code names} is. */
+    boolean reads(Set<BindingId> names) {
+        Set<ValueRead> met = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<ValueRead> open = new ArrayDeque<>();
+        open.push(this);
+        while (!open.isEmpty()) {
+            ValueRead each = open.pop();
+            if (each.place instanceof BindingId name && names.contains(name)) {
+                return true;
+            }
+            if (met.add(each)) {
+                each.parts.forEach(open::push);
             }
         }
-        return new Making(asked);
+        return false;
+    }
+
+    /** The values this is made of. */
+    List<ValueRead> parts() {
+        return parts;
     }
 
     /** Two values held against each other, and how many of the values they are made of were found

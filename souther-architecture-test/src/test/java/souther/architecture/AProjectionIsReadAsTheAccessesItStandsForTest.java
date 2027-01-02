@@ -651,9 +651,12 @@ class AProjectionIsReadAsTheAccessesItStandsForTest {
                 Reading.EACH_SUBEXPRESSION, ASKS_EACH);
         row(out, c + "inputs/InputUses$Walk", "fieldOf", "(" + core + ")" + core,
                 Reading.NAMES, READS_THE_NAMES);
-        row(out, c + "inputs/WhatDecides", "stepAt", "(L" + c + "inputs/Denotation;L" + c
-                + "check/Symbols;L" + c + "check/DeclarationNewtypes;)L" + c
-                + "inputs/WhatDecides$Step;", Reading.NAMES, READS_THE_NAMES);
+        row(out, c + "inputs/WhatAValueTurnsOn", "within", "(" + core + "L" + c
+                + "inputs/BindingEnvironment;Ljava/util/Set;Ljava/util/List;Ljava/util/Set;)V",
+                Reading.STRUCTURE, "whether a node is a choice or a call: a projection is neither,"
+                        + " and its base is walked on into");
+        row(out, c + "check/HowAValueIsMade", "of", "(" + core + ")L" + c
+                + "check/HowAValueIsMade$Of;", Reading.NAMES, READS_THE_NAMES);
         row(out, c + "inputs/InputPath", "introducing", "(" + core + reads + "L" + c
                 + "inputs/InputPath$OfAConstruction;)L" + c + "inputs/PathResolution;",
                 Reading.NAMES, READS_THE_NAMES);

@@ -2,12 +2,15 @@ package souther.compiler.inputs;
 
 import org.junit.jupiter.api.Test;
 
+import souther.compiler.check.ClosureUses;
 import souther.compiler.check.ElementBindings;
 import souther.compiler.core.Core;
 import souther.compiler.core.EnteredArm;
 import souther.compiler.diag.SourcePos;
+import souther.compiler.semantics.HowAClosureIsApplied;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
+import souther.compiler.types.OccurrenceLineage;
 import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 
@@ -214,6 +217,12 @@ class EveryAnswerThisReadingPublishesCarriesWhatMakesItOneTest {
         }
         if (type == InputReads.WhatItHolds.class) {
             return new InputReads.WhatItHolds.Unsaid();
+        }
+        if (type == ClosureUses.Application.class) {
+            return new ClosureUses.Application(new ValueName.Helper("example", "f"),
+                    OccurrenceLineage.ORIGINAL, SOMETHING,
+                    HowAClosureIsApplied.values()[0], SOMETHING, null,
+                    new Core.Block(List.of(), List.of(), SOMETHING, new SourcePos(0, 0)), Set.of());
         }
         if (type == RunSource.TraversalOrder.class) {
             return new RunSource.TraversalOrder(TermPath.of("x").element(),
