@@ -458,17 +458,12 @@ final class CardinalityComposer {
             }
             least = Math.max(least, meeting.get(i).getAsInt());
         }
+        CountsLookedFor sizes = CountsLookedFor.of(size).from(least);
+        if (sizes.someAreLarger()) {
+            refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
+        }
         offering:
-        for (int elements = least; ; elements++) {
-            if (elements > MOST_ELEMENTS) {
-                if (ContainerAsAWhole.someAreLarger(Long.MAX_VALUE, size)) {
-                    refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
-                }
-                break;
-            }
-            if (size != null && !size.holds(Count.of(elements), Carrier.WHOLE)) {
-                continue;
-            }
+        for (int elements : sizes.walked()) {
             // Of the elements this many that meet each statement and this many in all, the
             // relations among the counts hold.
             int[] atThisSize = new int[meeting.size()];
@@ -657,7 +652,7 @@ final class CardinalityComposer {
         // to is read off it — so it is looked at first and apart from both, and offered where the
         // row and the region leave it, as every container is ({@link ContainerAsAWhole#ofNone}).
         ContainerAsAWhole.Fixed ofNone = whole.ofNone();
-        if ((size == null || size.holds(Count.of(0), Carrier.WHOLE)) && ofNone != null
+        if (CountsLookedFor.of(size).holds(0) && ofNone != null
                 && ofNone.holding(within, 0).admits(List.of(), List.of(), stand)) {
             BorderQuantity.Observation none = standing.read(withNumbersBeside(
                     ElementValues.holding(container, reading, sourceType, List.of()), outside));
@@ -759,15 +754,15 @@ final class CardinalityComposer {
                 groups = under.groups();
                 capacity = under::capacity;
                 drawing = share -> under.drawn(eachAsOften(share).stream().map(List::of).toList(),
-                        standing.tellsElementsApart() || (moved && !under.alike));
+                        standing.tellsElementsApart(), moved);
             }
             unread.addAll(groups.unread());
-            Sharing sharing = new Sharing(groups, asked, statements, joints, size, capacity,
+            Sharing sharing = new Sharing(groups, asked, statements, joints, capacity,
                     new Tries(MOST_SHARES));
             boolean stopped = false;
             // From one: the container of none was looked at before any choice.
-            int most = (int) Math.min(MOST_ELEMENTS, standing.most());
-            for (int elements : IntStream.rangeClosed(1, most).toArray()) {
+            CountsLookedFor sizes = CountsLookedFor.of(size).between(1, standing.most());
+            for (int elements : sizes.walked()) {
                 // Nor where the totals fixed ask two things of one place for so many elements, or
                 // the region leaves so many nothing coming to them: no elements meet both, which
                 // is said before any is drawn.
@@ -825,8 +820,7 @@ final class CardinalityComposer {
                 break;
             }
             // A size past those leaves something untried only where an element can be at all.
-            if (someListed && fixed.many() == null
-                    && ContainerAsAWhole.someAreLarger(standing.most(), size)) {
+            if (someListed && fixed.many() == null && sizes.someAreLarger()) {
                 refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
             }
         }
@@ -914,12 +908,12 @@ final class CardinalityComposer {
      * {@code place} inside it, with the numbers in {@code beside} standing where they are — or
      * null where some statement's turning could not be worked out.
      */
-    private static List<ExactRatio> turnsOf(TermPath place, List<Asked> asked,
-                                            Map<NumericTerm, Place> beside) {
+    private static List<TurningPlace<ExactRatio>> turnsOf(TermPath place, List<Asked> asked,
+                                                          Map<NumericTerm, Place> beside) {
         NumericTerm term = new NumericTerm.ValueOf(place);
-        List<ExactRatio> out = new ArrayList<>();
+        List<TurningPlace<ExactRatio>> out = new ArrayList<>();
         for (Asked one : asked) {
-            List<ExactRatio> where = one.turnsAt(term, beside);
+            List<TurningPlace<ExactRatio>> where = one.turnsAt(term, beside);
             if (where == null) {
                 return null;
             }
@@ -1212,18 +1206,18 @@ final class CardinalityComposer {
             List<ExactRatio> turns = new ArrayList<>();
             for (Asked one : asked) {
                 for (NumericTerm number : turning.asItself()) {
-                    List<ExactRatio> where = one.turnsAt(number, beside);
+                    List<TurningPlace<ExactRatio>> where = one.turnsAt(number, beside);
                     if (where == null) {
                         return null;
                     }
-                    turns.addAll(where);
+                    turns.addAll(TurningPlace.places(where));
                 }
                 for (AddedOfIt added : turning.addedUp()) {
-                    List<ExactRatio> where = one.turnsAt(added.total(), beside);
+                    List<TurningPlace<ExactRatio>> where = one.turnsAt(added.total(), beside);
                     if (where == null) {
                         return null;
                     }
-                    for (ExactRatio total : where) {
+                    for (ExactRatio total : TurningPlace.places(where)) {
                         for (int shared = 1; shared <= MOST_ELEMENTS; shared++) {
                             ExactRatio standing = added.standingFor(total, shared);
                             if (standing != null) {
@@ -1234,9 +1228,9 @@ final class CardinalityComposer {
                 }
             }
             for (AStatementAtARow clause : clauses) {
-                List<ExactRatio> where = clause.turnsInside(run, term, beside);
+                List<TurningPlace<ExactRatio>> where = clause.turnsInside(run, term, beside);
                 if (where != null) {
-                    turns.addAll(where);
+                    turns.addAll(TurningPlace.places(where));
                 }
             }
             parts = partsAlong(carrier, run, turns, unheld);
@@ -1246,17 +1240,17 @@ final class CardinalityComposer {
             List<Place> turns = new ArrayList<>();
             for (Asked one : asked) {
                 for (NumericTerm number : turning.asItself()) {
-                    List<Place> where = one.placesTurnedAt(number, beside);
+                    List<TurningPlace<Place>> where = one.placesTurnedAt(number, beside);
                     if (where == null) {
                         return null;
                     }
-                    turns.addAll(where);
+                    turns.addAll(TurningPlace.places(where));
                 }
             }
             for (AStatementAtARow clause : clauses) {
-                List<Place> where = clause.placesTurnedInside(run, term, beside);
+                List<TurningPlace<Place>> where = clause.placesTurnedInside(run, term, beside);
                 if (where != null) {
-                    turns.addAll(where);
+                    turns.addAll(TurningPlace.places(where));
                 }
             }
             places = valuesAlongAnOrder(carrier, run, turns, each, part, unnamed);
@@ -1590,16 +1584,17 @@ final class CardinalityComposer {
                                                        Map<NumericTerm, Place> beside,
                                                        Map<NumericTerm, Place> somewhere,
                                                        Set<CompositionRepertoire> unnamed) {
-        List<BiFunction<NumericTerm, Map<NumericTerm, Place>, List<ExactRatio>>> turning =
-                new ArrayList<>();
+        List<BiFunction<NumericTerm, Map<NumericTerm, Place>, List<TurningPlace<ExactRatio>>>>
+                turning = new ArrayList<>();
         asked.forEach(one -> turning.add(one::turnsAt));
         clauses.forEach(one -> turning.add((term, standing) ->
                 one.turnsInside(number.run(), term, standing)));
         List<ExactRatio> turns = new ArrayList<>();
-        for (BiFunction<NumericTerm, Map<NumericTerm, Place>, List<ExactRatio>> one : turning) {
-            List<ExactRatio> where = one.apply(number.number(), beside);
+        for (BiFunction<NumericTerm, Map<NumericTerm, Place>, List<TurningPlace<ExactRatio>>> one
+                : turning) {
+            List<TurningPlace<ExactRatio>> where = one.apply(number.number(), beside);
             if (where != null) {
-                turns.addAll(where);
+                turns.addAll(TurningPlace.places(where));
                 continue;
             }
             boolean settledByTheOthers = one.apply(number.number(), somewhere) != null;
@@ -1756,17 +1751,14 @@ final class CardinalityComposer {
                                 ofTheElement, repeated,
                                 measuring, within, reading, unheld, unnamed, refused));
         List<FixtureTemplate> built = new ArrayList<>();
-        for (int often = 1; often <= MOST_ELEMENTS && built.size() < MOST_OFFERED; often++) {
-            if (!wanted.holds(Count.of(often), Carrier.WHOLE) || (distinct && often > 1)
-                    || candidates.isEmpty()) {
-                continue;
+        CountsLookedFor counts = CountsLookedFor.of(wanted).from(1);
+        CountsLookedFor sizes = CountsLookedFor.of(size);
+        for (int often : candidates.isEmpty() ? List.<Integer>of() : counts.walked()) {
+            if (distinct && often > 1) {
+                break;
             }
-            for (int total = often; total <= MOST_ELEMENTS && built.size() < MOST_OFFERED;
-                    total++) {
-                if (size != null && !size.holds(Count.of(total), Carrier.WHOLE)) {
-                    continue;
-                }
-                if (total - often > beside.size()) {
+            for (int total : sizes.from(often).walked()) {
+                if (built.size() >= MOST_OFFERED || total - often > beside.size()) {
                     break;
                 }
                 FixtureTemplate one = ElementsSideBySide.written(asOften(candidates.getFirst(),
@@ -1784,8 +1776,7 @@ final class CardinalityComposer {
         // Containers holding an element more often than a container is composed with are not
         // looked at, which is the figure a reader raises where that is what the asked-for counts
         // run to.
-        Endpoint mostOften = wanted.extent().max();
-        if (mostOften == null || mostOften.at().compareTo(Count.of(MOST_ELEMENTS)) > 0) {
+        if (counts.someAreLarger() || (size != null && sizes.someAreLarger())) {
             refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
         }
         CompositionShortfall rest = CompositionShortfall.of(refused, unnamed, unheld);
@@ -1850,14 +1841,12 @@ final class CardinalityComposer {
                 container, value, asked, !stand.anyMayRepeat(), refused);
         Groups<HeldUnder> groups = under.groups();
         List<FixtureTemplate> built = new ArrayList<>();
-        for (int often = 1; often <= MOST_ELEMENTS && built.size() < MOST_OFFERED; often++) {
-            if (!wanted.holds(Count.of(often), Carrier.WHOLE)) {
-                continue;
-            }
-            for (int total = often; total <= MOST_ELEMENTS && built.size() < MOST_OFFERED;
-                    total++) {
-                if (size != null && !size.holds(Count.of(total), Carrier.WHOLE)) {
-                    continue;
+        CountsLookedFor counts = CountsLookedFor.of(wanted).from(1);
+        CountsLookedFor sizes = CountsLookedFor.of(size);
+        for (int often : counts.walked()) {
+            for (int total : sizes.from(often).walked()) {
+                if (built.size() >= MOST_OFFERED) {
+                    break;
                 }
                 // The groups are listed smallest first, and any of them may be the one under the
                 // value: one holding more elements than are kept is one a container of this size
@@ -1878,8 +1867,7 @@ final class CardinalityComposer {
                 }
             }
         }
-        Endpoint mostOften = wanted.extent().max();
-        if (mostOften == null || mostOften.at().compareTo(Count.of(MOST_ELEMENTS)) > 0) {
+        if (counts.someAreLarger() || (size != null && sizes.someAreLarger())) {
             refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
         }
         if (!groups.unread().isEmpty()) {
@@ -1927,7 +1915,7 @@ final class CardinalityComposer {
                 .filter(g -> groups.weights().get(g) == 1).boxed().toList();
         List<List<Integer>> kinds = new ArrayList<>(Collections.nCopies(total - holds, ofOne));
         kinds.addFirst(List.of(asOften));
-        List<ElementsSideBySide.InOneOf> among = under.drawn(kinds, !stand.anyMayRepeat());
+        List<ElementsSideBySide.InOneOf> among = under.drawn(kinds, !stand.anyMayRepeat(), false);
         ElementsSideBySide.Placed placed = among == null ? null
                 : stand.placed(List.of(total), among, null, draws, _ -> true);
         return placed != null && ObservedFixtures.of(new ObservedValue.Sequence(placed.elements()),
@@ -2000,9 +1988,10 @@ final class CardinalityComposer {
         List<FixtureTemplate> built = new ArrayList<>();
         CompositionShortfall rest = CompositionShortfall.NONE;
         UnbuiltAttempts unbuilt = new UnbuiltAttempts();
-        for (int often = 1; often <= MOST_ELEMENTS && built.size() < MOST_OFFERED; often++) {
-            if (!wanted.holds(Count.of(often), Carrier.WHOLE)) {
-                continue;
+        CountsLookedFor counts = CountsLookedFor.of(wanted).from(1);
+        for (int often : counts.walked()) {
+            if (built.size() >= MOST_OFFERED) {
+                break;
             }
             // The fewest leaves that give each container the room its count asks, and no more of
             // them than another value is left for.
@@ -2020,8 +2009,7 @@ final class CardinalityComposer {
                 unbuilt.add(one);
             }
         }
-        Endpoint mostOften = wanted.extent().max();
-        if (mostOften == null || mostOften.at().compareTo(Count.of(MOST_ELEMENTS)) > 0) {
+        if (counts.someAreLarger()) {
             refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
         }
         if (draws.cutShort()) {
@@ -2154,7 +2142,7 @@ final class CardinalityComposer {
         }
 
         private final List<ObservedValue> values;
-        private final List<List<NumericSet>> wanted;
+        private final List<CountsLookedFor> wanted;
         private final List<ObservedValue> beside;
         private final Composes composes;
         final List<FixtureTemplate> built = new ArrayList<>();
@@ -2174,7 +2162,7 @@ final class CardinalityComposer {
         ValuesCountedFor(List<ObservedValue> values, List<List<NumericSet>> wanted,
                          List<ObservedValue> beside, Composes composes) {
             this.values = values;
-            this.wanted = wanted;
+            this.wanted = wanted.stream().map(CountsLookedFor::of).toList();
             this.beside = beside;
             this.composes = composes;
         }
@@ -2192,19 +2180,14 @@ final class CardinalityComposer {
                 composing(held);
                 return;
             }
-            for (int often = 0; held.size() + often <= MOST_ELEMENTS; often++) {
-                final int asked = often;
-                if (!wanted.get(at).stream()
-                        .allMatch(each -> each.holds(Count.of(asked), Carrier.WHOLE))) {
-                    continue;
+            for (int often : wanted.get(at).walked()) {
+                if (held.size() + often > MOST_ELEMENTS) {
+                    break;
                 }
                 counting(at + 1, asOften(values.get(at), often, held));
             }
             // A count past the most a container is composed with is asked and not tried.
-            if (wanted.get(at).stream().anyMatch(each -> each.extent().max() == null
-                    || each.extent().max().at().compareTo(Count.of(MOST_ELEMENTS)) > 0)) {
-                cutShort = true;
-            }
+            cutShort |= wanted.get(at).someAreLarger();
         }
 
         private void composing(List<ObservedValue> held) {
@@ -2368,7 +2351,7 @@ final class CardinalityComposer {
 
         /** Where an element's answer to this turns over, with the numbers beside it where {@code
          *  beside} says; null where that could not be worked out. */
-        List<ExactRatio> turnsAt(NumericTerm element, Map<NumericTerm, Place> beside);
+        List<TurningPlace<ExactRatio>> turnsAt(NumericTerm element, Map<NumericTerm, Place> beside);
 
         /** How many totals in a row {@code total} is tried at for an element of whole numbers to
          *  stand where this puts it ({@link AStatementAtARow#remaindersOf}). */
@@ -2377,7 +2360,8 @@ final class CardinalityComposer {
         /** The places an element turns over at, where its values are ordered and not counted, with
          *  the positions beside it where {@code beside} says; null where that could not be worked
          *  out. */
-        List<Place> placesTurnedAt(NumericTerm element, Map<NumericTerm, Place> beside);
+        List<TurningPlace<Place>> placesTurnedAt(NumericTerm element,
+                                                 Map<NumericTerm, Place> beside);
 
         /** Whether a container of {@code values}, read whole as {@code row}, has as many elements
          *  answering this as it asks — for every count the reading leaves, where one was not read. */
@@ -2459,7 +2443,8 @@ final class CardinalityComposer {
             }
 
             @Override
-            public List<ExactRatio> turnsAt(NumericTerm element, Map<NumericTerm, Place> beside) {
+            public List<TurningPlace<ExactRatio>> turnsAt(NumericTerm element,
+                                                          Map<NumericTerm, Place> beside) {
                 return perElement.turnsAt(element, beside);
             }
 
@@ -2469,7 +2454,8 @@ final class CardinalityComposer {
             }
 
             @Override
-            public List<Place> placesTurnedAt(NumericTerm element, Map<NumericTerm, Place> beside) {
+            public List<TurningPlace<Place>> placesTurnedAt(NumericTerm element,
+                                                            Map<NumericTerm, Place> beside) {
                 return perElement.placesTurnedAt(element, beside);
             }
         }
@@ -2574,15 +2560,18 @@ final class CardinalityComposer {
              *  ({@link NumericSet.OfRuns#turnsAt}), for the value this is about: what is taken of
              *  it stands on an order of its own, where the set says nothing. */
             @Override
-            public List<ExactRatio> turnsAt(NumericTerm element, Map<NumericTerm, Place> beside) {
+            public List<TurningPlace<ExactRatio>> turnsAt(NumericTerm element,
+                                                          Map<NumericTerm, Place> beside) {
                 return isAbout(element)
-                        ? set.turnsAt().stream().map(turn -> Count.number(turn).exactly()).toList()
+                        ? set.turnsAt().stream().map(turn -> new TurningPlace<>(
+                                Count.number(turn.at()).exactly(), turn.holding())).toList()
                         : List.of();
             }
 
             /** The same on an order with no numbers, where the places are the answer. */
             @Override
-            public List<Place> placesTurnedAt(NumericTerm element, Map<NumericTerm, Place> beside) {
+            public List<TurningPlace<Place>> placesTurnedAt(NumericTerm element,
+                                                            Map<NumericTerm, Place> beside) {
                 return isAbout(element) ? set.turnsAt() : List.of();
             }
 
@@ -2856,7 +2845,7 @@ final class CardinalityComposer {
                                     parts.stream().map(List::getFirst).toList(), holding,
                                     container, asked));
                     Sharing sharing = sharings.computeIfAbsent(value, _ -> new Sharing(
-                            Groups.ofOneEach(parts.size()), List.of(), List.of(), List.of(), null,
+                            Groups.ofOneEach(parts.size()), List.of(), List.of(), List.of(),
                             part -> once ? parts.get(part).size() : MOST_ELEMENTS, left));
                     // A choice was turned away for the figure, which is the one thing that does.
                     if (!sharing.each(size, share -> {
@@ -3029,12 +3018,17 @@ final class CardinalityComposer {
          * others is no reason a kind holding only that value goes without. Each group is drawn
          * under the value matched to it first. Where some elements cannot stand beside others, the
          * values and the elements are one choice, and every other value it may be under is a way
-         * to draw it too.
+         * to draw it too. So it is where elements are moved, which start from any that answers as
+         * they do; but where a group answers alike under every value, being moved takes it to the
+         * others, and the value matched is the only one it is drawn under.
          *
-         * @param everyWay whether some elements cannot stand beside others; where any may, the
-         *                 first way drawn is one, and is the only one
+         * @param tellsElementsApart whether some elements cannot stand beside others; where any
+         *                           may and none is moved, the first way drawn is the only one
+         * @param moved              whether the elements are moved from where they are drawn
          */
-        List<ElementsSideBySide.InOneOf> drawn(List<List<Integer>> kinds, boolean everyWay) {
+        List<ElementsSideBySide.InOneOf> drawn(List<List<Integer>> kinds,
+                                               boolean tellsElementsApart, boolean moved) {
+            boolean underEvery = tellsElementsApart || (moved && !alike);
             List<Set<Integer>> mayBe = kinds.stream().map(this::valuesOf).toList();
             Map<Integer, Integer> takenBy = new HashMap<>();
             for (int slot = 0; slot < kinds.size(); slot++) {
@@ -3049,8 +3043,8 @@ final class CardinalityComposer {
                 List<Integer> of = kinds.get(slot);
                 int matched = valueOf[slot];
                 Set<Integer> others = mayBe.get(slot);
-                out.add(new ElementsSideBySide.InOneOf(!everyWay
-                        ? waysUnder(matched, of).limit(1).toList()
+                out.add(new ElementsSideBySide.InOneOf(!underEvery
+                        ? waysUnder(matched, of).limit(moved ? Long.MAX_VALUE : 1).toList()
                         : () -> Stream.concat(Stream.of(matched),
                                         others.stream().filter(value -> value != matched))
                                 .flatMap(value -> waysUnder(value, of)).iterator()));
@@ -3643,7 +3637,6 @@ final class CardinalityComposer {
         private final List<Asked> asked;
         private final List<Together> together;
         private final List<Joint> joints;
-        private final NumericSet size;
 
         /** How many elements the sharings being looked at share out. */
         private int elements;
@@ -3691,12 +3684,11 @@ final class CardinalityComposer {
          *                 them more than a container is composed with
          */
         Sharing(Groups<?> groups, List<Asked> asked, List<Together> together, List<Joint> joints,
-                NumericSet size, IntUnaryOperator capacity, Tries left) {
+                IntUnaryOperator capacity, Tries left) {
             this.groups = groups;
             this.asked = asked;
             this.together = together;
             this.joints = joints;
-            this.size = size;
             this.capacity = capacity;
             this.left = left;
             int count = groups.counts().size();
@@ -3729,8 +3721,7 @@ final class CardinalityComposer {
          * @return whether every sharing of that size was looked at
          */
         boolean each(int elements, Predicate<int[]> take) {
-            if (!hasRoomFor(elements)
-                    || (size != null && !size.holds(Count.of(elements), Carrier.WHOLE))) {
+            if (!hasRoomFor(elements)) {
                 return true;
             }
             this.elements = elements;

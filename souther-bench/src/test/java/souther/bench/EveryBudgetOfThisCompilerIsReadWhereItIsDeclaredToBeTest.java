@@ -179,9 +179,9 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + " keeps the most its container holds, so the points between that"
                             + " and the values meeting its statement are searched and the search"
                             + " stops at this figure"),
-            Map.entry("souther.compiler.partition.ACountHandedOn#<clinit>()V",
-                    "how far a count handed on is looked for, which the composer says as that"
-                            + " figure where none was found below it"),
+            Map.entry("souther.compiler.partition.CountsLookedFor#<clinit>()V",
+                    "how far a walk of the counts a container is looked for at goes, which whoever"
+                            + " walks them is told left some of them out"),
             // The ways a value is looked for along to show a run stops at a step: past the
             // figure the ways left are untried, and the step is said not resolved.
             Map.entry("souther.compiler.partition.StopsOfABody#<clinit>()V",

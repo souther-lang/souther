@@ -1,6 +1,5 @@
 package souther.compiler.partition;
 
-import souther.compiler.check.Carrier;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.numeric.Count;
 import souther.compiler.numeric.Place;
@@ -42,9 +41,6 @@ import java.util.OptionalInt;
  * @param meeting what the other container is asked about an element meeting the statement
  */
 record ACountHandedOn(TermPath counted, RowDemand.WithinIt meeting) {
-
-    private static final int MOST_ELEMENTS =
-            CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH.maximum();
 
     ACountHandedOn {
         Objects.requireNonNull(counted, "a count is of the elements of some container");
@@ -142,14 +138,8 @@ record ACountHandedOn(TermPath counted, RowDemand.WithinIt meeting) {
      */
     static OptionalInt counted(AskedAt at) {
         Place named = at.named();
-        for (int count = 0; count <= MOST_ELEMENTS; count++) {
-            Count place = Count.of(count);
-            if (at.walking().holds(place, Carrier.WHOLE)
-                    && (named == null || named.sameAs(place))) {
-                return OptionalInt.of(count);
-            }
-        }
-        return OptionalInt.empty();
+        return CountsLookedFor.of(at.walking()).walked().stream().mapToInt(count -> count)
+                .filter(count -> named == null || named.sameAs(Count.of(count))).findFirst();
     }
 
     /**

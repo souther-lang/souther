@@ -315,9 +315,9 @@ final class ContainerAsAWhole {
         // up to the figure.
         int remainders = 1;
         for (CardinalityComposer.Asked one : asked) {
-            List<ExactRatio> where = one.turnsAt(term, beside);
+            List<TurningPlace<ExactRatio>> where = one.turnsAt(term, beside);
             if (where != null) {
-                turns.addAll(where);
+                turns.addAll(TurningPlace.places(where));
             }
             remainders = Math.max(remainders, one.remaindersOf(term));
         }
@@ -347,17 +347,6 @@ final class ContainerAsAWhole {
     }
 
     /**
-     * Whether a container of more elements than one is composed with is one of those looked for:
-     * one of no more than {@code most}, and of a size the row asks for where it asks
-     * ({@code size}). Where none is, a walk up to the figure is a walk of every size there is, and
-     * the figure stopped nothing.
-     */
-    static boolean someAreLarger(long most, NumericSet size) {
-        return most > MOST_ELEMENTS && (size == null
-                || size.someStands(Rel.GT, Count.of(MOST_ELEMENTS), Carrier.WHOLE));
-    }
-
-    /**
      * How many the container may hold: what {@code left} leaves, of the counts the row asks for
      * where it asks ({@code size}), from one up to the most a count composes it with. Nothing where
      * the rules leave no count at all; stopped at that most where they leave more. Not none: the
@@ -368,14 +357,11 @@ final class ContainerAsAWhole {
             return new TermRealizations.Tried(List.of(),
                     new TermRealizations.Remainder.Exhausted());
         }
+        CountsLookedFor sizes = CountsLookedFor.of(size)
+                .between(Math.max(1, left.least()), left.most());
         List<Place> out = new ArrayList<>();
-        for (int many = Math.max(1, left.least()); many <= Math.min(left.most(), MOST_ELEMENTS);
-                many++) {
-            if (size == null || size.holds(Count.of(many), Carrier.WHOLE)) {
-                out.add(Count.of(many));
-            }
-        }
-        return new TermRealizations.Tried(out, someAreLarger(left.most(), size)
+        sizes.walked().forEach(many -> out.add(Count.of(many)));
+        return new TermRealizations.Tried(out, sizes.someAreLarger()
                 ? new TermRealizations.Remainder.StoppedAt(
                         CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH)
                 : new TermRealizations.Remainder.Exhausted());
@@ -634,7 +620,8 @@ final class ContainerAsAWhole {
          *              moved to be against
          * @param met   told what kept this from looking at every choice, where it found none
          */
-        List<ObservedValue> spread(Drawn drawn, Function<TermPath, List<ExactRatio>> turns,
+        List<ObservedValue> spread(Drawn drawn,
+                                   Function<TermPath, List<TurningPlace<ExactRatio>>> turns,
                                    List<TermPath> parts, ElementsSideBySide stand,
                                    Consumer<CompositionShortfall> met) {
             Map<TermPath, BigInteger> owed = fixed.owedAtEachPlace(drawn.holds());
@@ -670,7 +657,7 @@ final class ContainerAsAWhole {
 
             private final Drawn drawn;
             private final Map<TermPath, BigInteger> owed;
-            private final Function<TermPath, List<ExactRatio>> turns;
+            private final Function<TermPath, List<TurningPlace<ExactRatio>>> turns;
             private final List<TermPath> parts;
             private final ElementsSideBySide stand;
             private final Tries tries;
@@ -692,7 +679,7 @@ final class ContainerAsAWhole {
             private CompositionShortfall eliminating = CompositionShortfall.NONE;
 
             Moving(Drawn drawn, Map<TermPath, BigInteger> owed,
-                   Function<TermPath, List<ExactRatio>> turns, List<TermPath> parts,
+                   Function<TermPath, List<TurningPlace<ExactRatio>>> turns, List<TermPath> parts,
                    ElementsSideBySide stand) {
                 this.drawn = drawn;
                 this.owed = owed;
@@ -1290,13 +1277,13 @@ final class ContainerAsAWhole {
                     starts.addAll(each);
                     first.add(List.copyOf(starts));
                 }
-                Map<Object, List<List<ObservedValue>>> ways = new LinkedHashMap<>();
-                ways.put(taken.under() == null ? taken : taken.under(), first);
-                if (taken.under() != null) {
-                    among.get(at).ways().forEach(way ->
-                            ways.putIfAbsent(way.under(), way.among()));
-                }
-                groups.add(new Group(List.copyOf(ways.values())));
+                List<List<List<ObservedValue>>> ways = new ArrayList<>(List.of(first));
+                among.get(at).ways().forEach(way -> {
+                    if (!way.equals(taken)) {
+                        ways.add(way.among());
+                    }
+                });
+                groups.add(new Group(List.copyOf(ways)));
             }
             return new Drawn(Collections.unmodifiableList(groups), value, under, rulesTake, answers);
         }
@@ -1415,38 +1402,26 @@ final class ContainerAsAWhole {
     }
 
     /**
-     * The whole numbers the number {@code element} holds at {@code part} answers every statement
-     * alike over — between the nearest numbers {@code turns} says the place turns over at — or
-     * null where it is no whole number, or where it turns could not be worked out, which leaves it
-     * where it stands. One standing at such a number answers so there and nowhere beside it.
+     * The whole numbers around the one {@code element} holds at {@code part} that every statement
+     * answers as it does that one, {@code turns} saying where each turns over along the place — or
+     * null where it is no whole number, or where they turn could not be worked out, which leaves
+     * it where it stands.
      */
     private Span runsOf(ObservedValue element, TermPath part,
-                        Function<TermPath, List<ExactRatio>> turns) {
+                        Function<TermPath, List<TurningPlace<ExactRatio>>> turns) {
         Carrier carrier = wholeCarrierAt(part);
         BigInteger at = carrier == null ? null : wholeAt(element, fieldsInside(part), carrier);
-        List<ExactRatio> where = at == null ? null : turns.apply(part);
+        List<TurningPlace<ExactRatio>> where = at == null ? null : turns.apply(part);
         if (where == null) {
             return null;
         }
         ExactRatio here = ExactRatio.of(new BigDecimal(at));
-        WholeNumbersLeft written = WholeNumbersLeft.of(carrier.whereItStops());
-        BigInteger low = written.least();
-        BigInteger high = written.most();
-        for (ExactRatio turn : where) {
-            int side = turn.compareTo(here);
-            if (side == 0) {
-                return new Span(at, at);
-            }
-            if (side < 0 && turn.floor() instanceof ExactAnswer.Held<BigInteger>(BigInteger down)) {
-                BigInteger above = down.add(BigInteger.ONE);
-                low = (low == null || above.compareTo(low) > 0) ? above : low;
-            }
-            if (side > 0 && turn.ceiling() instanceof ExactAnswer.Held<BigInteger>(BigInteger up)) {
-                BigInteger below = up.subtract(BigInteger.ONE);
-                high = (high == null || below.compareTo(high) < 0) ? below : high;
-            }
+        WholeNumbersLeft out = WholeNumbersLeft.of(carrier.whereItStops());
+        for (TurningPlace<ExactRatio> turn : where) {
+            out = out == null ? null : out.meeting(ExactRatio.ONE, turn.at().negated(),
+                    turn.alikeFrom(here.compareTo(turn.at())));
         }
-        return new Span(low, high);
+        return out == null ? null : new Span(out.least(), out.most());
     }
 
     /** The order the number each element has at {@code part} is written on, or null where it does

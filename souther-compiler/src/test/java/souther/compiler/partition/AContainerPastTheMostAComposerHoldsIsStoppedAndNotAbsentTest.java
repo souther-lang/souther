@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.ACompiledModel;
 import souther.compiler.TestDay;
 import souther.compiler.carrier.Membership;
+import souther.compiler.check.Carrier;
 import souther.compiler.check.RuleReadingContext;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.RuleReadings;
@@ -47,8 +48,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class AContainerPastTheMostAComposerHoldsIsStoppedAndNotAbsentTest {
 
-    @Test
-    void seventeenNumbersOneAboveHalfOfTheirTotalAreStoppedAtTheFigure() {
+    private record Read(RuleReadingSource rules, RuleReadingContext reading, InputDomain input,
+                        TermPath xs, Quantities measuring) {
+
+        void isStoppedAtTheFigure(TermRealizations.Realization composed) {
+            TermRealizations.Realization.Stopped stopped = assertInstanceOf(
+                    TermRealizations.Realization.Stopped.class, composed, composed::toString);
+            assertTrue(stopped.met().figures().contains(
+                    CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH), stopped.toString());
+        }
+    }
+
+    private static Read read() {
         Compilation compilation = ACompiledModel.compiles(Compilation.ofSources(List.of("""
                 module g
 
@@ -67,7 +78,15 @@ class AContainerPastTheMostAComposerHoldsIsStoppedAndNotAbsentTest {
                 TypeCardinality.Counts.workedOutIn(reading), Membership.none());
         TermPath xs = input.positions().stream().map(Position::path)
                 .filter(each -> each.toString().equals("b.xs")).findFirst().orElseThrow();
-        Quantities measuring = input.quantities(rules);
+        return new Read(rules, reading, input, xs, input.quantities(rules));
+    }
+
+    @Test
+    void seventeenNumbersOneAboveHalfOfTheirTotalAreStoppedAtTheFigure() {
+        Read read = read();
+        TermPath xs = read.xs();
+        RuleReadingSource rules = read.rules();
+        Quantities measuring = read.measuring();
         NumericTerm.ValueOf number = new NumericTerm.ValueOf(xs.element());
         NumericTerm total = NumericTerm.TakenOver.of(ValueName.Stdlib.operation("List", "sum"),
                 new RunSource.ProjectedOccurrences(xs.element()), Type.INT, rules.inners(),
@@ -82,13 +101,29 @@ class AContainerPastTheMostAComposerHoldsIsStoppedAndNotAbsentTest {
         SequencedMap<RealizationTarget, AskedAt> demands = new LinkedHashMap<>();
         demands.put(count, AskedAt.oneNumberOf(NumbersAskedFor.of(LevelRegion.point(
                 new Level.OfTheQuantity(ExactRatio.ONE))), Count.of(1)));
-        TermRealizations.Realization composed = CardinalityComposer.compose(
-                input.typeAt(xs, rules), ElementRules.NONE, xs, List.of(count), List.of(), List.of(),
-                demands, null,
-                List.of(), List.of(), measuring, measuring.region(), reading);
-        TermRealizations.Realization.Stopped stopped = assertInstanceOf(
-                TermRealizations.Realization.Stopped.class, composed, composed::toString);
-        assertTrue(stopped.met().figures().contains(
-                CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH), stopped.toString());
+        read.isStoppedAtTheFigure(CardinalityComposer.compose(
+                read.input().typeAt(xs, rules), ElementRules.NONE, xs, List.of(count), List.of(),
+                List.of(), demands, null, List.of(), List.of(), measuring, measuring.region(),
+                read.reading()));
+    }
+
+    /** Two of them alike is what a container composed holds, and seventeen in all is not. */
+    @Test
+    void seventeenNumbersTwoOfThemAlikeAreStoppedAtTheFigure() {
+        Read read = read();
+        RealizationTarget.OfANumber alike = RealizationTarget.of(
+                NumericTerm.Multiplicity.of(read.xs(), read.xs().element())).orElseThrow();
+        RealizationTarget.OfANumber holds =
+                RealizationTarget.ofAPlace(new NumericTerm.ValueOf(read.xs()));
+        SequencedMap<RealizationTarget, AskedAt> demands = new LinkedHashMap<>();
+        demands.put(alike, asOften(2));
+        demands.put(holds, asOften(17));
+        read.isStoppedAtTheFigure(CardinalityComposer.composeAlike(
+                read.input().typeAt(read.xs(), read.rules()), ElementRules.NONE, alike, holds,
+                demands, read.measuring(), read.measuring().region(), read.reading()));
+    }
+
+    private static AskedAt asOften(int count) {
+        return AskedAt.theClass(new NumericSet.At(Count.of(count)), Carrier.WHOLE);
     }
 }

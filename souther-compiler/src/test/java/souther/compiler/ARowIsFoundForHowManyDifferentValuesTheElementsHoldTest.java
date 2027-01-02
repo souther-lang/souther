@@ -375,6 +375,28 @@ class ARowIsFoundForHowManyDifferentValuesTheElementsHoldTest {
                 + " && List.length(xs) == 6 && List.sum(List.map(.k, xs)) == 27");
     }
 
+    /** A number at the line of a statement is moved with those the statement answers alike. */
+    @Test
+    void besideATotalAndHowManyReachALine() {
+        everyRuleIsTakenOf("""
+                data V = { k: Int, q: Int }
+                    invariant k >= 0 && k <= 3 && q == k + 1
+                """, "List<V>", "Set.size(Set.fromList(List.map(.k, xs))) == 2"
+                + " && List.length(xs) == 3 && List.length(List.filter(x -> x.q >= 2, xs)) == 1"
+                + " && List.sum(List.map(.q, xs)) == 6");
+    }
+
+    /** Those not at a number lie on both sides of it, and may start from either. */
+    @Test
+    void besideATotalAndHowManyStandAtOneNumber() {
+        everyRuleIsTakenOf("""
+                data V = { k: Int, q: Int }
+                    invariant k >= 0 && k <= 3 && q == k + 1
+                """, "List<V>", "Set.size(Set.fromList(List.map(.k, xs))) == 2"
+                + " && List.length(xs) == 3 && List.length(List.filter(x -> x.q == 2, xs)) == 1"
+                + " && List.sum(List.map(.q, xs)) == 10");
+    }
+
     /** A list the elements share is no one number of theirs, whatever numbers it holds. */
     @Test
     void besideATotalWhereTheValueIsAList() {

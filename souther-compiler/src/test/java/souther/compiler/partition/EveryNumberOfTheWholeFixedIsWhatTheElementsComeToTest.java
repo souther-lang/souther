@@ -41,6 +41,7 @@ import souther.compiler.types.ValueName;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -136,7 +137,7 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
      *  {@code xs} a whole number: the turns {@code turns} part the runs. */
     private static List<ObservedValue> spread(Read read, ContainerAsAWhole.Fixed fixed,
                                               SearchRegion region, ContainerAsAWhole.Drawn drawn,
-                                              List<ExactRatio> turns) {
+                                              List<TurningPlace<ExactRatio>> turns) {
         return fixed.holding(region, drawn.holds()).spread(drawn, _ -> turns,
                 List.of(read.xs().element()), anyBesideAny(read.reading()),
                 _ -> { });
@@ -226,7 +227,8 @@ class EveryNumberOfTheWholeFixedIsWhatTheElementsComeToTest {
         ContainerAsAWhole.Fixed fixed = whole.at(whole.choices().each().getFirst());
         List<ObservedValue> alike = List.of(new ObservedValue.Integer(0),
                 new ObservedValue.Integer(5), new ObservedValue.Integer(10));
-        List<ExactRatio> turns = List.of(ExactRatio.ZERO, ExactRatio.of(5), ExactRatio.of(10));
+        List<TurningPlace<ExactRatio>> turns = Stream.of(0, 5, 10)
+                .map(at -> new TurningPlace<>(ExactRatio.of(at), Rel.EQ)).toList();
         for (ObservedValue from : alike) {
             assertEquals(List.of(new ObservedValue.Integer(5)), spread(read, fixed,
                     read.measuring().region(), drawn(List.of(from), List.of(alike)), turns),

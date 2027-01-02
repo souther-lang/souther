@@ -9,6 +9,7 @@ import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Place;
 import souther.compiler.numeric.Rel;
 import souther.compiler.numeric.Towards;
+import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.numeric.WholeNumberSet;
 
 import java.math.BigDecimal;
@@ -92,15 +93,29 @@ public sealed interface NumericSet permits NumericSet.OfRuns, NumericSet.InTheNu
         LevelRegion region(Carrier on);
 
         /**
-         * Every place whether a value is one of these can change at: the ends of a run and each
-         * value singled out or taken out.
+         * Every place whether a value is one of these can change at — the ends of a run and each
+         * value singled out or taken out — and how one of these stands to it.
          *
          * <p>Not {@link #extent()}. The extent says nothing lies outside it, and a value taken out
          * of a run is inside the extent and still a place a value stops being one of these. A
          * reader choosing a value either side of each place where membership turns, from the
          * extent alone, would offer the hole as a member and never the values around it.
          */
-        List<Place> turnsAt();
+        List<TurningPlace<Place>> turnsAt();
+
+        @Override
+        default WholeNumberSet wholeNumbers(Carrier on) {
+            WholeNumberSet out = WholeNumberSet.NONE;
+            for (LevelInterval run : region(on).parts()) {
+                LevelInterval.WholeNumbers within = run.wholeNumbers();
+                if (within == null) {
+                    return null;
+                }
+                out = out.or(WholeNumberSet.ofRuns(
+                        WholeNumberRuns.one(within.least(), within.most())));
+            }
+            return out;
+        }
 
         @Override
         default boolean someStands(Rel rel, Place at, Carrier on) {
@@ -147,8 +162,8 @@ public sealed interface NumericSet permits NumericSet.OfRuns, NumericSet.InTheNu
         }
 
         @Override
-        public List<Place> turnsAt() {
-            return List.of(value);
+        public List<TurningPlace<Place>> turnsAt() {
+            return List.of(new TurningPlace<>(value, Rel.EQ));
         }
     }
 
@@ -197,8 +212,8 @@ public sealed interface NumericSet permits NumericSet.OfRuns, NumericSet.InTheNu
         }
 
         @Override
-        public List<Place> turnsAt() {
-            return values;
+        public List<TurningPlace<Place>> turnsAt() {
+            return awayFrom(values);
         }
     }
 
@@ -226,7 +241,7 @@ public sealed interface NumericSet permits NumericSet.OfRuns, NumericSet.InTheNu
         }
 
         @Override
-        public List<Place> turnsAt() {
+        public List<TurningPlace<Place>> turnsAt() {
             return endsOf(extent());
         }
     }
@@ -314,9 +329,9 @@ public sealed interface NumericSet permits NumericSet.OfRuns, NumericSet.InTheNu
 
         /** The run's ends, and each value taken out of it. */
         @Override
-        public List<Place> turnsAt() {
-            List<Place> out = new ArrayList<>(endsOf(extent()));
-            out.addAll(excluded);
+        public List<TurningPlace<Place>> turnsAt() {
+            List<TurningPlace<Place>> out = new ArrayList<>(endsOf(extent()));
+            out.addAll(awayFrom(excluded));
             return List.copyOf(out);
         }
     }
@@ -375,6 +390,11 @@ public sealed interface NumericSet permits NumericSet.OfRuns, NumericSet.InTheNu
             };
         }
 
+        @Override
+        public WholeNumberSet wholeNumbers(Carrier on) {
+            return numbers;
+        }
+
         private static Endpoint end(BigInteger at) {
             return at == null ? null : Endpoint.inclusive(Count.of(new BigDecimal(at)));
         }
@@ -398,6 +418,10 @@ public sealed interface NumericSet permits NumericSet.OfRuns, NumericSet.InTheNu
      * one on both sides of it, so classes stand in no one order of the values.
      */
     boolean someStands(Rel rel, Place at, Carrier on);
+
+    /** The whole numbers among these, on the order {@code on} — or null where an end of them is
+     *  not worked out. */
+    WholeNumberSet wholeNumbers(Carrier on);
 
     /**
      * The ends outside which this holds nothing, open at either end where it runs as far as the
@@ -436,13 +460,20 @@ public sealed interface NumericSet permits NumericSet.OfRuns, NumericSet.InTheNu
     NumericDomain.Bounds asOneRun();
 
     /** The places of the ends {@code bounds} has. */
-    private static List<Place> endsOf(NumericDomain.Bounds bounds) {
-        List<Place> out = new ArrayList<>();
-        for (Endpoint end : new Endpoint[] {bounds.min(), bounds.max()}) {
-            if (end != null) {
-                out.add(end.at());
-            }
+    private static List<TurningPlace<Place>> endsOf(NumericDomain.Bounds bounds) {
+        List<TurningPlace<Place>> out = new ArrayList<>();
+        if (bounds.min() != null) {
+            out.add(new TurningPlace<>(bounds.min().at(),
+                    bounds.min().inclusive() ? Rel.GE : Rel.GT));
+        }
+        if (bounds.max() != null) {
+            out.add(new TurningPlace<>(bounds.max().at(),
+                    bounds.max().inclusive() ? Rel.LE : Rel.LT));
         }
         return List.copyOf(out);
+    }
+
+    private static List<TurningPlace<Place>> awayFrom(List<Place> values) {
+        return values.stream().map(value -> new TurningPlace<>(value, Rel.NE)).toList();
     }
 }

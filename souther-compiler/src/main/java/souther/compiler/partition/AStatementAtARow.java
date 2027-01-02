@@ -57,7 +57,6 @@ import java.util.SequencedSet;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
-import java.util.function.ToIntFunction;
 
 /**
  * A statement over a row's own numbers, put to rows: each relation it is over, read as the quantity
@@ -2244,7 +2243,7 @@ final class AStatementAtARow {
     /**
      * Where each relation this reads over {@code term} turns over, with every other number it reads
      * standing where {@code beside} says: the value of the term at which the relation's two sides
-     * meet.
+     * meet, and how the term stands to it where the relation holds.
      *
      * <p>Between two of these, and past the last of them, every relation reads any value of the
      * term the same way. So a value from each run between them and each of them itself are every
@@ -2257,64 +2256,8 @@ final class AStatementAtARow {
      *         turns at a number that could not be worked out: where it turns is not known, and a
      *         value chosen from a run could answer it either way
      */
-    List<ExactRatio> turnsAt(NumericTerm term, Map<NumericTerm, Place> beside) {
-        return wherever(turnsOf(term, beside), _ -> true);
-    }
-
-    /**
-     * Those of {@link #turnsAt} that tell some value of {@code run} from another: a clause that
-     * says of every value of the run what it says of one parts it nowhere. What the rules leave a
-     * number is often what a clause says of it, and then the end it stops at is such a place — but
-     * not for being an end: a clause that only the end meets tells it from the rest.
-     *
-     * @return null where {@link #turnsAt} is
-     */
-    List<ExactRatio> turnsInside(NumericDomain.Bounds run, NumericTerm term,
-                                 Map<NumericTerm, Place> beside) {
-        return wherever(turnsOf(term, beside), turn -> turn.parts(run,
-                place -> Count.number(place).exactly().compareTo(turn.at())));
-    }
-
-    /** The same of {@link #placesTurnedAt}. */
-    List<Place> placesTurnedInside(NumericDomain.Bounds run, NumericTerm term,
-                                   Map<NumericTerm, Place> beside) {
-        return wherever(placesTurned(term, beside),
-                turn -> turn.parts(run, place -> place.compareTo(turn.at())));
-    }
-
-    private static <T> List<T> wherever(List<Turn<T>> turns, Predicate<Turn<T>> kept) {
-        return turns == null ? null : turns.stream().filter(kept).map(Turn::at).toList();
-    }
-
-    /**
-     * Where a relation turns over along a term, and how a value of the term stands to that place
-     * where the relation holds.
-     */
-    private record Turn<T>(T at, Rel holding) {
-
-        /** Whether the relation answers two values of {@code run} differently, {@code against}
-         *  being which way a place stands to this one. */
-        boolean parts(NumericDomain.Bounds run, ToIntFunction<Place> against) {
-            int low = run.min() == null ? -1 : against.applyAsInt(run.min().at());
-            int high = run.max() == null ? 1 : against.applyAsInt(run.max().at());
-            Set<Boolean> answers = new HashSet<>();
-            if (low < 0) {
-                answers.add(holding.holds(-1));
-            }
-            if ((low < 0 || (low == 0 && run.min().inclusive()))
-                    && (high > 0 || (high == 0 && run.max().inclusive()))) {
-                answers.add(holding.holds(0));
-            }
-            if (high > 0) {
-                answers.add(holding.holds(1));
-            }
-            return answers.size() > 1;
-        }
-    }
-
-    /** {@link #turnsAt}, each with the relation that turns there. */
-    private List<Turn<ExactRatio>> turnsOf(NumericTerm term, Map<NumericTerm, Place> beside) {
-        List<Turn<ExactRatio>> out = new ArrayList<>();
+    List<TurningPlace<ExactRatio>> turnsAt(NumericTerm term, Map<NumericTerm, Place> beside) {
+        List<TurningPlace<ExactRatio>> out = new ArrayList<>();
         for (OneRelation each : relations.values()) {
             switch (each) {
                 case OneRelation.OfAForm(LinearQuantity _, LinearForm<NumericTerm> form,
@@ -2340,11 +2283,11 @@ final class AStatementAtARow {
                             instanceof ExactAnswer.Held<ExactRatio>(ExactRatio at))) {
                         return null;
                     }
-                    out.add(new Turn<>(at, rel.scaledBySign(weight.signum())));
+                    out.add(new TurningPlace<>(at, rel.scaledBySign(weight.signum())));
                 }
                 case OneRelation.OnAnOrder(LinearQuantity _, NumericTerm on, Place at, Rel rel) -> {
                     if (on.equals(term)) {
-                        out.add(new Turn<>(Count.number(at).exactly(), rel));
+                        out.add(new TurningPlace<>(Count.number(at).exactly(), rel));
                     }
                 }
                 // Over one factor, a product is the other factor's multiple of it: it turns at the
@@ -2370,15 +2313,18 @@ final class AStatementAtARow {
                             instanceof ExactAnswer.Held<ExactRatio>(ExactRatio level))) {
                         return null;
                     }
-                    out.add(new Turn<>(level, product.rel().scaledBySign(weighed.signum())));
-                    for (Endpoint end : List.of(Carrier.WHOLE.extent().low(),
-                            Carrier.WHOLE.extent().high())) {
-                        if (!(end.at() instanceof Count count) || !(count.exactly().dividedBy(by)
+                    out.add(new TurningPlace<>(level,
+                            product.rel().scaledBySign(weighed.signum())));
+                    for (TurningPlace<Endpoint> end : List.of(
+                            new TurningPlace<>(Carrier.WHOLE.extent().low(), Rel.GE),
+                            new TurningPlace<>(Carrier.WHOLE.extent().high(), Rel.LE))) {
+                        if (!(end.at().at() instanceof Count count)
+                                || !(count.exactly().dividedBy(by)
                                 instanceof ExactAnswer.Held<ExactRatio>(ExactRatio past))) {
                             return null;
                         }
                         // Past it the product is no value, whatever the relation says of one.
-                        out.add(new Turn<>(past, Rel.EQ));
+                        out.add(new TurningPlace<>(past, end.holding().scaledBySign(by.signum())));
                     }
                 }
                 // What one number leaves of another turns at no place of either: the values it
@@ -2413,6 +2359,32 @@ final class AStatementAtARow {
     }
 
     /**
+     * Those of {@link #turnsAt} that tell some value of {@code run} from another: a clause that
+     * says of every value of the run what it says of one parts it nowhere. What the rules leave a
+     * number is often what a clause says of it, and then the end it stops at is such a place — but
+     * not for being an end: a clause that only the end meets tells it from the rest.
+     *
+     * @return null where {@link #turnsAt} is
+     */
+    List<TurningPlace<ExactRatio>> turnsInside(NumericDomain.Bounds run, NumericTerm term,
+                                               Map<NumericTerm, Place> beside) {
+        return wherever(turnsAt(term, beside), turn -> turn.parts(run,
+                place -> Count.number(place).exactly().compareTo(turn.at())));
+    }
+
+    /** The same of {@link #placesTurnedAt}. */
+    List<TurningPlace<Place>> placesTurnedInside(NumericDomain.Bounds run, NumericTerm term,
+                                                 Map<NumericTerm, Place> beside) {
+        return wherever(placesTurnedAt(term, beside),
+                turn -> turn.parts(run, place -> place.compareTo(turn.at())));
+    }
+
+    private static <T> List<TurningPlace<T>> wherever(List<TurningPlace<T>> turns,
+                                                      Predicate<TurningPlace<T>> kept) {
+        return turns == null ? null : turns.stream().filter(kept).toList();
+    }
+
+    /**
      * Where each relation this reads over {@code term} turns over, for a term whose values are
      * ordered and not counted, with every other position it reads standing where {@code beside}
      * says: the places the term is held against.
@@ -2425,13 +2397,8 @@ final class AStatementAtARow {
      * @return null where the quantity a relation reads the term on says no one place is level with
      *         it, which a value chosen from a run could answer either way
      */
-    List<Place> placesTurnedAt(NumericTerm term, Map<NumericTerm, Place> beside) {
-        return wherever(placesTurned(term, beside), _ -> true);
-    }
-
-    /** {@link #placesTurnedAt}, each with the relation that turns there. */
-    private List<Turn<Place>> placesTurned(NumericTerm term, Map<NumericTerm, Place> beside) {
-        List<Turn<Place>> out = new ArrayList<>();
+    List<TurningPlace<Place>> placesTurnedAt(NumericTerm term, Map<NumericTerm, Place> beside) {
+        List<TurningPlace<Place>> out = new ArrayList<>();
         for (OneRelation each : relations.values()) {
             switch (each) {
                 case OneRelation.OfAForm(LinearQuantity over, LinearForm<NumericTerm> form,
@@ -2443,12 +2410,12 @@ final class AStatementAtARow {
                     if (level == null) {
                         return null;
                     }
-                    out.add(new Turn<>(level,
+                    out.add(new TurningPlace<>(level,
                             rel.scaledBySign(form.coefs().get(term).signum())));
                 }
                 case OneRelation.OnAnOrder(LinearQuantity _, NumericTerm on, Place at, Rel rel) -> {
                     if (on.equals(term)) {
-                        out.add(new Turn<>(at, rel));
+                        out.add(new TurningPlace<>(at, rel));
                     }
                 }
                 case OneRelation.OnAProduct product -> {
