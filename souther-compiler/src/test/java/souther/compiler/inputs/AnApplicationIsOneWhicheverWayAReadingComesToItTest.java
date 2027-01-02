@@ -60,11 +60,13 @@ class AnApplicationIsOneWhicheverWayAReadingComesToItTest {
         assertEquals(1, asked.whereItIsWritten().size());
         assertEquals(2, new HashSet<>(asked.byTheOperation()).size());
         assertFalse(asked.byTheOperation().contains(asked.whereItIsWritten().getFirst()));
+        assertEquals(List.of(1L), asked.applications());
     }
 
-    /** What is asked in the closures of a body, by each way of coming to one. */
+    /** What is asked in the closures of a body, by each way of coming to one; and how many
+     *  applications of whichever operation the body of one is read on where it is written. */
     private record Asked(List<AnEvaluation> whereItIsWritten, List<AnEvaluation> byTheOperation,
-                         List<AnEvaluation> byWhatTheOptionHolds) {}
+                         List<AnEvaluation> byWhatTheOptionHolds, List<Long> applications) {}
 
     private static Asked asked(String body) {
         Compilation compilation = ACompiledModel.checks(Compilation.ofSource("""
@@ -80,7 +82,8 @@ class AnApplicationIsOneWhicheverWayAReadingComesToItTest {
                 .analysisBodies().get("g");
         RuleReadingSource rules = RuleReadings.of(compilation, "demo");
         InputDomain inputs = compilation.db().ask(new Adequacy.Inputs("demo")).value().get("g");
-        Asked out = new Asked(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+        Asked out = new Asked(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(),
+                new ArrayList<>());
         walk(analysis.core(), InputReads.ofParametersWhereCallsStand(inputs.parameterReads(),
                 inputs.declared(rules), ElementBindings.of(analysis, rules.newtypes()),
                 inputs.dependencies()), rules, out);
@@ -105,6 +108,11 @@ class AnApplicationIsOneWhicheverWayAReadingComesToItTest {
             InputReads inside = reads.entering(step, rules.symbols(), rules.newtypes());
             if (step instanceof ScopeStep.Block) {
                 keep(child, inside, rules, out.whereItIsWritten());
+                long whichever = inside.names().applications().each().stream()
+                        .filter(ApplicationsOn.One.Whichever.class::isInstance).count();
+                if (whichever > 0) {
+                    out.applications().add(whichever);
+                }
             }
             walk(child, inside, rules, out);
         });

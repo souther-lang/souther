@@ -3,10 +3,14 @@ package souther.compiler.partition;
 import souther.compiler.abort.GetsPast;
 import souther.compiler.check.Carrier;
 import souther.compiler.check.DeclaredBounds;
+import souther.compiler.check.RuleReadingSource;
+import souther.compiler.inputs.Denotation;
 import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.Quantities;
+import souther.compiler.inputs.ReadMeaning;
 import souther.compiler.inputs.TermOrders;
+import souther.compiler.inputs.WrittenOutElements;
 import souther.compiler.meaning.DecisionAtom;
 import souther.compiler.meaning.Quantity;
 import souther.compiler.numeric.Count;
@@ -357,6 +361,32 @@ record FormRange(ExactRatio least, ExactRatio greatest) {
     static FormRange negated(FormRange range) {
         return range == null ? null
                 : new FormRange(range.greatest.negated(), range.least.negated());
+    }
+
+    /**
+     * The numbers the elements of {@code container} come to on every run, put together by
+     * {@code op} from {@code nothing}, what they come to where there are none. An element there on
+     * some runs only is {@code nothing} on the others. Null where the container is not written out,
+     * or the numbers of some element, as {@code ofAnElement} says them, are not known.
+     */
+    static FormRange ofWrittenOut(Denotation container, RuleReadingSource rules, BinOp op,
+                                  ExactRatio nothing,
+                                  Function<Denotation, FormRange> ofAnElement) {
+        if (!(WrittenOutElements.of(container, rules.symbols(), rules.newtypes())
+                instanceof WrittenOutElements.Walked.Each written)) {
+            return null;
+        }
+        FormRange none = new FormRange(nothing, nothing);
+        FormRange all = none;
+        for (ReadMeaning.Occurrence each : written.asWritten()) {
+            FormRange one = ofAnElement.apply(each.value());
+            all = one == null ? null
+                    : combined(op, all, each.keptWhere().isEmpty() ? one : one.hull(none));
+            if (all == null) {
+                return null;
+            }
+        }
+        return all;
     }
 
     /**

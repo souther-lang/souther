@@ -20,6 +20,7 @@ import souther.compiler.check.Symbols;
 import souther.compiler.check.ValueStanding;
 import souther.compiler.check.ElementsWrittenOut;
 import souther.compiler.check.FoldedValue;
+import souther.compiler.check.WhatARunMayEndFor;
 import souther.compiler.check.WhatAnOptionHolds;
 import souther.compiler.core.Core;
 import souther.compiler.core.WhatABodyReads;
@@ -878,7 +879,8 @@ public final class InputReads {
      * This, on the applications {@code block}, written here, is applied on: those this is on, and
      * then one of each closure it is applied inside and this is outside of
      * ({@link ClosureUses#appliedInside}), as a reading going into those comes to it. Where it is
-     * applied inside one closure and another, it is read on whichever of those it is applied on.
+     * applied inside one closure and another, which of them it is is not said
+     * ({@link ApplicationsOn.One.Somewhere}).
      */
     private InputReads whereItIsApplied(Core.Block block) {
         ClosureUses uses = usesOf(block);
@@ -887,7 +889,7 @@ public final class InputReads {
         }
         Optional<List<Core.Block>> inside = uses.appliedInside();
         if (inside.isEmpty()) {
-            return entered(ApplicationsOn.whichever(this, elementHandedTo(block)));
+            return entered(ApplicationsOn.somewhere(this, elementHandedTo(block)));
         }
         InputReads at = this;
         for (Core.Block each : inside.get()) {
@@ -1618,9 +1620,7 @@ public final class InputReads {
                                                         InputReads where, Symbols symbols,
                                                         DeclarationNewtypes newtypes) {
         return InputPath.argumentKeepingEveryElement(operation, args,
-                closure -> Core.withoutStanding(where.standing(closure, symbols, newtypes).value())
-                        instanceof Core.Block block ? block : null,
-                where.heldByTheBody(), newtypes);
+                where.blocks(symbols, newtypes), where.heldByTheBody(), newtypes);
     }
 
     /** Which argument of an operation applied to {@code args} a step goes down to. */
@@ -2333,9 +2333,8 @@ public final class InputReads {
         // A map filed from a list holds the list's own elements, so what a lookup in it answers is
         // one of them.
         Denotation held = looked.at().standing(container, symbols, newtypes);
-        AnIndexedMap indexed = AnIndexedMap.of(held.value(), closure ->
-                Core.withoutStanding(held.at().standing(closure, symbols, newtypes).value())
-                        instanceof Core.Block block ? block : null);
+        AnIndexedMap indexed = AnIndexedMap.of(held.value(),
+                held.at().blocks(symbols, newtypes));
         if (indexed == null) {
             return null;
         }
@@ -2354,9 +2353,8 @@ public final class InputReads {
     private AnAnswerAt entryOfAnAnswer(Core container, Symbols symbols,
                                        DeclarationNewtypes newtypes) {
         Denotation held = standing(container, symbols, newtypes);
-        AnIndexedMap indexed = AnIndexedMap.of(held.value(), closure ->
-                Core.withoutStanding(held.at().standing(closure, symbols, newtypes).value())
-                        instanceof Core.Block block ? block : null);
+        AnIndexedMap indexed = AnIndexedMap.of(held.value(),
+                held.at().blocks(symbols, newtypes));
         if (indexed == null) {
             return null;
         }
@@ -2521,6 +2519,8 @@ public final class InputReads {
                         out.add(handedBy(Optional.of(call), element));
                 case ApplicationsOn.One.Whichever(var element) ->
                         out.add(handedBy(Optional.empty(), element));
+                case ApplicationsOn.One.Somewhere(var applied) ->
+                        out.add(handedBy(Optional.empty(), applied));
                 // Told apart from every other by more than the name for what it hands over.
                 case ApplicationsOn.One.ToTheWritten _, ApplicationsOn.One.TheOnly _,
                      ApplicationsOn.One.Untold _ -> { }
@@ -3258,7 +3258,7 @@ public final class InputReads {
             }
             InputPath.Beneath step = InputPath.oneStepBeneath(standing.value(),
                     ElementQuestion.ONE_PER_ELEMENT, where, newtypes,
-                    closure -> blockOf(where, closure, symbols, newtypes));
+                    where.blocks(symbols, newtypes));
             if (step != null) {
                 sought = after(sought, step.answered());
                 madeNewBeneath |= !keptBy.isEmpty() && !step.answered().at().fields().isEmpty();
@@ -3780,7 +3780,7 @@ public final class InputReads {
         InputReads inside = standing.at();
         Core.Block closure = mapped < 0 || mapped >= args.size() ? null
                 : AnIdentityMap.closureBeside(args, mapped,
-                        each -> blockOf(inside, each, symbols, newtypes));
+                        inside.blocks(symbols, newtypes));
         if (closure == null || closure.params().size() != 1
                 || closure.params().getFirst().binding() == null) {
             return null;
@@ -3838,7 +3838,7 @@ public final class InputReads {
         InputReads where = standing.at();
         Core.Block closure = container < 0 || container >= args.size() ? null
                 : AnIdentityMap.closureBeside(args, container,
-                        each -> blockOf(where, each, symbols, newtypes));
+                        where.blocks(symbols, newtypes));
         if (closure == null || closure.params().size() != 1
                 || closure.params().getFirst().binding() == null
                 || !(where.everyElementOf(args.get(container), newtypes)
@@ -4069,7 +4069,7 @@ public final class InputReads {
                 : CallArguments.positionOf(built.mapsEachElementOf(), operation);
         Core.Block closure = mapped < 0 || mapped >= args.size() ? null
                 : AnIdentityMap.closureBeside(args, mapped,
-                        each -> blockOf(there, each, symbols, newtypes));
+                        there.blocks(symbols, newtypes));
         if (closure == null || closure.params().size() != 1
                 || closure.params().getFirst().binding() == null) {
             return false;
@@ -4152,7 +4152,7 @@ public final class InputReads {
             }
             InputPath.Beneath step = InputPath.oneStepBeneath(answer.value(),
                     ElementQuestion.ONE_PER_ELEMENT, where, newtypes,
-                    each -> blockOf(where, each, symbols, newtypes));
+                    where.blocks(symbols, newtypes));
             if (step == null
                     || (ofTheListsThemselves && !step.answered().at().fields().isEmpty())) {
                 return null;
@@ -4193,12 +4193,6 @@ public final class InputReads {
         return placed;
     }
 
-    private static Core.Block blockOf(InputReads at, Core closure, Symbols symbols,
-                                      DeclarationNewtypes newtypes) {
-        return Core.withoutStanding(at.standing(closure, symbols, newtypes).value())
-                instanceof Core.Block block ? block : null;
-    }
-
     /**
      * The position of the container of the input {@code list}, read here, holds something exactly
      * where it does, or no position where there is none ({@link ElementQuestion#SAME_EMPTINESS}).
@@ -4227,7 +4221,7 @@ public final class InputReads {
             InputReads where = at.at();
             InputPath.Beneath step = InputPath.oneStepBeneath(at.value(),
                     ElementQuestion.SAME_EMPTINESS, where, newtypes,
-                    closure -> blockOf(where, closure, symbols, newtypes));
+                    where.blocks(symbols, newtypes));
             if (step == null) {
                 return new ValuesHeld.NotAPosition();
             }
@@ -4254,7 +4248,7 @@ public final class InputReads {
             InputReads where = at.at();
             InputPath.Beneath step = InputPath.oneStepBeneath(at.value(),
                     ElementQuestion.SAME_EMPTINESS, where, newtypes,
-                    closure -> blockOf(where, closure, symbols, newtypes));
+                    where.blocks(symbols, newtypes));
             if (step == null) {
                 return at;
             }
@@ -4826,9 +4820,7 @@ public final class InputReads {
                                                       Set<NameMet> met) {
         InputReads at = standing.at();
         ElementBindings.PiecesOfEachElement pieces = ElementBindings.piecesOfEachElement(
-                standing.value(), closure -> Core.withoutStanding(
-                        standing(new Denotation(closure, at), symbols, newtypes, met).value())
-                        instanceof Core.Block block ? block : null);
+                standing.value(), at.blocks(symbols, newtypes, met));
         if (pieces == null || pieces.piece() != PieceOfAnElement.WHAT_THE_CLOSURE_ANSWERS) {
             return null;
         }
@@ -4865,9 +4857,7 @@ public final class InputReads {
                                                    Set<NameMet> met) {
         InputReads at = standing.at();
         ElementBindings.StepOnEachElement walk = ElementBindings.stepAnsweredOnEachElement(
-                standing.value(), closure -> Core.withoutStanding(
-                        standing(new Denotation(closure, at), symbols, newtypes, met).value())
-                        instanceof Core.Block block ? block : null);
+                standing.value(), at.blocks(symbols, newtypes, met));
         if (walk == null) {
             return null;
         }
@@ -5060,7 +5050,63 @@ public final class InputReads {
                                Set<NameMet> met, NamesFollowed followed) {
         ValueStanding.Standing<InputReads, Followed> stands = ValueStanding.one(from.value(),
                 from.at(), new Followed(symbols, newtypes, met, followed));
-        return new Denotation(stands.value(), stands.at());
+        return new Denotation(stands.value(), stands.at()
+                .whereItsClosuresAreReadToo(stands.value(), symbols, newtypes, met));
+    }
+
+    /**
+     * This, where the closures {@code operation}, standing here, is handed may be read as well as
+     * what else it is handed: with every name one of them reads that was bound where it is written
+     * and not on the way here.
+     *
+     * <p>A closure is applied where the operation is and reads the names it was written under, and
+     * the two are one place only where it is written at the call or named above it. One a helper
+     * answers is written under that helper's parameters, and one a block answers under what the
+     * block names. With those names known here, what a closure answers is read where the operation
+     * stands: on the application the operation makes, on the arms taken on the way to it, and with
+     * the names the closure reads.
+     */
+    private InputReads whereItsClosuresAreReadToo(Core operation, Symbols symbols,
+                                                  DeclarationNewtypes newtypes,
+                                                  Set<NameMet> met) {
+        List<Core> args = switch (Core.withoutStanding(operation)) {
+            case Core.PreservedCall kept -> kept.args();
+            case Core.Call call when call.fn() instanceof Core.Reached -> call.args();
+            default -> List.of();
+        };
+        BindingEnvironment known = names;
+        for (Core each : WhatARunMayEndFor.functionsWrittenElsewhere(args)) {
+            Closure closure = closure(each, symbols, newtypes, new HashSet<>(met));
+            if (closure != null && closure.at().names != names) {
+                known = known.knowing(WhatABodyReads.freeIn(closure.block()), closure.at().names);
+            }
+        }
+        return known == names ? this : with(known);
+    }
+
+    /** The closure {@code e} stands as here ({@link #standing}), or null where it is none this can
+     *  name the block of. */
+    public Closure closure(Core e, Symbols symbols, DeclarationNewtypes newtypes) {
+        return closure(e, symbols, newtypes, new HashSet<>());
+    }
+
+    private Closure closure(Core e, Symbols symbols, DeclarationNewtypes newtypes,
+                            Set<NameMet> met) {
+        Denotation stands = standing(new Denotation(e, this), symbols, newtypes, met);
+        return Core.withoutStanding(stands.value()) instanceof Core.Block block
+                ? new Closure(block, stands.at()) : null;
+    }
+
+    /** The block of each closure handed to an operation standing here. What the block reads is
+     *  known here where the operation was come to by {@link #standing}. */
+    public Function<Core, Core.Block> blocks(Symbols symbols, DeclarationNewtypes newtypes) {
+        return blocks(symbols, newtypes, new HashSet<>());
+    }
+
+    private Function<Core, Core.Block> blocks(Symbols symbols, DeclarationNewtypes newtypes,
+                                              Set<NameMet> met) {
+        return e -> closure(e, symbols, newtypes, met) instanceof Closure closure
+                ? closure.block() : null;
     }
 
     /**

@@ -7,6 +7,7 @@ import souther.compiler.check.RuleReadings;
 import souther.compiler.inputs.Evaluations;
 import souther.compiler.inputs.InputDomain;
 import souther.compiler.inputs.TermPath;
+import souther.compiler.meaning.AnswersOfADependency;
 import souther.compiler.meaning.InjectedAnswer;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
@@ -71,8 +72,8 @@ class ATruthInsideAnAnswerIsWrittenWhereItIsComposedTest {
 
     private static AnswerDemand truth(boolean held) {
         return new AnswerDemand.ATruth(
-                new InjectedAnswer(Evaluations.of(
-                        new ValueName.Behavior("example.answered", "look"), 0), List.of()),
+                AnswersOfADependency.of(new InjectedAnswer(Evaluations.of(
+                        new ValueName.Behavior("example.answered", "look"), 0), List.of())),
                 new ConditionReportAnchor.WhereTheReadingMetIt("m",
                         new ConditionOccurrence("b", ConditionOccurrence.Reading.DIVIDING, 0)),
                 OK, held);

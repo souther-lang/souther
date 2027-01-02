@@ -223,19 +223,20 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
     }
 
     /**
-     * Two totals weighed by position, one over each of two calls of a dependency, are a form over
-     * what two calls answered, which is one value held against itself and not two answers: the
-     * same refusal a count of each is given.
+     * Two numbers read of two calls of one dependency are of two answers, and what relates them is
+     * asked of both — the same place read in each or not, and whichever number is taken there.
      */
     @Test
-    void twoCallsOfATotalWeighedByPositionAreNotTwoAnswers() {
+    void whatRelatesTwoCallsIsAskedOfBothAnswers() {
         String total = "List.sum(List.mapIndexed((i, x) -> i * x, sched1(c).value))";
-        for (AnswersDemanded each : waysOf(total + " >= " + total + " + 1")) {
-            assertEquals(List.of(new DemandGap.WhyNotStated.AFormOverMoreThanOneAnswer()),
-                    each.declined().stream().map(DemandGap.Unstated::why).toList(),
-                    () -> "a form over what two calls answered is one value held against itself: "
-                            + each);
-            assertTrue(each.stated().isEmpty(), () -> "and nothing is composed to it: " + each);
+        String length = "List.length(sched1(c).value)";
+        for (String body : List.of(total + " >= " + total + " + 1",
+                length + " >= " + length + " + 1", total + " >= " + length)) {
+            for (AnswersDemanded each : waysOf(body)) {
+                assertEquals(List.of(), each.declined(), body);
+                assertEquals(List.of(2), each.stated().stream()
+                        .map(asked -> asked.of().answers().size()).toList(), body);
+            }
         }
     }
 
@@ -269,8 +270,8 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
                     AnswerDemand.AStatement.class, each.stated().getFirst());
             // Asked only which answer and which numbers of the input it is about, with no reading
             // to take a number by.
-            assertNotNull(AnswerAsAnInput.onlyAnswerIn(statement.statement()),
-                    () -> "it is about one answer: " + statement.statement());
+            assertNotNull(AnswerAsAnInput.answersIn(statement.statement()),
+                    () -> "it is about what one dependency answered: " + statement.statement());
             assertFalse(AnswerAsAnInput.inputNumbersIn(statement.statement()).isEmpty(),
                     () -> "and a number of the input: " + statement.statement());
         }
@@ -299,7 +300,7 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
                 for (AnswerDemand stated : each.stated()) {
                     if (stated instanceof AnswerDemand.AStatement statement) {
                         asked++;
-                        assertNotNull(AnswerAsAnInput.onlyAnswerIn(statement.statement()),
+                        assertNotNull(AnswerAsAnInput.answersIn(statement.statement()),
                                 () -> body + ": " + statement.statement());
                         assertFalse(AnswerAsAnInput.inputNumbersIn(statement.statement())
                                 .isEmpty(), () -> body + ": " + statement.statement());
@@ -335,19 +336,6 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
                 () -> "one way is an element whose mapped value is at most five: " + values);
         assertEquals(1, values.stream().filter(someMappedAtMostFive.negate()).count(),
                 () -> "and in the other none is: " + values);
-    }
-
-    /** Two askings that read one place of what a dependency answered read one value against itself. */
-    @Test
-    void twoCallsReadingOnePlaceAreNotTwoAnswers() {
-        for (AnswersDemanded each : waysOf(
-                "List.length(sched1(c).value) >= List.length(sched1(c).value) + 1")) {
-            assertEquals(List.of(new DemandGap.WhyNotStated.AFormOverMoreThanOneAnswer()),
-                    each.declined().stream().map(DemandGap.Unstated::why).toList(),
-                    () -> "a form over what two calls answered is one value held against itself: "
-                            + each);
-            assertTrue(each.stated().isEmpty(), () -> "and nothing is composed to it: " + each);
-        }
     }
 
     /** A statement that is also about a number of the input is still a statement of the answer. */
@@ -764,7 +752,7 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
                 new DecisionSubject.AnAnswer(one, List.of()), aboutOther, true);
 
         assertNull(AnswerAsAnInput.inputNumbersIn(aboutBoth), aboutBoth::toString);
-        assertNull(AnswerAsAnInput.onlyAnswerIn(aboutBoth), aboutBoth::toString);
+        assertNull(AnswerAsAnInput.answersIn(aboutBoth), aboutBoth::toString);
         assertEquals(Set.of(), AnswerAsAnInput.inputNumbersIn(aboutOther), aboutOther::toString);
     }
 

@@ -3,6 +3,7 @@ package souther.compiler.report;
 import souther.compiler.inputs.Evaluations;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.TermPath;
+import souther.compiler.meaning.AnswersOfADependency;
 import souther.compiler.meaning.DecisionAtom;
 import souther.compiler.meaning.DecisionSubject;
 import souther.compiler.meaning.InjectedAnswer;
@@ -166,7 +167,7 @@ class EveryWayAConditionWentUnrepresentedSaysWhichItWasTest {
     private static AnswerDemand demand() {
         InjectedAnswer look = new InjectedAnswer(
                 Evaluations.of(new ValueName.Behavior("m", "look"), 0), List.of());
-        return new AnswerDemand.AComparison(look, where(),
+        return new AnswerDemand.AComparison(AnswersOfADependency.of(look), where(),
                 LinearForm.atom(new DecisionAtom.OfAnAnswer(
                         new DecisionSubject.AnAnswer(look, List.of()))),
                 Rel.GE);

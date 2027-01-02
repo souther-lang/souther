@@ -27,7 +27,9 @@ import java.util.function.Supplier;
  * is one value however many elements of it the closure is applied to ({@link #outside}).
  *
  * <p>An application is always one of these, told or not: none of them is what a reading outside
- * every closure is on, and nothing else is.
+ * every closure is on, and nothing else is. Which closures one is made inside may be what is not
+ * said, and that is one of these too ({@link One.Somewhere}): it stands for what is outside the
+ * application, and is no application of the closure itself.
  *
  * <p>Kept only where a row stands a dependency in. What an expression works out of what it is handed
  * is told by what it is handed; an answer of a dependency is an answer for each application, whatever
@@ -41,8 +43,18 @@ public record ApplicationsOn(List<One> each) {
     /** One application of a closure, by what tells it from the others. */
     public sealed interface One {
 
-        /** A parameter of the closure applied, which says which closure it is. */
-        BindingId parameter();
+        /** Whether this is an application of the closure {@code ofTheClosure} holds of the
+         *  parameters of. */
+        default boolean appliesTheClosure(Predicate<BindingId> ofTheClosure) {
+            return switch (this) {
+                case ToTheWritten(var _, var parameter) -> ofTheClosure.test(parameter);
+                case ToAnElement(var _, var parameter, var _) -> ofTheClosure.test(parameter);
+                case TheOnly(var _, var parameter) -> ofTheClosure.test(parameter);
+                case Whichever(var parameter) -> ofTheClosure.test(parameter);
+                case Untold(var parameter, var _) -> ofTheClosure.test(parameter);
+                case Somewhere _ -> false;
+            };
+        }
 
         /** The one handing the closure an element its container is written out with. */
         record ToTheWritten(AnApplicationOfACall application, BindingId parameter)
@@ -95,6 +107,18 @@ public record ApplicationsOn(List<One> each) {
             }
         }
 
+        /**
+         * Those outside the closure {@code applied} is a parameter of, where operations inside
+         * different closures apply it: that they are inside some is said, and not which. The
+         * application of the closure itself is one of the others, inside this.
+         */
+        record Somewhere(BindingId applied) implements One {
+
+            public Somewhere {
+                Objects.requireNonNull(applied, "some closure is applied there");
+            }
+        }
+
         /** One that nothing tells: no call of the model makes it, or which element it hands over is
          *  not said. {@code written} tells one from another and names neither. */
         record Untold(BindingId parameter, int written) implements One {
@@ -125,6 +149,12 @@ public record ApplicationsOn(List<One> each) {
      *  parameter of ({@link One.Whichever}). */
     static ApplicationsOn whichever(InputReads at, BindingId parameter) {
         return with(at, () -> new One.Whichever(parameter));
+    }
+
+    /** Those {@code at} is on, and what the closure {@code applied} is a parameter of is applied
+     *  inside ({@link One.Somewhere}). */
+    static ApplicationsOn somewhere(InputReads at, BindingId applied) {
+        return with(at, () -> new One.Somewhere(applied));
     }
 
     private static ApplicationsOn with(InputReads at, Supplier<One> one) {
@@ -191,7 +221,7 @@ public record ApplicationsOn(List<One> each) {
      */
     ApplicationsOn outside(Predicate<BindingId> ofTheClosure) {
         for (int at = each.size() - 1; at >= 0; at--) {
-            if (ofTheClosure.test(each.get(at).parameter())) {
+            if (each.get(at).appliesTheClosure(ofTheClosure)) {
                 return new ApplicationsOn(each.subList(0, at));
             }
         }

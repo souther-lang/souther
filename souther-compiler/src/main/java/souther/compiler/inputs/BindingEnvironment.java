@@ -572,6 +572,26 @@ final class BindingEnvironment {
                 true, applications, entered);
     }
 
+    /**
+     * The same, where a closure written in {@code written} that reads {@code names} may be read
+     * too: each of those bound there and not here is what it is there.
+     *
+     * <p>A binding is made once and is one value wherever it is read, so one bound here already is
+     * what the closure reads by it.
+     */
+    BindingEnvironment knowing(Set<BindingId> names, BindingEnvironment written) {
+        BindingEnvironment out = this;
+        for (BindingId each : names) {
+            if (out.binds(each) || !written.binds(each)) {
+                continue;
+            }
+            Core handedThere = written.handedTo(each);
+            out = handedThere == null ? out.binding(each, written.holdingOf(each))
+                    : out.handing(each, handedThere);
+        }
+        return out;
+    }
+
     /** The same names, on the applications {@code on}: one for each of them, as one name further in
      *  is ({@link #binding}). */
     BindingEnvironment on(ApplicationsOn on) {

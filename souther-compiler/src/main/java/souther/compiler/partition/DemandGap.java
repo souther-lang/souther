@@ -77,10 +77,9 @@ public sealed interface DemandGap {
     sealed interface WhyNotStated {
 
         /**
-         * A comparison over more than this one answer.
+         * A comparison over answers of more than one dependency.
          *
-         * <p>A form over two answers, or over an answer and a number of the input, is one statement
-         * about the pair: which value either may take depends on what the other took, and nothing
+         * <p>A form over two of them is one statement about the pair: which value either may take depends on what the other took, and nothing
          * here composes two values to it together. Split into a demand apiece, each half would be
          * met by a value the pair does not satisfy.
          */
@@ -96,8 +95,8 @@ public sealed interface DemandGap {
         record APlaceOnTheAnswersOwnOrder() implements WhyNotStated {}
 
         /**
-         * A statement about an answer that is not about that answer and the input beside it: it
-         * also names a value the body bound or a second answer, or holds the answer to a value of
+         * A statement about an answer that is not about what its dependency answered and the input
+         * beside it: it also names a value the body bound or an answer of a second dependency, or holds the answer to a value of
          * the input other than by the input's numbers.
          *
          * <p>Which value the answer may take turns on what the other took, for the reason a

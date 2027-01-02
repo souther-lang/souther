@@ -192,6 +192,9 @@ class EveryAnswerThisReadingPublishesCarriesWhatMakesItOneTest {
         if (type == Core.class) {
             return SOMETHING;
         }
+        if (type == Core.Block.class) {
+            return new Core.Block(List.of(), List.of(), SOMETHING, new SourcePos(0, 0));
+        }
         if (type == InputReads.class) {
             return NOWHERE;
         }

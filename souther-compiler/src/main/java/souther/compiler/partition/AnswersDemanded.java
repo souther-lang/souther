@@ -1,6 +1,6 @@
 package souther.compiler.partition;
 
-import souther.compiler.meaning.InjectedAnswer;
+import souther.compiler.meaning.AnswersOfADependency;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -53,9 +53,9 @@ public record AnswersDemanded(List<AnswerDemand> stated,
         takenUp = Set.copyOf(takenUp);
     }
 
-    /** The demands on each answer, in the order the answers were first asked about. */
-    public Map<InjectedAnswer, List<AnswerDemand>> byAnswer() {
-        Map<InjectedAnswer, List<AnswerDemand>> out = new LinkedHashMap<>();
+    /** The demands that are about the same answers, in the order those were first asked about. */
+    public Map<AnswersOfADependency, List<AnswerDemand>> byAnswers() {
+        Map<AnswersOfADependency, List<AnswerDemand>> out = new LinkedHashMap<>();
         for (AnswerDemand each : stated) {
             out.computeIfAbsent(each.of(), _ -> new ArrayList<>()).add(each);
         }

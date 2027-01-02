@@ -1253,7 +1253,8 @@ final class WorkedOutToReachIt {
             return null;
         }
         Denotation listed = new Denotation(call.args().get(list), value.at());
-        FormRange written = theSumOfAListWrittenOut(listed);
+        FormRange written = FormRange.ofWrittenOut(listed, read.rules(), BinOp.ADD,
+                ExactRatio.ZERO, this::numbersOf);
         if (written != null) {
             return written;
         }
@@ -1264,30 +1265,6 @@ final class WorkedOutToReachIt {
         FormRange total = one == null ? null : FormRange.combined(BinOp.MUL, one,
                 new FormRange(ExactRatio.ZERO, ExactRatio.of(each.most())));
         return total == null ? null : total.hull(new FormRange(ExactRatio.ZERO, ExactRatio.ZERO));
-    }
-
-    /** The sum of {@code listed}, a list written out: what each element comes to
-     *  ({@link #numbersOf}) added up, and nought for one that is not there on every row; null where
-     *  it is no such list, or one of them is not known. */
-    private FormRange theSumOfAListWrittenOut(Denotation listed) {
-        if (!(WrittenOutElements.of(listed, read.rules().symbols(), read.rules().newtypes())
-                instanceof WrittenOutElements.Walked.Each written)) {
-            return null;
-        }
-        FormRange nought = new FormRange(ExactRatio.ZERO, ExactRatio.ZERO);
-        FormRange sum = nought;
-        for (ReadMeaning.Occurrence each : written.asWritten()) {
-            FormRange one = numbersOf(each.value());
-            if (one == null) {
-                return null;
-            }
-            sum = FormRange.combined(BinOp.ADD, sum,
-                    each.keptWhere().isEmpty() ? one : one.hull(nought));
-            if (sum == null) {
-                return null;
-            }
-        }
-        return sum;
     }
 
     /**

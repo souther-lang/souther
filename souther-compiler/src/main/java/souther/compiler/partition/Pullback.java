@@ -69,6 +69,7 @@ import souther.compiler.core.WhatABodyReads;
 import souther.compiler.check.AnIndexedMap;
 import souther.compiler.inputs.CaseCompared;
 import souther.compiler.inputs.CasesLeft;
+import souther.compiler.inputs.Closure;
 import souther.compiler.inputs.ComparedNumber;
 import souther.compiler.inputs.Denotation;
 import souther.compiler.inputs.HeldIn;
@@ -3148,32 +3149,14 @@ final class Pullback {
 
     /**
      * The numbers the exact product of what {@code list} holds comes to on every run that works it
-     * out, where it is a list written out: one, multiplied by what each element comes to in turn
-     * ({@link FormRange#combined}), which takes a factor below nought and a nought as the product
-     * of the ends does. An element there on some rows and not on others multiplies by one where it
-     * is not. Null where the list is not written out, or some element's numbers are not known.
+     * out, where it is a list written out ({@link FormRange#ofWrittenOut}): one, multiplied by what
+     * each element comes to.
      */
     private FormRange productOfWrittenOut(Core list, InputReads reads) {
         Denotation container = reads.standing(list, read.rules().symbols(),
                 read.rules().newtypes());
-        if (!(WrittenOutElements.of(container, read.rules().symbols(), read.rules().newtypes())
-                instanceof WrittenOutElements.Walked.Each each)) {
-            return null;
-        }
-        FormRange one = new FormRange(ExactRatio.ONE, ExactRatio.ONE);
-        FormRange product = one;
-        for (ReadMeaning.Occurrence element : each.asWritten()) {
-            FormRange factor = exactRangeOf(element.value().value(), element.value().at());
-            if (factor == null) {
-                return null;
-            }
-            product = FormRange.combined(BinOp.MUL, product,
-                    element.keptWhere().isEmpty() ? factor : factor.hull(one));
-            if (product == null) {
-                return null;
-            }
-        }
-        return product;
+        return FormRange.ofWrittenOut(container, read.rules(), BinOp.MUL, ExactRatio.ONE,
+                element -> exactRangeOf(element.value(), element.at()));
     }
 
     /**
@@ -4810,10 +4793,10 @@ final class Pullback {
         if (at < 0 || at >= applied.args().size()) {
             return null;
         }
-        Denotation closure = looked.at().denotes(applied.args().get(at), read.rules().symbols(),
+        Closure closure = looked.at().closure(applied.args().get(at), read.rules().symbols(),
                 read.rules().newtypes());
-        if (closure == null || !(Core.withoutStanding(closure.value()) instanceof Core.Block block)
-                || block.params().size() != 1 || block.params().getFirst() == null
+        Core.Block block = closure == null ? null : closure.block();
+        if (block == null || block.params().size() != 1 || block.params().getFirst() == null
                 || block.params().getFirst().binding() == null
                 || !(applicationsHere(block, closure.at())
                         instanceof InputReads.Applications.Each(var each, var how))
@@ -7603,13 +7586,17 @@ final class Pullback {
          * being read — or null where it stands for no block whose body the reading can read.
          */
         private Denotation whatTheClosureAnswers(DeclaredArgument at) {
-            Denotation closure = reads.denotes(applied.argument(at), read.rules().symbols(),
+            Closure closure = closureHanded(at);
+            return closure == null ? null : new Denotation(closure.block().body(),
+                    application != null ? application
+                            : closure.at().insideTheClosure(closure.block(), applying()));
+        }
+
+        /** The closure handed as the argument {@code at}, or null where no block is known to
+         *  stand there. */
+        private Closure closureHanded(DeclaredArgument at) {
+            return reads.closure(applied.argument(at), read.rules().symbols(),
                     read.rules().newtypes());
-            return Core.withoutStanding(closure.value()) instanceof Core.Block block
-                    ? new Denotation(block.body(),
-                            application != null ? application
-                                    : closure.at().insideTheClosure(block, applying()))
-                    : null;
         }
 
         /**
@@ -7865,14 +7852,13 @@ final class Pullback {
                 return null;
             }
             List<ReadMeaning.Occurrence> occurrences = there(each);
-            Denotation closure = container.at().standing(assembled.closure(),
-                    read.rules().symbols(), read.rules().newtypes());
-            return splitInto(reads, occurrences.size(), valuesOf(closure, occurrences),
+            return splitInto(reads, occurrences.size(), valuesOf(
+                            new Denotation(assembled.step(), container.at()), occurrences),
                     past -> unread(e, reads, past), () -> {
                 Denotation inside = new Denotation(applied.argument(some.container()), reads);
                 List<Derivation> ofEach = new ArrayList<>();
                 for (ReadMeaning.Occurrence occurrence : occurrences) {
-                    InputReads handing = closure.at().handing(assembled.element().binding(),
+                    InputReads handing = container.at().handing(assembled.element().binding(),
                             occurrence.value(), ApplicationsOn.of(container).toTheWritten(
                                     assembled.element().binding(), occurrence.written()),
                             read.rules().newtypes());
@@ -7967,13 +7953,11 @@ final class Pullback {
                     || side.aspect() != AnswerAspect.TRUTH) {
                 return HowTheElementsAreAsked.NOT_SAID;
             }
-            Denotation closure = reads.denotes(applied.argument(named), read.rules().symbols(),
-                    read.rules().newtypes());
-            if (closure == null
-                    || !(Core.withoutStanding(closure.value()) instanceof Core.Block block)) {
+            Closure closure = closureHanded(named);
+            if (closure == null) {
                 return HowTheElementsAreAsked.NOT_SAID;
             }
-            List<HowAClosureIsApplied> applying = closure.at().howItIsApplied(block);
+            List<HowAClosureIsApplied> applying = closure.at().howItIsApplied(closure.block());
             if (applying.size() != 1) {
                 return HowTheElementsAreAsked.NOT_SAID;
             }
@@ -8817,12 +8801,9 @@ final class Pullback {
             InputReads outer = application;
             try {
                 if (named != null) {
-                    Denotation closure = reads.denotes(applied.argument(named),
-                            read.rules().symbols(), read.rules().newtypes());
-                    if (!(Core.withoutStanding(closure.value()) instanceof Core.Block block)) {
-                        return unread(e, reads, aClosureNotMet());
-                    }
-                    BindingId element = applied.parameterHandedAnElement(container, named, block);
+                    Closure closure = closureHanded(named);
+                    BindingId element = closure == null ? null
+                            : applied.parameterHandedAnElement(container, named, closure.block());
                     if (element == null) {
                         return unread(e, reads, aClosureNotMet());
                     }
@@ -8842,16 +8823,16 @@ final class Pullback {
         }
 
         /**
-         * Where {@code block}, which {@code closure} is and the operation is handed at
-         * {@code named}, is read on the application handing it {@code one}, an element of what is
-         * at {@code container}: the parameter the operation hands the element on is that value, so
-         * a statement of the element and one of what the closure answers are of the same value.
-         * Null where it hands the closure no element of that container.
+         * Where {@code closure}, which the operation is handed at {@code named}, is read on the
+         * application handing it {@code one}, an element of what is at {@code container}: the
+         * parameter the operation hands the element on is that value, so a statement of the element
+         * and one of what the closure answers are of the same value. Null where it hands the
+         * closure no element of that container.
          */
         private InputReads handing(DeclaredArgument container, DeclaredArgument named,
-                                   Denotation closure, Core.Block block,
-                                   ReadMeaning.Occurrence one) {
-            BindingId element = applied.parameterHandedAnElement(container, named, block);
+                                   Closure closure, ReadMeaning.Occurrence one) {
+            BindingId element =
+                    applied.parameterHandedAnElement(container, named, closure.block());
             return element == null ? null : closure.at().handing(element, one.value(),
                     applying().toTheWritten(element, one.written()), read.rules().newtypes());
         }
@@ -8894,13 +8875,12 @@ final class Pullback {
                     return new WrittenOutRead.Each(ofEach);
                 });
             }
-            Denotation closure = reads.denotes(applied.argument(named), read.rules().symbols(),
-                    read.rules().newtypes());
-            if (!(Core.withoutStanding(closure.value()) instanceof Core.Block block)) {
+            Closure closure = closureHanded(named);
+            if (closure == null) {
                 return new WrittenOutRead.Stops(aClosureNotMet());
             }
             Supplier<WrittenOutRead> afresh = () ->
-                    onTheApplicationHandingEach(container, occurrences, closure, block, law);
+                    onTheApplicationHandingEach(container, occurrences, closure, law);
             return application != null ? afresh.get() : sharedApplications.shared(e, reads,
                     new LawOverElements(law, elements), afresh,
                     read -> read instanceof WrittenOutRead.Each(List<Derivation> each)
@@ -8908,18 +8888,17 @@ final class Pullback {
         }
 
         /**
-         * {@code law}, naming what {@code block}, the closure, answers, read of each of
-         * {@code occurrences}: an element of {@code container} is that value, and the closure is on
+         * {@code law}, naming what {@code closure} answers, read of each of {@code occurrences}: an element of {@code container} is that value, and the closure is on
          * the application this operation makes that hands it that value — the two paired, as the law
          * pairs them, and together with what the occurrence was kept by. The closure may be handed
          * to other operations too, and what they apply it to is no part of what this one reads.
          */
         private WrittenOutRead onTheApplicationHandingEach(DeclaredArgument container,
                                                            List<ReadMeaning.Occurrence> occurrences,
-                                                           Denotation closure, Core.Block block,
+                                                           Closure closure,
                                                            LawProposition<DeclaredArgument> law) {
-            BindingId element =
-                    applied.parameterHandedAnElement(container, closureIn(law), block);
+            BindingId element = applied.parameterHandedAnElement(container, closureIn(law),
+                    closure.block());
             if (element == null) {
                 return new WrittenOutRead.Stops(aClosureNotMet());
             }
@@ -9537,13 +9516,11 @@ final class Pullback {
          *  handed, as far as which answers are equal goes — or null where it stands for no block,
          *  or its answer is nothing taken out of the element. */
         private OnePerElement.ReadOff takenByTheClosure(DeclaredArgument at) {
-            Denotation closure = reads.denotes(applied.argument(at), read.rules().symbols(),
-                    read.rules().newtypes());
-            return (Core.withoutStanding(closure.value()) instanceof Core.Block block
-                    && block.params().size() == 1)
-                    ? closure.at().readOff(block.body(), block.params().getFirst().binding(),
-                            read.rules().newtypes())
-                    : null;
+            Closure closure = closureHanded(at);
+            return (closure == null || closure.block().params().size() != 1) ? null
+                    : closure.at().readOff(closure.block().body(),
+                            closure.block().params().getFirst().binding(),
+                            read.rules().newtypes());
         }
 
         /**
@@ -9742,13 +9719,11 @@ final class Pullback {
             return switch (ofTheElement) {
                 case LawSubject.ElementOf<DeclaredArgument> _ -> one.value();
                 case LawSubject.WhatTheClosureAnswers<DeclaredArgument>(DeclaredArgument named) -> {
-                    Denotation closure = reads.denotes(applied.argument(named),
-                            read.rules().symbols(), read.rules().newtypes());
-                    if (!(Core.withoutStanding(closure.value()) instanceof Core.Block block)) {
-                        yield null;
-                    }
-                    InputReads handing = handing(at, named, closure, block, one);
-                    yield handing == null ? null : new Denotation(block.body(), handing);
+                    Closure closure = closureHanded(named);
+                    InputReads handing = closure == null ? null
+                            : handing(at, named, closure, one);
+                    yield handing == null ? null
+                            : new Denotation(closure.block().body(), handing);
                 }
                 case LawSubject.KeyOf<DeclaredArgument> _,
                      LawSubject.Argument<DeclaredArgument> _ -> null;
@@ -9837,12 +9812,8 @@ final class Pullback {
                     every.stream().map(ReadMeaning.Occurrence::value).toList(), Sized.NotSized::new,
                     () -> {
                 DeclaredArgument named = closureIn(ofTheElement);
-                Denotation closure = named == null ? null : reads.denotes(applied.argument(named),
-                        read.rules().symbols(), read.rules().newtypes());
-                Core.Block block = (closure != null
-                        && Core.withoutStanding(closure.value()) instanceof Core.Block written)
-                        ? written : null;
-                if (closure != null && block == null) {
+                Closure closure = named == null ? null : closureHanded(named);
+                if (named != null && closure == null) {
                     return new Sized.NotSized(aClosureNotMet());
                 }
                 LinearForm<Quantity> total = LinearForm.constant(ExactRatio.ZERO);
@@ -9850,8 +9821,8 @@ final class Pullback {
                 try {
                     for (ReadMeaning.Occurrence one : every) {
                         Denotation value = one.value();
-                        if (block != null) {
-                            InputReads handing = handing(at, named, closure, block, one);
+                        if (closure != null) {
+                            InputReads handing = handing(at, named, closure, one);
                             if (handing == null) {
                                 return new Sized.NotSized(aClosureNotMet());
                             }
@@ -11345,8 +11316,7 @@ final class Pullback {
 
     private static Function<Core, Core.Block> blocksAt(Denotation container, Symbols symbols,
                                                        DeclarationNewtypes newtypes) {
-        return closure -> Core.withoutStanding(container.at().standing(closure, symbols, newtypes)
-                .value()) instanceof Core.Block block ? block : null;
+        return container.at().blocks(symbols, newtypes);
     }
 
     /**

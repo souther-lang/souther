@@ -3,6 +3,8 @@ package souther.compiler.query;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
+import souther.compiler.numeric.Rel;
+import souther.compiler.partition.AnswerDemand;
 import souther.compiler.partition.AnswersDemanded;
 import souther.compiler.partition.AnswersStoodIn;
 import souther.compiler.partition.DecisionReading;
@@ -152,7 +154,7 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
         AnswersDemanded both = db.ask(new Adequacy.DecisionReadings("m")).value().get("find")
                 .found().stream()
                 .map(DecisionReading.Ruled::demands)
-                .filter(each -> each.byAnswer().size() == 2).findFirst().orElseThrow();
+                .filter(each -> each.byAnswers().size() == 2).findFirst().orElseThrow();
         AtomicBoolean ranOut = new AtomicBoolean();
         AnswersForARule answers = Adequacy.answering(db, "m", "find",
                 Adequacy.subjectOf(db, "m", "find"),
@@ -164,6 +166,41 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
         answers.of(both, new LookingForARow()).forEach(each -> came.add(each.outcome()));
         assertEquals(List.of(new AnswersStoodIn.NothingComposed(Generator.UnresolvedCombination
                 .Reason.THE_SEARCH_LEFT_SOMETHING_UNTRIED)), came);
+    }
+
+    /**
+     * What relates two calls is asked of the one value a row writes for both: two fields of it may
+     * differ, and it is not past itself, which two answers of a table may be.
+     */
+    @Test
+    void whatRelatesTwoCallsIsMetByOneValueOrWantsATable() {
+        assertInstanceOf(AnswersStoodIn.Stood.class, cameOfTheWayHolding("load(1).a < load(2).b"));
+        assertEquals(new AnswersStoodIn.NothingComposed(Generator.UnresolvedCombination
+                .Reason.A_TABLE_IS_WHAT_THIS_NEEDS), cameOfTheWayHolding("load(1).a < load(2).a"));
+    }
+
+    private static AnswersStoodIn cameOfTheWayHolding(String condition) {
+        Db db = checked("""
+                module m
+
+                data Both = { a: Int, b: Int }
+
+                behavior load : (at: Int) -> Both
+
+                behavior find : () -> Bool
+                    depends on load
+                let find (load) = if %s then true else false
+                """.formatted(condition));
+        AnswersDemanded holding = db.ask(new Adequacy.DecisionReadings("m")).value().get("find")
+                .found().stream().map(DecisionReading.Ruled::demands)
+                .filter(each -> each.stated().getFirst()
+                        instanceof AnswerDemand.AComparison(var _, var _, var _, var rel)
+                        && rel == Rel.LT).findFirst().orElseThrow();
+        List<AnswersStoodIn> came = new ArrayList<>();
+        Adequacy.answering(db, "m", "find", Adequacy.subjectOf(db, "m", "find"),
+                        _ -> Generator.CandidateCheck.ANY)
+                .of(holding, new LookingForARow()).forEach(each -> came.add(each.outcome()));
+        return came.getFirst();
     }
 
     /** A value found for one case says nothing of the case whose building ran out. */

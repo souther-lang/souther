@@ -199,6 +199,9 @@ class WhereAnOperatorMayStillBeHeldIsWrittenDownTest {
             new Held("souther.compiler.partition.Pullback.exactRangeReadOf",
                     "hands the operator a run works out to the arithmetic of the runs of its"
                             + " operands, where no form says what it comes to"),
+            new Held("souther.compiler.partition.FormRange.ofWrittenOut",
+                    "puts the runs of the elements of a list written out together by the operator"
+                            + " whoever asks names"),
             new Held("souther.compiler.partition.Pullback.productOfWrittenOut",
                     "multiplies the runs of the elements of a list written out, which is the"
                             + " number a product the library multiplies out exactly comes to"),
@@ -584,10 +587,7 @@ class WhereAnOperatorMayStillBeHeldIsWrittenDownTest {
                             + " step moves it by, times how many steps, added to the seed"),
             new Held("souther.compiler.partition.WorkedOutToReachIt.whatATotalComesTo",
                     "works out where a total lies: what each element comes to times the most"
-                            + " elements there are"),
-            new Held("souther.compiler.partition.WorkedOutToReachIt.theSumOfAListWrittenOut",
-                    "works out where a total of a list written out lies: what each element comes to,"
-                            + " added up"),
+                            + " elements there are, or those of a list written out added up"),
             new Held("souther.compiler.partition.WorkedOutToReachIt.originNotYetAsked",
                     "asks whether a value is a quotient by a whole number, which lies where what"
                             + " it divides does divided by what it divides by"),

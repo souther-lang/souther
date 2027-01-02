@@ -17,6 +17,7 @@ import souther.compiler.partition.FixtureTemplate;
 import souther.compiler.partition.Generator;
 import souther.compiler.partition.LookingForARow;
 import souther.compiler.partition.MeasuredInput;
+import souther.compiler.meaning.AnswersOfADependency;
 import souther.compiler.meaning.InjectedAnswer;
 import souther.compiler.partition.StandInAttempt;
 import souther.compiler.partition.StoodInAnswer;
@@ -158,8 +159,8 @@ final class AnswersForARule {
      */
     Iterable<StandInAttempt> of(AnswersDemanded demanded, Map<NumericTerm, ExactRatio> pinned,
                                 LookingForARow looking) {
-        Map<ValueName.Behavior, Map<InjectedAnswer, List<AnswerDemand>>> asked = byDependency(
-                demanded.byAnswer());
+        Map<ValueName.Behavior, Map<AnswersOfADependency, List<AnswerDemand>>> asked = byDependency(
+                demanded.byAnswers());
         List<List<Alternative>> apiece = new ArrayList<>();
         // What is known where no row of this comes of any of it, which is the evidence of the
         // dependencies decided so far. A demand one of them composed a value for is one something
@@ -358,7 +359,7 @@ final class AnswersForARule {
      * the module was written for — and what the run reaches decides whether it was.
      */
     private StandingIn standingIn(RequiredDependencies.Required required,
-                                  Map<InjectedAnswer, List<AnswerDemand>> asked,
+                                  Map<AnswersOfADependency, List<AnswerDemand>> asked,
                                   Map<NumericTerm, ExactRatio> pinned,
                                   LookingForARow looking) {
         if (asked.isEmpty() && stated(required.dependency())) {
@@ -370,7 +371,8 @@ final class AnswersForARule {
         // look for one they share, since two askings with a value each may have none in common
         // and still have a value that meets both. A way that asks nothing wants any one value.
         LookingForARow.Mark from = looking.from();
-        if (asked.size() != 1) {
+        if (asked.keySet().stream().flatMap(each -> each.answers().stream()).distinct()
+                .count() != 1) {
             List<AnswerDemand> every = new ArrayList<>();
             asked.values().forEach(every::addAll);
             Composing together = composed(required, every, pinned, looking);
@@ -393,10 +395,18 @@ final class AnswersForARule {
                         .NOTHING_STANDS_IN_FOR_A_DEPENDENCY, Evidence.metNothing(together.written()));
             }
         }
-        Map<InjectedAnswer, List<Candidate>> values = new LinkedHashMap<>();
+        Map<AnswersOfADependency, List<Candidate>> values = new LinkedHashMap<>();
         List<DemandGap> said = new ArrayList<>();
         List<AnswerDemand> metBySomething = new ArrayList<>();
-        for (Map.Entry<InjectedAnswer, List<AnswerDemand>> each : asked.entrySet()) {
+        // What relates two answers was asked above of the one value standing for both, and none
+        // met it: it is met only where the two answer apart. So a value is composed here for what
+        // is asked of one answer, and where something relates two no value serves every asking.
+        boolean relatesTwo = false;
+        for (Map.Entry<AnswersOfADependency, List<AnswerDemand>> each : asked.entrySet()) {
+            if (each.getKey().answers().size() > 1) {
+                relatesTwo = true;
+                continue;
+            }
             Composing composed = composed(required, each.getValue(), pinned, looking);
             said.addAll(composed.written());
             composed.values().forEach(candidate -> metBySomething.addAll(candidate.met()));
@@ -414,7 +424,7 @@ final class AnswersForARule {
             }
             values.put(each.getKey(), composed.values());
         }
-        List<Candidate> serving = servingEveryAsking(values);
+        List<Candidate> serving = relatesTwo ? List.of() : servingEveryAsking(values);
         if (!serving.isEmpty()) {
             List<Alternative> alternatives = new ArrayList<>();
             for (Candidate each : serving) {
@@ -511,7 +521,7 @@ final class AnswersForARule {
      * @param values the values composed for each asking, of which there is at least one
      */
     private static List<Candidate> servingEveryAsking(
-            Map<InjectedAnswer, List<Candidate>> values) {
+            Map<AnswersOfADependency, List<Candidate>> values) {
         Map<WhatARowWrites, Candidate> serving = null;
         for (List<Candidate> each : values.values()) {
             Map<WhatARowWrites, Candidate> here = new LinkedHashMap<>();
@@ -674,13 +684,13 @@ final class AnswersForARule {
     private record WhatARowWrites(TypeSymbol caseOfTheAnswer, String written) {}
 
     /** The askings of each dependency, in the order they were first asked about. */
-    private static Map<ValueName.Behavior, Map<InjectedAnswer, List<AnswerDemand>>> byDependency(
-            Map<InjectedAnswer, List<AnswerDemand>> byAnswer) {
-        Map<ValueName.Behavior, Map<InjectedAnswer, List<AnswerDemand>>> out =
+    private static Map<ValueName.Behavior, Map<AnswersOfADependency, List<AnswerDemand>>> byDependency(
+            Map<AnswersOfADependency, List<AnswerDemand>> byAnswers) {
+        Map<ValueName.Behavior, Map<AnswersOfADependency, List<AnswerDemand>>> out =
                 new LinkedHashMap<>();
-        byAnswer.forEach((answer, demands) -> out
-                .computeIfAbsent(answer.dependency(), _ -> new LinkedHashMap<>())
-                .put(answer, demands));
+        byAnswers.forEach((answers, demands) -> out
+                .computeIfAbsent(answers.dependency(), _ -> new LinkedHashMap<>())
+                .put(answers, demands));
         return out;
     }
 }

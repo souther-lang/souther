@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.inputs.Evaluations;
 import souther.compiler.inputs.TermPath;
+import souther.compiler.meaning.AnswersOfADependency;
 import souther.compiler.meaning.InjectedAnswer;
 import souther.compiler.meaning.Proposition;
 import souther.compiler.types.ValueName;
@@ -85,8 +86,8 @@ class AChoiceTheLookingNeverReachedIsNotTakenAsMetTest {
 
     private static AnswerDemand.AStatement statement(int occurrence) {
         return new AnswerDemand.AStatement(
-                new InjectedAnswer(Evaluations.of(
-                        new ValueName.Behavior("example.answered", "look"), 0), List.of()),
+                AnswersOfADependency.of(new InjectedAnswer(Evaluations.of(
+                        new ValueName.Behavior("example.answered", "look"), 0), List.of())),
                 new ConditionReportAnchor.WhereTheReadingMetIt("m",
                         new ConditionOccurrence(
                                 "b", ConditionOccurrence.Reading.DIVIDING, occurrence)),

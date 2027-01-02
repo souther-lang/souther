@@ -22,8 +22,8 @@ import java.util.Set;
 import java.util.function.Function;
 
 /**
- * A statement about what one dependency answered, said of the input that stands for that answer
- * while a value is composed for it.
+ * A statement about what one dependency answered, said of the input that stands for its answers
+ * while one value is composed for them: two evaluations it relates are that one value.
  *
  * <p>What a statement means does not turn on whose value it is about, so it is put in the words a
  * statement about a position of the input is in, and the readers that ask what such a statement
@@ -32,10 +32,10 @@ import java.util.function.Function;
  * what a quantifier, a count or a comparison asks, which is what keeps it from being a second
  * account of those.
  *
- * <p>Only what is about this one answer and the input beside it. A number of the input is put at a
+ * <p>Only what is about that one dependency and the input beside it. A number of the input is put at a
  * value before the answer is composed, and the row is held to that value ({@link #ofTheRow}); a
  * part about the input alone is the row's to meet. A part about a value the body bound, about a
- * second answer, or relating the answer to the input by anything but those numbers is a part no
+ * second dependency, or relating the answer to the input by anything but those numbers is a part no
  * value composed here can meet, and the whole is not said.
  */
 public final class AnswerAsAnInput {
@@ -282,28 +282,26 @@ public final class AnswerAsAnInput {
     }
 
     /**
-     * The one evaluation of one dependency {@code stated} is about, or null where it is about
-     * none, about two, or about anything beside one answer and the input
-     * ({@link AnswerAsAnInput}).
+     * The answers of one dependency {@code stated} is about, or null where it is about none, about
+     * those of two, or about anything beside them and the input ({@link AnswerAsAnInput}).
      *
      * <p>Whether a statement can be put to a composer at all, which is asked where the demand is
      * made and answered by the same walk that puts it there, so the two cannot disagree about
      * what a composer is handed.
      */
-    public static InjectedAnswer onlyAnswerIn(Proposition stated) {
+    public static AnswersOfADependency answersIn(Proposition stated) {
         AnswerAsAnInput reading = asking(stated);
-        return reading != null && reading.answers.size() == 1
-                ? reading.answers.iterator().next() : null;
+        return reading == null ? null : AnswersOfADependency.of(reading.answers);
     }
 
     /**
-     * What {@code stated} asks of each answer it is about: itself where that is one, and where it is
-     * several statements holding together, those about each. What is asked of the input alone goes
-     * with the first. Null where it is about no answer, or where one of them is about two, or about
-     * what no value composed for one can be held to ({@link #onlyAnswerIn}).
+     * What {@code stated} asks of the answers it is about: itself, and where it is several
+     * statements holding together, those about the same answers together. What is asked of the input
+     * alone goes with the first. Null where it is about no answer, or where one of them is about
+     * what no value composed for one dependency can be held to ({@link #answersIn}).
      */
-    public static Map<InjectedAnswer, Proposition> ofEachAnswer(Proposition stated) {
-        Map<InjectedAnswer, List<Proposition>> ofEach = new LinkedHashMap<>();
+    public static Map<AnswersOfADependency, Proposition> ofTheAnswers(Proposition stated) {
+        Map<AnswersOfADependency, List<Proposition>> ofEach = new LinkedHashMap<>();
         List<Proposition> ofTheInput = new ArrayList<>();
         for (Proposition part : stated instanceof Proposition.All all ? all.parts()
                 : List.of(stated)) {
@@ -311,18 +309,18 @@ public final class AnswerAsAnInput {
                 ofTheInput.add(part);
                 continue;
             }
-            InjectedAnswer only = onlyAnswerIn(part);
-            if (only == null) {
+            AnswersOfADependency about = answersIn(part);
+            if (about == null) {
                 return null;
             }
-            ofEach.computeIfAbsent(only, _ -> new ArrayList<>()).add(part);
+            ofEach.computeIfAbsent(about, _ -> new ArrayList<>()).add(part);
         }
         if (ofEach.isEmpty()) {
             return null;
         }
         ofEach.values().iterator().next().addAll(ofTheInput);
-        Map<InjectedAnswer, Proposition> out = new LinkedHashMap<>();
-        ofEach.forEach((answer, parts) -> out.put(answer, Proposition.all(parts)));
+        Map<AnswersOfADependency, Proposition> out = new LinkedHashMap<>();
+        ofEach.forEach((answers, parts) -> out.put(answers, Proposition.all(parts)));
         return Collections.unmodifiableMap(out);
     }
 
@@ -428,7 +426,13 @@ public final class AnswerAsAnInput {
                                        boolean holds, var _) -> {
                 DecisionSubject left = subject(one);
                 Operand<DecisionSubject> right = other.placedAs(this::subject);
-                yield left == null || right == null ? null
+                if (left == null || right == null) {
+                    yield null;
+                }
+                // One place read in two answers is the value held against itself where one value
+                // is both of them.
+                yield (right instanceof Operand.At<DecisionSubject>(DecisionSubject at)
+                        && at.equals(left)) ? new Proposition.Always(holds)
                         : new Proposition.SameValue(left, right, holds);
             }
             case Proposition.All all -> {

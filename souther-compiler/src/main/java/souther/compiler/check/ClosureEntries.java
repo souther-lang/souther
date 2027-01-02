@@ -103,7 +103,8 @@ final class ClosureEntries {
             case Core.LetIn let -> {
                 visit(let.value(), blockOf(let.value()) != null ? Standing.WHERE_IT_IS_NAMED
                         : Standing.ELSEWHERE);
-                visit(let.body(), Standing.ELSEWHERE);
+                // What it answers is the value, so its use is the one the value is put to.
+                visit(let.body(), standing);
             }
             // Standing as a wider type changes nothing about which use the value is.
             case Core.Widen _ -> Core.forEachChild(e, child -> visit(child, standing));
@@ -126,21 +127,9 @@ final class ClosureEntries {
         return around.subList(writtenIn.getOrDefault(closure, around.size()), around.size());
     }
 
-    /**
-     * The block {@code e} is, or that the name it reads was given, through any number of names;
-     * null where it is neither.
-     */
+    /** The block {@code e} is ({@link ElementBindings#blockOf}), or null where it is none. */
     private Core.Block blockOf(Core e) {
-        Set<BindingId> met = new HashSet<>();
-        Core at = Core.withoutStanding(e);
-        while (at instanceof Core.Read read) {
-            if (read.binding() == null || !met.add(read.binding())) {
-                return null;
-            }
-            Core given = held.get(read.binding());
-            at = given == null ? null : Core.withoutStanding(given);
-        }
-        return at instanceof Core.Block block ? block : null;
+        return ElementBindings.blockOf(e, held);
     }
 
     /**

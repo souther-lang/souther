@@ -3,6 +3,7 @@ package souther.compiler.partition;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.inputs.Evaluations;
+import souther.compiler.meaning.AnswersOfADependency;
 import souther.compiler.meaning.InjectedAnswer;
 import souther.compiler.meaning.WhyNotTaken;
 import souther.compiler.sites.WrittenCondition;
@@ -136,8 +137,9 @@ class WhatTwoComposingsWentWithoutIsWhatEitherDidTest {
      */
     @Test
     void twoReasonsAboutOneDemandAreSaidInOneOrder() {
-        AnswerDemand demand = new AnswerDemand.ATruth(new InjectedAnswer(Evaluations.of(
-                        new ValueName.Behavior("example.answered", "look"), 0), List.of()),
+        AnswerDemand demand = new AnswerDemand.ATruth(AnswersOfADependency.of(
+                        new InjectedAnswer(Evaluations.of(new ValueName.Behavior(
+                                "example.answered", "look"), 0), List.of())),
                 anchor(0), List.of(), true);
         DemandGap nothingComposed = new DemandGap.Uncomposed(demand,
                 new DemandGap.WhyNotComposed.NoValueComposedAtItsPositions());

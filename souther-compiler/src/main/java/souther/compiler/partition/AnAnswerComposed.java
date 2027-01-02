@@ -571,6 +571,15 @@ public final class AnAnswerComposed {
                         new DemandGap.WhyNotComposed.NoValueComposedAtItsPositions()));
                 continue;
             }
+            // Two answers read at one place are one number of the value standing for both, so what
+            // relates them may be left weighing none: then it holds of every value or of no one.
+            if (over.coefs().isEmpty()) {
+                if (rel.holds(over.constant().signum())) {
+                    continue;
+                }
+                return Attempt.nothing(Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE,
+                        unaccounted);
+            }
             // Nothing composed where the region cannot carry what was asked. A demand dropped here
             // and the composition carried on would look for a value in a region wider than the
             // demand — and what came back would be offered as a value that answers it, which is
@@ -752,7 +761,13 @@ public final class AnAnswerComposed {
             if (term == null) {
                 return null;
             }
-            coefs.put(term, each.getValue());
+            // One place read in two answers is one number of the value standing for both.
+            ExactRatio already = coefs.getOrDefault(term, ExactRatio.ZERO);
+            ExactRatio all = already.plus(each.getValue()).orNull();
+            if (all == null) {
+                return null;
+            }
+            coefs.put(term, all);
         }
         return new LinearForm<>(form.constant(), coefs);
     }

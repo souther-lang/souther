@@ -48,16 +48,35 @@ public final class AnEvaluation {
     /** The application of each closure the call stands in, the outermost first. */
     private final List<On> on;
 
+    /** What the call is asked on. */
+    private sealed interface On {
+
+        String spelled();
+    }
+
+    /** Applications of closures it is not said which of. */
+    private enum Somewhere implements On {
+
+        SOMEWHERE;
+
+        @Override
+        public String spelled() {
+            return " somewhere";
+        }
+    }
+
     /**
-     * One application the call is asked on.
+     * One application.
      *
      * @param applying the call applying the closure, or empty where it is whichever does
      * @param written  which of the elements written out it is handed, or empty for an element of a
      *                 container that is not written out and for the one value the call hands over
      */
-    private record On(Optional<ModelOccurrence> applying, OptionalInt written) {
+    private record Applied(Optional<ModelOccurrence> applying, OptionalInt written)
+            implements On {
 
-        private String spelled() {
+        @Override
+        public String spelled() {
             String element = written.isPresent() ? String.valueOf(written.getAsInt()) : "an element";
             return " on " + element + applying.map(call -> " of " + AnEvaluation.spelled(call))
                     .orElse("");
@@ -77,14 +96,15 @@ public final class AnEvaluation {
         List<On> on = new ArrayList<>();
         for (ApplicationsOn.One each : inside.each()) {
             switch (each) {
-                case ApplicationsOn.One.ToTheWritten(var application, var _) -> on.add(new On(
+                case ApplicationsOn.One.ToTheWritten(var application, var _) -> on.add(new Applied(
                         Optional.of(application.call()), OptionalInt.of(application.written())));
                 case ApplicationsOn.One.ToAnElement(var applying, var _, var _) ->
-                        on.add(new On(Optional.of(applying), OptionalInt.empty()));
+                        on.add(new Applied(Optional.of(applying), OptionalInt.empty()));
                 case ApplicationsOn.One.TheOnly(var applying, var _) ->
-                        on.add(new On(Optional.of(applying), OptionalInt.empty()));
+                        on.add(new Applied(Optional.of(applying), OptionalInt.empty()));
                 case ApplicationsOn.One.Whichever _ ->
-                        on.add(new On(Optional.empty(), OptionalInt.empty()));
+                        on.add(new Applied(Optional.empty(), OptionalInt.empty()));
+                case ApplicationsOn.One.Somewhere _ -> on.add(Somewhere.SOMEWHERE);
                 case ApplicationsOn.One.Untold _ -> {
                     return null;
                 }
