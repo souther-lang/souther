@@ -32,6 +32,7 @@ import souther.compiler.numeric.Place;
 import souther.compiler.numeric.Rel;
 import souther.compiler.numeric.UnheldNumber;
 import souther.compiler.observe.ObservedValue;
+import souther.compiler.observe.WhichValue;
 import souther.compiler.regex.Recognizer;
 import souther.compiler.types.ValueName;
 import souther.compiler.values.Operand;
@@ -56,7 +57,7 @@ import java.util.SequencedSet;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
-import java.util.function.ToIntFunction;
+import java.util.stream.Stream;
 
 /**
  * A statement over a row's own numbers, put to rows: each relation it is over, read as the quantity
@@ -269,8 +270,7 @@ final class AStatementAtARow {
                         || thePieceBeingAValueIn(affine) != null
                         || remainderByAnInputIn(affine) != null
                         || remainderOfADividendIn(affine) != null
-                        || (countIn(affine) instanceof Quantity count
-                                && askable(meetingOf(count)));
+                        || (countIn(affine) instanceof Quantity.HowMany count && askable(count));
                 case Relation.Ordered(DecisionAtom.OfTheInput(NumericTerm term, var _), Place _,
                                       Rel _) ->
                         term.atOnePosition() != null;
@@ -284,67 +284,24 @@ final class AStatementAtARow {
         };
     }
 
-    /**
-     * The one count {@code affine} weighs where it weighs one and nothing else, or null: how many
-     * elements of a container meet a statement, or how many different values those hold
-     * ({@link Quantity.HowManyDifferentMeet}).
-     */
-    static Quantity countIn(Relation.Affine affine) {
-        if (affine.form().coefs().size() != 1) {
-            return null;
-        }
-        Quantity only = affine.form().coefs().keySet().iterator().next();
-        return countsElements(only) ? only : null;
-    }
-
-    /** Whether {@code quantity} is a count of the elements of a container meeting something, or
-     *  of the different values they hold: the counts {@link #elementsOf} answers for. */
-    static boolean countsElements(Quantity quantity) {
-        return quantity instanceof Quantity.HowManyMeet
-                || quantity instanceof Quantity.HowManyMeetAcross
-                || quantity instanceof Quantity.HowManyDifferentMeet;
-    }
-
-    /** What an element of {@code count}, one {@link #countIn} answers, is counted for meeting. */
-    static Proposition meetingOf(Quantity count) {
-        return elementsOf(count).ofTheElement();
+    /** What the one count {@code affine} weighs counts where it weighs one and nothing else, or
+     *  null. */
+    static Quantity.HowMany countIn(Relation.Affine affine) {
+        return (affine.form().coefs().size() == 1
+                && affine.form().coefs().keySet().iterator().next()
+                        instanceof Quantity.HowMany count) ? count : null;
     }
 
     /**
-     * How many elements meet what {@code count}, one {@link #countIn} answers, counts them for,
-     * each of them counted: the count itself, or the count of the elements whose different values
-     * it is.
+     * Whether a row can be asked {@code count}: its elements and the values they are told apart by
+     * are ones a row writes, and a row's own numbers answer the statement.
      */
-    static Quantity.HowManyMeet elementsOf(Quantity count) {
-        return switch (count) {
-            case Quantity.HowManyMeet meeting -> meeting;
-            case Quantity.HowManyMeetAcross across -> across.elementsMeetingIt();
-            case Quantity.HowManyDifferentMeet different -> different.elementsMeetingIt();
-            default -> throw new IllegalArgumentException(count + " is no count of elements");
-        };
-    }
-
-    /** Where the values {@code count}, one {@link #countIn} answers, counts once each stand, where
-     *  it counts values rather than elements. */
-    static Optional<Quantity.TheValue> differentAt(Quantity count) {
-        return count instanceof Quantity.HowManyDifferentMeet different
-                ? Optional.of(different.ofTheElement()) : Optional.empty();
-    }
-
-    /**
-     * The container inside each element of which the containers {@code count}, one
-     * {@link #countIn} answers, counts the elements of stand, where it counts every element of
-     * those put end to end ({@link Quantity.HowManyDifferentMeet#across}) rather than the elements
-     * of one.
-     */
-    static Optional<TermPath> acrossOf(Quantity count) {
-        return switch (count) {
-            case Quantity.HowManyDifferentMeet different when different.across() ->
-                    Optional.of(different.container().inputPosition());
-            case Quantity.HowManyMeetAcross across ->
-                    Optional.of(across.container().inputPosition());
-            default -> Optional.empty();
-        };
+    static boolean askable(Quantity.HowMany count) {
+        return count.of().container() instanceof DecisionSubject.AnInput(TermPath at, var _)
+                && count.differentAt().stream().allMatch(value -> value.where()
+                        instanceof DecisionSubject.AnInput(TermPath where, var _)
+                        && where.isAtOrUnder(at.element()))
+                && askable(count.meeting());
     }
 
     /**
@@ -611,11 +568,11 @@ final class AStatementAtARow {
             }
             case Proposition.Compared compared
                     when compared.relation() instanceof Relation.Affine affine
-                    && countIn(affine) instanceof Quantity count ->
-                    elements.computeIfAbsent(keyOf(count), _ -> new OverTheElements(
-                            elementsOf(count).container().inputPosition(),
-                            readBy(meetingOf(count), behavior, quantities, reading),
-                            differentAt(count), acrossOf(count)));
+                    && countIn(affine) instanceof Quantity.HowMany count ->
+                    elements.computeIfAbsent(count.spelling(), _ -> new OverTheElements(
+                            count.container(),
+                            readBy(count.meeting(), behavior, quantities, reading),
+                            count.differentAt(), count.acrossAt()));
             case Proposition.Compared compared when askable(compared) -> {
                 OneRelation made = into.computeIfAbsent(compared.relation(),
                         relation -> relationRead(relation, behavior, quantities, reading));
@@ -668,8 +625,8 @@ final class AStatementAtARow {
                     throw new IllegalArgumentException("a join is read as its parts are");
             case Proposition.Compared compared
                     when compared.relation() instanceof Relation.Affine affine
-                    && countIn(affine) instanceof Quantity count ->
-                    again.read(meetingOf(count));
+                    && countIn(affine) instanceof Quantity.HowMany count ->
+                    again.read(count.meeting());
             case Proposition.Compared compared -> {
                 switch (compared.relation()) {
                     case Relation.Affine affine -> {
@@ -711,15 +668,6 @@ final class AStatementAtARow {
     /** What some element of a container meeting a statement is read as, whichever way it holds. */
     private static Spelling keyOf(Proposition.Some some) {
         return Spelling.of(some.container() + " [", some.ofTheElement().spelling(), "]");
-    }
-
-    /** What a count of the elements of a container meeting a statement is read as, or of the
-     *  different values they hold. */
-    private static Spelling keyOf(Quantity count) {
-        Quantity.HowManyMeet elements = elementsOf(count);
-        return Spelling.of(differentAt(count).map(at -> "different " + at + " of ").orElse("")
-                + acrossOf(count).map(outer -> "across " + outer + " ").orElse("")
-                + elements.container() + " [", elements.ofTheElement().spelling(), "]");
     }
 
     /**
@@ -790,6 +738,44 @@ final class AStatementAtARow {
         return out;
     }
 
+    /** That some element of the container at {@code container} meets {@code meeting}. */
+    record SomeInside(TermPath container, AStatementAtARow meeting) {}
+
+    /** Which container this says holds some element meeting something, and what it meets — or null
+     *  where this says anything else. */
+    SomeInside someInside() {
+        if (!(stated instanceof Proposition.Some some) || !some.holds()) {
+            return null;
+        }
+        OverTheElements one = elements.values().iterator().next();
+        return new SomeInside(one.container(), one.ofTheElement());
+    }
+
+    /** The value each number this reads is read among the elements holding, where it is read
+     *  among those: how often an element's own value occurs, and what is gathered under it. */
+    Stream<Quantity.TheValue> valuesReadUnder() {
+        return numbers().stream().flatMap(each -> switch (each) {
+            case NumericTerm.Multiplicity often -> Stream.of(theValueAt(often.place()));
+            case NumericTerm.OccurrencesOfItsValue often ->
+                    Stream.of(theValueAt(often.subjectPath()));
+            case NumericTerm.ExtremeOfItsKey end -> Stream.of(theValueAt(end.key()));
+            case NumericTerm.GatheredUnderItsKey gathered -> Stream.of(switch (gathered.key()) {
+                case ElementKey.At(ElementProjection way) ->
+                        theValueAt(way.from(gathered.elements()));
+                case ElementKey.ByCase key ->
+                        new Quantity.TheValue.ChosenByCase(gathered.elements(), key);
+            });
+            case NumericTerm.FromOnePosition _, NumericTerm.TakenOver _,
+                 NumericTerm.OccurrencesOfAKey _, NumericTerm.GatheredUnderAKey _,
+                 NumericTerm.ProductOf _ -> Stream.<Quantity.TheValue>empty();
+        });
+    }
+
+    /** The value at {@code place} of every element. */
+    static Quantity.TheValue theValueAt(TermPath place) {
+        return new Quantity.TheValue.AtAPlace(new DecisionSubject.AnInput(place));
+    }
+
     /**
      * Whether what an element of {@code container} answers of this is the same however the
      * elements of all the containers at {@code container}, inside the elements of {@code across},
@@ -808,7 +794,8 @@ final class AStatementAtARow {
      * place of the input is not known to be the same wherever they are written.
      */
     boolean answersHoweverTheElementsAreSharedOut(TermPath container, TermPath across) {
-        return PositionsAStatementReads.everyPlaceOf(stated)
+        return PositionsAStatementReads
+                .everyPlaceOf(stated, term -> placesToldApart(term, container, across))
                 .map(places -> places.stream()
                         .noneMatch(place -> aroundTheElement(place, container, across)))
                 .orElse(false);
@@ -817,8 +804,36 @@ final class AStatementAtARow {
     /** Whether {@code term} is read off a place around an element of {@code container}, inside
      *  {@code across} ({@link #answersHoweverTheElementsAreSharedOut}). */
     static boolean readsAroundTheElement(NumericTerm term, TermPath container, TermPath across) {
-        return term.placesReadOff().stream()
+        return placesToldApart(term, container, across).stream()
                 .anyMatch(place -> aroundTheElement(place, container, across));
+    }
+
+    /**
+     * The places {@code term} is read off that can tell one way of sharing the elements of the
+     * containers at {@code container} out from another.
+     *
+     * <p>A number of every element of all of them that some statement keeps names the containers
+     * as where its elements are, and is the same however they are shared out as far as the
+     * statement is: what it is under and what it puts together are read inside its elements, so
+     * the places the statement is read off are every other place it is.
+     */
+    private static List<TermPath> placesToldApart(NumericTerm term, TermPath container,
+                                                  TermPath across) {
+        KeptOccurrences kept = switch (term) {
+            case NumericTerm.OccurrencesOfItsValue often -> often.selection();
+            case NumericTerm.GatheredUnderItsKey gathered -> gathered.selection();
+            case NumericTerm.FromOnePosition _, NumericTerm.TakenOver _,
+                 NumericTerm.Multiplicity _, NumericTerm.ExtremeOfItsKey _,
+                 NumericTerm.OccurrencesOfAKey _, NumericTerm.GatheredUnderAKey _,
+                 NumericTerm.ProductOf _ -> null;
+        };
+        if (kept == null || !kept.position().equals(container) || !term.runsReadAcross().equals(
+                List.of(over(container, Optional.of(across))))) {
+            return term.placesReadOff();
+        }
+        return PositionsAStatementReads
+                .everyPlaceOf(kept.meeting(), each -> placesToldApart(each, container, across))
+                .orElseGet(term::placesReadOff);
     }
 
     /**
@@ -1236,8 +1251,8 @@ final class AStatementAtARow {
                         elements.get(keyOf(some)), null);
                 case Proposition.Compared compared
                         when compared.relation() instanceof Relation.Affine affine
-                        && countIn(affine) instanceof Quantity count ->
-                        new APart(part, List.of(), elements.get(keyOf(count)), null);
+                        && countIn(affine) instanceof Quantity.HowMany count ->
+                        new APart(part, List.of(), elements.get(count.spelling()), null);
                 case Proposition.Compared compared -> new APart(part, List.of(), null,
                         relations.get(compared.relation()));
                 default -> new APart(part, List.of(), null, null);
@@ -1360,12 +1375,12 @@ final class AStatementAtARow {
     }
 
     /**
-     * The value {@code element}, a reading of the row with one element chosen, holds at
-     * {@code at}: at the one place, or at the place the case it holds chooses — or null where it
-     * could not be read, or no case of the key's takes it.
+     * Where {@code element}, a reading of the row with one element chosen, holds {@code at}: the
+     * one place, or the place the case it holds chooses — or null where the case could not be
+     * read, or none of the key's takes it.
      */
-    static ObservedValue valueAt(BorderQuantity.Observation element, Quantity.TheValue at) {
-        TermPath place = switch (at) {
+    static TermPath placeOf(BorderQuantity.Observation element, Quantity.TheValue at) {
+        return switch (at) {
             case Quantity.TheValue.AtAPlace(DecisionSubject.AnInput(TermPath path, var _)) -> path;
             case Quantity.TheValue.AtAPlace _ -> null;
             case Quantity.TheValue.ChosenByCase(TermPath of, ElementKey.ByCase key) -> {
@@ -1377,6 +1392,11 @@ final class AStatementAtARow {
                 yield way == null ? null : way.from(of);
             }
         };
+    }
+
+    /** The value {@code element} holds at {@code place}, or null where that is null or the value
+     *  could not be read. */
+    static ObservedValue valueAt(BorderQuantity.Observation element, TermPath place) {
         return place != null && element.at(place) instanceof WalkResult.Reached<
                 ObservationAtPoint>(ObservationAtPoint.Value(ObservedValue value)) ? value : null;
     }
@@ -1394,8 +1414,8 @@ final class AStatementAtARow {
                     instanceof WalkResult.Reached<List<BorderQuantity.Observation>> reached)) {
                 return null;
             }
-            Set<ObservedValue> meeting = new HashSet<>();
-            Set<ObservedValue> maybe = new HashSet<>();
+            Set<WhichValue> meeting = new HashSet<>();
+            Set<WhichValue> maybe = new HashSet<>();
             int unreadValues = 0;
             Set<ReadingGap> why = new LinkedHashSet<>();
             for (BorderQuantity.Observation element : reached.value()) {
@@ -1406,25 +1426,36 @@ final class AStatementAtARow {
                 if (answer instanceof Answer.CouldNotTell(var stopped)) {
                     why.addAll(stopped);
                 }
-                ObservedValue value = valueAt(element, at);
+                TermPath place = placeOf(element, at);
+                ObservedValue value = valueAt(element, place);
                 if (value == null) {
                     why.add(ReadingGap.COULD_NOT_WALK);
                     unreadValues++;
                     continue;
                 }
-                // Told apart from the others by equality as records, which is the language's
-                // sameness only for some values; for the rest the element may be one of the
-                // others or not, and is counted as one that could be another.
-                ReadingGap notTold = ReadingGap.ofComparingAsRecords(value);
-                if (notTold != null) {
-                    why.add(notTold);
+                ReadingGap stopped = ReadingGap.ofAComparisonOf(value);
+                if (stopped != null) {
+                    why.add(stopped);
                     unreadValues++;
                     continue;
                 }
-                (answer instanceof Answer.Holds ? meeting : maybe).add(value);
+                (answer instanceof Answer.Holds ? meeting : maybe)
+                        .add(element.whichStandsAt(place, value));
             }
-            maybe.removeAll(meeting);
-            return new HowManyAtARow(meeting.size(), maybe.size() + unreadValues, why);
+            // As many as differ whatever their types are, and as many more as differ where some
+            // types make them, where the row does not say which their type is.
+            int least = different(meeting, WhichValue::perhaps);
+            int most = different(meeting, WhichValue::surely);
+            if (most > least) {
+                why.add(ReadingGap.SAMENESS_NOT_TOLD);
+            }
+            maybe.addAll(meeting);
+            return new HowManyAtARow(least, different(maybe, WhichValue::surely) - least
+                    + unreadValues, why);
+        }
+
+        private static int different(Set<WhichValue> values, Function<WhichValue, Object> by) {
+            return (int) values.stream().map(by).distinct().count();
         }
     }
 
@@ -1551,7 +1582,7 @@ final class AStatementAtARow {
             }
             case Proposition.Compared compared
                     when compared.relation() instanceof Relation.Affine affine
-                    && countIn(affine) instanceof Quantity _ -> {
+                    && countIn(affine) instanceof Quantity.HowMany _ -> {
                 HowManyAtARow counted = node.over().howManyIn(row);
                 if (counted == null) {
                     yield new Answer.CouldNotTell(Set.of(ReadingGap.COULD_NOT_WALK));
@@ -1659,10 +1690,10 @@ final class AStatementAtARow {
                     read) && again.read(some.ofTheElement());
             case Proposition.Compared compared
                     when compared.relation() instanceof Relation.Affine affine
-                    && countIn(affine) instanceof Quantity count -> {
-                differentAt(count).ifPresent(value -> read.addAll(value.places()));
-                yield overElementsOf(elementsOf(count).container().inputPosition(), about, read)
-                        && again.read(meetingOf(count));
+                    && countIn(affine) instanceof Quantity.HowMany count -> {
+                read.addAll(count.valuePlaces());
+                yield overElementsOf(count.container(), about, read)
+                        && again.read(count.meeting());
             }
             case Proposition.Compared _, Proposition.Always _, Proposition.LastToHold _ -> true;
             case Proposition.Truth _, Proposition.Present _, Proposition.InCases _,
@@ -1882,11 +1913,13 @@ final class AStatementAtARow {
                                     some.holds() ? HOLDS : FAILS, null);
                     case Proposition.Compared compared
                             when compared.relation() instanceof Relation.Affine affine
-                            && countIn(affine) instanceof Quantity.HowManyMeet count
-                            && of.elements.get(keyOf(count)) instanceof OverTheElements over
+                            && countIn(affine) instanceof Quantity.HowMany count
+                            && count.differentAt().isEmpty()
+                            && count.of() instanceof Quantity.Elements.OfOne
+                            && of.elements.get(count.spelling()) instanceof OverTheElements over
                             && over.container().equals(container)
-                            && index.containsKey(keyOf(count)) ->
-                            add(Kind.COUNTED, null, index.get(keyOf(count)), EITHER,
+                            && index.containsKey(count.spelling()) ->
+                            add(Kind.COUNTED, null, index.get(count.spelling()), EITHER,
                                     byNumber(compared, affine));
                     // A count of statements comes to either here: that claims nothing of it.
                     case Proposition.Some _, Proposition.Compared _, Proposition.Truth _,
@@ -2107,15 +2140,15 @@ final class AStatementAtARow {
     }
 
     /**
-     * Whether a row put one value at both {@code one} and {@code other}: true where it is the same
+     * Whether a row put one value at both {@code at} and {@code otherAt}: true where it is the same
      * value, false where it is two, nothing where the row put nothing at one of them under this
      * reading, and not read where the walk did not get to one of them or what stands there is no
      * value to compare.
      */
-    private static Said theSame(TermPath one, TermPath other, BorderQuantity.Observation row) {
-        if (!(row.at(one) instanceof WalkResult.Reached<ObservationAtPoint>(
+    private static Said theSame(TermPath at, TermPath otherAt, BorderQuantity.Observation row) {
+        if (!(row.at(at) instanceof WalkResult.Reached<ObservationAtPoint>(
                 ObservationAtPoint first))
-                || !(row.at(other) instanceof WalkResult.Reached<ObservationAtPoint>(
+                || !(row.at(otherAt) instanceof WalkResult.Reached<ObservationAtPoint>(
                 ObservationAtPoint second))) {
             return new Said.NotRead(Set.of(ReadingGap.COULD_NOT_WALK));
         }
@@ -2124,14 +2157,21 @@ final class AStatementAtARow {
             return Said.NOTHING_THERE;
         }
         // A value any part of which could not be read is no value to be equal or unequal to
-        // another, and equal as records is the language's sameness only for the values that say
-        // so: a decimal at two scales and a sequence that is a list or a set are not told by a
-        // row.
-        ReadingGap notTold = ReadingGap.ofComparingAsRecords(left, right);
-        if (notTold != null) {
-            return new Said.NotRead(Set.of(notTold));
+        // another, and two sequences holding the same in another order are one value or two by
+        // what their type is, which the row says where it holds the declarations.
+        for (ObservedValue each : List.of(left, right)) {
+            ReadingGap stopped = ReadingGap.ofAComparisonOf(each);
+            if (stopped != null) {
+                return new Said.NotRead(Set.of(stopped));
+            }
         }
-        return new Said.Is(left.equals(right));
+        WhichValue one = row.whichStandsAt(at, left);
+        WhichValue other = row.whichStandsAt(otherAt, right);
+        if (one.surely().equals(other.surely())) {
+            return Said.TRUE;
+        }
+        return one.perhaps().equals(other.perhaps())
+                ? new Said.NotRead(Set.of(ReadingGap.SAMENESS_NOT_TOLD)) : Said.FALSE;
     }
 
     /** Whether the value a row writes at {@code at} is {@code written}, as the language
@@ -2271,7 +2311,7 @@ final class AStatementAtARow {
     /**
      * Where each relation this reads over {@code term} turns over, with every other number it reads
      * standing where {@code beside} says: the value of the term at which the relation's two sides
-     * meet.
+     * meet, and how the term stands to it where the relation holds.
      *
      * <p>Between two of these, and past the last of them, every relation reads any value of the
      * term the same way. So a value from each run between them and each of them itself are every
@@ -2284,64 +2324,8 @@ final class AStatementAtARow {
      *         turns at a number that could not be worked out: where it turns is not known, and a
      *         value chosen from a run could answer it either way
      */
-    List<ExactRatio> turnsAt(NumericTerm term, Map<NumericTerm, Place> beside) {
-        return wherever(turnsOf(term, beside), _ -> true);
-    }
-
-    /**
-     * Those of {@link #turnsAt} that tell some value of {@code run} from another: a clause that
-     * says of every value of the run what it says of one parts it nowhere. What the rules leave a
-     * number is often what a clause says of it, and then the end it stops at is such a place — but
-     * not for being an end: a clause that only the end meets tells it from the rest.
-     *
-     * @return null where {@link #turnsAt} is
-     */
-    List<ExactRatio> turnsInside(NumericDomain.Bounds run, NumericTerm term,
-                                 Map<NumericTerm, Place> beside) {
-        return wherever(turnsOf(term, beside), turn -> turn.parts(run,
-                place -> Count.number(place).exactly().compareTo(turn.at())));
-    }
-
-    /** The same of {@link #placesTurnedAt}. */
-    List<Place> placesTurnedInside(NumericDomain.Bounds run, NumericTerm term,
-                                   Map<NumericTerm, Place> beside) {
-        return wherever(placesTurned(term, beside),
-                turn -> turn.parts(run, place -> place.compareTo(turn.at())));
-    }
-
-    private static <T> List<T> wherever(List<Turn<T>> turns, Predicate<Turn<T>> kept) {
-        return turns == null ? null : turns.stream().filter(kept).map(Turn::at).toList();
-    }
-
-    /**
-     * Where a relation turns over along a term, and how a value of the term stands to that place
-     * where the relation holds.
-     */
-    private record Turn<T>(T at, Rel holding) {
-
-        /** Whether the relation answers two values of {@code run} differently, {@code against}
-         *  being which way a place stands to this one. */
-        boolean parts(NumericDomain.Bounds run, ToIntFunction<Place> against) {
-            int low = run.min() == null ? -1 : against.applyAsInt(run.min().at());
-            int high = run.max() == null ? 1 : against.applyAsInt(run.max().at());
-            Set<Boolean> answers = new HashSet<>();
-            if (low < 0) {
-                answers.add(holding.holds(-1));
-            }
-            if ((low < 0 || (low == 0 && run.min().inclusive()))
-                    && (high > 0 || (high == 0 && run.max().inclusive()))) {
-                answers.add(holding.holds(0));
-            }
-            if (high > 0) {
-                answers.add(holding.holds(1));
-            }
-            return answers.size() > 1;
-        }
-    }
-
-    /** {@link #turnsAt}, each with the relation that turns there. */
-    private List<Turn<ExactRatio>> turnsOf(NumericTerm term, Map<NumericTerm, Place> beside) {
-        List<Turn<ExactRatio>> out = new ArrayList<>();
+    List<TurningPlace<ExactRatio>> turnsAt(NumericTerm term, Map<NumericTerm, Place> beside) {
+        List<TurningPlace<ExactRatio>> out = new ArrayList<>();
         for (OneRelation each : relations.values()) {
             switch (each) {
                 case OneRelation.OfAForm(LinearQuantity _, LinearForm<NumericTerm> form,
@@ -2367,11 +2351,11 @@ final class AStatementAtARow {
                             instanceof ExactAnswer.Held<ExactRatio>(ExactRatio at))) {
                         return null;
                     }
-                    out.add(new Turn<>(at, rel.scaledBySign(weight.signum())));
+                    out.add(new TurningPlace<>(at, rel.scaledBySign(weight.signum())));
                 }
                 case OneRelation.OnAnOrder(LinearQuantity _, NumericTerm on, Place at, Rel rel) -> {
                     if (on.equals(term)) {
-                        out.add(new Turn<>(Count.number(at).exactly(), rel));
+                        out.add(new TurningPlace<>(Count.number(at).exactly(), rel));
                     }
                 }
                 // Over one factor, a product is the other factor's multiple of it: it turns at the
@@ -2397,15 +2381,18 @@ final class AStatementAtARow {
                             instanceof ExactAnswer.Held<ExactRatio>(ExactRatio level))) {
                         return null;
                     }
-                    out.add(new Turn<>(level, product.rel().scaledBySign(weighed.signum())));
-                    for (Endpoint end : List.of(Carrier.WHOLE.extent().low(),
-                            Carrier.WHOLE.extent().high())) {
-                        if (!(end.at() instanceof Count count) || !(count.exactly().dividedBy(by)
+                    out.add(new TurningPlace<>(level,
+                            product.rel().scaledBySign(weighed.signum())));
+                    for (TurningPlace<Endpoint> end : List.of(
+                            new TurningPlace<>(Carrier.WHOLE.extent().low(), Rel.GE),
+                            new TurningPlace<>(Carrier.WHOLE.extent().high(), Rel.LE))) {
+                        if (!(end.at().at() instanceof Count count)
+                                || !(count.exactly().dividedBy(by)
                                 instanceof ExactAnswer.Held<ExactRatio>(ExactRatio past))) {
                             return null;
                         }
                         // Past it the product is no value, whatever the relation says of one.
-                        out.add(new Turn<>(past, Rel.EQ));
+                        out.add(new TurningPlace<>(past, end.holding().scaledBySign(by.signum())));
                     }
                 }
                 // What one number leaves of another turns at no place of either: the values it
@@ -2440,6 +2427,32 @@ final class AStatementAtARow {
     }
 
     /**
+     * Those of {@link #turnsAt} that tell some value of {@code run} from another: a clause that
+     * says of every value of the run what it says of one parts it nowhere. What the rules leave a
+     * number is often what a clause says of it, and then the end it stops at is such a place — but
+     * not for being an end: a clause that only the end meets tells it from the rest.
+     *
+     * @return null where {@link #turnsAt} is
+     */
+    List<TurningPlace<ExactRatio>> turnsInside(NumericDomain.Bounds run, NumericTerm term,
+                                               Map<NumericTerm, Place> beside) {
+        return wherever(turnsAt(term, beside), turn -> turn.parts(run,
+                place -> Count.number(place).exactly().compareTo(turn.at())));
+    }
+
+    /** The same of {@link #placesTurnedAt}. */
+    List<TurningPlace<Place>> placesTurnedInside(NumericDomain.Bounds run, NumericTerm term,
+                                                 Map<NumericTerm, Place> beside) {
+        return wherever(placesTurnedAt(term, beside),
+                turn -> turn.parts(run, place -> place.compareTo(turn.at())));
+    }
+
+    private static <T> List<TurningPlace<T>> wherever(List<TurningPlace<T>> turns,
+                                                      Predicate<TurningPlace<T>> kept) {
+        return turns == null ? null : turns.stream().filter(kept).toList();
+    }
+
+    /**
      * Where each relation this reads over {@code term} turns over, for a term whose values are
      * ordered and not counted, with every other position it reads standing where {@code beside}
      * says: the places the term is held against.
@@ -2452,13 +2465,8 @@ final class AStatementAtARow {
      * @return null where the quantity a relation reads the term on says no one place is level with
      *         it, which a value chosen from a run could answer either way
      */
-    List<Place> placesTurnedAt(NumericTerm term, Map<NumericTerm, Place> beside) {
-        return wherever(placesTurned(term, beside), _ -> true);
-    }
-
-    /** {@link #placesTurnedAt}, each with the relation that turns there. */
-    private List<Turn<Place>> placesTurned(NumericTerm term, Map<NumericTerm, Place> beside) {
-        List<Turn<Place>> out = new ArrayList<>();
+    List<TurningPlace<Place>> placesTurnedAt(NumericTerm term, Map<NumericTerm, Place> beside) {
+        List<TurningPlace<Place>> out = new ArrayList<>();
         for (OneRelation each : relations.values()) {
             switch (each) {
                 case OneRelation.OfAForm(LinearQuantity over, LinearForm<NumericTerm> form,
@@ -2470,12 +2478,12 @@ final class AStatementAtARow {
                     if (level == null) {
                         return null;
                     }
-                    out.add(new Turn<>(level,
+                    out.add(new TurningPlace<>(level,
                             rel.scaledBySign(form.coefs().get(term).signum())));
                 }
                 case OneRelation.OnAnOrder(LinearQuantity _, NumericTerm on, Place at, Rel rel) -> {
                     if (on.equals(term)) {
-                        out.add(new Turn<>(at, rel));
+                        out.add(new TurningPlace<>(at, rel));
                     }
                 }
                 case OneRelation.OnAProduct product -> {

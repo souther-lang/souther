@@ -257,8 +257,7 @@ public final class RowSearch {
     private static void addHoldingOne(Type type, RuleReadingContext reading,
                                       List<FixtureTemplate> into) {
         RuleReadingSource source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         // Whether the names can be written is the type's, so it is asked once and not after every
         // candidate: a type whose names cannot be written has no candidate to enumerate.
         if (!(WornNames.of(view.wrappers(), source) instanceof WornNames.Spelled spelled)) {
@@ -396,8 +395,7 @@ public final class RowSearch {
     private static FixtureTemplate holdingAt(Type type, List<Held> held, RuleReadingContext reading,
                                              Set<Figure> stopped) {
         RuleReadingSource source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         if (held.size() == 1 && held.getFirst().steps().isEmpty()) {
             return Partitions.writtenNumberAt(type, new BigDecimal(held.getFirst().number()),
                     reading);

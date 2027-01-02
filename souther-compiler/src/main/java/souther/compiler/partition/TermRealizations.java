@@ -5,6 +5,7 @@ import net.unit8.notation199x.pattern.CodePoints;
 import souther.compiler.ast.Hir;
 import souther.compiler.check.Carrier;
 import souther.compiler.check.ClassMembers;
+import souther.compiler.check.ElementsApart;
 import souther.compiler.check.HeldClass;
 import souther.compiler.diag.msg.SearchMessage;
 import souther.compiler.check.RuleReadingContext;
@@ -2516,13 +2517,11 @@ final class TermRealizations {
         if (on == null || !(namesOf(matchType, ruleSource) instanceof WornNames.Spelled)) {
             return linesNotWritten(new SearchMessage.TheValueSearchedForIsNotWrittenAtTheNode());
         }
-        TypeView matchView = TypeView.of(matchType, ruleSource.inners(), ruleSource.symbols(),
-                ruleSource.kinds(), ruleSource.sums());
+        TypeView matchView = ruleSource.viewOf(matchType);
         FixtureTemplate sought = WornNames.under(matchView.wrappers(),
                 FixtureTemplate.on(keyOrders.observed(), on, ruleSource.symbols().scope()::reach),
                 ruleSource);
-        TypeView rootView = TypeView.of(sourceType, ruleSource.inners(), ruleSource.symbols(),
-                ruleSource.kinds(), ruleSource.sums());
+        TypeView rootView = ruleSource.viewOf(sourceType);
         return firstThatBuilds(asked.walkIsOfTheWholeQuestion(),
                 wholeNumbers(asked.walking(), orders.answered(), 0, Integer.MAX_VALUE,
                         CompositionBudget.NUMBERS_OF_A_SET_TRIED.maximum(), UsualPlace.NONE),
@@ -3791,7 +3790,7 @@ final class TermRealizations {
          * container holding them is no container the way asks for.
          *
          * <p>{@code seeds} stand where the way bounds no field of the element, the element is no
-         * record, or the elements are kept apart or are in a set. And they stand where no element
+         * record, or the elements are kept apart, as a set's are. And they stand where no element
          * could be composed inside the bounds, with what that composing met beside what building
          * them did: the offer is then short of the way, and says so.
          *
@@ -3801,10 +3800,9 @@ final class TermRealizations {
          */
         Proposals over(Proposals seeds, TypeView holder, int many, List<List<String>> keptApart,
                        RuleReadingContext reading) {
-            if (container == null || within == null || !keptApart.isEmpty()
-                    || container.insideAContainer()
+            if (container == null || within == null || container.insideAContainer()
                     || !(holder.shape() instanceof Shape.Sequence carrier)
-                    || carrier.kind() != Shape.Sequence.Kind.LIST
+                    || !ElementsApart.at(holder, keptApart, reading).isEmpty()
                     || !(carrier.element() instanceof Type.Ref ref)
                     || !(ref.name() instanceof TypeSymbol.AtModule record)) {
                 return seeds;
@@ -3872,8 +3870,7 @@ final class TermRealizations {
                     Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE,
                     ((WornNames.Unwritable) wears).why());
         }
-        TypeView holder = TypeView.of(sourceType, ruleSource.inners(), ruleSource.symbols(),
-                ruleSource.kinds(), ruleSource.sums());
+        TypeView holder = ruleSource.viewOf(sourceType);
         Set<String> candidates = new LinkedHashSet<>(
                 admittedStrings(holder, reading, lengthsFrom(many)));
         candidates.addAll(plainStringsHolding(counted, many));
@@ -4429,8 +4426,7 @@ final class TermRealizations {
         // answers every demand. Written ones stand in only where the type admits none that
         // answers, and are proposals like the rest: whether the type's construction takes them is
         // its answer to give afterwards, and a refusal there is said as that.
-        TypeView holder = TypeView.of(sourceType, ruleSource.inners(), ruleSource.symbols(),
-                ruleSource.kinds(), ruleSource.sums());
+        TypeView holder = ruleSource.viewOf(sourceType);
         TreeSet<Integer> lengths = new TreeSet<>(lengthsFrom(0));
         for (int each : numbers) {
             lengths.addAll(lengthsFrom(each));
@@ -4867,8 +4863,7 @@ final class TermRealizations {
                     Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE);
         }
         RuleReadingSource ruleSource = reading.source();
-        TypeView holder = TypeView.of(sourceType, ruleSource.inners(), ruleSource.symbols(),
-                ruleSource.kinds(), ruleSource.sums());
+        TypeView holder = ruleSource.viewOf(sourceType);
         // A name this module cannot write leaves no value to write, which is a position nothing
         // composes one for rather than a value written without the name. Said with the name that
         // stopped it, and asked of the position rather than of the count, since it is the same
@@ -4956,8 +4951,7 @@ final class TermRealizations {
                     .multiply(BigDecimal.valueOf(each.getKey().seconds())));
         }
         FixtureTemplate standing = WornNames.under(
-                TypeView.of(sourceType, ruleSource.inners(), ruleSource.symbols(),
-                        ruleSource.kinds(), ruleSource.sums()).wrappers(),
+                ruleSource.viewOf(sourceType).wrappers(),
                 FixtureTemplate.on(observed, Count.of(seconds), ruleSource.symbols().scope()::reach),
                 ruleSource);
         return standing == null
@@ -5314,8 +5308,7 @@ final class TermRealizations {
             }
             RuleReadingSource ruleSource = reading.source();
             FixtureTemplate standing = WornNames.under(
-                    TypeView.of(sourceType, ruleSource.inners(), ruleSource.symbols(),
-                            ruleSource.kinds(), ruleSource.sums()).wrappers(),
+                    ruleSource.viewOf(sourceType).wrappers(),
                     FixtureTemplate.on(observed, Dates.dayOf(found.on()),
                             ruleSource.symbols().scope()::reach),
                     ruleSource);
@@ -5568,8 +5561,7 @@ final class TermRealizations {
                     Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE);
         }
         return Realization.Built.whole(List.of(WornNames.under(
-                TypeView.of(sourceType, ruleSource.inners(), ruleSource.symbols(),
-                        ruleSource.kinds(), ruleSource.sums()).wrappers(), bare, ruleSource)));
+                ruleSource.viewOf(sourceType).wrappers(), bare, ruleSource)));
     }
 
     /**
@@ -5586,8 +5578,7 @@ final class TermRealizations {
      * that stopped it ({@code PartitionClasses}).
      */
     private static WornNames namesOf(Type sourceType, RuleReadingSource ruleSource) {
-        return WornNames.of(TypeView.of(sourceType, ruleSource.inners(), ruleSource.symbols(),
-                ruleSource.kinds(), ruleSource.sums()).wrappers(), ruleSource);
+        return WornNames.of(ruleSource.viewOf(sourceType).wrappers(), ruleSource);
     }
 
     private TermRealizations() {}

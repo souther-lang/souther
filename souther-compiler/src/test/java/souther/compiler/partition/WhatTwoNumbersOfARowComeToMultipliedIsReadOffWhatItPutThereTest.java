@@ -94,12 +94,16 @@ class WhatTwoNumbersOfARowComeToMultipliedIsReadOffWhatItPutThereTest {
         AStatementAtARow read = AStatementAtARow.of(ABOVE_THREE, "f", quantities());
         NumericTerm a = new NumericTerm.ValueOf(A);
         NumericTerm b = new NumericTerm.ValueOf(B);
-        assertEquals(List.of(ExactRatio.of(3).dividedBy(ExactRatio.of(2)).orNull(),
-                        ExactRatio.of(Long.MIN_VALUE).dividedBy(ExactRatio.of(2)).orNull(),
-                        ExactRatio.of(Long.MAX_VALUE).dividedBy(ExactRatio.of(2)).orNull()),
+        assertEquals(List.of(new TurningPlace<>(half(3), Rel.GT),
+                        new TurningPlace<>(half(Long.MIN_VALUE), Rel.GE),
+                        new TurningPlace<>(half(Long.MAX_VALUE), Rel.LE)),
                 read.turnsAt(a, Map.of(b, place(2))));
         assertEquals(List.of(), read.turnsAt(a, Map.of(b, place(0))));
         assertEquals(null, read.turnsAt(a, Map.of()));
+    }
+
+    private static ExactRatio half(long of) {
+        return ExactRatio.of(of).dividedBy(ExactRatio.of(2)).orNull();
     }
 
     private static Place place(long at) {

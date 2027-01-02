@@ -534,7 +534,7 @@ sealed interface WhatATermRead {
                 if (key == null || value == null) {
                     return null;
                 }
-                out.add(new TermOrders.KeyedEntry(key, value));
+                out.add(new TermOrders.KeyedEntry(entry.whichStandsAt(map.key(), key), value));
             }
             return out;
         }

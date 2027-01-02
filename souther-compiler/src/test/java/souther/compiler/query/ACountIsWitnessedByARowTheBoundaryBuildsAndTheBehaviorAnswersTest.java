@@ -131,7 +131,7 @@ class ACountIsWitnessedByARowTheBoundaryBuildsAndTheBehaviorAnswersTest {
     private static final TermPath MAP = TermPath.of("rates").then("rates");
 
     /** How many deals have a currency some key of the table is. */
-    private static final Quantity.HowManyMeet COUNT = new Quantity.HowManyMeet(
+    private static final Quantity.HowMany COUNT = Quantity.HowMany.meeting(
             new DecisionSubject.AnInput(DEALS),
             new Proposition.Some(new DecisionSubject.AnInput(MAP),
                     new Proposition.SameValue(new DecisionSubject.AnInput(MAP.key()),
@@ -156,7 +156,7 @@ class ACountIsWitnessedByARowTheBoundaryBuildsAndTheBehaviorAnswersTest {
 
     /** {@code count}'s witness, at a run going through the comparison the body writes. */
     private static Adequacy.WitnessOfACount askedIn(Compilation compilation,
-                                                    Quantity.HowManyMeet count) {
+                                                    Quantity.HowMany count) {
         Set<ConditionOutcomeSite> reaching = new HashSet<>();
         compilation.db().ask(new Bodies.Observable("demo", ModuleReading.WITH_ITS_ROWS)).value()
                 .plan().sites().forEach(site -> {
@@ -254,7 +254,7 @@ class ACountIsWitnessedByARowTheBoundaryBuildsAndTheBehaviorAnswersTest {
         Compilation compilation = compiled(forecast(DEAL));
         Optional<CountWitnesses.Witness> first = witnessIn(compilation);
         assertSame(first, witnessIn(compilation));
-        Quantity.HowManyMeet other = new Quantity.HowManyMeet(new DecisionSubject.AnInput(DEALS),
+        Quantity.HowMany other = Quantity.HowMany.meeting(new DecisionSubject.AnInput(DEALS),
                 new Proposition.Some(new DecisionSubject.AnInput(MAP),
                         new Proposition.SameValue(new DecisionSubject.AnInput(MAP.key()),
                                 new DecisionSubject.AnInput(DEALS.element().then("currency")),

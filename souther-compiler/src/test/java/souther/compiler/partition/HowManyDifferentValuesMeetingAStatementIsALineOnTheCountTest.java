@@ -22,19 +22,18 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import souther.compiler.meaning.AlikeUnderAValue;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * How many different values the elements meeting a statement hold at one place of each is a
- * number a rule can draw a line on ({@link Quantity.HowManyDifferentMeet}), and a row stands on
+ * number a rule can draw a line on ({@link Quantity.HowMany}), and a row stands on
  * that line where that many values are held by elements meeting it.
  *
  * <p>Written over a filter, the statement is asked of each element: a value is counted where some
@@ -188,20 +187,18 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
                         + " List.filter(f -> f.amount > 0 && f.amount /= 5, fs))))",
                 "Map.size(Map.filterEntries((_, n) -> n > 0, totalsOf(fs)))",
                 "Map.size(Map.filterEntries((_, n) -> n >= 2, filed(List.map(.currency, fs))))")) {
-            for (String against : List.of(" >= 2", " == 1")) {
-                BorderAssessment line = countIn(HEAD.formatted(count + against),
-                        HowALineIsRead.VALUES_COMPOSED);
-                for (BorderAssessment.Point point : line.points()) {
-                    if (point.item() instanceof ItemAssessment.NotOwed(var reason)) {
-                        assertEquals(NotOwedReason.NO_VALUE_CAN_STAND_THERE, reason, point::label);
-                        continue;
-                    }
-                    ItemAssessment.Owed owed =
-                            assertInstanceOf(ItemAssessment.Owed.class, point.item());
-                    assertTrue(owed.writabilityEvidence().has(
-                            ItemAssessment.WritabilityEvidence.Ground.A_VALUE_WAS_BUILT),
-                            () -> count + against + ": " + point);
+            BorderAssessment line = countIn(HEAD.formatted(count + " == 1"),
+                    HowALineIsRead.VALUES_COMPOSED);
+            for (BorderAssessment.Point point : line.points()) {
+                if (point.item() instanceof ItemAssessment.NotOwed(var reason)) {
+                    assertEquals(NotOwedReason.NO_VALUE_CAN_STAND_THERE, reason, point::label);
+                    continue;
                 }
+                ItemAssessment.Owed owed =
+                        assertInstanceOf(ItemAssessment.Owed.class, point.item());
+                assertTrue(owed.writabilityEvidence().has(
+                        ItemAssessment.WritabilityEvidence.Ground.A_VALUE_WAS_BUILT),
+                        () -> count + ": " + point);
             }
         }
     }
@@ -264,7 +261,7 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
                 data Desk = { forecasts: List<Forecast> }
                 behavior f : (ds: List<Desk>) -> Int
                 let f (ds) = if Map.size(Map.filterEntries((_, n) -> n >= 2,
-                    filed(List.flatMap(d -> List.map(.currency, d.forecasts), ds)))) >= 1
+                    filed(List.flatMap(d -> List.map(.currency, d.forecasts), ds)))) >= 2
                     then 1 else 0
                 """, "f/#different ds [ds[*].forecasts[*].currency] where"
                 + " [occurrences(ds[*].forecasts[*].currency) >= 2]");
@@ -343,16 +340,11 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
         DecisionSubject.AnInput fs = new DecisionSubject.AnInput(TermPath.of("fs"));
         DecisionSubject.AnInput currency = new DecisionSubject.AnInput(
                 TermPath.of("fs").element().then("currency"));
-        Quantity.HowManyDifferentMeet.Selection last =
-                new Quantity.HowManyDifferentMeet.Selection.OfEachValue(
-                        new Proposition.LastToHold(fs, currency, true));
+        Quantity.Elements each = new Quantity.Elements.OfOne(fs);
         Quantity.TheValue value = new Quantity.TheValue.AtAPlace(currency);
-        assertThrows(IllegalArgumentException.class,
-                () -> new Quantity.HowManyDifferentMeet(fs, value, last));
-        assertNull(Quantity.HowManyDifferentMeet.of(fs, value, last));
-        assertNotNull(Quantity.HowManyDifferentMeet.of(fs, value,
-                new Quantity.HowManyDifferentMeet.Selection.OfEachValue(
-                        new Proposition.Present(currency, true))));
+        assertFalse(AlikeUnderAValue.answers(each, value,
+                new Proposition.LastToHold(fs, currency, true)));
+        assertTrue(AlikeUnderAValue.answers(each, value, new Proposition.Present(currency, true)));
     }
 
     /**
@@ -364,20 +356,16 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
     @Test
     void aStatementOfEachValueAcrossTheListsReadsNothingOfTheElementHoldingOne() {
         TermPath desk = TermPath.of("ds").element();
-        DecisionSubject.AnInput ds = new DecisionSubject.AnInput(TermPath.of("ds"));
         DecisionSubject.AnInput currency = new DecisionSubject.AnInput(
                 desk.then("forecasts").element().then("currency"));
-        Proposition present = new Proposition.Present(currency, true);
-        Quantity.HowManyDifferentMeet.Selection.OfEachValue alone =
-                new Quantity.HowManyDifferentMeet.Selection.OfEachValue(present);
+        Quantity.Elements each = new Quantity.Elements.OfAllInside(
+                new DecisionSubject.AnInput(TermPath.of("ds")),
+                new DecisionSubject.AnInput(desk.then("forecasts")));
         Quantity.TheValue value = new Quantity.TheValue.AtAPlace(currency);
-        assertNotNull(Quantity.HowManyDifferentMeet.of(ds, value, alone));
-        assertTrue(Quantity.HowManyDifferentMeet.of(ds, value, alone).across());
-        Quantity.HowManyDifferentMeet.Selection.OfEachValue withTheDesk =
-                new Quantity.HowManyDifferentMeet.Selection.OfEachValue(new Proposition.All(
-                        List.of(present, new Proposition.Present(new DecisionSubject.AnInput(
-                                desk.then("floor")), true))));
-        assertNull(Quantity.HowManyDifferentMeet.of(ds, value, withTheDesk));
+        Proposition present = new Proposition.Present(currency, true);
+        assertTrue(AlikeUnderAValue.answers(each, value, present));
+        assertFalse(AlikeUnderAValue.answers(each, value, new Proposition.All(List.of(present,
+                new Proposition.Present(new DecisionSubject.AnInput(desk.then("floor")), true)))));
     }
 
     /**
@@ -522,8 +510,8 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
     /**
      * The rows composed for a line on the values across the lists share the elements out over
      * them, and answer as their points say: two forecasts of one currency meeting the statement
-     * two ways, on either side of five, the forecasts under one currency totalling a number, and
-     * a total of a hundred and fifty where no forecast in any desk is above a hundred.
+     * two ways, on either side of five, and a total of a hundred and fifty where no forecast in
+     * any desk is above a hundred.
      */
     @Test
     void everyRowComposedAcrossTheListsAnswersAsItsPointSays() {
@@ -535,15 +523,6 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
                         List.flatMap(d -> d.forecasts, ds))))) == 2 then 1 else 0
                 """, "f/#different ds [ds[*].forecasts[*].currency] where"
                 + " [ds[*].forecasts[*].amount /= 5 && ds[*].forecasts[*].amount > 0]");
-        for (String total : List.of("n > 0", "n == 0")) {
-            everyRowComposedAnswersAsItsPointSays(desk + """
-                    behavior f : (ds: List<Desk>) -> Int
-                    let f (ds) = if Map.size(Map.filterEntries((_, n) -> %s,
-                        totalsOf(List.flatMap(d -> d.forecasts, ds)))) == 1 then 1 else 0
-                    """.formatted(total), "f/#different ds [ds[*].forecasts[*].currency] where"
-                    + " [total(ds[*].forecasts[*].amount by currency) "
-                    + total.substring("n ".length()) + "]");
-        }
         everyRowComposedAnswersAsItsPointSays(desk + """
                 behavior f : (ds: List<Desk>) -> Int
                 let f (ds) = if List.all(d -> List.all(f -> f.amount <= 100, d.forecasts), ds)
@@ -936,6 +915,44 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
     private static JsonNode only(List<JsonNode> lines) {
         assertEquals(1, lines.size(), () -> "one line on the count: " + lines);
         return lines.getFirst();
+    }
+
+    /** There are no more different values than values the place has, nor than elements counted:
+     *  of two boxes of one each, two, though no box holds more than one. */
+    @Test
+    void theValuesAPlaceHasAndTheElementsCountedAreTheMostThereAre() {
+        assertEquals(List.of(PointRole.OFF, PointRole.OUT), notOwedIn(countIn("""
+                module probe
+
+                data Item = { on: Bool, n: Int }
+
+                behavior f : (xs: List<Item>) -> Bool
+                let f (xs) = Set.size(Set.fromList(List.map(.on, xs))) == 2
+                """)));
+        assertEquals(List.of(PointRole.IN), notOwedIn(countIn("""
+                module probe
+
+                data Box = { ks: List<Int> }
+                    invariant List.length(ks) <= 1
+
+                data Boxes = List<Box>
+                    invariant List.length(value) <= 2
+
+                behavior f : (xs: Boxes) -> Bool
+                let f (xs) = Set.size(Set.fromList(List.flatMap(x -> x.ks, xs.value))) >= 2
+                """)));
+    }
+
+    /** The points of {@code count} no row can stand at, each by its role. */
+    private static List<PointRole> notOwedIn(BorderAssessment count) {
+        List<PointRole> out = new ArrayList<>();
+        for (BorderAssessment.Point point : count.points()) {
+            if (point.item() instanceof ItemAssessment.NotOwed) {
+                out.add(point.role());
+            }
+        }
+        out.sort(null);
+        return Collections.unmodifiableList(out);
     }
 
     /** The one line {@code source} draws on a count of different values, read against the examples

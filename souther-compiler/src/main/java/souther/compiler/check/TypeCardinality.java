@@ -5,6 +5,7 @@ import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -124,36 +125,64 @@ public final class TypeCardinality {
     }
 
     /**
-     * How many a value of {@code type} holds at most where it is a set or a map, or -1 where it is
-     * neither or nothing bounds what it holds apart.
+     * How many a value of {@code type} holds at most where what it holds is kept apart, or -1
+     * where that bounds nothing.
      *
-     * <p>A set holds each of its element's values once and a map each of its keys once, which is
-     * the fact a set too large for its element is refused by, read here as an end of how many it
-     * holds.
+     * <p>Things no two of which share a value are no more than the values there are. A map holds
+     * each of its keys once, and the elements of a list or a set are apart wherever its kind and
+     * the rules keep them apart ({@link ElementsApart#at}): each such place is an end of how many
+     * there are, and the least of them is read here. It is the fact a set too large for its
+     * element is refused by.
      * Nought where there is no value to hold, since the empty one is a set or a map of anything. An
      * upper bound and no more: that one of every size below it can be built is a question about the
      * rules it and what it holds are under, and asked of those.
      *
-     * <p>Asked of the element or the key as a value no rule of the container's was written about,
+     * <p>Asked of what stands there as a value no rule of the container's was written about,
      * which is how a count reads what a collection holds; a name it reaches is asked of
      * {@code counted}.
+     *
+     * @param held what the rules of the value holding this one keep its elements apart at
      */
-    public static long mostItHoldsApart(Type type, RuleReadingSource source, Counts counted) {
-        Type apart = switch (TypeOps.base(type, source.inners())) {
-            case Type.SetOf set -> set.element();
-            case Type.MapOf map -> map.key();
-            // What these hold may repeat, or they hold nothing at all.
-            case Type.ListOf _, Type.OptionOf _, Type.TupleOf _, Type.FnOf _, Type.Prim _,
-                 Type.Ref _, Type.Open _, Type.Nothing _, Type.Never _, Type.Erroneous _,
-                 Type.Union _ -> null;
-        };
-        if (apart == null) {
-            return -1;
+    public static long mostItHoldsApart(Type type, List<List<String>> held,
+                                        RuleReadingContext reading, Counts counted) {
+        RuleReadingSource source = reading.source();
+        List<Type> apart = new ArrayList<>();
+        switch (TypeOps.base(type, source.inners())) {
+            case Type.MapOf map -> apart.add(map.key());
+            case Type.SetOf(Type element) -> apart.addAll(
+                    standingApart(type, element, held, reading));
+            case Type.ListOf(Type element) -> apart.addAll(
+                    standingApart(type, element, held, reading));
+            case Type.OptionOf _, Type.TupleOf _, Type.FnOf _, Type.Prim _, Type.Ref _,
+                 Type.Open _, Type.Nothing _, Type.Never _, Type.Erroneous _, Type.Union _ -> { }
         }
-        return switch (CardinalityTransfer.held(apart, source, Answers.over(counted))) {
-            case Cardinality.None _ -> 0;
-            case Cardinality.Standing each -> each.boundOr(-1);
-        };
+        long most = -1;
+        for (Type each : apart) {
+            long here = switch (CardinalityTransfer.held(each, source, Answers.over(counted))) {
+                case Cardinality.None _ -> 0;
+                case Cardinality.Standing some -> some.boundOr(-1);
+            };
+            most = (here < 0 || (most >= 0 && most < here)) ? most : here;
+        }
+        return most;
+    }
+
+    /** What stands at each place the elements of a container of {@code type} are kept apart at,
+     *  less one no run of fields leads to. */
+    private static List<Type> standingApart(Type type, Type element, List<List<String>> held,
+                                            RuleReadingContext reading) {
+        List<Type> out = new ArrayList<>();
+        for (List<String> run : ElementsApart.at(reading.source().viewOf(type), held, reading)) {
+            Type at = element;
+            for (String field : run) {
+                at = (at != null && reading.source().viewOf(at).shape() instanceof Shape.Product record)
+                        ? record.fields().get(field) : null;
+            }
+            if (at != null) {
+                out.add(at);
+            }
+        }
+        return Collections.unmodifiableList(out);
     }
 
     /**

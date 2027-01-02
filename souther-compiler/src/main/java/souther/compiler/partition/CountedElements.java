@@ -7,7 +7,6 @@ import souther.compiler.inputs.Quantities;
 import souther.compiler.inputs.SearchRegion;
 import souther.compiler.inputs.TermOrders;
 import souther.compiler.inputs.TermPath;
-import souther.compiler.meaning.DecisionSubject;
 import souther.compiler.meaning.Proposition;
 import souther.compiler.meaning.Quantity;
 import souther.compiler.meaning.Spelling;
@@ -33,46 +32,36 @@ import java.util.Set;
  * be a reader asking which quantity a border is on.
  *
  * @param behavior         the behavior whose input the container is in
- * @param container        the container the elements are counted in
- * @param meeting          what an element is counted for meeting, over the element's own numbers
- *                         and the input's
- * @param perElement       {@code meeting} put to rows, which is what an element is asked
+ * @param counted          the container, what an element is counted for meeting — over the
+ *                         element's own numbers and the input's — and what makes two of them
+ *                         one
+ * @param perElement       its statement put to rows, which is what an element is asked
  * @param on               the order each number {@code perElement} reads is written on, where the
  *                         input's reading has one
- * @param anElementMeeting what an element meeting {@code meeting} is held to, as relations a
+ * @param anElementMeeting what an element meeting the statement is held to, as relations a
  *                         region is narrowed by, where it is that
  *                         ({@link DemandReading#anElementMeeting})
  * @param handedOn         what another container is asked about an element meeting
- *                         {@code meeting}, where that is all it is: the one demand an element
+ *                         the statement, where that is all it is: the one demand an element
  *                         meets by what that container holds ({@link ACountHandedOn})
- * @param differentAt      where the value each element holds stands — one place, or the place its
- *                         case chooses — where what is counted is how many different values the
- *                         elements meeting {@code meeting} hold there rather than how many of
- *                         them there are ({@link Quantity.HowManyDifferentMeet})
- * @param across           the container inside each element of which a container at
- *                         {@code container} stands, where the values counted are those of every
- *                         element of all of them put end to end and not of the one a reading
- *                         chose ({@link Quantity.HowManyDifferentMeet#across})
  */
-record CountedElements(String behavior, TermPath container, Proposition meeting,
+record CountedElements(String behavior, Quantity.HowMany counted,
                        AStatementAtARow perElement, Map<NumericTerm, Carrier> on,
                        Optional<List<TakenConstraint>> anElementMeeting,
-                       Optional<RowDemand.WithinIt> handedOn,
-                       Optional<Quantity.TheValue> differentAt, Optional<TermPath> across) {
+                       Optional<RowDemand.WithinIt> handedOn) {
 
     CountedElements {
-        if (behavior == null || container == null || meeting == null || perElement == null
-                || anElementMeeting == null || handedOn == null || differentAt == null
-                || across == null) {
+        if (behavior == null || counted == null || perElement == null
+                || anElementMeeting == null || handedOn == null) {
             throw new IllegalArgumentException("a count is a behavior's count of the elements of"
                     + " some container meeting something");
         }
-        if (differentAt.isPresent() && !(differentAt.get().where()
-                instanceof DecisionSubject.AnInput(TermPath where, var _)
-                && where.isAtOrUnder(container.element()))) {
-            throw new IllegalArgumentException("the values counted are of the elements of "
-                    + container + ", and " + differentAt.get() + " is none of theirs");
+        if (!AStatementAtARow.askable(counted)) {
+            throw new IllegalArgumentException("a count put to rows is of elements and values a"
+                    + " row writes, and not " + counted);
         }
+        TermPath container = counted.container();
+        Optional<TermPath> across = counted.acrossAt();
         // Where it counts values, the container is where the values are of, and the places they
         // stand at are inside its elements: it is the container the values are counted in. Where
         // it counts elements, it is the container whose elements are counted. Either way it is one
@@ -89,10 +78,8 @@ record CountedElements(String behavior, TermPath container, Proposition meeting,
 
     /**
      * How many elements of {@code count}'s container meet its statement, as {@code behavior} reads
-     * it, for a statement {@link AStatementAtARow#askable} says a row can be asked — or, where
-     * {@code count} is how many different values those hold ({@link
-     * Quantity.HowManyDifferentMeet}), the count of those elements with each value counted once.
-     * {@code count} is one {@link AStatementAtARow#countIn} answers.
+     * it, each value they hold counted once where values are what it counts. {@code count} is one
+     * a row can be asked ({@link AStatementAtARow#askable}).
      *
      * <p>The one way one of these is made, wherever the count is met: a line drawn on it and a
      * condition on the way to another are the same count where they count the same thing.
@@ -100,11 +87,9 @@ record CountedElements(String behavior, TermPath container, Proposition meeting,
      * @param anElementMeeting what an element meeting the statement asks, as the reading of a
      *                         condition that some element meets it comes to
      */
-    static CountedElements of(String behavior, Quantity count, Quantities quantities,
+    static CountedElements of(String behavior, Quantity.HowMany count, Quantities quantities,
                               AnElementMeeting anElementMeeting) {
-        Identity identity = identityOf(behavior, count);
-        AStatementAtARow perElement =
-                AStatementAtARow.of(identity.meeting(), identity.behavior(), quantities);
+        AStatementAtARow perElement = AStatementAtARow.of(count.meeting(), behavior, quantities);
         Map<NumericTerm, Carrier> on = new LinkedHashMap<>();
         for (NumericTerm each : perElement.numbers()) {
             TermOrders orders = quantities.ordersOf(each);
@@ -112,9 +97,29 @@ record CountedElements(String behavior, TermPath container, Proposition meeting,
                 on.put(each, orders.answered());
             }
         }
-        return new CountedElements(identity.behavior(), identity.container(), identity.meeting(),
-                perElement, on, anElementMeeting.heldTo(), anElementMeeting.handedOn(),
-                identity.differentAt(), identity.across());
+        return new CountedElements(behavior, count, perElement, on, anElementMeeting.heldTo(),
+                anElementMeeting.handedOn());
+    }
+
+    /** The container the elements are counted in. */
+    TermPath container() {
+        return counted.container();
+    }
+
+    /** What an element is counted for meeting. */
+    Proposition meeting() {
+        return counted.meeting();
+    }
+
+    /** Where the values counted once each stand, where values are what is counted. */
+    Optional<Quantity.TheValue> differentAt() {
+        return counted.differentAt();
+    }
+
+    /** The container inside each element of which one at {@link #container} stands, where the
+     *  elements of all of them are counted. */
+    Optional<TermPath> across() {
+        return counted.acrossAt();
     }
 
     /**
@@ -124,16 +129,16 @@ record CountedElements(String behavior, TermPath container, Proposition meeting,
      * @return null where the walk could not reach the container
      */
     AStatementAtARow.HowManyAtARow at(BorderQuantity.Observation row) {
-        return perElement.howManyIn(container, differentAt, across, row);
+        return perElement.howManyIn(container(), differentAt(), across(), row);
     }
 
     /** Asks {@code row} for the containers this counts the elements of, as the walk finding
      *  which containers a row chooses an element of asks. */
     void lookAt(BorderQuantity.Observation row) {
-        AStatementAtARow.lookAtTheElementsIn(row, container, across);
+        AStatementAtARow.lookAtTheElementsIn(row, container(), across());
         Set<TermPath> together = new LinkedHashSet<>();
-        together.add(container);
-        across.ifPresent(together::add);
+        together.add(container());
+        across().ifPresent(together::add);
         perElement.lookAt(row, together);
     }
 
@@ -154,29 +159,11 @@ record CountedElements(String behavior, TermPath container, Proposition meeting,
      * element meeting it is held to and another does not — and they are still one count. What a
      * row is asked of a count is gathered by this, and never by what a reading made of it.
      */
-    record Identity(String behavior, TermPath container, Proposition meeting,
-                    Optional<Quantity.TheValue> differentAt, Optional<TermPath> across) {}
+    record Identity(String behavior, Quantity.HowMany counted) {}
 
     /** Which count this is ({@link Identity}). */
     Identity identity() {
-        return new Identity(behavior, container, meeting, differentAt, across);
-    }
-
-    /**
-     * Which count {@code count}, one {@link AStatementAtARow#countIn} answers, read in
-     * {@code behavior} is, with nothing about it worked out — the identity {@link #of} would give
-     * it.
-     *
-     * <p>Of how many different values the elements meeting a statement hold whatever the statement
-     * was asked of. One asked of what the elements holding a value come to answers alike for each
-     * of them, so a value is counted where some element holding it meets it, which is the count of
-     * it asked of each element.
-     */
-    static Identity identityOf(String behavior, Quantity count) {
-        Quantity.HowManyMeet elements = AStatementAtARow.elementsOf(count);
-        return new Identity(behavior, elements.container().inputPosition(),
-                elements.ofTheElement(), AStatementAtARow.differentAt(count),
-                AStatementAtARow.acrossOf(count));
+        return new Identity(behavior, counted);
     }
 
     /**
@@ -203,8 +190,8 @@ record CountedElements(String behavior, TermPath container, Proposition meeting,
         }
         // One statement handed on is one demand however it was read; a reading that found it is
         // the one kept.
-        return new CountedElements(behavior, container, meeting, perElement, on, both,
-                handedOn.isPresent() ? handedOn : other.handedOn, differentAt, across);
+        return new CountedElements(behavior, counted, perElement, on, both,
+                handedOn.isPresent() ? handedOn : other.handedOn);
     }
 
     /**
@@ -261,7 +248,7 @@ record CountedElements(String behavior, TermPath container, Proposition meeting,
     /** Whether {@code term} stands beside every element of the counted container alike
      *  ({@link NumbersOfTheWhole#standsBeside}). */
     boolean standsBeside(NumericTerm term) {
-        return NumbersOfTheWhole.standsBeside(term, container);
+        return NumbersOfTheWhole.standsBeside(term, container());
     }
 
     /** The numbers the statement reads that stand beside every element alike ({@link
@@ -299,7 +286,7 @@ record CountedElements(String behavior, TermPath container, Proposition meeting,
                 // The number of the element meeting it, and those beside it; none of the counted
                 // container as a whole.
                 for (NumericTerm term : each.terms()) {
-                    if (!NumbersOfTheWhole.ofTheWhole(term, container)
+                    if (!NumbersOfTheWhole.ofTheWhole(term, container())
                             && (term.atOnePosition() != null
                                     || NumbersOfTheWhole.oneNumberOfTheRow(term))) {
                         beside.add(term);
@@ -313,25 +300,10 @@ record CountedElements(String behavior, TermPath container, Proposition meeting,
         return NumericWitness.of(region, NumericTerms.inOrder(beside), on::get, looking);
     }
 
-    /**
-     * A count as it is written: {@code #container [statement]}, and, where it is how many
-     * different values stand at {@code differentAt} over the elements meeting the statement,
-     * {@code #different container [place] where [statement]} — the container being the one whose
-     * elements hold the containers, where the values are of every element of those
-     * ({@code across}), as the quantity is written. The statement is a {@link Spelling}, held as
-     * itself, or any other text.
-     */
-    static Spelling spelled(TermPath container, Optional<Quantity.TheValue> differentAt,
-                            Optional<TermPath> across, Object statement) {
-        return Spelling.of(differentAt.map(at -> "#different " + across.orElse(container) + " ["
-                        + at.spelled() + "] where ")
-                .orElse("#" + container + " ") + "[", statement, "]");
-    }
-
-    /** This count as it is written ({@link #spelled}), with the statement held as its own
-     *  spelling. */
+    /** This count as it is written ({@link Quantity.HowMany#toldWith}), with the
+     *  statement held as its own spelling. */
     public Spelling spelling() {
-        return spelled(container, differentAt, across, meeting.spelling());
+        return counted.toldWith(counted.meeting().spelling());
     }
 
     @Override

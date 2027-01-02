@@ -3,6 +3,7 @@ package souther.compiler.inputs;
 import souther.compiler.check.Carrier;
 import souther.compiler.numeric.Place;
 import souther.compiler.observe.ObservedValue;
+import souther.compiler.observe.WhichValue;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.values.Value;
 
@@ -301,12 +302,12 @@ public final class TermOrders {
         return TermReading.overElements(this, each);
     }
 
-    /** One entry of a map as a row holds it: the key and the value filed under it. */
-    public record KeyedEntry(ObservedValue key, ObservedValue value) {}
+    /** One entry of a map as a row holds it: which value the key is, null where it was not read,
+     *  and the value filed under it. */
+    public record KeyedEntry(WhichValue key, ObservedValue value) {}
 
     /**
-     * Whether the observations of the keys of two maps tell which keys are one: the language writes
-     * a key one way when it is the same key. Asked before {@link #readJoined}, which is of keys
+     * Whether what is known of the keys of two maps tells which keys are one. Asked before {@link #readJoined}, which is of keys
      * that are, and a join over any other is not read.
      */
     public boolean canTellTheKeysApart(List<KeyedEntry> first, List<KeyedEntry> second) {

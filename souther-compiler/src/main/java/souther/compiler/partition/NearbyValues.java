@@ -802,8 +802,7 @@ final class NearbyValues {
             return none();
         }
         var source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         ObservedValue inside = ObservedValue.wearing(view.wrappers(), value);
         if (inside == null || inside.unread() != null) {
             return none();

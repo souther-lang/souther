@@ -1751,7 +1751,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
             // its own, and none of them is a parameter of the behavior. Which call each count
             // was read off is the reading of the comparison's to say; an application states no
             // comparison read here, and names none.
-            Supplier<Map<Quantity.HowManyMeet, Core>> readOff =
+            Supplier<Map<Quantity.HowMany, Core>> readOff =
                     stated.statement() instanceof Stated.AComparison(var comparison)
                             ? () -> Pullback.ofAComparisonOnTheInput(comparison, reads, in.read())
                                     .readOff()

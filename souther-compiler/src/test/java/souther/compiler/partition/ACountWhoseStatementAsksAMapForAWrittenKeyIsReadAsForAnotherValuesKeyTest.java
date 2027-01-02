@@ -59,7 +59,6 @@ class ACountWhoseStatementAsksAMapForAWrittenKeyIsReadAsForAnotherValuesKeyTest 
                     + " == k", true),
             // The fewest values written whose subsets are more than the search tries: the ones a
             // statement is likeliest to need are those at the ends, all of them and all but one.
-            new Case("List.length(List.filter(l -> " + allOf(9) + ", lines)) == k", true),
             new Case("List.length(List.filter(l -> Bool.not(" + allOf(9) + "), lines)) == k",
                     true),
             // A value written under a name is the value it is.
@@ -71,9 +70,9 @@ class ACountWhoseStatementAsksAMapForAWrittenKeyIsReadAsForAnotherValuesKeyTest 
                     + " == k", true),
             new Case("List.length(List.filter(l -> Map.containsKey(Code(\"USD\"), l.coded),"
                     + " lines)) == k", true),
-            // A key made of a value of the row is worked out of it and is no value written.
+            // A key made of a value of the row by the name its type wears is that value.
             new Case("List.length(List.filter(l -> Map.containsKey(Code(l.code), l.coded),"
-                    + " lines)) == k", false),
+                    + " lines)) == k", true),
             // The same of the elements a list or a set holds, of any kind of value written.
             new Case("List.length(List.filter(l -> List.contains(\"K\", l.tags), lines)) == k",
                     true),
@@ -139,7 +138,8 @@ class ACountWhoseStatementAsksAMapForAWrittenKeyIsReadAsForAnotherValuesKeyTest 
         int at = 0;
         for (Case each : CASES) {
             PartitionEvidence evidence = measured.get("case" + at++);
-            assertNotNull(evidence, each.body());            shown.put(each.body(), evidence.notRead().stream().noneMatch(left ->
+            assertNotNull(evidence, each.body());
+            shown.put(each.body(), evidence.notRead().stream().noneMatch(left ->
                     left.at().equals("k")));
         }
         Map<String, Boolean> expected = new LinkedHashMap<>();

@@ -1,6 +1,8 @@
 package souther.compiler.partition;
 
 import souther.compiler.check.Carrier;
+import souther.compiler.check.DeclaredBounds;
+import souther.compiler.check.ElementsApart;
 import souther.compiler.diag.msg.SearchMessage;
 import souther.compiler.check.RuleReadingContext;
 import souther.compiler.check.RuleReadingSource;
@@ -14,7 +16,7 @@ import souther.compiler.inputs.Quantities;
 import souther.compiler.inputs.SearchRegion;
 import souther.compiler.inputs.TermOrders;
 import souther.compiler.inputs.TermPath;
-import souther.compiler.meaning.DecisionSubject;
+import souther.compiler.meaning.AnswerAsAnInput;
 import souther.compiler.meaning.Quantity;
 import souther.compiler.meaning.Spelling;
 import souther.compiler.numeric.Count;
@@ -30,6 +32,7 @@ import souther.compiler.numeric.Towards;
 import souther.compiler.numeric.UnheldNumber;
 import souther.compiler.numeric.UsualPlace;
 import souther.compiler.observe.ObservedValue;
+import souther.compiler.observe.WhichValue;
 import souther.compiler.types.Type;
 
 import java.math.RoundingMode;
@@ -40,10 +43,12 @@ import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.SequencedMap;
@@ -55,6 +60,7 @@ import java.util.function.IntUnaryOperator;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
  * Containers with so many of their elements meeting each of some statements.
@@ -103,6 +109,10 @@ final class CardinalityComposer {
     private static final LevelRegion ANY_COUNT = LevelRegion.of(new LevelInterval(
             Bound.at(new Level.OfTheQuantity(ExactRatio.ZERO), true), null));
 
+    /** One or more, which is that there is some. */
+    private static final LevelRegion SOME = LevelRegion.of(new LevelInterval(
+            Bound.at(new Level.OfTheQuantity(ExactRatio.ONE), true), null));
+
     /**
      * Containers of {@code sourceType}, written at {@code container}, meeting every one of
      * {@code counts} at the set {@code demands} asks it for, with some element standing in the set
@@ -135,7 +145,6 @@ final class CardinalityComposer {
                                                 List<ContainerAsAWhole.ATotal> totals,
                                                 Quantities measuring, SearchRegion within,
                                                 RuleReadingContext reading) {
-        RuleReadingSource ruleSource = reading.source();
         List<Asked> asked = new ArrayList<>();
         // Each count as the counts it is asked for, and not as the one a row was named at: the
         // item and every condition on the way that ask for it leave a region, and which count of
@@ -160,6 +169,9 @@ final class CardinalityComposer {
                         String.valueOf(container), String.valueOf(apartAt), String.valueOf(at)));
             }
             apartAt = at != null ? at : apartAt;
+        }
+        if (apartAt == null) {
+            apartAt = theValueReadUnder(asked, container);
         }
         List<Joint> joints = new ArrayList<>();
         for (AggregateRelation each : related) {
@@ -193,11 +205,77 @@ final class CardinalityComposer {
                 return notChosen(new SearchMessage.CountedAcrossTheContainersHoldingThem(
                         String.valueOf(container)));
             }
-            return composeAcross(asked, standingAt, demands, container, across.get(), size,
-                    together, sourceType, ofElements, apartAt, measuring, within, reading);
+            // Either is a question about one of the containers, and the elements are chosen for all
+            // of them.
+            if (size != null || !together.isEmpty()) {
+                return notChosen(new SearchMessage.AskedOfOneOfTheContainers(
+                        String.valueOf(container)));
+            }
+            return composeAcross(asked, standingAt, demands, container, across.get(), null,
+                    sourceType, ofElements, apartAt, measuring, within, reading);
         }
-        TypeView view = TypeView.of(sourceType, ruleSource.inners(), ruleSource.symbols(),
-                ruleSource.kinds(), ruleSource.sums());
+        // Whether any element holds a container with something in it meeting a statement is whether
+        // any of those in all the containers put end to end does. Chosen over all of them where what
+        // one of those answers turns on those in the other containers, which no element says; how
+        // many elements this container holds is still asked of this one. Chosen one element of this
+        // container at a time as well where that writes nothing: what is written either way is read
+        // whole before it is offered, and each leaves out rows the other writes.
+        TermRealizations.Realization overAll = null;
+        if (joints.isEmpty() && totals.isEmpty() && together.isEmpty() && !asked.isEmpty()
+                && chosenAlone(asked, container, apartAt) != null) {
+            List<Asked> ofAll = new ArrayList<>();
+            Set<TermPath> inside = new LinkedHashSet<>();
+            for (Asked each : asked) {
+                if (each instanceof Asked.SoManyMeeting many && many.isWhetherAny()
+                        && many.perElement().someInside()
+                        instanceof AStatementAtARow.SomeInside(TermPath in, var meeting)) {
+                    inside.add(in);
+                    ofAll.add(new Asked.SoManyMeeting(meeting, many.wanted(), Optional.empty(),
+                            Optional.of(container)));
+                }
+            }
+            if (ofAll.size() == asked.size() && inside.size() == 1) {
+                TermPath in = inside.iterator().next();
+                overAll = composeAcross(ofAll, standingAt, demands, in, container,
+                        size == null ? null
+                                : new ContainersAddingUp.HowManyIsAskedFor(size, Carrier.WHOLE),
+                        sourceType, ofElements, theValueReadUnder(ofAll, in), measuring, within,
+                        reading);
+                if (overAll instanceof TermRealizations.Realization.Built) {
+                    return overAll;
+                }
+            }
+        }
+        TermRealizations.Realization oneByOne = composeOneByOne(asked, counts, together, joints,
+                size, standingAt, totals, demands, container, sourceType, ofElements, apartAt,
+                measuring, within, reading);
+        // One that left nothing untried found there is none, whatever the other left untried.
+        if (overAll == null || oneByOne instanceof TermRealizations.Realization.Built
+                || oneByOne instanceof TermRealizations.Realization.None) {
+            return oneByOne;
+        }
+        if (overAll instanceof TermRealizations.Realization.None) {
+            return overAll;
+        }
+        UnbuiltAttempts attempts = new UnbuiltAttempts();
+        attempts.add(oneByOne);
+        attempts.add(overAll);
+        return attempts.came(CompositionShortfall.NONE, oneByOne);
+    }
+
+    /**
+     * The container at {@code container} where it stands, its own elements chosen for what is
+     * asked of each of them ({@link #compose}).
+     */
+    private static TermRealizations.Realization composeOneByOne(
+            List<Asked> asked, List<RealizationTarget.ACount> counts,
+            List<RealizationTarget.ElementsMeetingTogether> together, List<Joint> joints,
+            NumericSet size, List<RealizationTarget.OfANumber> standingAt,
+            List<ContainerAsAWhole.ATotal> totals,
+            SequencedMap<RealizationTarget, AskedAt> demands, TermPath container, Type sourceType,
+            ElementRules ofElements, Quantity.TheValue apartAt, Quantities measuring,
+            SearchRegion within, RuleReadingContext reading) {
+        TypeView view = reading.source().viewOf(sourceType);
         if (!(view.shape() instanceof Shape.Sequence holding)
                 || !container.element().outermostContainer().equals(container)) {
             return notChosen(new SearchMessage.NoListOrSetWrittenWhereItStands(
@@ -209,10 +287,12 @@ final class CardinalityComposer {
         for (RealizationTarget.ElementsMeetingTogether each : together) {
             stated.add(AStatementAtARow.of(each.stated(), each.behavior(), measuring));
         }
+        ElementsSideBySide stand = new ElementsSideBySide(holding.element(),
+                ElementsApart.at(view, ofElements.keptApart(), reading), reading);
         if (!stated.isEmpty()) {
             return amongItsValues(asked, stated, joints, standingAt, totals, demands, container,
                     size, sourceType, view, holding, ofElements, apartAt, measuring, within,
-                    reading, new Standing.WhereItIsWritten(sourceType, reading));
+                    reading, stand, new Standing.WhereItIsWritten(sourceType, stand, reading));
         }
         // What another container is made to hold for the elements chooses none of their values,
         // so none are chosen apart that way.
@@ -232,36 +312,46 @@ final class CardinalityComposer {
         // not what it answers reads the container as a whole.
         return amongItsValues(asked, List.of(), joints, standingAt, totals, demands, container,
                 size, sourceType, view, holding, ofElements, apartAt, measuring, within, reading,
-                new Standing.WhereItIsWritten(sourceType, reading));
+                stand, new Standing.WhereItIsWritten(sourceType, stand, reading));
+    }
+
+    /**
+     * The value the elements of {@code container} are chosen under together where how many of them
+     * meet something is counted, or null where each is chosen alone: what one answers may turn on
+     * the others holding its value, as how often the value occurs does, and alone it is never one
+     * of several.
+     */
+    private static Quantity.TheValue theValueReadUnder(List<Asked> asked, TermPath container) {
+        return asked.stream().flatMap(Asked::valuesReadUnder).distinct()
+                .filter(at -> asked.stream().allMatch(each -> each.turnsOnAmong(container, at)
+                        != AStatementAtARow.TurnsOn.OTHER_ELEMENTS))
+                .findFirst().orElse(null);
     }
 
     /**
      * Containers inside the elements of the container at {@code across}, every element of all of
      * them together meeting the counts asked of their different values.
      *
-     * <p>In two steps. The elements are chosen as one container of them would be
+     * <p>How many elements of each kind there are is worked out as for one container of them
      * ({@link #amongItsValues}), which is every element there is, read as held by the one element
      * of the outer container ({@link ElementValues#asTheOneElementOf}): how many different values
      * the elements meeting a statement hold, and what the elements under one value come to, are
      * the same however they are shared out over the containers, so long as what each is asked
      * reads nothing of the element holding its container — which that one element, holding
-     * nothing but the container, does not walk to. Then each choice is shared out over the
-     * containers ({@link NestedContainersAddingUp#holdingThe}), the elements under one value
-     * falling into different ones where the counts of the containers leave room.
+     * nothing but the container, does not walk to. Which elements of those kinds they are is
+     * chosen with the containers they stand in
+     * ({@link NestedContainersAddingUp.Written#holding}).
      *
-     * <p>Not where something is asked of how many elements one of the containers holds, nor of a
-     * statement its elements meet together: either is a question about one container, and the
-     * elements are chosen for all of them.
+     * @param held how many elements the outer container is asked to hold, or null where nothing
+     *             asks: its own however the elements of the others are chosen, so it is met where
+     *             they are shared out
      */
     private static TermRealizations.Realization composeAcross(
             List<Asked> asked, List<RealizationTarget.OfANumber> standingAt,
             SequencedMap<RealizationTarget, AskedAt> demands, TermPath container, TermPath across,
-            NumericSet size, List<RealizationTarget.ElementsMeetingTogether> together,
-            Type sourceType, ElementRules ofElements, Quantity.TheValue apartAt,
-            Quantities measuring, SearchRegion within, RuleReadingContext reading) {
-        if (size != null || !together.isEmpty()) {
-            return notChosen(new SearchMessage.AskedOfOneOfTheContainers(String.valueOf(container)));
-        }
+            ContainersAddingUp.HowManyIsAskedFor held, Type sourceType, ElementRules ofElements,
+            Quantity.TheValue apartAt, Quantities measuring, SearchRegion within,
+            RuleReadingContext reading) {
         for (Asked each : asked) {
             if (each instanceof Asked.SoManyMeeting(AStatementAtARow perElement, _, _, _)
                     && !perElement.answersHoweverTheElementsAreSharedOut(container, across)) {
@@ -282,16 +372,18 @@ final class CardinalityComposer {
             return notChosen(new SearchMessage.NoListOrSetInsideTheElements(
                     String.valueOf(container)));
         }
-        TypeView view = TypeView.of(inner.type(), ruleSource.inners(), ruleSource.symbols(),
-                ruleSource.kinds(), ruleSource.sums());
+        TypeView view = ruleSource.viewOf(inner.type());
         if (!(view.shape() instanceof Shape.Sequence holding)) {
             return notChosen(new SearchMessage.NoListOrSet(String.valueOf(container)));
         }
         return amongItsValues(asked, List.of(), List.of(), standingAt, List.of(), demands,
                 container, null, inner.type(), view, holding,
                 new ElementRules(inner.keptApart(), ofElements.byPlace()), apartAt, measuring,
-                within, reading, new Standing.AcrossTheElementsOf(across, container, sourceType,
-                        ofElements.keptApart(), within, reading));
+                within, reading, new ElementsSideBySide(holding.element(),
+                        ElementsApart.at(view, inner.keptApart(), reading), reading),
+                new Standing.AcrossTheElementsOf(across,
+                        new NestedContainersAddingUp(container.element()).writtenIn(sourceType,
+                                ofElements.keptApart(), within, held, reading)));
     }
 
     /**
@@ -300,50 +392,95 @@ final class CardinalityComposer {
      */
     sealed interface Standing {
 
+        /** Whether the elements are those of one container, and not of several put end to end:
+         *  what one may hold, and hold beside what, is nothing of several. */
+        boolean ofOneContainer();
+
+        /** The most elements there is room for where they stand, as far as that is not what the
+         *  region leaves the container itself. */
+        long most();
+
+        /** Whether which of several elements alike to what is asked of them is written is anything
+         *  to the rules of where they stand. */
+        boolean tellsElementsApart();
+
         /** {@code holding}, a row holding a container of the elements chosen, as it is read. */
         BorderQuantity.Observation read(BorderQuantity.Observation holding);
 
-        /** At most {@code room} rows holding {@code values}, with what writing them met — or null
-         *  where they are written as nothing. */
-        TermRealizations.Realization written(List<ObservedValue> values, int room);
+        /**
+         * At most {@code room} rows holding {@code many} elements chosen from {@code among} that
+         * meet {@code meets}, with what writing them met — or null where there is none to write.
+         *
+         * @param tries what choosing them is held to, and says it ran out of
+         */
+        TermRealizations.Realization written(List<ElementsSideBySide.InOneOf> among, int many,
+                                             int room, Tries tries,
+                                             Predicate<List<ObservedValue>> meets);
 
         /** The container where it stands, of {@code type}. */
-        record WhereItIsWritten(Type type, RuleReadingContext reading) implements Standing {
+        record WhereItIsWritten(Type type, ElementsSideBySide stand, RuleReadingContext reading)
+                implements Standing {
+
+            @Override
+            public boolean ofOneContainer() {
+                return true;
+            }
+
+            @Override
+            public long most() {
+                return Long.MAX_VALUE;
+            }
+
+            @Override
+            public boolean tellsElementsApart() {
+                return !stand.anyMayRepeat();
+            }
 
             @Override
             public BorderQuantity.Observation read(BorderQuantity.Observation holding) {
                 return holding;
             }
 
-            /**
-             * Written under the type's names, the container itself under none: what is chosen is
-             * the elements, and the names go on as every value a row writes wears them.
-             */
             @Override
-            public TermRealizations.Realization written(List<ObservedValue> values, int room) {
+            public TermRealizations.Realization written(
+                    List<ElementsSideBySide.InOneOf> among, int many, int room, Tries tries,
+                    Predicate<List<ObservedValue>> meets) {
+                ElementsSideBySide.Placed placed = stand.placed(List.of(many), among, null, tries,
+                        each -> meets.test(each.elements()));
+                if (placed == null) {
+                    return null;
+                }
                 RuleReadingSource source = reading.source();
-                TypeView view = TypeView.of(type, source.inners(), source.symbols(),
-                        source.kinds(), source.sums());
-                return ObservedFixtures.of(new ObservedValue.Sequence(values),
-                        source.inners().terminal(type), reading)
-                        instanceof ObservedFixtures.Writing.Written<FixtureTemplate>(
-                                FixtureTemplate one)
-                        && WornNames.under(view.wrappers(), one, source)
-                                instanceof FixtureTemplate named
-                        ? new TermRealizations.Realization.Built(List.of(named),
-                                CompositionShortfall.NONE)
-                        : null;
+                TypeView container = source.viewOf(type);
+                FixtureTemplate one = ElementsSideBySide.written(placed.elements(), container,
+                        reading);
+                return one == null ? null : new TermRealizations.Realization.Built(List.of(one),
+                        CompositionShortfall.NONE);
             }
         }
 
         /**
-         * The containers at {@code container} inside the elements of the one at {@code across},
-         * of {@code type}, all of them put end to end: read as the one element of it holding them
+         * The containers {@code in} inside the elements of the one at {@code across}, all of
+         * them put end to end: read as the one element of it holding them
          * all, and written shared out over them ({@link #composeAcross}).
          */
-        record AcrossTheElementsOf(TermPath across, TermPath container, Type type,
-                                   List<List<String>> keptApart, SearchRegion within,
-                                   RuleReadingContext reading) implements Standing {
+        record AcrossTheElementsOf(TermPath across, NestedContainersAddingUp.Written in)
+                implements Standing {
+
+            @Override
+            public boolean ofOneContainer() {
+                return false;
+            }
+
+            @Override
+            public long most() {
+                return in.most();
+            }
+
+            @Override
+            public boolean tellsElementsApart() {
+                return in.tellsElementsApart();
+            }
 
             @Override
             public BorderQuantity.Observation read(BorderQuantity.Observation holding) {
@@ -351,9 +488,10 @@ final class CardinalityComposer {
             }
 
             @Override
-            public TermRealizations.Realization written(List<ObservedValue> values, int room) {
-                return new NestedContainersAddingUp(container.element()).holdingThe(type,
-                        keptApart, values, within, reading, room);
+            public TermRealizations.Realization written(
+                    List<ElementsSideBySide.InOneOf> among, int many, int room, Tries tries,
+                    Predicate<List<ObservedValue>> meets) {
+                return in.holding(among, many, room, tries, meets);
             }
         }
     }
@@ -404,15 +542,14 @@ final class CardinalityComposer {
             }
             least = Math.max(least, meeting.get(i).getAsInt());
         }
+        DeclaredBounds.CountRange declared = DeclaredBounds.countsHeld(view, reading, null);
+        CountsLookedFor sizes = CountsLookedFor.of(size)
+                .between(Math.max(least, declared.least()), declared.most());
+        if (sizes.someAreLarger()) {
+            refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
+        }
         offering:
-        for (int elements = least; ; elements++) {
-            if (elements > MOST_ELEMENTS) {
-                refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
-                break;
-            }
-            if (size != null && !size.holds(Count.of(elements), Carrier.WHOLE)) {
-                continue;
-            }
+        for (int elements : sizes.walked()) {
             // Of the elements this many that meet each statement and this many in all, the
             // relations among the counts hold.
             int[] atThisSize = new int[meeting.size()];
@@ -509,6 +646,7 @@ final class CardinalityComposer {
      * @param totals     what the row asks the container to come to, beside the counts
      *                   ({@link ContainerAsAWhole})
      * @param holding    what the container is, a list or a set
+     * @param inAContainer which elements one container of them may hold beside which
      * @param standing   where the elements chosen stand in the input: how a container of them is
      *                   read, and the rows written holding them
      */
@@ -530,6 +668,7 @@ final class CardinalityComposer {
                                                                Quantities measuring,
                                                                SearchRegion within,
                                                                RuleReadingContext reading,
+                                                               ElementsSideBySide inAContainer,
                                                                Standing standing) {
         List<Asked> asked = new ArrayList<>(counted);
         for (RealizationTarget.OfANumber each : standingAt) {
@@ -571,10 +710,14 @@ final class CardinalityComposer {
                 case Asked.SomeElementAt some -> some::ofAnElement;
             });
         }
-        // Elements its rules keep apart are chosen among more than one value of each part.
-        List<List<String>> apartByItsRules =
-                ElementsKeptApart.at(view, ofElements.keptApart(), reading);
-        boolean keptApartByItsRules = !apartByItsRules.isEmpty();
+        // Elements a container's rules keep apart are chosen among more than one value of each
+        // part. Of several containers put end to end, two that are kept apart in each may be
+        // alike in two of them, so there what is drawn is held to no such rule as a whole, and is
+        // in each of the containers.
+        ElementsSideBySide stand = standing.ofOneContainer() ? inAContainer
+                : new ElementsSideBySide(holding.element(), List.of(), reading);
+        boolean once = !stand.anyMayRepeat();
+        Tries draws = new Tries(MOST_SHARES);
         Set<CompositionCapacity> unheld = new LinkedHashSet<>();
         Set<CompositionRepertoire> unnamed = EnumSet.noneOf(CompositionRepertoire.class);
         Set<CompositionBudget> refused = EnumSet.noneOf(CompositionBudget.class);
@@ -585,8 +728,8 @@ final class CardinalityComposer {
         Map<NumericTerm, Place> outside = settledOutside(asked, container, within);
         // The numbers of the container as a whole the row asks or the statements read, each fixed
         // at one number before an element is chosen: what an element answers reads them.
-        ContainerAsAWhole whole = ContainerAsAWhole.of(container, view, asked, totals, outside,
-                size, measuring, within, reading);
+        ContainerAsAWhole whole = ContainerAsAWhole.of(container, view,
+                standing.ofOneContainer(), asked, totals, outside, size, measuring, within, reading);
         if (whole == null) {
             return notChosen(new SearchMessage.ATotalOfAPlaceWhoseNumbersAreNotWhole(
                     String.valueOf(container)));
@@ -595,12 +738,13 @@ final class CardinalityComposer {
         // to is read off it — so it is looked at first and apart from both, and offered where the
         // row and the region leave it, as every container is ({@link ContainerAsAWhole#ofNone}).
         ContainerAsAWhole.Fixed ofNone = whole.ofNone();
-        if ((size == null || size.holds(Count.of(0), Carrier.WHOLE)) && ofNone != null
-                && ofNone.holding(within, 0).admits(List.of(), List.of(), List.of())) {
-            writtenIfAsked(List.of(), standing.read(withNumbersBeside(
-                            ElementValues.holding(container, reading, sourceType, List.of()),
-                            outside)),
-                    asked, container, false, together, standing, built, refused, unnamed, unheld);
+        if (CountsLookedFor.of(size).holds(0) && ofNone != null
+                && ofNone.holding(within, 0).admits(List.of(), List.of(), stand)) {
+            BorderQuantity.Observation none = standing.read(withNumbersBeside(
+                    ElementValues.holding(container, reading, sourceType, List.of()), outside));
+            written(List.of(), 0, draws,
+                    _ -> meetsWhatIsAsked(none, asked, container, false, together),
+                    standing, built, refused, unnamed, unheld);
         }
         TermRealizations.Together choices = whole.isEmpty()
                 ? new TermRealizations.Together(List.of(List.of()), CompositionShortfall.NONE)
@@ -624,22 +768,18 @@ final class CardinalityComposer {
             // of them there at a time: which value a group is under is apart from what it holds
             // ({@link UnderEachValue}), and listed against every value of the other parts, those
             // values would fill the listing in place of the others'.
-            BiFunction<TermPath, TypeView, InParts<ObservedValue>> numbers = (at, part) -> {
+            NumbersListed numbers = (at, part, kind, each) -> {
                 listedAt.add(at);
-                return numbersAt(at, OfTheType.of(part, reading), asked, ofElements, apartAt,
-                        measuring, within, beside, keptApartByItsRules ? MOST_ELEMENTS : 1,
-                        unheld, unnamed, refused, reading.today(), part, reading);
+                return numbersAt(at, kind, asked, ofElements, apartAt, measuring, within, beside,
+                        each, unheld, unnamed, refused, reading.today(), part, reading);
             };
             ListedByValue byValue = listedByValue(container, holding.element(), reading,
                     beforeMoved, apartAt,
-                    turnsOn(asked, totals, apartAt), numbers, (at, part) -> {
-                        listedAt.add(at);
-                        return numbersAt(at, OfTheType.manyOf(part, reading), asked, ofElements,
-                                apartAt, measuring, within, beside, MOST_ELEMENTS, unheld,
-                                unnamed, refused, reading.today(), part, reading);
-                    });
+                    turnsOn(asked, totals, apartAt),
+                    standing.tellsElementsApart() ? MOST_ELEMENTS : 1,
+                    numbers);
             List<TermPath> parts = List.copyOf(listedAt);
-            if (byValue == null || (apartAt != null && byValue.values().isEmpty())) {
+            if (byValue == null || (apartAt != null && byValue.values() == 0)) {
                 if (whole.isEmpty() && built.isEmpty()) {
                     return byValue == null
                             ? notChosen(new SearchMessage.APartNeitherOneOfSoManyNorNumbers(
@@ -666,17 +806,24 @@ final class CardinalityComposer {
             Function<List<ObservedValue>, BorderQuantity.Observation> readingOf =
                     group -> standing.read(withNumbersBeside(
                             ofTheElement.holding(sourceType, group), beside));
+            // Where an element is moved, it is to one its rules take that answers as it did: the
+            // runs say so of what turns over at a number, and nothing but the element of what does
+            // not, as what a remainder is.
+            Map<ObservedValue, List<AStatementAtARow.Answer>> answers = new HashMap<>();
+            Function<ObservedValue, List<AStatementAtARow.Answer>> answering = each ->
+                    answers.computeIfAbsent(each, one -> {
+                        BorderQuantity.Observation row = readingOf.apply(List.of(one));
+                        return ofAnElement.stream().map(asks -> asks.apply(row)).toList();
+                    });
+            Predicate<ObservedValue> rulesTake = each ->
+                    !ofElements.refuseAnyOf(container.element(), ofTheElement.alone(each));
             // Where the different values at a place are counted, what is shared out is the
             // elements holding one value there together, each group with a value of its own: how
             // many values a count has is how many such groups it has, whatever each holds.
             // Elsewhere, each element on its own.
             Groups<?> groups;
             IntUnaryOperator capacity;
-            Function<int[], List<ObservedValue>> drawing;
-            // The values each element drawn answers alike to, which it may be moved from to come
-            // to a total: the group's, where an element is drawn from a group of its own and may
-            // repeat a value.
-            Function<int[], List<List<ObservedValue>>> alikeTo = share -> null;
+            Function<int[], List<ElementsSideBySide.InOneOf>> drawing;
             if (apartAt == null) {
                 Groups<ObservedValue> every = Groups.none();
                 for (ObservedValue value : listed.values()) {
@@ -685,43 +832,23 @@ final class CardinalityComposer {
                 }
                 Groups<ObservedValue> kept = every.keptBy(asked);
                 groups = kept;
-                capacity = g -> keptApartByItsRules ? kept.values().get(g).size()
-                        : Integer.MAX_VALUE;
-                drawing = share -> kept.drawn(share, keptApartByItsRules);
-                if (!keptApartByItsRules) {
-                    alikeTo = share -> {
-                        List<List<ObservedValue>> out = new ArrayList<>();
-                        for (int g = 0; g < share.length; g++) {
-                            for (int n = 0; n < share[g]; n++) {
-                                out.add(kept.values().get(g));
-                            }
-                        }
-                        return out;
-                    };
-                }
+                capacity = g -> once ? kept.values().get(g).size() : Integer.MAX_VALUE;
+                drawing = share -> List.of(ElementsSideBySide.InOneOf.each(kept.drawn(share)));
             } else {
                 UnderEachValue under = UnderEachValue.of(byValue, readingOf, container, apartAt,
-                        asked, keptApartByItsRules,
-                        UnderEachValue.oneEachUnder(container, apartAt, apartByItsRules), refused);
+                        asked, once, refused);
                 groups = under.groups();
                 capacity = under::capacity;
-                drawing = under::drawn;
+                drawing = share -> under.drawn(eachAsOften(share),
+                        standing.tellsElementsApart(), moved);
             }
             unread.addAll(groups.unread());
-            Sharing sharing = new Sharing(groups, asked, statements, joints, size, capacity,
-                    MOST_SHARES);
-            Function<int[], List<List<ObservedValue>>> alike = alikeTo;
+            Sharing sharing = new Sharing(groups, asked, statements, joints, capacity,
+                    new Tries(MOST_SHARES));
             boolean stopped = false;
             // From one: the container of none was looked at before any choice.
-            for (int elements = 1; ; elements++) {
-                // Past the most a container is composed with there are more sizes, which leave
-                // something untried only where an element can be at all.
-                if (elements > MOST_ELEMENTS) {
-                    if (someListed) {
-                        refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
-                    }
-                    break;
-                }
+            CountsLookedFor sizes = CountsLookedFor.of(size).between(1, standing.most());
+            for (int elements : sizes.walked()) {
                 // Nor where the totals fixed ask two things of one place for so many elements, or
                 // the region leaves so many nothing coming to them: no elements meet both, which
                 // is said before any is drawn.
@@ -738,51 +865,34 @@ final class CardinalityComposer {
                     if (built.size() >= MOST_OFFERED) {
                         return false;
                     }
-                    List<ObservedValue> drawn = drawing.apply(share);
-                    if (drawn == null) {
+                    List<ElementsSideBySide.InOneOf> among = drawing.apply(share);
+                    if (among == null) {
                         return true;
                     }
-                    // And moved to come to every total fixed, inside the runs they answer over,
-                    // from each start they answer alike to: the values of a group are alike to
-                    // the statements and not to everything the region knows of them, so a
-                    // container from each start an element tries first is asked of the region,
-                    // and offered where it leaves it.
-                    List<List<ObservedValue>> starts =
-                            moved ? alike.apply(share) : null;
-                    int ways = 1;
-                    for (List<ObservedValue> each : starts == null ? List.<List<ObservedValue>>of()
-                            : starts) {
-                        ways = Math.max(ways, each.size());
-                    }
-                    Set<List<ObservedValue>> offered = new HashSet<>();
-                    boolean turnedAway = false;
-                    int variant = 0;
-                    for (; variant < Math.min(ways, MOST_OFFERED)
-                            && built.size() < MOST_OFFERED; variant++) {
-                        List<ObservedValue> values = !moved ? drawn
-                                : sized.spread(drawn, starts, variant,
-                                        place -> turnsOf(place, asked, beside), parts,
-                                        apartByItsRules, refused, unnamed);
-                        if (values == null || !offered.add(values)) {
-                            continue;
+                    boolean heldTogether = sharing.holdsTogether();
+                    Predicate<List<ObservedValue>> meets = values -> meetsWhatIsAsked(
+                            holdingThem.apply(values), asked, container, heldTogether, together);
+                    Tries tries = draws;
+                    // A total is asked of one container, so its elements are drawn first and
+                    // moved to come to every total fixed, in the groups they were drawn in.
+                    if (moved) {
+                        ElementsSideBySide.Placed placed =
+                                inAContainer.placed(List.of(elements), among, null, draws, _ -> true);
+                        List<ObservedValue> values = placed == null ? null
+                                : sized.spread(ContainerAsAWhole.Drawn.of(placed, among, apartAt,
+                                                each -> valueAt(ofTheElement.alone(each), apartAt),
+                                                rulesTake, answering),
+                                        place -> turnsOf(place, asked, beside), parts, stand,
+                                        met -> note(met, refused, unnamed, unheld));
+                        if (values == null) {
+                            return true;
                         }
-                        // Where they were moved, what they are held to is asked of where to.
-                        if (sized.admits(values, parts, apartByItsRules)
-                                && !(moved && values.stream().anyMatch(each ->
-                                        ofElements.refuseAnyOf(container.element(),
-                                                ofTheElement.alone(each))))) {
-                            writtenIfAsked(values, holdingThem.apply(values), asked, container,
-                                    sharing.holdsTogether(), together, standing, built, refused,
-                                    unnamed, unheld);
-                        } else {
-                            turnedAway = true;
-                        }
+                        among = List.of(ElementsSideBySide.InOneOf.these(values));
+                        tries = new Tries(1);
                     }
-                    // A container the region turned away from one start, where some starts were
-                    // never tried first, is one of the ways not walked.
-                    if (turnedAway && variant < ways) {
-                        unnamed.add(CompositionRepertoire.ELEMENTS_CHOSEN_FOR_A_COUNT);
-                    }
+                    written(among, elements, tries,
+                            values -> sized.admits(values, parts, stand) && meets.test(values),
+                            standing, built, refused, unnamed, unheld);
                     return true;
                 });
                 if (!walkedThem) {
@@ -795,16 +905,21 @@ final class CardinalityComposer {
             if (stopped) {
                 break;
             }
+            // A size past those leaves something untried only where an element can be at all.
+            if (someListed && fixed.many() == null && sizes.someAreLarger()) {
+                refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
+            }
         }
         if (!unread.isEmpty()) {
             unnamed.add(CompositionRepertoire.ELEMENTS_CHOSEN_FOR_A_COUNT);
         }
+        if (draws.cutShort()) {
+            refused.add(CompositionBudget.SHARES_A_COUNT_IS_TRIED_AT);
+        }
         // Where no choice was tried at all, nothing was learned of an element, and every choice
         // not tried is left as the walk of them left it.
         if (anElementCanBe || choices.each().isEmpty()) {
-            refused.addAll(choices.rest().figures());
-            unnamed.addAll(choices.rest().populations());
-            unheld.addAll(choices.rest().unheld());
+            note(choices.rest(), refused, unnamed, unheld);
         }
         CompositionShortfall rest = CompositionShortfall.of(refused, unnamed, unheld);
         if (!built.isEmpty()) {
@@ -827,40 +942,48 @@ final class CardinalityComposer {
                 : none(new SearchMessage.NoContainerMeetsEveryCount(String.valueOf(container)));
     }
 
-    /**
-     * Writes a container of {@code values} where, read whole ({@code all}), it meets everything
-     * {@code asked} and every statement of its elements together; what the writing met is kept
-     * beside what the composing met.
+    /** Whether a container of elements that are {@code all} read whole meets everything
+     *  {@code asked} and every statement of its elements together.
      *
      * @param heldTogether whether the way the elements were shared out already shows the
      *                     statements of the elements together hold, so they are not read again
      */
-    private static void writtenIfAsked(List<ObservedValue> values,
-                                          BorderQuantity.Observation all,
-                                          List<Asked> asked, TermPath container,
-                                          boolean heldTogether,
-                                          List<AStatementAtARow> together, Standing standing,
-                                          List<FixtureTemplate> built,
-                                          Set<CompositionBudget> refused,
-                                          Set<CompositionRepertoire> unnamed,
-                                          Set<CompositionCapacity> unheld) {
+    private static boolean meetsWhatIsAsked(BorderQuantity.Observation all, List<Asked> asked,
+                                            TermPath container, boolean heldTogether,
+                                            List<AStatementAtARow> together) {
         for (Asked each : asked) {
             // A count reads the container through the row and not the values handed it.
             if (!(each.over(container, List.of(), all) instanceof AStatementAtARow.Answer.Holds)) {
-                return;
+                return false;
             }
         }
-        if (!heldTogether && !heldTogether(together, container, all)) {
-            return;
-        }
-        TermRealizations.Realization rows = standing.written(values, MOST_OFFERED - built.size());
+        return heldTogether || heldTogether(together, container, all);
+    }
+
+    /**
+     * Writes containers of {@code many} elements chosen from {@code among} that meet
+     * {@code meets}; what the writing met is kept beside what the composing met.
+     */
+    private static void written(List<ElementsSideBySide.InOneOf> among, int many, Tries tries,
+                                Predicate<List<ObservedValue>> meets, Standing standing,
+                                List<FixtureTemplate> built, Set<CompositionBudget> refused,
+                                Set<CompositionRepertoire> unnamed,
+                                Set<CompositionCapacity> unheld) {
+        TermRealizations.Realization rows = standing.written(among, many,
+                MOST_OFFERED - built.size(), tries, meets);
         if (rows == null) {
             return;
         }
         if (rows instanceof TermRealizations.Realization.Built made) {
             made.values().forEach(built::add);
         }
-        CompositionShortfall met = rows.shortfall();
+        note(rows.shortfall(), refused, unnamed, unheld);
+    }
+
+    /** Adds what {@code met} holds to what is kept of each kind. */
+    private static void note(CompositionShortfall met, Set<CompositionBudget> refused,
+                             Set<CompositionRepertoire> unnamed,
+                             Set<CompositionCapacity> unheld) {
         refused.addAll(met.figures());
         unnamed.addAll(met.populations());
         unheld.addAll(met.unheld());
@@ -871,12 +994,12 @@ final class CardinalityComposer {
      * {@code place} inside it, with the numbers in {@code beside} standing where they are — or
      * null where some statement's turning could not be worked out.
      */
-    private static List<ExactRatio> turnsOf(TermPath place, List<Asked> asked,
-                                            Map<NumericTerm, Place> beside) {
+    private static List<TurningPlace<ExactRatio>> turnsOf(TermPath place, List<Asked> asked,
+                                                          Map<NumericTerm, Place> beside) {
         NumericTerm term = new NumericTerm.ValueOf(place);
-        List<ExactRatio> out = new ArrayList<>();
+        List<TurningPlace<ExactRatio>> out = new ArrayList<>();
         for (Asked one : asked) {
-            List<ExactRatio> where = one.turnsAt(term, beside);
+            List<TurningPlace<ExactRatio>> where = one.turnsAt(term, beside);
             if (where == null) {
                 return null;
             }
@@ -933,12 +1056,11 @@ final class CardinalityComposer {
         static Joint of(AggregateRelation relation,
                         List<RealizationTarget.ACount> counts) {
             List<Integer> at = new ArrayList<>();
-            for (Quantity.HowManyMeet each : relation.counts().keySet()) {
+            for (Quantity.HowMany each : relation.counts().keySet()) {
                 int found = -1;
                 for (int i = 0; i < counts.size() && found < 0; i++) {
                     CountedElements count = counts.get(i).count();
-                    if (count.identity().equals(
-                            CountedElements.identityOf(count.behavior(), each))) {
+                    if (count.counted().equals(each)) {
                         found = i;
                     }
                 }
@@ -1170,18 +1292,18 @@ final class CardinalityComposer {
             List<ExactRatio> turns = new ArrayList<>();
             for (Asked one : asked) {
                 for (NumericTerm number : turning.asItself()) {
-                    List<ExactRatio> where = one.turnsAt(number, beside);
+                    List<TurningPlace<ExactRatio>> where = one.turnsAt(number, beside);
                     if (where == null) {
                         return null;
                     }
-                    turns.addAll(where);
+                    turns.addAll(TurningPlace.places(where));
                 }
                 for (AddedOfIt added : turning.addedUp()) {
-                    List<ExactRatio> where = one.turnsAt(added.total(), beside);
+                    List<TurningPlace<ExactRatio>> where = one.turnsAt(added.total(), beside);
                     if (where == null) {
                         return null;
                     }
-                    for (ExactRatio total : where) {
+                    for (ExactRatio total : TurningPlace.places(where)) {
                         for (int shared = 1; shared <= MOST_ELEMENTS; shared++) {
                             ExactRatio standing = added.standingFor(total, shared);
                             if (standing != null) {
@@ -1192,9 +1314,9 @@ final class CardinalityComposer {
                 }
             }
             for (AStatementAtARow clause : clauses) {
-                List<ExactRatio> where = clause.turnsInside(run, term, beside);
+                List<TurningPlace<ExactRatio>> where = clause.turnsInside(run, term, beside);
                 if (where != null) {
-                    turns.addAll(where);
+                    turns.addAll(TurningPlace.places(where));
                 }
             }
             parts = partsAlong(carrier, run, turns, unheld);
@@ -1204,17 +1326,17 @@ final class CardinalityComposer {
             List<Place> turns = new ArrayList<>();
             for (Asked one : asked) {
                 for (NumericTerm number : turning.asItself()) {
-                    List<Place> where = one.placesTurnedAt(number, beside);
+                    List<TurningPlace<Place>> where = one.placesTurnedAt(number, beside);
                     if (where == null) {
                         return null;
                     }
-                    turns.addAll(where);
+                    turns.addAll(TurningPlace.places(where));
                 }
             }
             for (AStatementAtARow clause : clauses) {
-                List<Place> where = clause.placesTurnedInside(run, term, beside);
+                List<TurningPlace<Place>> where = clause.placesTurnedInside(run, term, beside);
                 if (where != null) {
-                    turns.addAll(where);
+                    turns.addAll(TurningPlace.places(where));
                 }
             }
             places = valuesAlongAnOrder(carrier, run, turns, each, part, unnamed);
@@ -1548,16 +1670,17 @@ final class CardinalityComposer {
                                                        Map<NumericTerm, Place> beside,
                                                        Map<NumericTerm, Place> somewhere,
                                                        Set<CompositionRepertoire> unnamed) {
-        List<BiFunction<NumericTerm, Map<NumericTerm, Place>, List<ExactRatio>>> turning =
-                new ArrayList<>();
+        List<BiFunction<NumericTerm, Map<NumericTerm, Place>, List<TurningPlace<ExactRatio>>>>
+                turning = new ArrayList<>();
         asked.forEach(one -> turning.add(one::turnsAt));
         clauses.forEach(one -> turning.add((term, standing) ->
                 one.turnsInside(number.run(), term, standing)));
         List<ExactRatio> turns = new ArrayList<>();
-        for (BiFunction<NumericTerm, Map<NumericTerm, Place>, List<ExactRatio>> one : turning) {
-            List<ExactRatio> where = one.apply(number.number(), beside);
+        for (BiFunction<NumericTerm, Map<NumericTerm, Place>, List<TurningPlace<ExactRatio>>> one
+                : turning) {
+            List<TurningPlace<ExactRatio>> where = one.apply(number.number(), beside);
             if (where != null) {
-                turns.addAll(where);
+                turns.addAll(TurningPlace.places(where));
                 continue;
             }
             boolean settledByTheOthers = one.apply(number.number(), somewhere) != null;
@@ -1591,10 +1714,7 @@ final class CardinalityComposer {
         if (realized == null) {
             return List.of();
         }
-        CompositionShortfall met = realized.shortfall();
-        refused.addAll(met.figures());
-        unnamed.addAll(met.populations());
-        unheld.addAll(met.unheld());
+        note(realized.shortfall(), refused, unnamed, unheld);
         List<ObservedValue> out = new ArrayList<>();
         if (realized instanceof TermRealizations.Realization.Built built) {
             for (FixtureTemplate each : built.values()) {
@@ -1623,14 +1743,14 @@ final class CardinalityComposer {
     }
 
     /**
-     * Containers of {@code sourceType} holding some element as often as {@code alike} asks, and as
+     * Containers of {@code sourceType} holding some value as often as {@code alike} asks, and as
      * many elements as {@code manyItHolds} asks where it is not null.
      *
-     * <p>Which value it is that occurs is no part of what is asked: any one value occurring that
-     * often answers it, so one is taken from the values the element's own number leaves and the
-     * container is that value as many times as asked, with other values beside it where the size
-     * asked for is larger. The elements are those values and nothing else is chosen for them, so
-     * the key is the element itself.
+     * <p>Which value it is that occurs is no part of what is asked, so that some value does is that
+     * the different values occurring that often are one or more: a count of different values like
+     * any other ({@link Quantity.HowMany}), and composed as one. What an element is counted by is
+     * how often its own value occurs, whether the value is the element or a place inside it, and
+     * how often every other value does is left to the sharing.
      */
     static TermRealizations.Realization composeAlike(Type sourceType,
                                                      ElementRules ofElements,
@@ -1671,238 +1791,50 @@ final class CardinalityComposer {
             }
             size = holds.walking();
         }
-        TypeView view = TypeView.of(sourceType, ruleSource.inners(), ruleSource.symbols(),
-                ruleSource.kinds(), ruleSource.sums());
+        TypeView view = ruleSource.viewOf(sourceType);
         if (!(view.shape() instanceof Shape.Sequence holding)
                 || !container.element().outermostContainer().equals(container)) {
             return notChosen(new SearchMessage.NoListOrSetToHoldAnElementAsOften(
                     String.valueOf(container), String.valueOf(sourceType)));
         }
-        // Alike at a place inside the element, the elements holding one value there are chosen
-        // together, as many as asked, among the values each is read at whole.
-        if (!place.equals(container.element())) {
-            return alikeUnderOneValue(sourceType, view, holding, container, place, kept, wanted,
-                    size, ofElements, measuring, within, reading);
+        // How often and how many in all, each as far as the rules leave the other: no more alike
+        // than the container holds, and one where its elements are apart at what they are alike at.
+        DeclaredBounds.CountRange left =
+                ContainersAddingUp.howMany(view, container, within, reading, null);
+        CountsLookedFor sizes = left == null ? CountsLookedFor.NONE
+                : CountsLookedFor.of(size).between(left.least(), left.most());
+        boolean once = ElementsApart.at(view, ofElements.keptApart(), reading).stream()
+                .anyMatch(run -> container.element().then(run).isAtOrUnder(place));
+        CountsLookedFor counts = CountsLookedFor.of(wanted)
+                .between(1, once ? 1 : Long.MAX_VALUE).within(sizes);
+        List<Integer> often = counts.walked();
+        if (often.isEmpty()) {
+            return counts.isNone()
+                    ? none(new SearchMessage.NoContainerHoldsAnElementAsOften(
+                            String.valueOf(container)))
+                    : new TermRealizations.Realization.Stopped(CompositionShortfall.of(Set.of(
+                            CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH)));
         }
-        NumericTerm own = new NumericTerm.ValueOf(container.element());
-        TermOrders orders = measuring.ordersOf(own);
-        Carrier carrier = orders == null ? null : orders.observed();
-        if (carrier == null) {
-            return notChosen(new SearchMessage.AnElementIsOnNoOrder(String.valueOf(container)));
+        // A container holding a value so often is still one with an element beside it taken away,
+        // so where no size was asked for the smallest for each count answers if any does.
+        CountsLookedFor inAll = size == null ? counts.orAtLeast(left.least())
+                : sizes.from(counts.least());
+        List<Asked> askedOfEach = new ArrayList<>();
+        if (kept != null) {
+            askedOfEach.add(new Asked.SoManyMeeting(kept.perElement(), ANY_COUNT, Optional.empty(),
+                    Optional.empty()));
         }
-        if (NumericDomain.FormProjection.runLeftBy(within.projectionOf(own)) == null) {
-            return none(new SearchMessage.NoValueForAnElement(String.valueOf(container)));
-        }
-        // One value to repeat and as many different ones beside it as the size asked for leaves
-        // room for; elements kept apart — a set's, or a list's its rules keep apart — hold each
-        // value once, so they hold nothing repeated. The element is the number, so apart at any run
-        // of it is apart as numbers.
-        boolean distinct =
-                !ElementsKeptApart.at(view, ofElements.keptApart(), reading).isEmpty();
-        Set<CompositionCapacity> unheld = new LinkedHashSet<>();
-        Set<CompositionRepertoire> unnamed = EnumSet.noneOf(CompositionRepertoire.class);
-        TypeView ofTheElement = TypeView.of(holding.element(), ruleSource.inners(),
-                ruleSource.symbols(), ruleSource.kinds(), ruleSource.sums());
-        // As many values as a container may hold different ones: a plain string order names
-        // only the empty string.
-        OfTheType repeated = OfTheType.manyOf(ofTheElement, reading);
-        Set<CompositionBudget> refused = EnumSet.noneOf(CompositionBudget.class);
-        List<Place> candidates = valuesToCount(kept, ofElements, container, place, carrier,
-                ofTheElement, repeated, measuring, within, reading, unheld, unnamed, refused);
-        if (candidates == null) {
-            return notChosen(new SearchMessage.WhereItTurnsOverCouldNotBeWorkedOut(
-                    String.valueOf(kept.spelling()), String.valueOf(container)));
-        }
-        List<Place> beside = candidates.isEmpty() ? List.of()
-                : beside(candidates.getFirst(), kept == null ? candidates
-                        : valuesToCount(null, ofElements, container, place, carrier,
-                                ofTheElement, repeated,
-                                measuring, within, reading, unheld, unnamed, refused));
-        List<FixtureTemplate> built = new ArrayList<>();
-        for (int often = 1; often <= MOST_ELEMENTS && built.size() < MOST_OFFERED; often++) {
-            if (!wanted.holds(Count.of(often), Carrier.WHOLE) || (distinct && often > 1)
-                    || candidates.isEmpty()) {
-                continue;
-            }
-            for (int total = often; total <= MOST_ELEMENTS && built.size() < MOST_OFFERED;
-                    total++) {
-                if (size != null && !size.holds(Count.of(total), Carrier.WHOLE)) {
-                    continue;
-                }
-                if (total - often > beside.size()) {
-                    break;
-                }
-                List<Place> values = new ArrayList<>();
-                for (int i = 0; i < often; i++) {
-                    values.add(candidates.getFirst());
-                }
-                values.addAll(beside.subList(0, total - often));
-                FixtureTemplate one = occursAsOften(values, wanted)
-                        ? holdingThese(values, carrier, view, ofTheElement, ruleSource) : null;
-                if (one != null) {
-                    built.add(one);
-                }
-                // The smallest container that is that many repeated is the one a row is written
-                // with, so a larger one is offered only where a size was asked for.
-                if (size == null) {
-                    break;
-                }
-            }
-        }
-        // Containers holding an element more often than a container is composed with are not
-        // looked at, which is the figure a reader raises where that is what the asked-for counts
-        // run to.
-        Endpoint mostOften = wanted.extent().max();
-        if (mostOften == null || mostOften.at().compareTo(Count.of(MOST_ELEMENTS)) > 0) {
-            refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
-        }
-        CompositionShortfall rest = CompositionShortfall.of(refused, unnamed, unheld);
-        if (!built.isEmpty()) {
-            return new TermRealizations.Realization.Built(built, rest);
-        }
-        if (!rest.figures().isEmpty()) {
-            return new TermRealizations.Realization.Stopped(rest);
-        }
-        if (!rest.nothing()) {
-            return new TermRealizations.Realization.Unexhausted(rest, null);
-        }
-        return none(new SearchMessage.NoContainerHoldsAnElementAsOften(String.valueOf(container)));
-    }
-
-    /**
-     * Containers holding, at {@code place} inside their elements, some value as often as
-     * {@code wanted} asks among the elements {@code kept} keeps — every element where it is null —
-     * and as many elements as {@code size} asks where it is not null.
-     *
-     * <p>The elements holding that value are one group chosen among the groups of elements under
-     * one value ({@link HeldUnder}), with as many as asked of them kept; the rest are each the one
-     * element under a value of its own, so none of them is held as often unless it is asked to
-     * be. The container is the parameter, its elements chosen among the values each is read at
-     * whole.
-     */
-    private static TermRealizations.Realization alikeUnderOneValue(
-            Type sourceType, TypeView view, Shape.Sequence holding, TermPath container,
-            TermPath place, KeptOccurrences kept, NumericSet wanted, NumericSet size,
-            ElementRules ofElements, Quantities measuring, SearchRegion within,
-            RuleReadingContext reading) {
-        List<Asked> asked = kept == null ? List.of()
-                : List.of(new Asked.SoManyMeeting(kept.perElement(), ANY_COUNT, Optional.empty(),
-                        Optional.empty()));
-        Set<CompositionCapacity> unheld = new LinkedHashSet<>();
-        Set<CompositionRepertoire> unnamed = EnumSet.noneOf(CompositionRepertoire.class);
-        Set<CompositionBudget> refused = EnumSet.noneOf(CompositionBudget.class);
-        Map<NumericTerm, Place> beside = settledOutside(asked, container, within);
-        List<List<String>> apart = ElementsKeptApart.at(view, ofElements.keptApart(), reading);
-        Quantity.TheValue value = new Quantity.TheValue.AtAPlace(new DecisionSubject.AnInput(place));
-        ListedByValue byValue = listedByValue(container, holding.element(), reading, ofElements,
-                value, turnsOn(asked, List.of(), value),
-                (at, part) -> numbersAt(at, OfTheType.of(part, reading), asked, ofElements, null,
-                        measuring, within, beside, apart.isEmpty() ? 1 : MOST_ELEMENTS, unheld,
-                        unnamed, refused, reading.today(), part, reading),
-                (at, part) -> numbersAt(at, OfTheType.manyOf(part, reading), asked, ofElements,
-                        null, measuring, within, beside, MOST_ELEMENTS, unheld, unnamed,
-                        refused, reading.today(), part, reading));
-        if (byValue == null) {
-            return notChosen(new SearchMessage.APartNeitherOneOfSoManyNorNumbers(
-                    String.valueOf(container)));
-        }
-        if (byValue.values().isEmpty()) {
-            return notChosen(new SearchMessage.AnElementIsAlikeAnother(String.valueOf(container),
-                    String.valueOf(place)));
-        }
-        ElementValues ofTheElement = byValue.first();
-        if (!ofTheElement.listed().all()) {
-            refused.add(CompositionBudget.VALUES_AN_ELEMENT_IS_CHOSEN_AMONG);
-        }
-        UnderEachValue under = UnderEachValue.of(byValue,
-                values -> withNumbersBeside(ofTheElement.holding(sourceType, values), beside),
-                container, value, asked, !apart.isEmpty(),
-                UnderEachValue.oneEachUnder(container, value, apart), refused);
-        Groups<HeldUnder> groups = under.groups();
-        List<FixtureTemplate> built = new ArrayList<>();
-        for (int often = 1; often <= MOST_ELEMENTS && built.size() < MOST_OFFERED; often++) {
-            if (!wanted.holds(Count.of(often), Carrier.WHOLE)) {
-                continue;
-            }
-            for (int total = often; total <= MOST_ELEMENTS && built.size() < MOST_OFFERED;
-                    total++) {
-                if (size != null && !size.holds(Count.of(total), Carrier.WHOLE)) {
-                    continue;
-                }
-                // The groups are listed smallest first, and any of them may be the one under the
-                // value: one holding more elements than are kept is one a container of this size
-                // may take where one holding no more cannot.
-                FixtureTemplate one = null;
-                for (int asOften = 0; asOften < groups.weights().size() && one == null;
-                        asOften++) {
-                    one = asOftenUnderOneValue(groups, under, asOften, often, total,
-                            kept != null, sourceType, reading);
-                }
-                if (one != null) {
-                    built.add(one);
-                }
-                // The smallest container that is that many alike is the one a row is written with,
-                // so a larger one is offered only where a size was asked for.
-                if (size == null && one != null) {
-                    break;
-                }
-            }
-        }
-        Endpoint mostOften = wanted.extent().max();
-        if (mostOften == null || mostOften.at().compareTo(Count.of(MOST_ELEMENTS)) > 0) {
-            refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
-        }
-        if (!groups.unread().isEmpty()) {
-            unnamed.add(CompositionRepertoire.ELEMENTS_CHOSEN_FOR_A_COUNT);
-        }
-        CompositionShortfall rest = CompositionShortfall.of(refused, unnamed, unheld);
-        if (!built.isEmpty()) {
-            return new TermRealizations.Realization.Built(built, rest);
-        }
-        if (!rest.figures().isEmpty()) {
-            return new TermRealizations.Realization.Stopped(rest);
-        }
-        if (!rest.nothing()) {
-            return new TermRealizations.Realization.Unexhausted(rest, groups.unreadSaid());
-        }
-        SearchMessage alone = chosenAlone(asked, container, value);
-        return alone != null ? notChosen(alone)
-                : none(new SearchMessage.NoContainerHoldsAValueAtAsOften(
-                        String.valueOf(container), String.valueOf(place)));
-    }
-
-    /**
-     * A container of {@code total} elements whose {@code asOften}-th group comes to a value
-     * occurring {@code often} times, or null where that group does not or no container is that.
-     *
-     * <p>How often a value occurs is of the elements under it a statement keeps, where
-     * {@code kept}, and of every one of them otherwise: a group may hold elements the statement
-     * does not keep beside those it does, and is as many elements as it holds whichever. The rest
-     * of the container is groups of one element, each under a value of its own.
-     */
-    private static FixtureTemplate asOftenUnderOneValue(Groups<HeldUnder> groups,
-                                                        UnderEachValue under, int asOften,
-                                                        int often, int total, boolean kept,
-                                                        Type sourceType,
-                                                        RuleReadingContext reading) {
-        int holds = groups.weights().get(asOften);
-        if ((kept ? groups.counts().get(asOften)[0] : holds) != often || holds > total) {
-            return null;
-        }
-        int[] share = new int[groups.weights().size()];
-        share[asOften] = 1;
-        int left = total - holds;
-        for (int g = 0; g < share.length && left > 0; g++) {
-            if (groups.weights().get(g) == 1) {
-                int more = Math.min(left, under.capacity(g) - share[g]);
-                share[g] += more;
-                left -= more;
-            }
-        }
-        List<ObservedValue> values = left > 0 ? null : under.drawn(share);
-        return values != null && ObservedFixtures.of(new ObservedValue.Sequence(values),
-                sourceType, reading) instanceof ObservedFixtures.Writing.Written<FixtureTemplate>(
-                        FixtureTemplate one) ? one : null;
+        Quantity.TheValue value = AStatementAtARow.theValueAt(place);
+        askedOfEach.add(new Asked.SoManyMeeting(
+                AStatementAtARow.of(AnswerAsAnInput.isOneOf(alike.term(), often), "", measuring),
+                SOME,
+                Optional.of(value), Optional.empty()));
+        ElementsSideBySide stand = new ElementsSideBySide(holding.element(),
+                ElementsApart.at(view, ofElements.keptApart(), reading), reading);
+        return amongItsValues(askedOfEach, List.of(), List.of(), List.of(), List.of(), demands,
+                container, new NumericSet.InTheNumbers(inAll.counts()), sourceType, view, holding,
+                ofElements, value, measuring, within, reading, stand,
+                new Standing.WhereItIsWritten(sourceType, stand, reading));
     }
 
     /**
@@ -1912,7 +1844,7 @@ final class CardinalityComposer {
      * <p>Which value it is that occurs is no part of what is asked: any one occurring that often
      * answers it, so one is taken from the values the place leaves and written as many times as
      * asked, spread over the containers, with other values beside it where the containers need
-     * more leaves than the repeated value gives them ({@link NestedContainersAddingUp#alike}).
+     * more leaves than the repeated value gives them ({@link NestedContainersAddingUp.Written}).
      * The values are the elements themselves: a place inside an element is a second thing the
      * elements are chosen at.
      */
@@ -1947,8 +1879,8 @@ final class CardinalityComposer {
         Set<CompositionBudget> refused = EnumSet.noneOf(CompositionBudget.class);
         KeptOccurrences kept = term.selection();
         OfTheType leaves = OfTheType.of(leaf, reading);
-        List<Place> candidates = valuesToCount(kept, ofElements, chain.getLast(), place, carrier,
-                leaf, leaves, measuring, within, reading, unheld, unnamed, refused);
+        List<ObservedValue> candidates = valuesToCount(kept, ofElements, chain.getLast(), place,
+                carrier, leaf, leaves, measuring, within, reading, unheld, unnamed, refused);
         if (candidates == null) {
             return notChosen(new SearchMessage.WhereItTurnsOverCouldNotBeWorkedOut(
                     String.valueOf(kept.spelling()), String.valueOf(chain.getLast())));
@@ -1959,45 +1891,16 @@ final class CardinalityComposer {
                             : new SearchMessage.NoValueToRepeatThatKeeps(String.valueOf(place),
                                     String.valueOf(kept.spelling()))));
         }
-        List<Place> beside = beside(candidates.getFirst(), kept == null ? candidates
+        List<ObservedValue> beside = valuesBeside(List.of(candidates.getFirst()), carrier,
+                kept == null ? candidates
                 : valuesToCount(null, ofElements, chain.getLast(), place, carrier, leaf, leaves,
                         measuring,
                         within, reading, unheld, unnamed, refused));
-        NestedContainersAddingUp nested = new NestedContainersAddingUp(place);
-        List<FixtureTemplate> built = new ArrayList<>();
-        CompositionShortfall rest = CompositionShortfall.NONE;
-        UnbuiltAttempts unbuilt = new UnbuiltAttempts();
-        for (int often = 1; often <= MOST_ELEMENTS && built.size() < MOST_OFFERED; often++) {
-            if (!wanted.holds(Count.of(often), Carrier.WHOLE)) {
-                continue;
-            }
-            // The fewest leaves that give each container the room its count asks, and no more of
-            // them than another value is left for.
-            for (int extra = 0; extra <= beside.size() && often + extra <= MOST_ELEMENTS;
-                    extra++) {
-                TermRealizations.Realization one = nested.alike(sourceType,
-                        ofElements.keptApart(), List.of(new NestedContainersAddingUp.Counted(
-                                candidates.getFirst(), often)),
-                        beside.subList(0, extra), carrier, within, reading,
-                        MOST_OFFERED - built.size());
-                if (one instanceof TermRealizations.Realization.Built made) {
-                    built.addAll(made.values());
-                    rest = rest.and(made.rest());
-                    break;
-                }
-                unbuilt.add(one);
-            }
-        }
-        Endpoint mostOften = wanted.extent().max();
-        if (mostOften == null || mostOften.at().compareTo(Count.of(MOST_ELEMENTS)) > 0) {
-            refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
-        }
-        rest = rest.and(CompositionShortfall.of(refused, unnamed, unheld));
-        if (!built.isEmpty()) {
-            return new TermRealizations.Realization.Built(built, rest);
-        }
-        return unbuilt.came(rest, none(new SearchMessage.NoContainersHoldAValueAsOften(
-                String.valueOf(place))));
+        NestedContainersAddingUp.Written containers = new NestedContainersAddingUp(place)
+                .writtenIn(sourceType, ofElements.keptApart(), within, null, reading);
+        return ValuesCountedFor.in(containers, List.of(candidates.getFirst()),
+                List.of(CountsLookedFor.of(wanted).from(1)), beside, refused, unnamed, unheld,
+                new SearchMessage.NoContainersHoldAValueAsOften(String.valueOf(place)));
     }
 
     /**
@@ -2006,7 +1909,7 @@ final class CardinalityComposer {
      *
      * <p>The values counted for are the keys', which the row fixed: they are not chosen here, and
      * each occurs nought times where the containers hold other values or none. Each is written as
-     * many times as asked, spread over the containers ({@link NestedContainersAddingUp#alike}),
+     * many times as asked, spread over the containers ({@link NestedContainersAddingUp.Written}),
      * with values beside them that are none of them where the containers need more leaves than
      * they give. Keys the row fixed at one value are one value, counted once, and a count asked of
      * each of them is a count they all hold.
@@ -2063,33 +1966,32 @@ final class CardinalityComposer {
         Set<CompositionCapacity> unheld = new LinkedHashSet<>();
         Set<CompositionRepertoire> unnamed = EnumSet.noneOf(CompositionRepertoire.class);
         Set<CompositionBudget> refused = EnumSet.noneOf(CompositionBudget.class);
-        List<Place> beside = valuesToCount(null, ofElements, chain.getLast(), place, carrier,
-                leaf, OfTheType.of(leaf, reading), measuring, within, reading, unheld, unnamed,
-                refused).stream().filter(each -> values.stream().noneMatch(each::sameAs)).toList();
-        NestedContainersAddingUp nested = new NestedContainersAddingUp(place);
-        ValuesCountedFor search = new ValuesCountedFor(values, wanted, run, beside,
-                (counted, others, room) -> nested.alike(sourceType, ofElements.keptApart(),
-                        counted, others, carrier, within, reading, room));
-        search.counting(0, new ArrayList<>(), 0);
-        if (search.cutShort) {
-            refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
+        List<ObservedValue> counted = values.stream().map(each ->
+                ObservedValue.wrapped(leaf.wrappers(), carrier.valueOf(each))).toList();
+        List<ObservedValue> beside = valuesBeside(counted, carrier,
+                valuesToCount(null, ofElements, chain.getLast(), place, carrier, leaf,
+                        OfTheType.of(leaf, reading), measuring, within, reading, unheld, unnamed,
+                        refused));
+        // A value the rules leave no place for occurs not once.
+        for (int at = 0; at < values.size(); at++) {
+            if (!run.admits(values.get(at))) {
+                wanted.get(at).add(new NumericSet.At(Count.of(0)));
+            }
         }
-        if (search.spent) {
-            refused.add(CompositionBudget.COUNTS_OF_KEYS_TRIED);
-        }
-        CompositionShortfall rest = search.rest.and(
-                CompositionShortfall.of(refused, unnamed, unheld));
-        if (!search.built.isEmpty()) {
-            return new TermRealizations.Realization.Built(search.built, rest);
-        }
-        return search.unbuilt.came(rest, none(new SearchMessage.NoContainersHoldTheKeysAsOften(
-                String.valueOf(place))));
+        NestedContainersAddingUp.Written containers = new NestedContainersAddingUp(place)
+                .writtenIn(sourceType, ofElements.keptApart(), within, null, reading);
+        return ValuesCountedFor.in(containers, counted,
+                wanted.stream().map(CountsLookedFor::of).toList(), beside, refused, unnamed, unheld,
+                new SearchMessage.NoContainersHoldTheKeysAsOften(String.valueOf(place)));
     }
 
     /**
-     * The counts of several values tried one value at a time, each as often as every count asked of
-     * it allows and the rules leave it a place, the leaves between them no more than a container
-     * is composed with, and no more combinations than {@link #MOST_COUNTS_OF_KEYS}.
+     * The counts of several values tried one value at a time, each as often as it is looked for and
+     * with others beside them, and no more combinations than {@link #MOST_COUNTS_OF_KEYS}.
+     *
+     * <p>The values take their elements from the same containers, so a value is looked for as often
+     * as the containers have room for beside those before it and the fewest of each after it, and
+     * is tried as often as the most elements a container is composed with leaves beside the same.
      *
      * <p>The combinations multiply with the keys, and a walk that built nothing is stopped by
      * neither the leaves nor the containers offered, which count what was built; so the
@@ -2097,19 +1999,21 @@ final class CardinalityComposer {
      */
     static final class ValuesCountedFor {
 
-        /** How a container is composed with the values counted and the others beside them, in at
-         *  most {@code room} rows. */
+        /** How containers are composed with {@code many} elements between them, each one of what
+         *  {@code among} says, in at most {@code room} rows. */
         interface Composes {
 
-            TermRealizations.Realization compose(List<NestedContainersAddingUp.Counted> counted,
-                                                 List<Place> others, int room);
+            TermRealizations.Realization compose(List<ElementsSideBySide.InOneOf> among, int many,
+                                                 int room);
         }
 
-        private final List<Place> values;
-        private final List<List<NumericSet>> wanted;
-        private final NumericDomain.Bounds run;
-        private final List<Place> beside;
+        private final List<ObservedValue> values;
+        private final List<CountsLookedFor> wanted;
+        private final List<ObservedValue> beside;
+        private final long fewest;
+        private final long most;
         private final Composes composes;
+        private final long[] fewestAfter;
         final List<FixtureTemplate> built = new ArrayList<>();
         CompositionShortfall rest = CompositionShortfall.NONE;
         final UnbuiltAttempts unbuilt = new UnbuiltAttempts();
@@ -2118,23 +2022,72 @@ final class CardinalityComposer {
         int tried;
 
         /**
+         * A search that has tried nothing yet.
+         *
          * @param values the values counted for, no two alike
-         * @param wanted the counts asked of each, in the order of {@code values}
-         * @param run    the values the rules leave the place
+         * @param wanted how often each is looked for
          * @param beside the values that may stand beside them
+         * @param fewest the fewest elements the containers hold between them
+         * @param most   the most of them
          */
-        ValuesCountedFor(List<Place> values, List<List<NumericSet>> wanted,
-                         NumericDomain.Bounds run, List<Place> beside, Composes composes) {
+        ValuesCountedFor(List<ObservedValue> values, List<CountsLookedFor> wanted,
+                         List<ObservedValue> beside, long fewest, long most, Composes composes) {
             this.values = values;
             this.wanted = wanted;
-            this.run = run;
             this.beside = beside;
+            this.fewest = fewest;
+            this.most = most;
             this.composes = composes;
+            this.fewestAfter = new long[values.size() + 1];
+            if (this.wanted.stream().noneMatch(CountsLookedFor::isNone)) {
+                for (int at = values.size() - 1; at >= 0; at--) {
+                    fewestAfter[at] = fewestAfter[at + 1] + this.wanted.get(at).least();
+                }
+            }
         }
 
-        /** Value {@code at} and those after it counted, {@code leaves} already given to the ones
-         *  before. */
-        void counting(int at, List<NestedContainersAddingUp.Counted> counted, int leaves) {
+        /** What the search for {@code values} in {@code containers} comes to, {@code refused} and
+         *  the two beside it being what listing the values met, and {@code nothing} what is said
+         *  where there are no such containers. */
+        static TermRealizations.Realization in(NestedContainersAddingUp.Written containers,
+                                               List<ObservedValue> values,
+                                               List<CountsLookedFor> wanted,
+                                               List<ObservedValue> beside,
+                                               Set<CompositionBudget> refused,
+                                               Set<CompositionRepertoire> unnamed,
+                                               Set<CompositionCapacity> unheld,
+                                               SearchMessage nothing) {
+            Tries draws = new Tries(MOST_SHARES);
+            ValuesCountedFor search = new ValuesCountedFor(values,
+                    wanted.stream().map(each -> each.between(0, containers.mostAlike())).toList(),
+                    beside, containers.fewest(), containers.most(),
+                    (among, many, room) -> containers.holding(among, many, room, draws,
+                            _ -> true));
+            search.run();
+            if (search.cutShort) {
+                refused.add(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH);
+            }
+            if (draws.cutShort()) {
+                refused.add(CompositionBudget.SHARES_A_COUNT_IS_TRIED_AT);
+            }
+            if (search.spent) {
+                refused.add(CompositionBudget.COUNTS_OF_KEYS_TRIED);
+            }
+            CompositionShortfall rest = search.rest.and(
+                    CompositionShortfall.of(refused, unnamed, unheld));
+            return search.built.isEmpty() ? search.unbuilt.came(rest, none(nothing))
+                    : new TermRealizations.Realization.Built(search.built, rest);
+        }
+
+        /** Tries every combination there is, up to the figures. */
+        void run() {
+            if (wanted.stream().noneMatch(CountsLookedFor::isNone)) {
+                counting(0, List.of());
+            }
+        }
+
+        /** Value {@code at} and those after it counted, beside {@code held} of the ones before. */
+        private void counting(int at, List<ObservedValue> held) {
             if (built.size() >= MOST_OFFERED || spent) {
                 return;
             }
@@ -2143,37 +2096,33 @@ final class CardinalityComposer {
                 return;
             }
             if (at == values.size()) {
-                composing(counted, leaves);
+                composing(held);
                 return;
             }
-            // A value occurs where the rules leave it at the place, and nowhere else.
-            boolean mayOccur = run.admits(values.get(at));
-            for (int often = 0; leaves + often <= MOST_ELEMENTS; often++) {
-                final int asked = often;
-                if ((often > 0 && !mayOccur) || !wanted.get(at).stream()
-                        .allMatch(each -> each.holds(Count.of(asked), Carrier.WHOLE))) {
-                    continue;
-                }
-                counted.add(new NestedContainersAddingUp.Counted(values.get(at), often));
-                counting(at + 1, counted, leaves + often);
-                counted.removeLast();
+            long others = held.size() + fewestAfter[at + 1];
+            CountsLookedFor counts = wanted.get(at).between(0, most - others);
+            for (int often : counts.walkedBeside(others)) {
+                counting(at + 1, asOften(values.get(at), often, held));
             }
-            // A count past the most a container is composed with is asked and not tried.
-            if (wanted.get(at).stream().anyMatch(each -> each.extent().max() == null
-                    || each.extent().max().at().compareTo(Count.of(MOST_ELEMENTS)) > 0)) {
-                cutShort = true;
-            }
+            cutShort |= counts.someAreLargerBeside(others);
         }
 
-        private void composing(List<NestedContainersAddingUp.Counted> counted, int leaves) {
-            for (int extra = 0; extra <= beside.size() && leaves + extra <= MOST_ELEMENTS;
-                    extra++) {
+        private void composing(List<ObservedValue> held) {
+            // How often a value beside them occurs is asked nothing, so each of the rest is any of
+            // those, and what may stand beside what is for where they are placed.
+            CountsLookedFor all = CountsLookedFor.of(List.of()).between(
+                    Math.max(fewest, held.size()), beside.isEmpty()
+                            ? Math.min(most, held.size()) : most);
+            for (int many : all.walked()) {
                 if (tried++ >= MOST_COUNTS_OF_KEYS) {
                     spent = true;
                     return;
                 }
-                TermRealizations.Realization one = composes.compose(List.copyOf(counted),
-                        beside.subList(0, extra), MOST_OFFERED - built.size());
+                TermRealizations.Realization one = composes.compose(
+                        List.of(ElementsSideBySide.InOneOf.these(held),
+                                ElementsSideBySide.InOneOf.each(
+                                        Collections.nCopies(many - held.size(), beside))),
+                        many, MOST_OFFERED - built.size());
                 if (one instanceof TermRealizations.Realization.Built made) {
                     built.addAll(made.values());
                     rest = rest.and(made.rest());
@@ -2181,6 +2130,7 @@ final class CardinalityComposer {
                 }
                 unbuilt.add(one);
             }
+            cutShort |= all.someAreLarger();
         }
     }
 
@@ -2195,7 +2145,7 @@ final class CardinalityComposer {
      * not, since a value other than the counted one adds nothing to its count: what this answers
      * where nothing is kept.
      */
-    private static List<Place> valuesToCount(KeptOccurrences kept, ElementRules ofElements,
+    private static List<ObservedValue> valuesToCount(KeptOccurrences kept, ElementRules ofElements,
                                              TermPath container, TermPath place,
                                              Carrier carrier, TypeView view, OfTheType element, Quantities measuring,
                                              SearchRegion within, RuleReadingContext reading,
@@ -2210,12 +2160,25 @@ final class CardinalityComposer {
         return values == null ? null : values.values().stream()
                 .filter(each -> kept == null || kept.perElement().at(new AnElementRead(container,
                         place, List.of(each))) instanceof AStatementAtARow.Answer.Holds)
-                .map(carrier::placeOf).filter(element::admits).toList();
+                .filter(each -> element.admits(carrier.placeOf(each)))
+                .map(each -> ObservedValue.wrapped(view.wrappers(), each)).toList();
     }
 
-    /** {@code values} without {@code counted}, which are those that may stand beside it. */
-    private static List<Place> beside(Place counted, List<Place> values) {
-        return values.stream().filter(each -> !each.sameAs(counted)).toList();
+    /** {@code value} held {@code often} times, and {@code others} beside it. */
+    private static List<ObservedValue> asOften(ObservedValue value, int often,
+                                               List<ObservedValue> others) {
+        List<ObservedValue> out = new ArrayList<>(Collections.nCopies(often, value));
+        out.addAll(others);
+        return Collections.unmodifiableList(out);
+    }
+
+    /** {@code values} without those {@code counted}, which are the ones that may stand beside
+     *  them. */
+    private static List<ObservedValue> valuesBeside(List<ObservedValue> counted, Carrier carrier,
+                                                    List<ObservedValue> values) {
+        List<Place> those = counted.stream().map(carrier::placeOf).toList();
+        return values.stream()
+                .filter(each -> those.stream().noneMatch(carrier.placeOf(each)::sameAs)).toList();
     }
 
     /**
@@ -2292,17 +2255,6 @@ final class CardinalityComposer {
         }
     }
 
-    /** Whether some value of {@code values} occurs as often as {@code wanted} holds. */
-    private static boolean occursAsOften(List<Place> values, NumericSet wanted) {
-        for (Place each : values) {
-            long same = values.stream().filter(each::sameAs).count();
-            if (wanted.holds(Count.of(same), Carrier.WHOLE)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     /**
      * One thing the elements of the container are asked, and how many of them are to answer it.
      *
@@ -2319,7 +2271,7 @@ final class CardinalityComposer {
 
         /** Where an element's answer to this turns over, with the numbers beside it where {@code
          *  beside} says; null where that could not be worked out. */
-        List<ExactRatio> turnsAt(NumericTerm element, Map<NumericTerm, Place> beside);
+        List<TurningPlace<ExactRatio>> turnsAt(NumericTerm element, Map<NumericTerm, Place> beside);
 
         /** How many totals in a row {@code total} is tried at for an element of whole numbers to
          *  stand where this puts it ({@link AStatementAtARow#remaindersOf}). */
@@ -2328,7 +2280,8 @@ final class CardinalityComposer {
         /** The places an element turns over at, where its values are ordered and not counted, with
          *  the positions beside it where {@code beside} says; null where that could not be worked
          *  out. */
-        List<Place> placesTurnedAt(NumericTerm element, Map<NumericTerm, Place> beside);
+        List<TurningPlace<Place>> placesTurnedAt(NumericTerm element,
+                                                 Map<NumericTerm, Place> beside);
 
         /** Whether a container of {@code values}, read whole as {@code row}, has as many elements
          *  answering this as it asks — for every count the reading leaves, where one was not read. */
@@ -2355,6 +2308,10 @@ final class CardinalityComposer {
          *  ({@link AStatementAtARow#turnsOnAmong}). */
         AStatementAtARow.TurnsOn turnsOnAmong(TermPath container, Quantity.TheValue under);
 
+        /** The values what an element answers of this is read among the elements holding, as how
+         *  often its own value occurs is ({@link AStatementAtARow#valuesReadUnder}). */
+        Stream<Quantity.TheValue> valuesReadUnder();
+
         /**
          * How many elements meet {@code perElement}: one of the counts {@code wanted} holds.
          *
@@ -2365,6 +2322,11 @@ final class CardinalityComposer {
         record SoManyMeeting(AStatementAtARow perElement, LevelRegion wanted,
                              Optional<Quantity.TheValue> differentAt, Optional<TermPath> across)
                 implements Asked {
+
+            /** Whether it asks no more than whether any element meets the statement. */
+            boolean isWhetherAny() {
+                return (asMany(0) && wanted.onePlace()) || wanted.canonical().equals(SOME);
+            }
 
             /** Read the way the row's own reading reads the count: of the elements, or of the
              *  different values they hold where that is what is counted. */
@@ -2405,12 +2367,18 @@ final class CardinalityComposer {
             }
 
             @Override
+            public Stream<Quantity.TheValue> valuesReadUnder() {
+                return perElement.valuesReadUnder();
+            }
+
+            @Override
             public boolean asMany(int meeting) {
                 return wanted.contains(new Level.OfTheQuantity(ExactRatio.of(meeting)));
             }
 
             @Override
-            public List<ExactRatio> turnsAt(NumericTerm element, Map<NumericTerm, Place> beside) {
+            public List<TurningPlace<ExactRatio>> turnsAt(NumericTerm element,
+                                                          Map<NumericTerm, Place> beside) {
                 return perElement.turnsAt(element, beside);
             }
 
@@ -2420,7 +2388,8 @@ final class CardinalityComposer {
             }
 
             @Override
-            public List<Place> placesTurnedAt(NumericTerm element, Map<NumericTerm, Place> beside) {
+            public List<TurningPlace<Place>> placesTurnedAt(NumericTerm element,
+                                                            Map<NumericTerm, Place> beside) {
                 return perElement.placesTurnedAt(element, beside);
             }
         }
@@ -2515,6 +2484,11 @@ final class CardinalityComposer {
                 return AStatementAtARow.TurnsOn.THE_ELEMENT;
             }
 
+            @Override
+            public Stream<Quantity.TheValue> valuesReadUnder() {
+                return Stream.empty();
+            }
+
             /** A value asked at an element reads no total. */
             @Override
             public int remaindersOf(NumericTerm total) {
@@ -2525,15 +2499,18 @@ final class CardinalityComposer {
              *  ({@link NumericSet.OfRuns#turnsAt}), for the value this is about: what is taken of
              *  it stands on an order of its own, where the set says nothing. */
             @Override
-            public List<ExactRatio> turnsAt(NumericTerm element, Map<NumericTerm, Place> beside) {
+            public List<TurningPlace<ExactRatio>> turnsAt(NumericTerm element,
+                                                          Map<NumericTerm, Place> beside) {
                 return isAbout(element)
-                        ? set.turnsAt().stream().map(turn -> Count.number(turn).exactly()).toList()
+                        ? set.turnsAt().stream().map(turn -> new TurningPlace<>(
+                                Count.number(turn.at()).exactly(), turn.holding())).toList()
                         : List.of();
             }
 
             /** The same on an order with no numbers, where the places are the answer. */
             @Override
-            public List<Place> placesTurnedAt(NumericTerm element, Map<NumericTerm, Place> beside) {
+            public List<TurningPlace<Place>> placesTurnedAt(NumericTerm element,
+                                                            Map<NumericTerm, Place> beside) {
                 return isAbout(element) ? set.turnsAt() : List.of();
             }
 
@@ -2576,20 +2553,61 @@ final class CardinalityComposer {
     }
 
     /**
-     * The values an element of a container is chosen among, listed holding one value at
-     * {@code place} at a time: the values {@code place} is chosen at, the listing holding the
-     * first of them, and the listing holding any of them by its place among them.
+     * The values an element of a container is chosen among, listed holding one value of a place at
+     * a time.
      *
-     * @param tied whether a clause of the element ties the value at {@code place} to the rest of
-     *             it, so that which elements there are turns on the value they are listed holding
+     * @param values how many values the place is chosen at, whichever elements hold them
+     * @param first  the listing holding the first of them
+     * @param under  the listing holding any of them, by its place among them, null where none is
+     * @param apart  whether which elements there are turns on the value they are listed holding: a
+     *               clause of the element ties it to the rest of the element, or not every case
+     *               an element may be holds every one of them
      */
-    private record ListedByValue(List<ObservedValue> values, ElementValues first,
-                                 IntFunction<List<ObservedValue>> under, boolean tied) {
+    private record ListedByValue(int values, ElementValues first,
+                                 IntFunction<ValuesOfAnElement.Listed> under, boolean apart) {
 
         /** Whether an element is listed at all, holding whichever value. */
         boolean listsSome() {
-            return !first.listed().values().isEmpty() || (tied && IntStream.range(1, values.size())
-                    .anyMatch(value -> !under.apply(value).isEmpty()));
+            return !first.listed().values().isEmpty() || (apart && IntStream.range(1, values)
+                    .mapToObj(under).anyMatch(each -> each != null && each.inParts().size() > 0));
+        }
+    }
+
+    /**
+     * Which values the places a value is held at may hold, each place the ones its own rules leave
+     * it: a value of an element of several cases is one of any of theirs, and is held by an
+     * element of the cases whose place may hold it and of no other.
+     */
+    private static final class HeldWhere {
+
+        private final Map<TermPath, Map<WhichValue, ObservedValue>> at = new HashMap<>();
+        private final Set<WhichValue> every = new LinkedHashSet<>();
+
+        /** {@code there}, the values chosen at {@code place}, each once. */
+        void add(TermPath place, List<ObservedValue> there,
+                 Function<ObservedValue, WhichValue> which) {
+            Map<WhichValue, ObservedValue> held = at.computeIfAbsent(place, _ -> new HashMap<>());
+            for (ObservedValue each : there) {
+                WhichValue one = which.apply(each);
+                held.putIfAbsent(one, each);
+                every.add(one);
+            }
+        }
+
+        /** The values any of the places may hold, in the order they were met. */
+        List<WhichValue> values() {
+            return List.copyOf(every);
+        }
+
+        /** Whether every one of the places may hold every one of the values. */
+        boolean everywhere() {
+            return at.values().stream().allMatch(held -> held.size() == every.size());
+        }
+
+        /** {@code value} as {@code place} holds it, and nothing where it may not. */
+        InParts<ObservedValue> holding(TermPath place, WhichValue value) {
+            ObservedValue held = at.getOrDefault(place, Map.of()).get(value);
+            return InParts.eachOfItsOwn(held == null ? List.of() : List.of(held));
         }
     }
 
@@ -2605,76 +2623,87 @@ final class CardinalityComposer {
                 || (apartAt != null && AStatementAtARow.readAt(apartAt.places(), at));
     }
 
+    /** The values a number inside an element is listed at, values of {@code kind}: {@code each}
+     *  of every part of it, or null where none are chosen there ({@link #numbersAt}). */
+    private interface NumbersListed {
+
+        InParts<ObservedValue> at(TermPath at, TypeView part, OfTheType kind, int each);
+    }
+
     /**
      * The values of the element of {@code container}, of type {@code element}, listed holding one
      * value at {@code place} at a time — or null where some part has no values to choose among.
      *
-     * <p>Each part is chosen at what {@code chosenAt} says, and {@code place} at what
-     * {@code valuesThere} says, one value of it for each listing; the elements of each are in parts
-     * by the places {@code asked} says something turns on. The listings are alike but for that one
-     * value, so an element of one stands where the same element of another does — but where a
-     * clause ties that value to the rest of the element, which leaves each listing elements of its
-     * own. Where the element's case chooses the place, the value is held at the place of each case, so an
-     * element of every case is listed holding it; the values are those the first such place is
-     * chosen at.
+     * <p>Each number is chosen at what {@code chosenAt} says, and {@code place} holds one of the
+     * values listed there for each listing, whatever kind of part it is; the elements of each are
+     * in parts by the places {@code asked} says something turns on. The listings are alike but for
+     * that one value, so an element of one stands where the same element of another does — but
+     * where a clause ties that value to the rest of the element, which leaves each listing elements
+     * of its own. A number is listed at {@code each} values of every part of it, and one that the
+     * values at {@code place} are made of at as many as a container has elements, which is how many
+     * of those may have to differ. Where the element's case chooses the place, the value is held at
+     * the place of each case, so the values are those of any of them, and an element is listed
+     * holding one where its own case may ({@link HeldWhere}).
      */
     private static ListedByValue listedByValue(
             TermPath container, Type element, RuleReadingContext reading, ElementRules ofElements,
             Quantity.TheValue place, Predicate<TermPath> asked,
-            BiFunction<TermPath, TypeView, InParts<ObservedValue>> chosenAt,
-            BiFunction<TermPath, TypeView, InParts<ObservedValue>> valuesThere) {
+            int each, NumbersListed chosenAt) {
         List<TermPath> heldAt = place == null ? List.of() : place.heldAt();
-        List<List<ObservedValue>> valuesAt = new ArrayList<>();
+        HeldWhere held = new HeldWhere();
         // What a part is chosen at is the same whichever listing it is for, and is worked out once.
         Map<TermPath, Optional<InParts<ObservedValue>>> chosen = new HashMap<>();
         BiFunction<TermPath, TypeView, InParts<ObservedValue>> numbers = (at, part) -> {
             Optional<InParts<ObservedValue>> known = chosen.get(at);
             if (known == null) {
-                known = Optional.ofNullable(chosenAt.apply(at, part));
+                boolean ofTheValues = heldAt.stream().anyMatch(at::isAtOrUnder);
+                known = Optional.ofNullable(chosenAt.at(at, part,
+                        ofTheValues ? OfTheType.manyOf(part, reading) : OfTheType.of(part, reading),
+                        ofTheValues ? MOST_ELEMENTS : each));
                 chosen.put(at, known);
             }
             return known.orElse(null);
         };
         ElementValues first = ElementValues.of(container, element, reading, ofElements, asked,
-                (at, part) -> {
+                numbers, (at, read, every) -> {
                     if (!heldAt.contains(at)) {
-                        return numbers.apply(at, part);
+                        return every.get();
                     }
-                    if (valuesAt.isEmpty()) {
-                        InParts<ObservedValue> there = valuesThere.apply(at, part);
-                        if (there == null || there.size() == 0) {
-                            return there;
-                        }
-                        valuesAt.add(there.values());
+                    InParts<ObservedValue> there = every.get();
+                    if (there == null) {
+                        return null;
                     }
-                    return InParts.eachOfItsOwn(List.of(valuesAt.getFirst().getFirst()));
+                    held.add(at, there.values(), one -> reading.source().whichValue(one,
+                            read.declared()));
+                    return held.every.isEmpty() ? there
+                            : held.holding(at, held.every.iterator().next());
                 });
         if (first == null) {
             return null;
         }
-        List<ObservedValue> values = valuesAt.isEmpty() ? List.of() : valuesAt.getFirst();
-        return new ListedByValue(values, first, value -> {
+        List<WhichValue> values = held.values();
+        return new ListedByValue(values.size(), first, value -> {
             if (value == 0) {
-                return first.listed().values();
+                return first.listed();
             }
             ElementValues holdingIt = ElementValues.of(container, element, reading, ofElements,
-                    asked, (at, part) -> heldAt.contains(at)
-                            ? InParts.eachOfItsOwn(List.of(values.get(value)))
-                            : numbers.apply(at, part));
-            return holdingIt == null ? List.of() : holdingIt.listed().values();
-        }, place != null && ofElements.tieTheValueAt(container, place));
+                    asked, numbers, (at, _, every) -> heldAt.contains(at)
+                            ? held.holding(at, values.get(value)) : every.get());
+            return holdingIt == null ? null : holdingIt.listed();
+        }, place != null && (!held.everywhere() || ofElements.tieTheValueAt(container, place)));
     }
 
     /**
      * A group of the elements of a container under one value at the place whose different values
-     * are counted: which value, as its place among those the place is chosen at, and which of the
-     * elements listed holding that value it holds, as their places in that listing — one place
-     * again where it holds one element twice.
+     * are counted: which value, as its place among those the place is chosen at, and, for each
+     * element it holds, which part of the elements listed holding that value the element is of.
+     * Which of the part it is, is nothing to what the group answers, and is chosen where the
+     * elements beside it are known ({@link ElementsSideBySide}).
      */
-    private record HeldUnder(int value, List<Integer> picked) {
+    private record HeldUnder(int value, List<Integer> ofParts) {
 
         HeldUnder {
-            picked = List.copyOf(picked);
+            ofParts = List.copyOf(ofParts);
         }
     }
 
@@ -2699,17 +2728,21 @@ final class CardinalityComposer {
     private static final class UnderEachValue {
 
         private final int values;
-        private final IntFunction<List<ObservedValue>> listedUnder;
-        private final Map<Integer, List<ObservedValue>> listed = new HashMap<>();
+        private final IntFunction<ValuesOfAnElement.Listed> listedUnder;
+        private final Map<Integer, List<List<ObservedValue>>> listed = new HashMap<>();
+        /** The values the figure stopped the listing under. */
+        private final Set<Integer> cut = new HashSet<>();
         private final boolean alike;
+        private final boolean byItsElements;
         private Groups<HeldUnder> groups;
         private final List<Set<Integer>> under = new ArrayList<>();
 
-        private UnderEachValue(int values, IntFunction<List<ObservedValue>> listedUnder,
-                               boolean alike) {
+        private UnderEachValue(int values, IntFunction<ValuesOfAnElement.Listed> listedUnder,
+                               boolean alike, boolean byItsElements) {
             this.values = values;
             this.listedUnder = listedUnder;
             this.alike = alike;
+            this.byItsElements = byItsElements;
         }
 
         /**
@@ -2720,58 +2753,55 @@ final class CardinalityComposer {
          * {@code refused} where it stops the listing. A group a count could not be read at is in
          * none, and what kept it out is said.
          *
-         * @param once       no element is held twice, which elements their rules keep apart are
-         *                    not
-         * @param oneEach     a value is held by one element and no more, which elements their
-         *                    rules keep apart at the place are
+         * @param once no element is held twice, which elements their rules keep apart are not
          */
         static UnderEachValue of(ListedByValue byValue,
                                  Function<List<ObservedValue>, BorderQuantity.Observation> holding,
                                  TermPath container, Quantity.TheValue at, List<Asked> asked,
-                                 boolean once, boolean oneEach, Set<CompositionBudget> refused) {
-            int values = byValue.values().size();
-            boolean alike = !byValue.tied()
+                                 boolean once, Set<CompositionBudget> refused) {
+            int values = byValue.values();
+            boolean alike = !byValue.apart()
                     && asked.stream().noneMatch(each -> each.readsTheValueAt(container, at));
             boolean byItsElements = readOffItsElements(asked, container, at);
-            UnderEachValue out = new UnderEachValue(values, byValue.under(), alike);
+            UnderEachValue out = new UnderEachValue(values, byValue.under(), alike, byItsElements);
             Groups<HeldUnder> every = Groups.none();
             // What each listed element comes to alone, by the value it is listed under: read once
             // and put together for every group holding it, where that is what a group comes to.
             Map<Integer, List<AStatementAtARow.HowManyAtARow[]>> alone = new HashMap<>();
-            int[] left = {CompositionBudget.VALUES_AN_ELEMENT_IS_CHOSEN_AMONG.maximum()};
+            Map<Integer, Sharing> sharings = new HashMap<>();
+            Tries left = new Tries(CompositionBudget.VALUES_AN_ELEMENT_IS_CHOSEN_AMONG.maximum());
             listing:
-            for (int size = 1; size <= (oneEach ? 1 : MOST_ELEMENTS); size++) {
+            for (int size = 1; size <= MOST_ELEMENTS; size++) {
                 boolean some = false;
                 for (int value = 0; value < (alike ? Math.min(values, 1) : values); value++) {
-                    List<ObservedValue> of = out.listing(value);
+                    List<List<ObservedValue>> parts = out.parts(value);
+                    if (out.cut.contains(value)) {
+                        refused.add(CompositionBudget.VALUES_AN_ELEMENT_IS_CHOSEN_AMONG);
+                    }
                     int under = value;
                     List<AStatementAtARow.HowManyAtARow[]> each = !byItsElements ? null
-                            : alone.computeIfAbsent(value, v -> eachAlone(of, holding, container,
-                                    asked));
-                    boolean walked = eachChoice(of.size(), size, !once, picked -> {
-                        if (left[0]-- == 0) {
-                            return false;
-                        }
-                        List<Integer> places = new ArrayList<>();
-                        List<ObservedValue> elements = new ArrayList<>();
-                        for (int one : picked) {
-                            places.add(one);
-                            elements.add(of.get(one));
-                        }
-                        HeldUnder group = new HeldUnder(under, places);
+                            : alone.computeIfAbsent(value, _ -> eachAlone(
+                                    parts.stream().map(List::getFirst).toList(), holding,
+                                    container, asked));
+                    Sharing sharing = sharings.computeIfAbsent(value, _ -> new Sharing(
+                            Groups.ofOneEach(parts.size()), List.of(), List.of(), List.of(),
+                            part -> once ? parts.get(part).size() : MOST_ELEMENTS, left));
+                    // A choice was turned away for the figure, which is the one thing that does.
+                    if (!sharing.each(size, share -> {
+                        HeldUnder group = new HeldUnder(under, eachAsOften(share));
                         if (byItsElements) {
                             addOfItsElements(every, group, each, asked);
                         } else {
-                            add(every, group, holding.apply(elements), container, asked);
+                            add(every, group, holding.apply(group.ofParts().stream()
+                                    .map(part -> parts.get(part).getFirst()).toList()),
+                                    container, asked);
                         }
                         return true;
-                    });
-                    // A choice was turned away for the figure, which is the one thing that does.
-                    if (!walked) {
+                    })) {
                         refused.add(CompositionBudget.VALUES_AN_ELEMENT_IS_CHOSEN_AMONG);
                         break listing;
                     }
-                    some |= once ? of.size() >= size : !of.isEmpty();
+                    some |= sharing.hasRoomFor(size);
                 }
                 if (!some) {
                     break;
@@ -2797,10 +2827,23 @@ final class CardinalityComposer {
             return alike ? values : under.get(kind).size();
         }
 
-        /** The elements listed holding the value at its place among those the place is chosen
-         *  at, listed once. */
-        private List<ObservedValue> listing(int value) {
-            return listed.computeIfAbsent(value, listedUnder::apply);
+        /**
+         * The elements listed holding the value at its place among those the place is chosen at,
+         * in parts whose elements are one to what a group comes to. Where that is what each of its
+         * elements comes to alone, elements that answer alike are; where it is not, each element
+         * is a part of its own.
+         */
+        private List<List<ObservedValue>> parts(int value) {
+            return listed.computeIfAbsent(value, v -> {
+                ValuesOfAnElement.Listed under = listedUnder.apply(v);
+                if (under != null && !under.all()) {
+                    cut.add(v);
+                }
+                InParts<ObservedValue> there =
+                        under == null ? new InParts<>(List.of()) : under.inParts();
+                return (byItsElements ? there : InParts.eachOfItsOwn(there.values())).parts()
+                        .stream().map(InParts.Part::values).toList();
+            });
         }
 
         /** {@code group}, which {@code row} holds alone, put with those coming to what it does
@@ -2821,7 +2864,7 @@ final class CardinalityComposer {
                 }
                 counted[i] = read.meet();
             }
-            into.add(group, group.picked().size(), counted);
+            into.add(group, group.ofParts().size(), counted);
         }
 
         /**
@@ -2881,7 +2924,7 @@ final class CardinalityComposer {
                 int meet = 0;
                 int unread = 0;
                 Set<ReadingGap> why = new LinkedHashSet<>();
-                for (int one : group.picked()) {
+                for (int one : group.ofParts()) {
                     AStatementAtARow.HowManyAtARow read = alone.get(one)[i];
                     if (read == null) {
                         into.unread().add(ReadingGap.COULD_NOT_WALK);
@@ -2900,133 +2943,84 @@ final class CardinalityComposer {
                 }
                 counted[i] = meet;
             }
-            into.add(group, group.picked().size(), counted);
+            into.add(group, group.ofParts().size(), counted);
         }
 
         /**
-         * Hands {@code take} every choice of {@code size} of {@code of} things, as the places of
-         * those chosen in order, the same place again where {@code repeats}; until it answers
-         * that it has had enough.
+         * What the elements of a group of each of {@code kinds} are chosen among, no two of the
+         * groups under one value — or null where no choice of values is that.
          *
-         * @return whether every choice was handed over
+         * <p>Which group takes which value is a matching of the groups asked for to the values
+         * their kinds hold groups under, found by turning a value over to another group where the
+         * one holding it can take another: a value taken first by a kind that could have taken
+         * others is no reason a kind holding only that value goes without. Each group is drawn
+         * under the value matched to it first. Where some elements cannot stand beside others, the
+         * values and the elements are one choice, and every other value it may be under is a way
+         * to draw it too. So it is where elements are moved, which start from any that answers as
+         * they do; but where a group answers alike under every value, being moved takes it to the
+         * others, and the value matched is the only one it is drawn under.
+         *
+         * @param tellsElementsApart whether some elements cannot stand beside others; where any
+         *                           may and none is moved, the first way drawn is the only one
+         * @param moved              whether the elements are moved from where they are drawn
          */
-        private static boolean eachChoice(int of, int size, boolean repeats,
-                                          Predicate<int[]> take) {
-            if (of == 0 || (!repeats && of < size)) {
-                return true;
-            }
-            int[] picked = new int[size];
-            for (int i = 0; i < size; i++) {
-                picked[i] = repeats ? 0 : i;
-            }
-            while (true) {
-                if (!take.test(picked.clone())) {
-                    return false;
+        List<ElementsSideBySide.InOneOf> drawn(List<Integer> kinds,
+                                               boolean tellsElementsApart, boolean moved) {
+            boolean underEvery = tellsElementsApart || (moved && !alike);
+            List<Set<Integer>> mayBe = kinds.stream().map(this::valuesOf).toList();
+            Map<Integer, Integer> takenBy = new HashMap<>();
+            for (int slot = 0; slot < kinds.size(); slot++) {
+                if (!matched(slot, mayBe, takenBy, new HashSet<>())) {
+                    return null;
                 }
-                int i = size - 1;
-                while (i >= 0 && picked[i] == (repeats ? of - 1 : of - size + i)) {
-                    i--;
-                }
-                if (i < 0) {
+            }
+            int[] valueOf = new int[kinds.size()];
+            takenBy.forEach((value, slot) -> valueOf[slot] = value);
+            List<ElementsSideBySide.InOneOf> out = new ArrayList<>();
+            for (int slot = 0; slot < kinds.size(); slot++) {
+                int of = kinds.get(slot);
+                int matched = valueOf[slot];
+                Set<Integer> others = mayBe.get(slot);
+                out.add(new ElementsSideBySide.InOneOf(!underEvery
+                        ? waysUnder(matched, of).limit(moved ? Long.MAX_VALUE : 1).toList()
+                        : () -> Stream.concat(Stream.of(matched),
+                                        others.stream().filter(value -> value != matched))
+                                .flatMap(value -> waysUnder(value, of)).iterator()));
+            }
+            return Collections.unmodifiableList(out);
+        }
+
+        /** The values a group of {@code kind} may be drawn under. */
+        private Set<Integer> valuesOf(int kind) {
+            return !alike ? under.get(kind) : Collections.unmodifiableSet(new LinkedHashSet<>(
+                    IntStream.range(0, values).boxed().toList()));
+        }
+
+        /** The groups of {@code kind} drawn under {@code value}. */
+        private Stream<ElementsSideBySide.Way> waysUnder(int value, int kind) {
+            List<List<ObservedValue>> parts = parts(value);
+            // Listed under another value, the elements are in the parts they were in under the
+            // first: only the value differs, and a listing that came out otherwise is drawn from
+            // none.
+            if (alike && parts.size() != parts(0).size()) {
+                return Stream.empty();
+            }
+            return groups.values().get(kind).stream()
+                    .filter(each -> alike || each.value() == value)
+                    .map(each -> new ElementsSideBySide.Way(value,
+                            each.ofParts().stream().map(parts::get).toList()));
+        }
+
+        private static boolean matched(int slot, List<Set<Integer>> mayBe,
+                                       Map<Integer, Integer> takenBy, Set<Integer> tried) {
+            for (int value : mayBe.get(slot)) {
+                if (!takenBy.containsKey(value)) {
+                    takenBy.put(value, slot);
                     return true;
                 }
-                picked[i]++;
-                for (int j = i + 1; j < size; j++) {
-                    picked[j] = repeats ? picked[i] : picked[j - 1] + 1;
-                }
             }
-        }
-
-        /**
-         * Whether the rules of the container at {@code container} keep its elements apart at
-         * {@code value}, so that no value there is held by two of them: one of the places they are
-         * kept apart at, {@code apart}, is that place, as fields from the element. A value the
-         * element's case chooses the place of is kept apart by no such rule.
-         */
-        static boolean oneEachUnder(TermPath container, Quantity.TheValue value,
-                                    List<List<String>> apart) {
-            if (!(value instanceof Quantity.TheValue.AtAPlace(
-                    DecisionSubject.AnInput(TermPath at, var _)))) {
-                return false;
-            }
-            ElementProjection below = ElementProjection.below(container.element(), at);
-            if (below == null) {
-                return false;
-            }
-            List<String> fields = new ArrayList<>();
-            for (TermPath.Step each : below.steps()) {
-                if (!(each instanceof TermPath.Step.Field(String name))) {
-                    return false;
-                }
-                fields.add(name);
-            }
-            return apart.contains(fields);
-        }
-
-        /**
-         * The elements of so many groups of each kind as {@code share} asks, no two of them under
-         * one value — or null where no choice of values is that.
-         *
-         * <p>Where every group answers alike under any value, each group taken is drawn under the
-         * next value. Otherwise which group takes which value is a matching of the groups asked
-         * for to the values each kind holds groups under, found by turning a value over to another
-         * group where the one holding it can take another: a value taken first by a kind that
-         * could have taken others is no reason a kind holding only that value goes without.
-         */
-        List<ObservedValue> drawn(int[] share) {
-            List<Integer> kindOf = new ArrayList<>();
-            for (int g = 0; g < share.length; g++) {
-                for (int n = 0; n < share[g]; n++) {
-                    kindOf.add(g);
-                }
-            }
-            int[] valueOf = new int[kindOf.size()];
-            if (alike) {
-                if (kindOf.size() > values) {
-                    return null;
-                }
-                for (int slot = 0; slot < kindOf.size(); slot++) {
-                    valueOf[slot] = slot;
-                }
-            } else {
-                Map<Integer, Integer> takenBy = new HashMap<>();
-                for (int slot = 0; slot < kindOf.size(); slot++) {
-                    if (!matched(slot, kindOf, takenBy, new HashSet<>())) {
-                        return null;
-                    }
-                }
-                takenBy.forEach((value, slot) -> valueOf[slot] = value);
-            }
-            List<ObservedValue> out = new ArrayList<>();
-            for (int slot = 0; slot < kindOf.size(); slot++) {
-                HeldUnder group = null;
-                for (HeldUnder each : groups.values().get(kindOf.get(slot))) {
-                    if (alike || each.value() == valueOf[slot]) {
-                        group = each;
-                        break;
-                    }
-                }
-                // Listed under another value, the elements stand where they stood under the first:
-                // only the value differs, and a listing that came out otherwise is drawn from none.
-                List<ObservedValue> of = listing(valueOf[slot]);
-                if (group == null || (alike && of.size() != listing(0).size())) {
-                    return null;
-                }
-                for (int one : group.picked()) {
-                    out.add(of.get(one));
-                }
-            }
-            return out;
-        }
-
-        private boolean matched(int slot, List<Integer> kindOf, Map<Integer, Integer> takenBy,
-                                Set<Integer> tried) {
-            for (int value : under.get(kindOf.get(slot))) {
-                if (!tried.add(value)) {
-                    continue;
-                }
-                Integer holder = takenBy.get(value);
-                if (holder == null || matched(holder, kindOf, takenBy, tried)) {
+            for (int value : mayBe.get(slot)) {
+                if (tried.add(value) && matched(takenBy.get(value), mayBe, takenBy, tried)) {
                     takenBy.put(value, slot);
                     return true;
                 }
@@ -3053,6 +3047,11 @@ final class CardinalityComposer {
         @Override
         public WalkResult<ObservationAtPoint> at(TermPath path) {
             return holding.at(path);
+        }
+
+        @Override
+        public WhichValue whichStandsAt(TermPath path, ObservedValue observed) {
+            return holding.whichStandsAt(path, observed);
         }
 
         @Override
@@ -3463,6 +3462,12 @@ final class CardinalityComposer {
                     new LinkedHashSet<>());
         }
 
+        /** So many groups of one element each, asked nothing. */
+        static Groups<Void> ofOneEach(int groups) {
+            return new Groups<>(Collections.nCopies(groups, new int[0]),
+                    Collections.nCopies(groups, 1), List.of(), Set.of());
+        }
+
         /**
          * {@code value}, one element, put in the group of values answering every statement the
          * way it does — the {@code i}-th as {@code answering} says — or in none where some
@@ -3529,21 +3534,28 @@ final class CardinalityComposer {
             return true;
         }
 
-        /** The values a share draws: so many from each group, the first value again and again
-         *  where a value may repeat and that many different ones where it may not. */
-        List<V> drawn(int[] share, boolean distinct) {
-            List<V> out = new ArrayList<>();
-            for (int g = 0; g < share.length; g++) {
-                for (int n = 0; n < share[g]; n++) {
-                    out.add(values.get(g).get(distinct ? n : 0));
-                }
-            }
-            return out;
+        /** The values each element of a share is one of: those of its group. */
+        List<List<V>> drawn(int[] share) {
+            return eachAsOften(share).stream().map(values::get).toList();
         }
+    }
 
-        SearchMessage unreadSaid() {
-            return new SearchMessage.AnElementAStatementCouldNotBeReadAt(String.valueOf(unread));
+    /** Which value {@code element}, an element read alone, holds at {@code at}, or null where that is
+     *  not told. */
+    private static Object valueAt(BorderQuantity.Observation element, Quantity.TheValue at) {
+        TermPath place = AStatementAtARow.placeOf(element, at);
+        ObservedValue value = AStatementAtARow.valueAt(element, place);
+        WhichValue which = value == null ? null : element.whichStandsAt(place, value);
+        return which == null ? null : which.surely();
+    }
+
+    /** Which group each thing {@code share} draws is of, one entry for each, in order. */
+    private static List<Integer> eachAsOften(int[] share) {
+        List<Integer> out = new ArrayList<>();
+        for (int g = 0; g < share.length; g++) {
+            out.addAll(Collections.nCopies(share[g], g));
         }
+        return Collections.unmodifiableList(out);
     }
 
     /**
@@ -3556,7 +3568,6 @@ final class CardinalityComposer {
         private final List<Asked> asked;
         private final List<Together> together;
         private final List<Joint> joints;
-        private final NumericSet size;
 
         /** How many elements the sharings being looked at share out. */
         private int elements;
@@ -3571,6 +3582,15 @@ final class CardinalityComposer {
         /** Whether some group from the {@code g}-th on meets the {@code i}-th thing asked, at
          *  {@code [g][i]}: worked out once, from the last group back. */
         private final boolean[][] meetableFrom;
+
+        /** How many elements the groups from the {@code g}-th on have room for between them, no
+         *  more told apart than a container is composed with. */
+        private final int[] roomFrom;
+
+        /** The least number of elements from {@code n} on that the {@code i}-th thing asked is met
+         *  by, at {@code [i][n]}, and one past the most a container holds where none is. Which
+         *  numbers meet it is the same for every sharing, so it is asked once of each number. */
+        private final int[][] leastFrom;
 
         /** How many more elements may yet meet each thing asked, filled in where a sharing is
          *  asked whether it can still come to what is asked. */
@@ -3591,23 +3611,33 @@ final class CardinalityComposer {
          * adds at most one to a count.
          *
          * @param capacity how many of a group's values one sharing may draw, by the group
-         * @param most     how many sharings this looks at, over every size it is asked for
+         * @param left     how many sharings this looks at, over every size it is asked for, none of
+         *                 them more than a container is composed with
          */
         Sharing(Groups<?> groups, List<Asked> asked, List<Together> together, List<Joint> joints,
-                NumericSet size, IntUnaryOperator capacity, int most) {
+                IntUnaryOperator capacity, Tries left) {
             this.groups = groups;
             this.asked = asked;
             this.together = together;
             this.joints = joints;
-            this.size = size;
             this.capacity = capacity;
-            this.left = new Tries(most);
+            this.left = left;
             int count = groups.counts().size();
             this.meetableFrom = new boolean[count + 1][asked.size()];
+            this.roomFrom = new int[count + 1];
             for (int g = count - 1; g >= 0; g--) {
                 int[] counted = groups.counts().get(g);
+                roomFrom[g] = (int) Math.min(MOST_ELEMENTS, roomFrom[g + 1]
+                        + (long) capacity.applyAsInt(g) * groups.weights().get(g));
                 for (int i = 0; i < asked.size(); i++) {
                     meetableFrom[g][i] = counted[i] > 0 || meetableFrom[g + 1][i];
+                }
+            }
+            this.leastFrom = new int[asked.size()][MOST_ELEMENTS + 2];
+            for (int i = 0; i < asked.size(); i++) {
+                leastFrom[i][MOST_ELEMENTS + 1] = MOST_ELEMENTS + 1;
+                for (int n = MOST_ELEMENTS; n >= 0; n--) {
+                    leastFrom[i][n] = asked.get(i).asMany(n) ? n : leastFrom[i][n + 1];
                 }
             }
             this.more = new int[asked.size()];
@@ -3622,7 +3652,7 @@ final class CardinalityComposer {
          * @return whether every sharing of that size was looked at
          */
         boolean each(int elements, Predicate<int[]> take) {
-            if (size != null && !size.holds(Count.of(elements), Carrier.WHOLE)) {
+            if (!hasRoomFor(elements)) {
                 return true;
             }
             this.elements = elements;
@@ -3634,6 +3664,11 @@ final class CardinalityComposer {
                         handedOver = way.meeting();
                         return take.test(way.share());
                     }) == DepthFirst.Walked.EVERY_END_REACHED;
+        }
+
+        /** Whether the groups have {@code elements} elements between them. */
+        boolean hasRoomFor(int elements) {
+            return elements <= roomFrom[0];
         }
 
         /** Whether a sharing was left unlooked at for the figure, which is what the walk was
@@ -3654,30 +3689,47 @@ final class CardinalityComposer {
         /**
          * The sharings one group past {@code at}, the most of its values first — none where the
          * elements left cannot bring every count to what it asks, or have already taken one past
-         * it, which is no sharing whatever the rest of it is — or null where every group is shared
-         * out and so is every element. Every group shared out with elements left over is no
-         * sharing either.
+         * it, which is no sharing whatever the rest of it is — or null where every element is
+         * shared out. None leaves more elements than the groups after it have room for.
          */
         private Iterable<Shared> sharingsPast(Shared at) {
             int g = at.g();
-            if (g == at.share().length) {
-                return at.remaining() == 0 ? null : List.of();
+            if (at.remaining() == 0) {
+                return null;
             }
-            if (!stillMeetable(at.meeting(), g, at.remaining())) {
+            if (g == at.share().length || !stillMeetable(at.meeting(), g, at.remaining())) {
                 return List.of();
             }
             int weight = groups.weights().get(g);
             int most = Math.min(at.remaining() / weight, capacity.applyAsInt(g));
             int[] counted = groups.counts().get(g);
-            return () -> IntStream.iterate(most, n -> n >= 0, n -> n - 1).mapToObj(n -> {
-                int[] share = at.share().clone();
-                share[g] = n;
-                int[] meeting = at.meeting().clone();
-                for (int i = 0; i < counted.length; i++) {
-                    meeting[i] += n * counted[i];
+            return () -> new Iterator<>() {
+
+                private int n = most;
+
+                @Override
+                public boolean hasNext() {
+                    return n >= 0 && at.remaining() - n * weight <= roomFrom[g + 1];
                 }
-                return new Shared(g + 1, at.remaining() - n * weight, share, meeting);
-            }).iterator();
+
+                @Override
+                public Shared next() {
+                    if (!hasNext()) {
+                        throw new NoSuchElementException();
+                    }
+                    int drawn = n--;
+                    if (drawn == 0) {
+                        return new Shared(g + 1, at.remaining(), at.share(), at.meeting());
+                    }
+                    int[] share = at.share().clone();
+                    share[g] = drawn;
+                    int[] meeting = at.meeting().clone();
+                    for (int i = 0; i < counted.length; i++) {
+                        meeting[i] += drawn * counted[i];
+                    }
+                    return new Shared(g + 1, at.remaining() - drawn * weight, share, meeting);
+                }
+            };
         }
 
         /**
@@ -3689,12 +3741,7 @@ final class CardinalityComposer {
         private boolean stillMeetable(int[] meeting, int from, int remaining) {
             for (int i = 0; i < asked.size(); i++) {
                 more[i] = meetableFrom[from][i] ? remaining : 0;
-                int most = meeting[i] + more[i];
-                boolean some = false;
-                for (int count = meeting[i]; count <= most && !some; count++) {
-                    some = asked.get(i).asMany(count);
-                }
-                if (!some) {
+                if (leastFrom[i][meeting[i]] > meeting[i] + more[i]) {
                     return false;
                 }
             }
@@ -3719,7 +3766,7 @@ final class CardinalityComposer {
          *  leaves every statement a way. */
         private boolean meetsEveryCount(int[] meeting) {
             for (int i = 0; i < asked.size(); i++) {
-                if (!asked.get(i).asMany(meeting[i])) {
+                if (leastFrom[i][meeting[i]] != meeting[i]) {
                     return false;
                 }
             }
@@ -3739,23 +3786,6 @@ final class CardinalityComposer {
             }
             return true;
         }
-    }
-
-    /** The container holding an element for each value, under the names both wear. */
-    private static FixtureTemplate holdingThese(List<Place> values, Carrier carrier, TypeView view,
-                                                TypeView ofTheElement,
-                                                RuleReadingSource ruleSource) {
-        List<FixtureTemplate> elements = new ArrayList<>();
-        for (Place each : values) {
-            FixtureTemplate one = WornNames.under(ofTheElement.wrappers(),
-                    FixtureTemplate.on(carrier, each, ruleSource.symbols().scope()::reach),
-                    ruleSource);
-            if (one == null) {
-                return null;
-            }
-            elements.add(one);
-        }
-        return WornNames.collectionHolding(view, elements, ruleSource);
     }
 
     /**

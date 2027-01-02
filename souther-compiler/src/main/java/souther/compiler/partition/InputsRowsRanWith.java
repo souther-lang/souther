@@ -67,8 +67,7 @@ public final class InputsRowsRanWith {
         if (value.unread() != null) {
             return;
         }
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         ObservedValue inside = ObservedValue.wearing(view.wrappers(), value);
         if (inside == null || inside.unread() != null) {
             return;
@@ -127,8 +126,7 @@ public final class InputsRowsRanWith {
         if (value.unread() != null) {
             return value;
         }
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         ObservedValue inside = ObservedValue.wearing(view.wrappers(), value);
         return inside == null || inside.unread() != null ? value : inside;
     }

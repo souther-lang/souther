@@ -148,7 +148,8 @@ class AContainerComposedForItsCountsIsLookedForWithinItsBudgetTest {
         Proposition meets = new Proposition.Compared(new Relation.Affine(new LinearForm<>(
                 ExactRatio.ZERO, Map.of(new DecisionAtom.OfTheInput(element), ExactRatio.ONE)),
                 Rel.GT), true);
-        return CountedElements.of("counted", new Quantity.HowManyMeet(new DecisionSubject.AnInput(read.xs()), meets),
+        return CountedElements.of("counted",
+                Quantity.HowMany.meeting(new DecisionSubject.AnInput(read.xs()), meets),
                 read.measuring(), new AnElementMeeting(anElementMeeting, Optional.empty()));
     }
 
@@ -168,7 +169,9 @@ class AContainerComposedForItsCountsIsLookedForWithinItsBudgetTest {
                     ExactRatio.of(-above[i]),
                     Map.of(new DecisionAtom.OfTheInput(element), ExactRatio.ONE)), Rel.GT), true);
             RealizationTarget.ACount count = new RealizationTarget.ACount(CountedElements.of(
-                    "counted", new Quantity.HowManyMeet(new DecisionSubject.AnInput(xs), meets), measuring, AnElementMeeting.UNREAD));
+                    "counted", Quantity.HowMany.meeting(new DecisionSubject.AnInput(xs), meets),
+                    measuring,
+                    AnElementMeeting.UNREAD));
             counts.add(count);
             demands.put(count, AskedAt.oneNumberOf(NumbersAskedFor.of(LevelRegion.point(
                     new Level.OfTheQuantity(ExactRatio.of(asked[i])))), Count.of(asked[i])));

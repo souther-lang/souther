@@ -92,18 +92,10 @@ public final class WrittenOfANode {
                  DecisionAtom.ComputedOverAnAnswer _, Quantity.OfABinding _, Quantity.OfACall _,
                  Quantity.CodePointsOfAPiece _, Quantity.HowManyCarried _,
                  Quantity.TheKeptTotal _ -> false;
-            case Quantity.HowManyMeet count -> reads(count.container())
-                    && reads(count.ofTheElement());
-            case Quantity.HowManyMeetAcross count -> reads(count.container())
-                    && reads(count.inner()) && reads(count.ofTheElement());
+            case Quantity.HowMany count -> count.of().subjects().stream().allMatch(this::reads)
+                    && reads(count.meeting())
+                    && count.differentAt().stream().allMatch(this::reads);
             case Quantity.HowManyHold held -> held.each().stream().allMatch(this::reads);
-            case Quantity.HowManyDifferent different -> reads(different.container())
-                    && reads(different.ofTheElement());
-            case Quantity.HowManyDifferentMeet different -> reads(different.container())
-                    && reads(different.ofTheElement())
-                    && reads(different.meeting().statement());
-            case Quantity.HowManyDifferentAcross across -> reads(across.container())
-                    && reads(across.ofTheOccurrence());
             case Quantity.HowManyDifferentBelow below -> reads(below.root()) && reads(below.map());
             case Quantity.SumOver sum -> reads(sum.container()) && reads(sum.ofTheElement());
             case Quantity.RemainderOfADividend remainder -> remainder.dividend().coefs().keySet()

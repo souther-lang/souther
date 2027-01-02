@@ -1,5 +1,10 @@
 package souther.compiler.partition;
 
+import souther.compiler.DefaultStdlib;
+import souther.compiler.TestDay;
+import souther.compiler.check.RuleReadingContext;
+import souther.compiler.check.RuleReadings;
+import souther.compiler.check.Symbols;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.DecisionSubject;
@@ -8,6 +13,8 @@ import souther.compiler.meaning.Quantity;
 import souther.compiler.numeric.Place;
 import souther.compiler.observe.Limits;
 import souther.compiler.observe.ObservedValue;
+import souther.compiler.query.ReadAs;
+import souther.compiler.types.Type;
 
 import org.junit.jupiter.api.Test;
 
@@ -27,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>A decimal observed at two scales is one amount, which counting two of them would not say.
  */
-class ValuesCountedAsDifferentAreOnlyThoseWhoseFormIsTheirSamenessTest {
+class ValuesCountedAsDifferentAreToldApartAsTheLanguageDoesTest {
 
     private static final TermPath ELEMENTS = TermPath.of("xs");
     private static final DecisionSubject.AnInput VALUE =
@@ -43,11 +50,42 @@ class ValuesCountedAsDifferentAreOnlyThoseWhoseFormIsTheirSamenessTest {
     }
 
     @Test
-    void aValueWhoseSamenessIsNotToldIsCountedAsOneThatCouldBeAnother() {
-        assertEquals(new AStatementAtARow.HowManyAtARow(1, 2, Set.of(ReadingGap.SAMENESS_NOT_TOLD)),
-                differentIn(new ObservedValue.Text("A"),
-                        new ObservedValue.Decimal(new BigDecimal("1.0")),
+    void aDecimalAtTwoScalesIsCountedOnce() {
+        assertEquals(new AStatementAtARow.HowManyAtARow(1, 0, Set.of()),
+                differentIn(new ObservedValue.Decimal(new BigDecimal("1.0")),
                         new ObservedValue.Decimal(new BigDecimal("1.00"))));
+    }
+
+    /** Two sequences holding the same in another order are one value as sets and two as lists. */
+    @Test
+    void whatIsOneValueByItsTypeOnlyIsCountedAsOneThatCouldBeTwo() {
+        ObservedValue one = new ObservedValue.Integer(1);
+        ObservedValue two = new ObservedValue.Integer(2);
+
+        assertEquals(new AStatementAtARow.HowManyAtARow(1, 1, Set.of(ReadingGap.SAMENESS_NOT_TOLD)),
+                differentIn(new ObservedValue.Sequence(List.of(one, two)),
+                        new ObservedValue.Sequence(List.of(two, one))));
+    }
+
+    /** And where the row is read as what its positions are declared as, the order of a list tells
+     *  two apart and the order of a set does not. */
+    @Test
+    void sequencesInARowThatSaysTheirTypeAreCountedAsThatTypeTellsThem() {
+        ObservedValue one = new ObservedValue.Integer(1);
+        ObservedValue two = new ObservedValue.Integer(2);
+        ObservedValue held = new ObservedValue.Sequence(List.of(
+                new ObservedValue.Sequence(List.of(one, two)),
+                new ObservedValue.Sequence(List.of(two, one))));
+        RuleReadingContext reading = RuleReadingContext.unshared(
+                RuleReadings.ofNoClauseFiled(Symbols.none(DefaultStdlib.get())),
+                ReadAs.THE_COMPILATION_DOES, TestDay.TODAY);
+
+        assertEquals(new AStatementAtARow.HowManyAtARow(2, 0, Set.of()),
+                differentIn(ElementValues.alone(ELEMENTS, Type.list(Type.list(Type.INT)), held,
+                        reading)));
+        assertEquals(new AStatementAtARow.HowManyAtARow(1, 0, Set.of()),
+                differentIn(ElementValues.alone(ELEMENTS, Type.list(Type.set(Type.INT)), held,
+                        reading)));
     }
 
     /** What stopped a value is said, and not that its sameness is not told: a wider run reads it
@@ -69,9 +107,12 @@ class ValuesCountedAsDifferentAreOnlyThoseWhoseFormIsTheirSamenessTest {
     }
 
     private static AStatementAtARow.HowManyAtARow differentIn(ObservedValue... held) {
+        return differentIn(new Elements(List.of(held)));
+    }
+
+    private static AStatementAtARow.HowManyAtARow differentIn(BorderQuantity.Observation row) {
         return AStatementAtARow.of(ANY, "f", null).howManyIn(ELEMENTS,
-                Optional.of(new Quantity.TheValue.AtAPlace(VALUE)), Optional.empty(),
-                new Elements(List.of(held)));
+                Optional.of(new Quantity.TheValue.AtAPlace(VALUE)), Optional.empty(), row);
     }
 
     /** A row whose container holds one element for each value. */

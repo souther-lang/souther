@@ -3,7 +3,6 @@ package souther.compiler.partition;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.DecisionAtom;
-import souther.compiler.meaning.DecisionSubject;
 import souther.compiler.meaning.Quantity;
 import souther.compiler.meaning.Relation;
 import souther.compiler.numeric.Count;
@@ -50,7 +49,7 @@ import java.util.function.IntPredicate;
  * @param constant   what is added to the sum
  * @param rel        the relation the sum holds to nought
  */
-record AggregateRelation(TermPath container, SequencedMap<Quantity.HowManyMeet, ExactRatio> counts,
+record AggregateRelation(TermPath container, SequencedMap<Quantity.HowMany, ExactRatio> counts,
                          ExactRatio sizeWeight, ExactRatio constant, Rel rel) {
 
     AggregateRelation {
@@ -66,22 +65,26 @@ record AggregateRelation(TermPath container, SequencedMap<Quantity.HowManyMeet, 
 
     /**
      * What {@code compared} comes to as a relation among counts of one container and its size, or
-     * null where it is none: where it weighs anything but those, or counts of two containers, or no
-     * count, or one count beside nothing — which is a count against a number.
+     * null where it is none: where it weighs anything but those, or counts of two containers or
+     * across several, or one a row cannot be asked, or one count under two weights, or no count, or
+     * one count beside nothing — which is a count against a number.
      *
      * @param sizeOf the term that names how many the container at a position holds, or null where
      *               its type measures none
      */
     static AggregateRelation in(Relation.Affine affine, boolean holds,
                                 Function<TermPath, NumericTerm> sizeOf) {
-        SequencedMap<Quantity.HowManyMeet, ExactRatio> counts = new LinkedHashMap<>();
+        SequencedMap<Quantity.HowMany, ExactRatio> counts = new LinkedHashMap<>();
         TermPath container = null;
         for (Map.Entry<Quantity, ExactRatio> each : affine.form().coefs().entrySet()) {
-            if (each.getKey() instanceof Quantity.HowManyMeet count
-                    && count.container() instanceof DecisionSubject.AnInput(TermPath at, var _)
-                    && (container == null || container.equals(at))) {
-                container = at;
-                counts.put(count, each.getValue());
+            if (each.getKey() instanceof Quantity.HowMany count) {
+                if (!AStatementAtARow.askable(count)
+                        || !(count.of() instanceof Quantity.Elements.OfOne)
+                        || (container != null && !container.equals(count.container()))
+                        || counts.putIfAbsent(count, each.getValue()) != null) {
+                    return null;
+                }
+                container = count.container();
             } else if (!(each.getKey() instanceof DecisionAtom.OfTheInput(NumericTerm _, var _))) {
                 return null;
             }
@@ -107,8 +110,8 @@ record AggregateRelation(TermPath container, SequencedMap<Quantity.HowManyMeet, 
     }
 
     /**
-     * Whether the relation holds of a container of {@code size} elements of which {@code meeting}
-     * meet what each count counts, in the order of {@link #counts}.
+     * Whether the relation holds of a container of {@code size} elements where each count comes to
+     * what {@code meeting} says, in the order of {@link #counts}.
      */
     ExactAnswer<Boolean> holdsAt(int size, int[] meeting) {
         return valueAt(size, meeting).map(total -> rel.holds(total.signum()));
@@ -231,8 +234,8 @@ record AggregateRelation(TermPath container, SequencedMap<Quantity.HowManyMeet, 
                     Map<CountedElements.Identity, LevelRegion> left) {
         List<CountedElements.Identity> identities = new ArrayList<>();
         List<IntPredicate> allowed = new ArrayList<>();
-        for (Quantity.HowManyMeet each : counts.keySet()) {
-            CountedElements.Identity identity = CountedElements.identityOf(behavior, each);
+        for (Quantity.HowMany each : counts.keySet()) {
+            CountedElements.Identity identity = new CountedElements.Identity(behavior, each);
             LevelRegion region = left.get(identity);
             if (!composedFor.containsKey(identity) || region == null) {
                 return new Placed.At(Map.of());
@@ -284,8 +287,8 @@ record AggregateRelation(TermPath container, SequencedMap<Quantity.HowManyMeet, 
         return false;
     }
 
-    /** The statements counted, in the order of {@link #counts}. */
-    List<Quantity.HowManyMeet> counted() {
+    /** What is counted, in the order of {@link #counts}. */
+    List<Quantity.HowMany> counted() {
         return new ArrayList<>(counts.keySet());
     }
 

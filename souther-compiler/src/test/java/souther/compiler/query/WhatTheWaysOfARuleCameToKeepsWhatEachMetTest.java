@@ -2,6 +2,7 @@ package souther.compiler.query;
 
 import org.junit.jupiter.api.Test;
 
+import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.WhyNotTaken;
 import souther.compiler.partition.AnswersDemanded;
 import souther.compiler.partition.CameToNothing;
@@ -12,8 +13,10 @@ import souther.compiler.partition.CompositionShortfall;
 import souther.compiler.partition.ConditionOccurrence;
 import souther.compiler.partition.ConditionReportAnchor;
 import souther.compiler.partition.Generator;
+import souther.compiler.partition.NamedElements;
 import souther.compiler.partition.OnTheWay;
 import souther.compiler.partition.ReachabilityGap;
+import souther.compiler.partition.RowDemand;
 import souther.compiler.partition.WayToTheBorder;
 
 import java.util.List;
@@ -50,6 +53,24 @@ class WhatTheWaysOfARuleCameToKeepsWhatEachMetTest {
                                 CompositionBudget.CHARACTERS_A_PROPOSAL_HOLDS)), Set.of()))),
                 settled.synthesisShortfalls(),
                 "both figures are something an author could raise, so neither is dropped");
+    }
+
+    /** What stopped the search for values meeting a condition on the way is met by the search for
+     *  the row, beside what stopped the row composed without the condition. */
+    @Test
+    void whatStoppedAConditionOnTheWayIsMetByTheSearch() {
+        CompositionShortfall ofTheRow = CompositionShortfall.of(
+                Set.of(CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH));
+        CompositionShortfall ofTheCondition = CompositionShortfall.of(
+                Set.of(CompositionBudget.PAIRS_OF_BOUNDS_ON_A_COUNTS_ELEMENTS));
+        Generator.BoundaryAttempt.NoRow stopped = new Generator.BoundaryAttempt.Stopped(
+                new Generator.UnresolvedCombination(List.of("a rule of the decision"),
+                        Generator.UnresolvedCombination.Reason.wordFor(ofTheRow.figures())),
+                ofTheRow, CompositionAccount.ofTheInput(List.of(new ReachabilityGap.Uncomposed(
+                        takenIn(), ReachabilityGap.Why.TheWalkForItsPositionsWasStopped.by(
+                                ofTheCondition)))));
+
+        assertEquals(ofTheRow.and(ofTheCondition), stopped.came().met());
     }
 
     /** Two ways with two words are both said, each with what it met. */
@@ -250,6 +271,11 @@ class WhatTheWaysOfARuleCameToKeepsWhatEachMetTest {
         return new OnTheWay.Declined(condition,
                 new ConditionReportAnchor.WhereTheReadingMetIt("example.ruled", condition),
                 new WhyNotTaken.OutsideDomain(WhyNotTaken.DomainLimit.A_QUANTITY_ON_NO_ORDER));
+    }
+
+    private static OnTheWay.TakenIn takenIn() {
+        return new OnTheWay.TakenIn(declined(0).anchor(),
+                new RowDemand.ATruth(TermPath.of("x"), true), NamedElements.NONE);
     }
 
     private static Generator.BoundaryAttempt refused() {

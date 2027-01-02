@@ -743,26 +743,15 @@ public final class ReadThroughNames {
                 yield told == null ? null : told == dividend ? quantity
                         : new Quantity.RemainderOfADividend(operation, told, divisor);
             }
-            case Quantity.HowManyMeet(DecisionSubject container, Proposition ofTheElement) -> {
-                DecisionSubject told = told(container, telling);
-                Proposition element = toldWhole(ofTheElement,
-                        ownElementLeftAlone(container, telling));
-                yield told == null || element == null ? null
-                        : told == container && element == ofTheElement ? quantity
-                        : new Quantity.HowManyMeet(told, element);
-            }
-            case Quantity.HowManyMeetAcross(DecisionSubject container, DecisionSubject inner,
-                                            Proposition ofTheElement) -> {
-                DecisionSubject told = told(container, telling);
-                DecisionSubject toldInner = told(inner, telling);
-                Proposition element = toldWhole(ofTheElement,
-                        ownElementLeftAlone(inner, telling));
-                yield told == null || toldInner == null || element == null ? null
-                        : told == container && toldInner == inner && element == ofTheElement
-                                ? quantity
-                                : Quantity.HowManyMeetAcross.insideEach(told, toldInner)
-                                        ? new Quantity.HowManyMeetAcross(told, toldInner, element)
-                                        : null;
+            case Quantity.HowMany count -> {
+                // An element counted across several containers is one of its container and that
+                // one's of the outer's, so the outer's element is the count's own too. The values
+                // counted are of the count's own elements, and left as they are.
+                Quantity.HowMany told = count.toldAs(each -> told(each, telling),
+                        stated -> toldWhole(stated, ownElementLeftAlone(
+                                count.of().subjects().getFirst(), telling)),
+                        each -> each);
+                yield count.equals(told) ? quantity : told;
             }
             case Quantity.HowManyHold(List<Proposition> each) -> {
                 List<Proposition> told = new ArrayList<>(each.size());
@@ -783,34 +772,6 @@ public final class ReadThroughNames {
                 yield told == null || element == null ? null
                         : told == container && element == ofTheElement ? quantity
                         : new Quantity.SumOver(told, element);
-            }
-            // The values counted are of the count's own elements, and left as they are.
-            case Quantity.HowManyDifferent(DecisionSubject container, var ofTheElement) -> {
-                DecisionSubject told = told(container, telling);
-                yield told == null ? null : told == container ? quantity
-                        : new Quantity.HowManyDifferent(told, ofTheElement);
-            }
-            case Quantity.HowManyDifferentAcross(DecisionSubject container, var occurrence) -> {
-                DecisionSubject told = told(container, telling);
-                yield told == null ? null : told == container ? quantity
-                        : new Quantity.HowManyDifferentAcross(told, occurrence);
-            }
-            case Quantity.HowManyDifferentMeet(DecisionSubject container, var ofTheElement,
-                                               Quantity.HowManyDifferentMeet.Selection meeting) -> {
-                DecisionSubject told = told(container, telling);
-                Proposition statement = toldWhole(meeting.statement(),
-                        ownElementLeftAlone(container, telling));
-                if (told == null || statement == null) {
-                    yield null;
-                }
-                yield told == container && statement == meeting.statement() ? quantity
-                        : Quantity.HowManyDifferentMeet.of(told, ofTheElement,
-                                meeting instanceof Quantity.HowManyDifferentMeet.Selection
-                                        .OfEachValue
-                                        ? new Quantity.HowManyDifferentMeet.Selection.OfEachValue(
-                                                statement)
-                                        : new Quantity.HowManyDifferentMeet.Selection
-                                                .OfEachElement(statement));
             }
             case Quantity.RemainderByAnInput(var operation, var dividend, ValueIdentity dividendIs,
                                              var divisor, ValueIdentity divisorIs) -> {

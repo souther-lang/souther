@@ -13,8 +13,10 @@ import souther.compiler.meaning.Proposition;
 import souther.compiler.observe.ElementsTaken;
 import souther.compiler.observe.Figure;
 import souther.compiler.observe.ObservedValue;
+import souther.compiler.observe.WhichValue;
 import souther.compiler.observe.WorkFigure;
 import souther.compiler.partition.BorderQuantity.Lastness;
+import souther.compiler.types.Type;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -1013,10 +1015,10 @@ public final class StandingAtAPoint {
          * one's. A reading that chose no element of the container has none to be last.
          *
          * <p>A value any part of which could not be read, in this element or in one after it, is no
-         * value to be equal or unequal to another, and nor is one whose equality as records is not
-         * its sameness: it shows that the element is not the last only by another after it that
-         * was read whole and is equal, and shows that it is by nothing. What kept it from being
-         * compared is said ({@link ReadingGap#ofComparingAsRecords(ObservedValue)}).
+         * value to be equal or unequal to another: the element is not the last where another after
+         * it was read whole and is equal, and is by nothing else. Nor is it told where one after it
+         * is its value by some types and not by others ({@link WhichValue}). What kept it from
+         * being compared is said.
          *
          * <p>Worked out for every element of the occurrence at once, and kept for every reading
          * that chose alike where the working out asked.
@@ -1055,23 +1057,29 @@ public final class StandingAtAPoint {
                 }
             }
             Map<Integer, Lastness> out = new HashMap<>();
-            Set<ObservedValue> readAfter = new HashSet<>();
+            Set<Object> surelyAfter = new HashSet<>();
+            Set<Object> perhapsAfter = new HashSet<>();
             ReadingGap firstNotReadAfter = null;
             for (Map.Entry<Integer, List<ObservedValue>> element
                     : (walk.readsTheOtherWay(new OrderOfAKey(container, position)) ? byElement
                             : byElement.descendingMap()).entrySet()) {
                 ObservedValue held = element.getValue().getLast();
-                ReadingGap ownNotRead = ReadingGap.ofComparingAsRecords(held);
+                ReadingGap ownNotRead = ReadingGap.ofAComparisonOf(held);
+                WhichValue own = ownNotRead != null ? null : walk.which(position, held);
                 // One after it that was read and is equal settles it, whatever else was not.
-                out.put(element.getKey(), ownNotRead != null ? new Lastness.CouldNotTell(ownNotRead)
-                        : readAfter.contains(held) ? new Lastness.NotLast()
+                out.put(element.getKey(), own == null ? new Lastness.CouldNotTell(ownNotRead)
+                        : surelyAfter.contains(own.surely()) ? new Lastness.NotLast()
+                        : perhapsAfter.contains(own.perhaps())
+                                ? new Lastness.CouldNotTell(ReadingGap.SAMENESS_NOT_TOLD)
                         : firstNotReadAfter != null ? new Lastness.CouldNotTell(firstNotReadAfter)
                         : new Lastness.Last());
                 ReadingGap firstNotReadHere = null;
                 for (ObservedValue value : element.getValue()) {
-                    ReadingGap notRead = ReadingGap.ofComparingAsRecords(value);
+                    ReadingGap notRead = ReadingGap.ofAComparisonOf(value);
                     if (notRead == null) {
-                        readAfter.add(value);
+                        WhichValue which = walk.which(position, value);
+                        surelyAfter.add(which.surely());
+                        perhapsAfter.add(which.perhaps());
                     } else if (firstNotReadHere == null) {
                         firstNotReadHere = notRead;
                     }
@@ -1122,6 +1130,11 @@ public final class StandingAtAPoint {
         @Override
         public final <T> T keptOf(BorderQuantity.ReadAlike<T> asked) {
             return walk.kept(asked, this, () -> asked.readAt(this));
+        }
+
+        @Override
+        public final WhichValue whichStandsAt(TermPath path, ObservedValue observed) {
+            return walk.which(path, observed);
         }
 
         /** Nothing is fixed beside a row: every number of it is read off what it wrote. */
@@ -1388,6 +1401,12 @@ public final class StandingAtAPoint {
             return readTheOtherWay.contains(order);
         }
 
+        /** Which value {@code value}, standing at {@code path}, is as what is declared there tells
+         *  values apart. */
+        WhichValue which(TermPath path, ObservedValue value) {
+            return where.whichValue(value, at(path).declared());
+        }
+
         /** What the row wrote at {@code path}. */
         Written at(TermPath path) {
             Written known = written.get(path);
@@ -1634,6 +1653,13 @@ public final class StandingAtAPoint {
         /** What the walk to the path came to. */
         WalkResult<List<BehaviorInputs.Occurrence>> found() {
             return found;
+        }
+
+        /** What the values found are declared as, or null where none was found that was read: one
+         *  nothing could read is carried down the path as it stands above. */
+        Type declared() {
+            return !walked() ? null : values().stream().filter(each -> each.value().unread() == null)
+                    .map(BehaviorInputs.Occurrence::declared).findFirst().orElse(null);
         }
 
         /** Whether the walk reached the path. */

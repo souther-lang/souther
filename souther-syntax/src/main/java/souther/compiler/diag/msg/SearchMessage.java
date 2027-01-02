@@ -156,20 +156,10 @@ public sealed interface SearchMessage extends Message {
     record NoListOrSetToHoldAnElementAsOften(String container, String type)
             implements SearchMessage, Prose {}
 
-    record AnElementIsOnNoOrder(String container) implements SearchMessage, Prose {}
-
-    record NoValueForAnElement(String container) implements SearchMessage, Prose {}
-
     record WhereItTurnsOverCouldNotBeWorkedOut(String key, String container)
             implements SearchMessage, Prose {}
 
     record NoContainerHoldsAnElementAsOften(String container) implements SearchMessage, Prose {}
-
-    record AnElementIsAlikeAnother(String container, String place)
-            implements SearchMessage, Prose {}
-
-    record NoContainerHoldsAValueAtAsOften(String container, String place)
-            implements SearchMessage, Prose {}
 
     record NothingSaysHowOftenAValueOccurs(String place) implements SearchMessage, Prose {}
 
@@ -467,7 +457,7 @@ public sealed interface SearchMessage extends Message {
 
     record TotalsACountIsTriedAt() implements SearchMessage, Prose {}
 
-    record RunsACountsElementsCanComeTo() implements SearchMessage, Prose {}
+    record PairsOfBoundsOnACountsElements() implements SearchMessage, Prose {}
 
     record ValuesAnElementIsMovedToTried() implements SearchMessage, Prose {}
 

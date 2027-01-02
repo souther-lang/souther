@@ -1,5 +1,6 @@
 package souther.compiler.partition;
 
+import souther.compiler.meaning.Quantity;
 import souther.compiler.collect.SharingMap;
 import souther.compiler.inputs.CasesLeft;
 import souther.compiler.inputs.ElementsNamed;
@@ -11,7 +12,6 @@ import souther.compiler.inputs.SearchRegion;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.PositionsAStatementReads;
 import souther.compiler.meaning.PositionsAStatementReads.ReadSubject;
-import souther.compiler.meaning.Quantity;
 import souther.compiler.meaning.ReadThroughNames;
 import souther.compiler.meaning.ValueIdentity;
 import souther.compiler.numeric.ExactAnswer;
@@ -808,19 +808,19 @@ public record WayToTheBorder(List<OnTheWay> onTheWay, ElementsNamed border) {
             };
         }
 
-        /** These with the count {@code counted}, one {@link AStatementAtARow#countIn} answers,
-         *  read of {@code elements} and asked to be in {@code region}, or why no row is where
-         *  that leaves it none. */
-        Step<HeldTogether, Reachability> counting(Quantity counted, ElementsNamed elements,
+        /**
+         * These with {@code counted} read of {@code elements} and asked to be in {@code region},
+         * or why no row is where that leaves it none.
+         */
+        Step<HeldTogether, Reachability> counting(Quantity.HowMany counted, ElementsNamed elements,
                                                   LevelRegion region) {
-            String spelled = counted.spelled();
+            String spelled = counted.toString();
             return with(counts.taking(elements, asked -> {
                 LevelRegion before = asked.get(spelled);
                 LevelRegion left = before == null ? region : before.meet(region);
                 return left.parts().isEmpty()
                         ? new Step.Closed<>(new Reachability.NothingReaches(
-                                new Reachability.TwoAtOnce.Counts(AStatementAtARow
-                                        .elementsOf(counted).container().inputPosition())))
+                                new Reachability.TwoAtOnce.Counts(counted.container())))
                         : new Step.Held<>(asked.with(spelled, left));
             }), held -> new HeldTogether(values, held, numbers, remainders, ofAnElement));
         }

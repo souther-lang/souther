@@ -412,7 +412,7 @@ class ARegionThatLeavesTheQuantityNowhereTheItemAsksIsAProofTest {
         atMost.put(new DecisionAtom.OfTheInput(new NumericTerm.ValueOf(pathIn(COUNTED, "limit"))),
                 ExactRatio.ONE);
         atMost.put(new DecisionAtom.OfTheInput(element), ExactRatio.ONE.negated());
-        CountedElements counted = CountedElements.of("counted", new Quantity.HowManyMeet(
+        CountedElements counted = CountedElements.of("counted", Quantity.HowMany.meeting(
                 new DecisionSubject.AnInput(xs),
                 new Proposition.Compared(new Relation.Affine(
                         new LinearForm<>(ExactRatio.ZERO, atMost), Rel.GE), false)), measuring,
@@ -442,7 +442,7 @@ class ARegionThatLeavesTheQuantityNowhereTheItemAsksIsAProofTest {
         Map<Quantity, ExactRatio> atMost = new LinkedHashMap<>();
         atMost.put(new DecisionAtom.OfTheInput(limit), ExactRatio.ONE);
         atMost.put(new DecisionAtom.OfTheInput(element), ExactRatio.ONE.negated());
-        CountedElements counted = CountedElements.of("counted", new Quantity.HowManyMeet(
+        CountedElements counted = CountedElements.of("counted", Quantity.HowMany.meeting(
                 new DecisionSubject.AnInput(xs),
                 new Proposition.Compared(new Relation.Affine(
                         new LinearForm<>(ExactRatio.ZERO, atMost), Rel.GE), false)), measuring,
@@ -531,7 +531,7 @@ class ARegionThatLeavesTheQuantityNowhereTheItemAsksIsAProofTest {
         Quantities measuring = COUNTED.input().quantities(COUNTED.rules());
         SearchRegion within = proofs.watching(measuring.region());
         TermPath xs = pathIn(COUNTED, "xs");
-        CountedElements counted = CountedElements.of("counted", new Quantity.HowManyMeet(
+        CountedElements counted = CountedElements.of("counted", Quantity.HowMany.meeting(
                 new DecisionSubject.AnInput(xs),
                 new Proposition.Compared(new Relation.Affine(
                         new LinearForm<>(ExactRatio.ZERO, Map.of(

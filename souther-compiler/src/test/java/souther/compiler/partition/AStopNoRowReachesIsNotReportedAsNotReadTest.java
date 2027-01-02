@@ -52,7 +52,7 @@ class AStopNoRowReachesIsNotReportedAsNotReadTest {
             "weekday(c, Date.addMonths(Int.floorMod(Date.day(d), 5), d)) >= 1";
 
     /** A condition no reader takes in, so the fork around it states a rule of its own. */
-    private static final String OPAQUE = "List.allDistinctBy(n -> n, xs)";
+    private static final String OPAQUE = "List.allDistinctBy(n -> Int.abs(n), xs)";
 
     private static final String SEVERAL = "Int.max(weekday(c,"
             + " Date.addMonths(Int.floorMod(Date.day(d), 5), d)),"

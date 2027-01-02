@@ -216,7 +216,7 @@ class AConditionOnWhatADependencyAnsweredIsTheDecisionTablesTest {
                 behavior greet : (name: String, xs: List<Int>) -> Int
                     depends on known
                 let greet (name, xs, known) =
-                    if known(name) && List.allDistinctBy(k -> k, xs) then 1 else 0
+                    if known(name) && List.allDistinctBy(k -> Int.abs(k), xs) then 1 else 0
                 example greet
                     | "both" : ("a", [1]) with known = true -> 1
                     | "unknown" : ("b", [1]) with known = false -> 0

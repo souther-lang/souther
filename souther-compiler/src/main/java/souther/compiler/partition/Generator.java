@@ -842,7 +842,7 @@ public final class Generator {
                              SHAPES_OF_A_TOTAL_OFFERED, ELEMENTS_A_COUNT_IS_COMPOSED_WITH,
                              CONTAINERS_A_COUNT_IS_OFFERED, SHARES_A_COUNT_IS_TRIED_AT,
                              TUPLES_OF_COUNTS_A_RELATION_IS_TRIED_AT,
-                             TOTALS_A_COUNT_IS_TRIED_AT, RUNS_A_COUNTS_ELEMENTS_CAN_COME_TO,
+                             TOTALS_A_COUNT_IS_TRIED_AT, PAIRS_OF_BOUNDS_ON_A_COUNTS_ELEMENTS,
                              VALUES_AN_ELEMENT_IS_MOVED_TO_TRIED, COUNTS_OF_KEYS_TRIED,
                              VALUES_AN_ELEMENT_IS_CHOSEN_AMONG,
                              ELEMENTS_AN_INNER_CONTAINER_IS_LISTED_WITH,
@@ -6708,9 +6708,14 @@ public final class Generator {
              * not something the search met, and is held apart from what it did meet: the word of
              * a search over a plan cut short is that search's own answer about less than the
              * point had, and the word of one nothing was planned for says no search was made.
+             *
+             * <p>Looking for values that meet a condition on the way is part of the search, so
+             * what stopped that is met by it as well, and is said with what stopped the composing
+             * of the row without that condition. A proof stays one: what leaves no value without
+             * a condition leaves none with it.
              */
             default CameToNothing came() {
-                return switch (this) {
+                CameToNothing ofTheRow = switch (this) {
                     case Unresolved it -> CameToNothing.metNothing(it.why());
                     case Stopped it -> new CameToNothing(it.why(), it.met(), Set.of());
                     case Unexhausted it -> new CameToNothing(it.why(), it.met(), Set.of());
@@ -6719,6 +6724,8 @@ public final class Generator {
                     case Unplanned it ->
                             new CameToNothing(it.why(), CompositionShortfall.NONE, it.by());
                 };
+                return ofTheRow.proves() ? ofTheRow
+                        : ofTheRow.alsoMet(unrepresented().metOnTheWay());
             }
         }
 
@@ -7149,8 +7156,7 @@ public final class Generator {
         }
         for (OnTheWay.TakenIn cut : reaching.composing()) {
             if (cut.demand() instanceof RowDemand.SoMany many) {
-                composedForCounts.add(AStatementAtARow.elementsOf(many.count()).container()
-                        .inputPosition());
+                composedForCounts.add(many.count().container());
             }
         }
         Set<TermPath> quantified = new HashSet<>();
@@ -7260,7 +7266,7 @@ public final class Generator {
         // And what the way asks the elements of its containers to be, which the elements are
         // written as. Where that is two things at one position inside an element, the elements are
         // written alike and no row is — which is this composer's answer and not the model's.
-        ElementWrites elements = ElementWrites.of(reaching.composing());
+        ElementWrites elements = where.elements();
         Requirements rowIs;
         switch (elements.requiredBeside(reaching.requirements())) {
             case Requirements.Merge.Merged(Requirements both) -> rowIs = both;
@@ -7278,9 +7284,9 @@ public final class Generator {
         // time, the second was a value built for a place the first had already written.
         for (Map.Entry<TermPath, SequencedMap<RealizationTarget, AskedAt>> group
                 : byTheLocationTheyWrite(numbers, where.someElement()).entrySet()) {
-            Edge edge = where.composedAt(group.getKey(), group.getValue(),
+            Edge edge = where.compositions().at(group.getKey(), group.getValue(),
                     composedIn(group.getKey(), group.getValue(), reaching.region(), standing,
-                            where.bounds()), subject);
+                            where.bounds()));
             if (edge.values().isEmpty()) {
                 return edge.cameToNothing(label, where.unrepresented(),
                         Collections.disjoint(group.getValue().keySet(), where.chosen()));
@@ -8312,9 +8318,7 @@ public final class Generator {
         Map<RealizationTarget, Place> out = new LinkedHashMap<>(fixing);
         Map<NumericTerm, RealizationTarget> routed = new LinkedHashMap<>(written.beside());
         Map<RealizationTarget, NumbersAskedFor> counted = new LinkedHashMap<>();
-        // What composing each location a cut placed a number at came to, where the cut was placed:
-        // the value the row is written with wherever nothing asked of the location since.
-        Map<TermPath, ComposedAt> composed = new LinkedHashMap<>();
+        Compositions compositions = new Compositions(subject);
         // The numbers standing because a condition chose where, rather than the point fixing it.
         Set<RealizationTarget> chosen = new LinkedHashSet<>();
         Set<RealizationTarget> someElement = new LinkedHashSet<>();
@@ -8456,7 +8460,7 @@ public final class Generator {
         }
         for (OnTheWay.TakenIn cut : cuts) {
             if (cut.demand() instanceof RowDemand.SoMany many && !many.againstNumbers()) {
-                leftOfACount.merge(CountedElements.identityOf(subject.behavior(), many.count()),
+                leftOfACount.merge(new CountedElements.Identity(subject.behavior(), many.count()),
                         many.counts().values(), LevelRegion::meet);
             }
         }
@@ -8549,7 +8553,8 @@ public final class Generator {
         // How a value is composed where a cut's numbers stand, asked as the row is composed: in the
         // way's region, for what each number is one of with the cut's own numbers routed beside the
         // ones already standing, under the bounds on the elements.
-        WayComposer composer = new WayComposer(subject, reaching.region(), unchosen, check, chosen,
+        WayComposer composer = new WayComposer(compositions, reaching.region(), unchosen, check,
+                chosen,
                 routes -> {
                     Map<NumericTerm, RealizationTarget> all = new LinkedHashMap<>(routed);
                     all.putAll(routes);
@@ -8699,7 +8704,7 @@ public final class Generator {
                 switch (placedIn(subject, composer, looking, here, out, someElement, assumed,
                         placedAsOne.getFirst(), relations, false)) {
                     case Placed.AtAll all -> {
-                        here = taking(all, here, out, routed, composed, chosen, someElement);
+                        here = taking(all, here, out, routed, chosen, someElement);
                         assumed = all.assumed();
                         continue;
                     }
@@ -8734,7 +8739,7 @@ public final class Generator {
                                             false)
                                     : why);
                     case Placed.AtAll all -> {
-                        here = taking(all, here, out, routed, composed, chosen, someElement);
+                        here = taking(all, here, out, routed, chosen, someElement);
                         assumed = all.assumed();
                     }
                 }
@@ -8841,15 +8846,15 @@ public final class Generator {
                         each.getKey())) {
                     case Placed.AtNone(ReachabilityGap why) -> gaps.add(why);
                     case Placed.AtAll all -> {
-                        here = taking(all, here, out, routed, composed, chosen, someElement);
+                        here = taking(all, here, out, routed, chosen, someElement);
                         assumed = all.assumed();
                     }
                 }
             }
         }
-        return new Standing(out, routed, counted, Set.copyOf(someElement), composed,
+        return new Standing(out, routed, counted, Set.copyOf(someElement), compositions,
                 Collections.unmodifiableSet(new LinkedHashSet<>(chosen)), bounds,
-                CompositionAccount.ofTheInput(gaps));
+                ElementWrites.of(cuts, reaching.region()), CompositionAccount.ofTheInput(gaps));
     }
 
     /**
@@ -8926,13 +8931,9 @@ public final class Generator {
     private static SearchRegion taking(Placed.AtAll placed, SearchRegion here,
                                        Map<RealizationTarget, Place> out,
                                        Map<NumericTerm, RealizationTarget> routed,
-                                       Map<TermPath, ComposedAt> composed,
                                        Set<RealizationTarget> chosen,
                                        Set<RealizationTarget> someElement) {
         routed.putAll(placed.routes());
-        for (ComposedAt each : placed.composed()) {
-            composed.put(each.at(), each);
-        }
         SearchRegion after = here;
         for (NumericWitness.Standing.Found.Placed each : placed.standing().inFixingOrder()) {
             after = after.given(each.term(), each.place());
@@ -9231,7 +9232,7 @@ public final class Generator {
 
     /** The count of elements meeting the statement {@code demand} is the whole of, where it is a
      *  quantifier that is one. */
-    private static Optional<Quantity.HowManyMeet> countedOf(RowDemand.OfACondition demand) {
+    private static Optional<Quantity.HowMany> countedOf(RowDemand.OfACondition demand) {
         return switch (demand) {
             case RowDemand.Exists exists -> exists.counted();
             case RowDemand.ForAll every -> every.counted();
@@ -9258,7 +9259,7 @@ public final class Generator {
      * element meeting its denial.
      */
     private static OnTheWay.TakenIn asACount(OnTheWay.TakenIn cut) {
-        Quantity.HowManyMeet counted = countedOf(cut.demand()).orElseThrow();
+        Quantity.HowMany counted = countedOf(cut.demand()).orElseThrow();
         boolean some = cut.demand() instanceof RowDemand.Exists;
         return new OnTheWay.TakenIn(cut.anchor(), new RowDemand.SoMany(counted,
                 some ? Rel.GE : Rel.EQ, some ? ExactRatio.ONE : ExactRatio.ZERO,
@@ -9573,17 +9574,10 @@ public final class Generator {
             // where each number is written does not turn on the values tried for them.
             Map<RealizationTarget, NumbersAskedFor> asked = composer.askedWith(routes);
             List<NumericTerm> numbers = List.copyOf(new LinkedHashSet<>(owing.values()));
-            // What composing with the assignment the walk took came to. The walk takes the first
-            // assignment that composes and asks nothing after it, so the last one asked about is
-            // the one it took.
-            List<ComposedAt> composedWith = new ArrayList<>();
             SearchRegion within = here.given(remaindersStanding(alreadyStanding));
             Function<NumericTerm, Carrier> on = term -> carrierOf(term, subject.quantities());
-            NumericWitness.Composing composing = assignment -> {
-                composedWith.clear();
-                return composer.composes(alreadyStanding, some, asked, owing, assignment,
-                        composedWith);
-            };
+            NumericWitness.Composing composing = assignment ->
+                    composer.composes(alreadyStanding, some, asked, owing, assignment);
             // The keys held apart are a way to try: where nothing stands that way, they are tried
             // as the rules leave them.
             NumericWitness.Standing found = NumericWitness.triedApartFirst(within,
@@ -9602,7 +9596,7 @@ public final class Generator {
             // for a walk that had everything and reached none of it.
             return switch (found) {
                 case NumericWitness.Standing.Found standing -> new Placed.AtAll(standing, routes,
-                        owing, List.copyOf(composedWith), some, trying);
+                        owing, some, trying);
                 case NumericWitness.Standing.ProvedImpossible _ -> new Placed.AtNone(
                         !composer.anyChosen() || NumericWitness.leavesTheQuestionNothing(
                                 unchosen.given(remaindersStanding(nothingChosenIn(
@@ -9668,8 +9662,6 @@ public final class Generator {
          *                 number of this row was filed under
          * @param owing    each target a value was chosen for here, with the number it was chosen
          *                 as in {@code standing}
-         * @param composed what composing each location those targets are written at came to,
-         *                 with them standing where they do
          * @param someElement the numbers some element of a container is to stand at now that
          *                    these are written ({@link CutPlacing#someElementWith})
          * @param assumed  what the row is taken to be now that these are written
@@ -9677,7 +9669,6 @@ public final class Generator {
         record AtAll(NumericWitness.Standing.Found standing,
                      Map<NumericTerm, RealizationTarget> routes,
                      SequencedMap<RealizationTarget, NumericTerm> owing,
-                     List<ComposedAt> composed,
                      Set<RealizationTarget> someElement,
                      Requirements assumed) implements Placed {}
 
@@ -9895,39 +9886,29 @@ public final class Generator {
      *                one: holding
      * @param someElement the numbers some element of a container is to stand at, which a
      *                    condition that some element meets something placed
-     * @param composed    what composing each location a cut placed numbers at came to, where the
-     *                    cut was placed, by the location
+     * @param compositions what composing each location comes to, which the row is written with
      * @param chosen      the numbers standing because a condition on the way chose a place for
      *                    them, which the rules did not force there
      * @param bounds      what the conditions on the way ask every element of a container to meet
      *                    where other numbers are written at it, which the container is composed
      *                    under wherever it is composed ({@link ElementBound})
+     * @param elements    what the conditions no container is composed for ask its elements to be
+     *                    written as
      */
     private record Standing(Map<RealizationTarget, Place> at,
                             Map<NumericTerm, RealizationTarget> routed,
                             Map<RealizationTarget, NumbersAskedFor> counted,
                             Set<RealizationTarget> someElement,
-                            Map<TermPath, ComposedAt> composed,
+                            Compositions compositions,
                             Set<RealizationTarget> chosen,
                             List<ElementBound> bounds,
+                            ElementWrites elements,
                             CompositionAccount unrepresented) {
 
         /** The same, with what standing the dependencies in was arrived at without on it. */
         Standing with(CompositionAccount answers) {
-            return new Standing(at, routed, counted, someElement, composed, chosen, bounds,
-                    unrepresented.and(answers));
-        }
-
-        /**
-         * The value composed at {@code at} for {@code group}: the one a cut's placing composed,
-         * where it was composed for this very request, and otherwise composed now.
-         */
-        Edge composedAt(TermPath at, SequencedMap<RealizationTarget, AskedAt> group,
-                        RegionToCompose within, MeasuredInput subject) {
-            ComposedAt already = composed.get(at);
-            return already != null && already.answers(group, within)
-                    ? already.edge()
-                    : edgeAt(subject, at, group, within.region());
+            return new Standing(at, routed, counted, someElement, compositions, chosen, bounds,
+                    elements, unrepresented.and(answers));
         }
     }
 
@@ -9984,15 +9965,39 @@ public final class Generator {
     }
 
     /**
-     * What composing one location came to, and the request it was composed for.
+     * What composing the locations of a row comes to, for one way to a point: each request composed
+     * once, whether some value came of it or none, and whoever asks.
      *
-     * <p>Kept so that a location a cut's placing composed is not composed a second time when the
-     * row is written, and handed over only for the request it answers. A request is the location,
-     * every number asked of it in the order they are asked, and the region the value is composed in
-     * — the same total beside a count asked since is another request, and its value is composed
-     * for it.
+     * <p>The placing of the conditions asks it of every assignment it tries, and the writing of the
+     * row of the one it stands at. A request is the location, every number asked of it in the order
+     * they are asked, and the region the value is composed in — the same total beside a count asked
+     * since is another request, and its value is composed for it.
      */
-    private record ComposedAt(TermPath at, SequencedMap<RealizationTarget, AskedAt> group,
+    private static final class Compositions {
+
+        private final MeasuredInput subject;
+        private final Map<TermPath, List<ComposedAt>> composed = new HashMap<>();
+
+        Compositions(MeasuredInput subject) {
+            this.subject = subject;
+        }
+
+        Edge at(TermPath at, SequencedMap<RealizationTarget, AskedAt> group,
+                RegionToCompose within) {
+            List<ComposedAt> here = composed.computeIfAbsent(at, _ -> new ArrayList<>());
+            for (ComposedAt each : here) {
+                if (each.answers(group, within)) {
+                    return each.edge();
+                }
+            }
+            Edge edge = edgeAt(subject, at, group, within.region());
+            here.add(new ComposedAt(group, within, edge));
+            return edge;
+        }
+    }
+
+    /** What composing one location came to, and the request of it that was composed. */
+    private record ComposedAt(SequencedMap<RealizationTarget, AskedAt> group,
                               RegionToCompose within, Edge edge) {
 
         ComposedAt {
@@ -10026,7 +10031,7 @@ public final class Generator {
      */
     private static final class WayComposer {
 
-        private final MeasuredInput subject;
+        private final Compositions compositions;
         private final SearchRegion region;
         private final SearchRegion unchosen;
         private final CandidateCheck check;
@@ -10044,6 +10049,7 @@ public final class Generator {
         /**
          * A composer for one way to the point, spending of the point's allowance.
          *
+         * @param compositions what composing each location comes to
          * @param region   the way's region, which a location's value is composed in
          * @param unchosen the way's region with the numbers the point fixes standing where it fixes
          *                 them and nothing a condition chose, which is what a proof is asked of
@@ -10061,13 +10067,13 @@ public final class Generator {
          * @param allowance    what composing for the point may spend, over every composer made
          *                     for it
          */
-        WayComposer(MeasuredInput subject, SearchRegion region, SearchRegion unchosen,
+        WayComposer(Compositions compositions, SearchRegion region, SearchRegion unchosen,
                     CandidateCheck check, Set<RealizationTarget> chosen,
                     Function<Map<NumericTerm, RealizationTarget>,
                             Map<RealizationTarget, NumbersAskedFor>> askedOf,
                     List<ElementBound> bounds, Map<RealizationTarget, Place> countsToCome,
                     Tries allowance) {
-            this.subject = subject;
+            this.compositions = compositions;
             this.region = region;
             this.unchosen = unchosen;
             this.check = check;
@@ -10121,14 +10127,12 @@ public final class Generator {
          * otherwise what it met of this compiler's.
          *
          * @param asked what each number standing is one of
-         * @param into  told what composing each such location came to, where every one composes
          */
         NumericWitness.Composed composes(Map<RealizationTarget, Place> alreadyStanding,
                                          Set<RealizationTarget> someElement,
                                          Map<RealizationTarget, NumbersAskedFor> asked,
                                          SequencedMap<RealizationTarget, NumericTerm> owing,
-                                         SequencedMap<NumericTerm, Place> assignment,
-                                         List<ComposedAt> into) {
+                                         SequencedMap<NumericTerm, Place> assignment) {
             if (!allowance.spend()) {
                 return new NumericWitness.Composed.NotBuilt(CompositionShortfall.of(
                         Set.of(CompositionBudget.ASSIGNMENTS_ON_THE_WAY_COMPOSED_FOR)));
@@ -10162,7 +10166,7 @@ public final class Generator {
                 }
                 RegionToCompose within = composedIn(group.getKey(), group.getValue(), region,
                         standing, bounds);
-                Edge edge = edgeAt(subject, group.getKey(), group.getValue(), within.region());
+                Edge edge = compositions.at(group.getKey(), group.getValue(), within);
                 // Shown to have no value, where the composing showed the rules leave none of
                 // numbers nothing chose; and otherwise refused, with what of this compiler's the
                 // composing met.
@@ -10179,7 +10183,6 @@ public final class Generator {
                 if (everyValueRefused(edge)) {
                     return new NumericWitness.Composed.NotBuilt(edge.met());
                 }
-                into.add(new ComposedAt(group.getKey(), group.getValue(), within, edge));
             }
             return new NumericWitness.Composed.Built();
         }
@@ -12931,21 +12934,24 @@ public final class Generator {
          *                 number places
          * @param someElement the numbers some element of a container is to stand at, which they
          *                    are grouped by where the row is composed as where they were placed
-         * @param composed what composing each location a condition placed numbers at came to,
-         *                 for the request it answers ({@link Standing#composed})
+         * @param compositions what composing each location comes to ({@link
+         *                 Standing#compositions}), or null where nothing is held
          * @param bounds   what the conditions on the way ask every element of a container to meet,
          *                 which a container written here is composed under ({@link Standing#bounds})
+         * @param elements what they ask the elements of a container to be written as ({@link
+         *                 Standing#elements})
          */
         record Asked(SequencedMap<RealizationTarget, AskedAt> asked,
                      Map<RealizationTarget, Place> standing, Requirements required,
                      Reachability.Reaching reaching, ContentsAsked contents,
-                     Set<RealizationTarget> someElement, Map<TermPath, ComposedAt> composed,
-                     List<ElementBound> bounds)
+                     Set<RealizationTarget> someElement, Compositions compositions,
+                     List<ElementBound> bounds, ElementWrites elements)
                 implements HeldTogether {
 
             /** Nothing held: the row is what its classes are. */
             static final Asked NOTHING = new Asked(new LinkedHashMap<>(), Map.of(),
-                    Requirements.NONE, null, ContentsAsked.NONE, Set.of(), Map.of(), List.of());
+                    Requirements.NONE, null, ContentsAsked.NONE, Set.of(), null, List.of(),
+                    ElementWrites.NONE);
         }
 
         record Refused(Attempt why) implements HeldTogether {}
@@ -13111,7 +13117,7 @@ public final class Generator {
         return new HeldTogether.Asked(new LinkedHashMap<>(numbers), where.at(), required, reaching,
                 ContentsAsked.of(reaching.composing(), numbers)
                         .and(subject.membersTheRulesNeed()), where.someElement(),
-                where.composed(), where.bounds());
+                where.compositions(), where.bounds(), where.elements());
     }
 
     /**
@@ -13547,16 +13553,13 @@ public final class Generator {
                     && TermRealizations.composesWhatIsInside(group.getValue().keySet())
                     ? inside(axes, where, group.getKey(), holding.required())
                     : DemandsInside.NOTHING;
-            // What a condition held is composed in is what its placing composed it in, and where
-            // that placing composed this very request with nothing asked inside it, that value.
+            // What a condition held is composed in is what its placing composed it in.
             Edge composed;
             if (asHeld) {
                 RegionToCompose within = composedIn(group.getKey(), group.getValue(),
                         holding.reaching().region(), holding.standing(), holding.bounds());
-                ComposedAt already = holding.composed().get(group.getKey());
-                composed = insideIt.isEmpty() && already != null
-                        && already.answers(group.getValue(), within)
-                        ? already.edge()
+                composed = insideIt.isEmpty()
+                        ? holding.compositions().at(group.getKey(), group.getValue(), within)
                         : edgeAt(subject, group.getKey(), group.getValue(), within.region(),
                                 insideIt);
             } else {
@@ -13695,9 +13698,7 @@ public final class Generator {
         // written as. Where that is two things at one position inside an element, beside each
         // other or beside the classes, the elements are written alike and no row is — which is
         // this composer's answer and not the model's.
-        ElementWrites elements = holding.reaching() == null
-                ? ElementWrites.of(List.of())
-                : ElementWrites.of(holding.reaching().composing());
+        ElementWrites elements = holding.elements();
         switch (elements.requiredBeside(withTheWay)) {
             case Requirements.Merge.Merged(Requirements both) -> withTheWay = both;
             case Requirements.Merge.Conflict conflict -> {

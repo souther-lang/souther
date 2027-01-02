@@ -3,7 +3,9 @@ package souther.compiler;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.query.Adequacy;
+import souther.compiler.query.BorderAssessment;
 import souther.compiler.query.Compilation;
+import souther.compiler.query.HowALineIsRead;
 import souther.compiler.report.AdequacyReport;
 
 import java.util.ArrayList;
@@ -13,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * How many different values a walk ends with that adds to what it carried every element of a set
- * inside each element ({@link souther.compiler.meaning.Quantity.HowManyDifferentAcross}) is read
+ * inside each element ({@link souther.compiler.meaning.Quantity.Elements.OfAllInside}) is read
  * only where the step's operation has a law of how many its answer holds and a law of which
  * values those are. That the number read is what the language computes is held in {@code
  * partition.ANumberReadOffABodyIsWhatTheBodyComputesTest}.
@@ -33,10 +35,14 @@ class HowManyDifferentValuesAWalkGathersAcrossItsElementsIsReadTest {
 
             """;
 
-    private static List<String> notRead(String behavior, String name) {
+    private static Compilation measured(String behavior) {
         Compilation compilation = Compilation.ofSource(HEAD + behavior, "Main");
         compilation.measure(Adequacy.Asked.fullReport());
-        ACompiledModel.compiles(compilation);
+        return ACompiledModel.compiles(compilation);
+    }
+
+    private static List<String> notRead(String behavior, String name) {
+        Compilation compilation = measured(behavior);
         List<String> said = new ArrayList<>();
         for (AdequacyReport.BehaviorReport each :
                 AdequacyReport.of(compilation).modules().get(0).behaviors()) {
@@ -47,11 +53,11 @@ class HowManyDifferentValuesAWalkGathersAcrossItsElementsIsReadTest {
         return said.stream().sorted().toList();
     }
 
-    /** The values the sets hold are related among themselves, and nothing is left of a value
-     *  worked out of them. */
+    /** The rule is a line on how many different values the sets hold among them, and nothing is
+     *  left unread of it. */
     @Test
     void howManyPeopleTheMeetingsHadIsReadAsTheValuesTheirSetsHold() {
-        assertEquals(List.of("meetings[*].attendees[*] RULE_RELATING_TWO_VALUES"), notRead("""
+        String behavior = """
                 behavior f : (meetings: List<Meeting>) -> Int | Mixed
                 let f (meetings) = {
                     let everyone: Set<ContactId> =
@@ -60,7 +66,14 @@ class HowManyDifferentValuesAWalkGathersAcrossItsElementsIsReadTest {
                     guard Set.size(everyone) <= 1 else Mixed { n = Set.size(everyone) }
                     1
                 }
-                """, "f"));
+                """;
+        assertEquals(List.of(), notRead(behavior, "f"));
+        assertEquals(List.of("f/#different meetings [meetings[*].attendees[*]]"),
+                measured(behavior).db()
+                        .ask(new Adequacy.BoundaryReadings("probe.across",
+                                HowALineIsRead.THE_RULES_ALONE))
+                        .value().get("f").made().orElseThrow().stream()
+                        .map(BorderAssessment::axis).toList());
     }
 
     /**

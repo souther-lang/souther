@@ -129,7 +129,7 @@ record ElementRules(List<List<String>> keptApart, Map<TermPath, List<AStatementA
      */
     boolean tieTheValueAt(TermPath container, Quantity.TheValue at) {
         return byPlace.entrySet().stream()
-                .filter(each -> !at.heldAt().contains(each.getKey()))
+                .filter(each -> at.heldAt().stream().noneMatch(each.getKey()::isAtOrUnder))
                 .anyMatch(each -> each.getValue().stream()
                         .anyMatch(one -> one.readsTheValueAt(container, at, Optional.empty())));
     }
@@ -162,8 +162,7 @@ record ElementRules(List<List<String>> keptApart, Map<TermPath, List<AStatementA
 
         void ofTheValueAt(TermPath at, Type type) {
             RuleReadingSource source = read.rules();
-            TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                    source.sums());
+            TypeView view = source.viewOf(type);
             for (TypeSymbol each : view.wrappers()) {
                 of(at, each);
             }

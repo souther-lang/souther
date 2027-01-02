@@ -1,8 +1,14 @@
 package souther.compiler.check;
 
 import souther.compiler.identity.DecidedByTheRest;
+import souther.compiler.observe.ObservedValue;
+import souther.compiler.observe.Position;
+import souther.compiler.observe.ValueTypes;
+import souther.compiler.observe.WhichValue;
 import souther.compiler.types.Type;
+import souther.compiler.types.TypeSymbol;
 
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -124,6 +130,38 @@ public record RuleReadingSource(Symbols symbols, ExpandedClauseLookup invariants
                              FieldBindings bindings, ClauseLocations written) {
         this(symbols, invariants, declarations, newtypes, bindings, written,
                 AReadingOfItsOwn.next());
+    }
+
+    /**
+     * Which value {@code observed} is, standing where a value of {@code declared} does, without
+     * the names that type wears — or null where some part of it was not read. As far as the
+     * observation alone says where {@code declared} is null.
+     */
+    public WhichValue whichValue(ObservedValue observed, Type declared) {
+        if (declared == null) {
+            return WhichValue.of(observed);
+        }
+        TypeView view = viewOf(declared);
+        return WhichValue.of(ObservedValue.inside(view.wrappers(), observed),
+                Position.at(inners().terminal(declared)), ValueTypes.over(this::fieldsOf));
+    }
+
+    /** What each field of {@code owner} is declared as, {@code value} being the one of a name worn
+     *  over one value. */
+    private Map<String, Type> fieldsOf(TypeSymbol owner) {
+        Type wraps = owner instanceof TypeSymbol.AtModule at ? inners().of(at.key()) : null;
+        return wraps != null ? Map.of(NewtypeInners.THE_ONE_VALUE, wraps)
+                : viewOf(Type.ref(owner)).shape() instanceof Shape.Product record
+                        ? record.fields() : Map.of();
+    }
+
+    /** What a value of {@code type} is under these declarations, worked out once for each. */
+    public TypeView viewOf(Type type) {
+        return views.of(type, this::viewed);
+    }
+
+    private TypeView viewed(Type type) {
+        return TypeView.of(type, inners(), symbols, kinds(), sums());
     }
 
     /** Whether what stands at a position of {@code stands}, read as one of {@code type}, is the

@@ -302,14 +302,12 @@ public final class SidesBalanced {
                 || !(fields.get(list.steps().getFirst()) instanceof Type listType)) {
             return false;
         }
-        TypeView view = TypeView.of(listType, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(listType);
         if (!(view.shape() instanceof Shape.Sequence(Shape.Sequence.Kind kind, Type element))
                 || kind != Shape.Sequence.Kind.LIST) {
             return false;
         }
-        TypeView elementView = TypeView.of(element, source.inners(), source.symbols(),
-                source.kinds(), source.sums());
+        TypeView elementView = source.viewOf(element);
         if (!(elementView.shape() instanceof Shape.Product product)
                 || !(product.name() instanceof TypeSymbol.AtModule record)
                 || elementView.wrappers().stream().anyMatch(each -> !each.equals(record))) {

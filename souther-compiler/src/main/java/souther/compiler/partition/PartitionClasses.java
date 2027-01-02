@@ -44,8 +44,7 @@ final class PartitionClasses {
     static List<PartitionClass> of(Type type, RuleReadingContext reading,
                                    java.util.Set<TypeSymbol> expanding) {
         RuleReadingSource ruleSource = reading.source();
-        TypeView view = TypeView.of(type, ruleSource.inners(), ruleSource.symbols(),
-                ruleSource.kinds(), ruleSource.sums());
+        TypeView view = ruleSource.viewOf(type);
         return of(casesAt(view, AdmissibleSet.complete(ValueSet.ANY), reading), view, reading,
                 expanding);
     }

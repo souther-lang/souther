@@ -200,8 +200,7 @@ final class ObservedFixtures {
             return unread(value);
         }
         RuleReadingSource source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         // The names the position wears are the position's, and come off the value the one way a
         // walk into it takes them off. What is under them is written by the shape, and the names
         // go back on by the one rule that puts them on every value a row writes.

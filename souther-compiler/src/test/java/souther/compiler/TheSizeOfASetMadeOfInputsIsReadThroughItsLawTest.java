@@ -3,8 +3,11 @@ package souther.compiler;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.diag.SourceRendering;
+import souther.compiler.partition.BoundaryTarget;
 import souther.compiler.query.Adequacy;
+import souther.compiler.query.BorderAssessment;
 import souther.compiler.query.Compilation;
+import souther.compiler.query.HowALineIsRead;
 import souther.compiler.report.AdequacyReport;
 
 import tools.jackson.databind.JsonNode;
@@ -23,10 +26,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * written over the elements is.
  *
  * <p>What it says is how the values of the input stand to one another: how many of one set's
- * elements are one of another's, or how many different values a list holds. That is no number a
- * position holds, so no line is drawn on a position, and the rule is said at the values it relates —
- * which is what {@code List.all(l -> Set.contains(l.sku, shipped), lines)} is said as. None of it
- * is a rule nobody read.
+ * elements are one of another's, or how many different values a list holds. The second is a count
+ * of the row, and a line is drawn on it. The first asked only whether there is any is no number,
+ * and the rule is said at the values it relates — which is what
+ * {@code List.all(l -> Set.contains(l.sku, shipped), lines)} is said as. None of it is a rule
+ * nobody read.
  */
 class TheSizeOfASetMadeOfInputsIsReadThroughItsLawTest {
 
@@ -40,8 +44,9 @@ class TheSizeOfASetMadeOfInputsIsReadThroughItsLawTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    /** What was left unread about a behavior's positions and what its measure is weakened by. */
-    private record Said(List<String> notRead, List<String> weakening) {}
+    /** What was left unread about a behavior's positions, what its measure is weakened by, and the
+     *  counts of different values its rules draw a line on. */
+    private record Said(List<String> notRead, List<String> weakening, List<String> counts) {}
 
     private static Said of(String behavior, String name) {
         Compilation compilation = Compilation.ofSource(HEAD + behavior, "Main");
@@ -63,7 +68,19 @@ class TheSizeOfASetMadeOfInputsIsReadThroughItsLawTest {
             }
         }
         // The order places are met in is the reading's, and says nothing about the rule.
-        return new Said(notRead.stream().sorted().toList(), weakening);
+        List<String> counts = compilation.db()
+                .ask(new Adequacy.BoundaryReadings("probe.s", HowALineIsRead.THE_RULES_ALONE))
+                .value().get(name).made().stream().flatMap(List::stream)
+                .filter(each -> each.shape() == BoundaryTarget.Shape.COUNT_OF_DIFFERENT_VALUES)
+                .map(BorderAssessment::axis).toList();
+        return new Said(notRead.stream().sorted().toList(), weakening, counts);
+    }
+
+    /** The rule is a line on how many different values are held at {@code at}, over the elements of
+     *  {@code container}, and nothing else is left of it. */
+    private static void countsValues(Said said, String container, String at) {
+        assertEquals(new Said(List.of(), List.of(),
+                List.of("f/#different " + container + " [" + at + "]")), said);
     }
 
     private static void relatesValues(Said said, List<String> at) {
@@ -132,29 +149,29 @@ class TheSizeOfASetMadeOfInputsIsReadThroughItsLawTest {
 
     @Test
     void theSizeOfASetMadeOfAListIsHowManyDifferentValuesTheListHolds() {
-        relatesValues(of("""
+        countsValues(of("""
                 behavior f : (xs: List<String>) -> Int
                 let f (xs) = if Set.size(Set.fromList(xs)) == 1 then 1 else 0
-                """, "f"), List.of("xs[*]"));
+                """, "f"), "xs", "xs[*]");
     }
 
     @Test
     void theSameCountIsReadWhereAGuardAsksIt() {
-        relatesValues(of("""
+        countsValues(of("""
                 behavior f : (fs: List<String>) -> Int | Mixed
                 let f (fs) = {
                     guard Set.size(Set.fromList(fs)) == 1 else Mixed { n = 1 }
                     1
                 }
-                """, "f"), List.of("fs[*]"));
+                """, "f"), "fs", "fs[*]");
     }
 
     @Test
     void howManyDifferentValuesAListHoldsIsReadWhateverWayItIsAsked() {
-        relatesValues(of("""
+        countsValues(of("""
                 behavior f : (xs: List<String>) -> Int
                 let f (xs) = if List.length(List.distinct(xs)) >= 2 then 1 else 0
-                """, "f"), List.of("xs[*]"));
+                """, "f"), "xs", "xs[*]");
     }
 
     @Test
@@ -169,14 +186,14 @@ class TheSizeOfASetMadeOfInputsIsReadThroughItsLawTest {
                 "Set.size(Set.fromList(List.map(.currency, fs))) == 1",
                 "List.length(List.distinct(List.map(.currency, fs))) == 1",
                 "List.length(List.distinct(List.map(f -> f.currency, fs))) == 1")) {
-            relatesValues(of(model.formatted("f", "f", condition), "f"),
-                    List.of("fs[*].currency"));
+            countsValues(of(model.formatted("f", "f", condition), "f"),
+                    "fs", "fs[*].currency");
         }
     }
 
     @Test
     void theSameCountOfAProjectionIsReadWhereAGuardAsksIt() {
-        relatesValues(of("""
+        countsValues(of("""
                 data Forecast = { currency: String, amount: Int }
 
                 behavior f : (fs: List<Forecast>) -> Int | Mixed
@@ -184,7 +201,7 @@ class TheSizeOfASetMadeOfInputsIsReadThroughItsLawTest {
                     guard Set.size(Set.fromList(List.map(.currency, fs))) == 1 else Mixed { n = 1 }
                     1
                 }
-                """, "f"), List.of("fs[*].currency"));
+                """, "f"), "fs", "fs[*].currency");
     }
 
     /**
@@ -242,7 +259,7 @@ class TheSizeOfASetMadeOfInputsIsReadThroughItsLawTest {
                 "Set.size(List.fold((acc, f) -> added(acc, f), Set.empty, fs)) == 1",
                 "Map.size(byCurrency(fs)) == 1",
                 "Map.size(filed(List.map(f -> f.currency, fs))) == 1")) {
-            relatesValues(of(model.formatted(condition), "f"), List.of("fs[*].currency"));
+            countsValues(of(model.formatted(condition), "f"), "fs", "fs[*].currency");
         }
         for (String condition : List.of(
                 "Set.size(List.fold((acc, c) -> Set.insert(c, acc), Set.empty,"
@@ -251,8 +268,8 @@ class TheSizeOfASetMadeOfInputsIsReadThroughItsLawTest {
                 // However many steps the closure's answer is read down to the list it stands for.
                 "Map.size(filed(List.flatMap(d -> " + "List.reverse(".repeat(16)
                         + "List.map(.currency, d.forecasts)" + ")".repeat(16) + ", desks))) == 1")) {
-            relatesValues(of(model.formatted(condition), "f"),
-                    List.of("desks[*].forecasts[*].currency"));
+            countsValues(of(model.formatted(condition), "f"),
+                    "desks", "desks[*].forecasts[*].currency");
         }
     }
 

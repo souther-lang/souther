@@ -8,11 +8,11 @@ import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.SumCases;
 import souther.compiler.check.Symbols;
 import souther.compiler.check.TypeView;
-import souther.compiler.check.TypeViews;
 import souther.compiler.inputs.Refinement;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.observe.ElementsTaken;
 import souther.compiler.observe.ObservedValue;
+import souther.compiler.observe.WhichValue;
 import souther.compiler.types.Type;
 
 import java.util.ArrayList;
@@ -149,8 +149,9 @@ public record BehaviorInputs(List<String> parameters, List<Type> types, RuleRead
      *           is, so it was taken through the containers above where it stopped and none below:
      *           what the values at one path were taken through is the first so many of the same
      *           containers
+     * @param declared what the walk exposes a value there as
      */
-    public record Occurrence(ElementsTaken at, ObservedValue value) {
+    public record Occurrence(ElementsTaken at, ObservedValue value, Type declared) {
 
         public Occurrence {
             Objects.requireNonNull(at, "an occurrence is reached through the elements it took");
@@ -175,7 +176,7 @@ public record BehaviorInputs(List<String> parameters, List<Type> types, RuleRead
         }
         return switch (standingAt(inputs.get(at), at, path)) {
             case WalkResult.Reached(List<Standing> found) -> WalkResult.reached(found.stream()
-                    .map(each -> new Occurrence(each.at(), each.value())).toList());
+                    .map(each -> new Occurrence(each.at(), each.value(), each.type())).toList());
             case WalkResult.CouldNotWalk<List<Standing>> _ -> WalkResult.couldNotWalk();
         };
     }
@@ -359,37 +360,26 @@ public record BehaviorInputs(List<String> parameters, List<Type> types, RuleRead
      * Empty where the steps cannot be taken in the way a read of them could: a step this walk does
      * not rewrite through (a map's key, a refinement), a value that is not the construction the
      * type says, or one an observation could not read.
-     *
-     * @param views what each type is, as {@link #cachedViews} keeps it for a caller that walks
-     *              many values of the same few types
      */
     Stream<ObservedValue> rewritingBelow(ObservedValue value, Type type,
-                                         List<TermPath.Step> steps, Rewrite how,
-                                         Function<Type, TypeView> views) {
+                                         List<TermPath.Step> steps, Rewrite how) {
         return new Standing(value, type, NOT_A_PARAMETER, ElementsTaken.NONE)
-                .rewriting(steps, 0, views, how);
+                .rewriting(steps, 0, this::viewOf, how);
     }
 
     /** Where a value stands that is read from a value and a type and not from a parameter: the
      *  walks that start from one say nothing of where they arrived, so this is never read. */
     private static final TermPath NOT_A_PARAMETER = TermPath.of("value");
 
-    /** What a type is under these declarations, worked out once for each type asked of it by any
-     *  walk of any reading made from them ({@link TypeViews}). */
-    Function<Type, TypeView> cachedViews() {
-        return type -> rules.views().of(type, this::view);
-    }
-
     /**
      * The value at the fields {@code names} below {@code value}, a value of {@code type}, as the
      * position wears it with its names taken off — or null where the walk cannot be made.
      */
-    ObservedValue readingAt(ObservedValue value, Type type, List<String> names,
-                            Function<Type, TypeView> views) {
+    ObservedValue readingAt(ObservedValue value, Type type, List<String> names) {
         Standing standing = new Standing(value, type, NOT_A_PARAMETER, ElementsTaken.NONE);
         for (String name : names) {
             List<Standing> below = new ArrayList<>();
-            if (!standing.step(new TermPath.Step.Field(name), views, below)
+            if (!standing.step(new TermPath.Step.Field(name), this::viewOf, below)
                     || below.size() != 1) {
                 return null;
             }
@@ -398,7 +388,7 @@ public record BehaviorInputs(List<String> parameters, List<Type> types, RuleRead
         if (standing.value().unread() != null) {
             return null;
         }
-        return ObservedValue.wearing(views.apply(standing.type()).wrappers(), standing.value());
+        return ObservedValue.wearing(viewOf(standing.type()).wrappers(), standing.value());
     }
 
     /**
@@ -409,9 +399,9 @@ public record BehaviorInputs(List<String> parameters, List<Type> types, RuleRead
      * <p>One value and not several, since a field leads to one place.
      */
     ObservedValue replacingAt(ObservedValue value, Type type, List<String> names,
-                              ObservedValue replacement, Function<Type, TypeView> views) {
+                              ObservedValue replacement) {
         return rewritingBelow(value, type, fieldSteps(names),
-                (_, _, _) -> Stream.of(replacement), views).findFirst().orElse(null);
+                (_, _, _) -> Stream.of(replacement)).findFirst().orElse(null);
     }
 
     /** The steps {@code names}, each a field of the one before, lead down. */
@@ -427,10 +417,10 @@ public record BehaviorInputs(List<String> parameters, List<Type> types, RuleRead
      * of {@link Standing#step} land on, less the containers a rewrite does not rebuild. A caller
      * that offers a rewrite asks this, so that what it offers is what the rewrite does.
      */
-    Type typeRead(Type type, List<TermPath.Step> steps, Function<Type, TypeView> views) {
+    Type typeRead(Type type, List<TermPath.Step> steps) {
         Type standing = type;
         for (TermPath.Step step : steps) {
-            standing = Standing.rewritableTypeAfter(step, standing, views);
+            standing = Standing.rewritableTypeAfter(step, standing, this::viewOf);
             if (standing == null) {
                 return null;
             }
@@ -438,21 +428,26 @@ public record BehaviorInputs(List<String> parameters, List<Type> types, RuleRead
         return standing;
     }
 
+    /** Which value {@code observed} is as a value of {@code declared}, null where nothing says
+     *  what it is declared as ({@link RuleReadingSource#whichValue}). */
+    WhichValue whichValue(ObservedValue observed, Type declared) {
+        return rules.whichValue(observed, declared);
+    }
+
     /** What the declarations make of a value of {@code type}. */
     TypeView viewOf(Type type) {
-        return view(type);
+        return rules.viewOf(type);
     }
 
     /** What stands at {@code path}, walked down from {@code value} at the {@code at}-th input. */
     private WalkResult<List<Standing>> standingAt(ObservedValue value, int at, TermPath path) {
-        Function<Type, TypeView> viewOf = cachedViews();
         List<Standing> standing = List.of(new Standing(value, types.get(at),
                 TermPath.of(path.head()), ElementsTaken.NONE));
         for (TermPath.Step step : path.steps()) {
             List<Standing> next = new ArrayList<>();
             int took = 0;
             for (Standing each : standing) {
-                if (each.step(step, viewOf, next)) {
+                if (each.step(step, this::viewOf, next)) {
                     took++;
                 }
             }
@@ -471,11 +466,6 @@ public record BehaviorInputs(List<String> parameters, List<Type> types, RuleRead
         // could not be taken has already said so above. Answered alike, a row writing the empty
         // list would be reported as one nothing could be read from.
         return WalkResult.reached(standing);
-    }
-
-    /** What a value of {@code type} is under the declarations this was read against. */
-    private TypeView view(Type type) {
-        return TypeView.of(type, rules.inners(), symbols(), rules.kinds(), sums());
     }
 
     /**

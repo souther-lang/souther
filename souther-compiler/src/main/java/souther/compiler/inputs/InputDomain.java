@@ -1132,8 +1132,7 @@ public final class InputDomain {
         // made of is this compiler disagreeing with itself about what may stand at a position, and
         // it is refused here rather than arriving further down as a position nothing divides.
         ReadablePosition input = ReadablePosition.of(
-                TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                        source.sums()));
+                source.viewOf(type));
         // What the position's type states, read once and handed to both readings of it. What a sum's
         // cases are decides which classes the position has and which branches stand under it, and a
         // second reading of that here would be the two disagreeing about which cases there are.
@@ -1737,7 +1736,7 @@ public final class InputDomain {
                 placed.admits(path, souther.compiler.check.TypeOps.base(type, source.inners()));
         List<PositionBounds> bounds = new ArrayList<>();
         for (NumberAt.OfWhatNumber kind : kinds) {
-            bounds.add(boundsOn(kind, path, type, taken, source, counted, carried, placed,
+            bounds.add(boundsOn(kind, path, type, taken, world, counted, carried, placed,
                     movedHere, stated, nothingExists));
         }
         rulesWithoutALineAt(placed, path, type, source, found);
@@ -1890,12 +1889,13 @@ public final class InputDomain {
      */
     private static PositionBounds boundsOn(NumberAt.OfWhatNumber kind, TermPath path, Type type,
                                            ValueName.Stdlib taken,
-                                           RuleReadingSource source,
+                                           RuleReadingContext world,
                                            TypeCardinality.Counts counted, Carrier carried,
                                            PlacedRules placed,
                                            List<FieldDomains.Placed> movedHere,
                                            List<FieldDomains.Placed> stated,
                                            boolean nothingExists) {
+        RuleReadingSource source = world.source();
         NumericTerm.FromOnePosition term = switch (kind) {
             case NumberAt.OfWhatNumber.OfItsOwnValue _ -> new NumericTerm.ValueOf(path);
             case NumberAt.OfWhatNumber.OfWhatAnOperationAnswers answered ->
@@ -1962,7 +1962,8 @@ public final class InputDomain {
                 // a partition of one.
                 nothingExists ? null
                         : TypeBounds.admissible(own == null ? null : own.range(),
-                                projected.bounds(), term, heldBy(kind, type, source, counted)),
+                                projected.bounds(), term, heldBy(kind, type,
+                                        placed.keptApartAt(path), world, counted)),
                 own, statedEnds, placed.statedLeftAt(path, kind),
                 // Where the number actually stops, which the ends as written do not say: a clause
                 // placing one at 0 beside a clause that takes the 0 away leaves a number whose
@@ -1971,20 +1972,23 @@ public final class InputDomain {
     }
 
     /**
-     * What the position's type leaves {@code kind} of it beyond what the number guarantees itself,
-     * or null where it leaves nothing more.
+     * What holding things apart leaves {@code kind} of the position beyond what the number
+     * guarantees itself, or null where it leaves nothing more.
      *
-     * <p>How many a set or a map holds, where what it holds apart has few enough values to say
+     * <p>How many a container holds, where what it holds apart has few enough values to say
      * ({@link TypeCardinality#mostItHoldsApart}). The count the type declares is the one a position
-     * holding either has, so it is that number and no other this bounds.
+     * holding one has, so it is that number and no other this bounds.
+     *
+     * @param held what the rules of the value holding the position keep its elements apart at
      */
     private static NumericDomain.Bounds heldBy(NumberAt.OfWhatNumber kind, Type type,
-                                               RuleReadingSource source,
+                                               List<List<String>> held,
+                                               RuleReadingContext world,
                                                TypeCardinality.Counts counted) {
         if (!(kind instanceof NumberAt.OfWhatNumber.OfWhatAnOperationAnswers)) {
             return null;
         }
-        long most = TypeCardinality.mostItHoldsApart(type, source, counted);
+        long most = TypeCardinality.mostItHoldsApart(type, held, world, counted);
         return most < 0 ? null
                 : new NumericDomain.Bounds(null, Endpoint.inclusive(Count.of(most)));
     }

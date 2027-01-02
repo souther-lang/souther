@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
 import souther.compiler.TestDay;
+import souther.compiler.check.ChosenIn;
 import souther.compiler.check.RuleReadingContext;
 import souther.compiler.check.RuleReadings;
 import souther.compiler.check.TypeView;
@@ -187,7 +188,8 @@ class AnElementIsSteppedOnTheOrderItsValuesAreComparedOnTest {
         RuleReadingContext reading = reading();
         TypeView view = TypeView.of(type, reading.source().inners(), reading.source().symbols(),
                 reading.source().kinds(), reading.source().sums());
-        IntFunction<FixtureTemplate> inside = Partitions.valuesInside(view, reading);
+        IntFunction<FixtureTemplate> inside = Partitions.valuesInside(view, ChosenIn.ANYWHERE,
+                reading);
         List<String> out = new ArrayList<>();
         for (int i = 0; i < many; i++) {
             FixtureTemplate each = inside.apply(i);

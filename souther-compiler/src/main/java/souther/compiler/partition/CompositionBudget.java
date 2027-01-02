@@ -107,12 +107,12 @@ public enum CompositionBudget {
      *  ({@link AStatementAtARow#remaindersOf}), up to this. */
     TOTALS_A_COUNT_IS_TRIED_AT(8),
 
-    /** How many runs of whole numbers are kept of what the elements drawn for a count can come
-     *  to at one place, while they are moved to come to a total fixed there
-     *  ({@link ContainerAsAWhole}). Each element adds the runs it may be moved in to what the ones
-     *  before it can come to, and runs that meet are one; past this the elements are not moved,
-     *  and the containers they would have made are not offered. */
-    RUNS_A_COUNTS_ELEMENTS_CAN_COME_TO(256),
+    /** How many pairs of a bound below a number and a bound above it are put together to eliminate
+     *  the number, where the numbers of the elements drawn for a count are chosen to come to a
+     *  total ({@link ContainerAsAWhole}), for one start of each element and over every number
+     *  chosen from it. Past it, the numbers the elimination did not reach are chosen where their
+     *  own runs leave them, which may leave a later one none. */
+    PAIRS_OF_BOUNDS_ON_A_COUNTS_ELEMENTS(4096),
 
     /** How many values an element drawn for a count is tried moved to, while the elements are
      *  moved to come to a total ({@link ContainerAsAWhole}): the values of its run nearest where it
@@ -954,8 +954,8 @@ public enum CompositionBudget {
             case TUPLES_OF_COUNTS_A_RELATION_IS_TRIED_AT ->
                     new SearchMessage.TuplesOfCountsARelationIsTriedAt();
             case TOTALS_A_COUNT_IS_TRIED_AT -> new SearchMessage.TotalsACountIsTriedAt();
-            case RUNS_A_COUNTS_ELEMENTS_CAN_COME_TO ->
-                    new SearchMessage.RunsACountsElementsCanComeTo();
+            case PAIRS_OF_BOUNDS_ON_A_COUNTS_ELEMENTS ->
+                    new SearchMessage.PairsOfBoundsOnACountsElements();
             case VALUES_AN_ELEMENT_IS_MOVED_TO_TRIED ->
                     new SearchMessage.ValuesAnElementIsMovedToTried();
             case COUNTS_OF_KEYS_TRIED -> new SearchMessage.CountsOfKeysTried();
@@ -1081,7 +1081,7 @@ public enum CompositionBudget {
                  ELEMENTS_A_COUNT_IS_COMPOSED_WITH, CONTAINERS_A_COUNT_IS_OFFERED,
                  SHARES_A_COUNT_IS_TRIED_AT, TUPLES_OF_COUNTS_A_RELATION_IS_TRIED_AT,
                  TOTALS_A_COUNT_IS_TRIED_AT,
-                 RUNS_A_COUNTS_ELEMENTS_CAN_COME_TO, VALUES_AN_ELEMENT_IS_MOVED_TO_TRIED,
+                 PAIRS_OF_BOUNDS_ON_A_COUNTS_ELEMENTS, VALUES_AN_ELEMENT_IS_MOVED_TO_TRIED,
                  COUNTS_OF_KEYS_TRIED,
                  VALUES_AN_ELEMENT_IS_CHOSEN_AMONG, ELEMENTS_AN_INNER_CONTAINER_IS_LISTED_WITH,
                  WAYS_DOWN_TO_A_TOTAL_TRIED, WAYS_UNDER_THE_CASES_TRIED,

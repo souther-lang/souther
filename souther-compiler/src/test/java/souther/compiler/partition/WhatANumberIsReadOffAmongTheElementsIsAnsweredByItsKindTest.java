@@ -142,8 +142,9 @@ class WhatANumberIsReadOffAmongTheElementsIsAnsweredByItsKindTest {
 
     /**
      * Composing a container chooses what is read off its own elements: the element, how often
-     * its value occurs among them, a total of them. Not a place holding them, a number read
-     * across every occurrence of the container, or one read off something else as well.
+     * its value occurs among them, a total of them or of the elements of every container inside
+     * them. Not a place holding them, a number read across every occurrence of the container, or
+     * one read off something else as well.
      */
     @Test
     void onlyANumberOfTheContainersOwnElementsIsReadOffNothingButThem() {
@@ -158,6 +159,7 @@ class WhatANumberIsReadOffAmongTheElementsIsAnsweredByItsKindTest {
                 .readsOnlyTheElementsOf(forecasts));
         assertFalse(acrossTheDesks.amongTheElementsOf(forecasts)
                 .readsOnlyTheElementsOf(forecasts));
+        assertTrue(acrossTheDesks.amongTheElementsOf(ds).readsOnlyTheElementsOf(ds));
         for (NumericTerm each : List.of(new NumericTerm.ValueOf(AMOUNT),
                 NumericTerm.Multiplicity.of(FS, CURRENCY))) {
             assertTrue(each.amongTheElementsOf(FS).readsOnlyTheElementsOf(FS),

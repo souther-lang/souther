@@ -331,33 +331,10 @@ final class ValueMatch {
                     && x.type().equals(y.type())
                     ? null : differs(path, Mismatch.Reason.TYPE, left, right, position);
         }
-        return switch (value) {
-            case ObservedValue.Bool x ->
-                    differsUnless(path, x.value() == ((ObservedValue.Bool) right).value(), left,
-                            right, position);
-            case ObservedValue.Integer x ->
-                    differsUnless(path, x.value() == ((ObservedValue.Integer) right).value(), left,
-                            right, position);
-            // A decimal is the amount it stands for, so two that differ only in scale are one amount
-            // — the rule `Values.equal` states for the run-time values.
-            case ObservedValue.Decimal x -> differsUnless(path,
-                    x.value().compareTo(((ObservedValue.Decimal) right).value()) == 0, left, right,
-                    position);
-            case ObservedValue.Ratio x ->
-                    differsUnless(path, x.equals(right), left, right, position);
-            case ObservedValue.Text x ->
-                    differsUnless(path, x.value().equals(((ObservedValue.Text) right).value()), left,
-                            right, position);
-            case ObservedValue.Temporal x ->
-                    differsUnless(path, x.iso().equals(((ObservedValue.Temporal) right).iso()), left,
-                            right, position);
-            default -> differs(path, Mismatch.Reason.UNREADABLE, left, right, position);
-        };
-    }
-
-    private static Difference differsUnless(List<PathElement> path, boolean equal, Compared left,
-                                            ObservedValue right, Position position) {
-        return equal ? null : differs(path, Mismatch.Reason.VALUE, left, right, position);
+        // Which value each is, whatever scale or spelling it was observed in, is the one answer every
+        // reader that tells values apart is given.
+        return WhichValue.of(value).equals(WhichValue.of(right)) ? null
+                : differs(path, Mismatch.Reason.VALUE, left, right, position);
     }
 
     /**

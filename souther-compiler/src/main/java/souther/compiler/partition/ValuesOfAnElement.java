@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * The values an element is chosen among, where what is asked of it is read of each whole: every
@@ -56,13 +57,14 @@ final class ValuesOfAnElement {
     /**
      * The values listed, and whether they are every value the parts were read at.
      *
-     * @param values the values, one of each part before a second of any ({@link InParts#values})
-     * @param all    whether they are every one; false where {@code most} stopped the listing
+     * @param inParts the values, in the parts what is asked of them tells them apart by
+     * @param all     whether they are every one; false where {@code most} stopped the listing
      */
-    record Listed(List<ObservedValue> values, boolean all) {
+    record Listed(InParts<ObservedValue> inParts, boolean all) {
 
-        Listed {
-            values = List.copyOf(values);
+        /** The values, one of each part before a second of any ({@link InParts#values}). */
+        List<ObservedValue> values() {
+            return inParts.values();
         }
     }
 
@@ -79,14 +81,37 @@ final class ValuesOfAnElement {
     static Listed of(Type type, TermPath at, RuleReadingContext reading, int most,
                      ElementRules ofElements, Predicate<TermPath> asked,
                      BiFunction<TermPath, TypeView, InParts<ObservedValue>> numbersAt) {
-        Walk walk = new Walk(ofElements, asked);
+        return of(type, at, reading, most, ofElements, asked, numbersAt,
+                (_, _, every) -> every.get());
+    }
+
+    /** Which values one listing holds at a place, of the ones the place may hold. */
+    interface Taken {
+
+        /**
+         * The values to hold at {@code place}, without the names its type wears.
+         *
+         * @param read  what stands there, as its type is read
+         * @param every the values chosen among there, whatever kind of part the place is, worked
+         *              out where it is asked for them; null where nothing here chooses any
+         */
+        InParts<ObservedValue> at(TermPath place, TypeView read,
+                                  Supplier<InParts<ObservedValue>> every);
+    }
+
+    /** The same, holding at each place what {@code taken} takes of the values there. */
+    static Listed of(Type type, TermPath at, RuleReadingContext reading, int most,
+                     ElementRules ofElements, Predicate<TermPath> asked,
+                     BiFunction<TermPath, TypeView, InParts<ObservedValue>> numbersAt,
+                     Taken taken) {
+        Walk walk = new Walk(ofElements, asked, taken);
         InParts<ObservedValue> out = valuesOf(type, at, NO_RULE_HERE, reading, most + 1, numbersAt,
                 walk);
         if (out == null) {
             return null;
         }
-        return out.size() > most ? new Listed(out.upTo(most).values(), false)
-                : new Listed(out.values(), !walk.left);
+        return out.size() > most ? new Listed(out.upTo(most), false)
+                : new Listed(out, !walk.left);
     }
 
     /**
@@ -99,13 +124,15 @@ final class ValuesOfAnElement {
 
         private final ElementRules ofElements;
         private final Predicate<TermPath> asked;
+        private final Taken taken;
         private final Map<TermPath, Boolean> askedAt = new HashMap<>();
         private final Set<TypeSymbol> expanding = new HashSet<>();
         private boolean left;
 
-        private Walk(ElementRules ofElements, Predicate<TermPath> asked) {
+        private Walk(ElementRules ofElements, Predicate<TermPath> asked, Taken taken) {
             this.ofElements = ofElements;
             this.asked = asked;
+            this.taken = taken;
         }
 
         /** Whether something still to be asked of the value made at {@code of} turns on which
@@ -149,10 +176,29 @@ final class ValuesOfAnElement {
                                                    BiFunction<TermPath, TypeView, InParts<ObservedValue>> numbersAt,
                                                    Walk walk) {
         RuleReadingSource source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
+        InParts<ObservedValue> bare = walk.taken.at(at, view, () -> {
+            InParts<ObservedValue> every =
+                    bareOf(view, at, atThePlace, reading, most, numbersAt, walk);
+            return (every == null || view.shape() instanceof Shape.Scalar) ? every
+                    : walk.ofElements.leave(at, every, value -> ElementValues.alone(at, type,
+                            ObservedValue.wrapped(view.wrappers(), value), reading));
+        });
+        // The names the type wears, the outermost around the rest.
+        return bare == null ? null
+                : bare.map(each -> ObservedValue.wrapped(view.wrappers(), each))
+                        .toldApartAt(place -> walk.stillAsked(at, place));
+    }
+
+    /** {@link #valuesOf} of a place read as {@code view}, without the names it wears and before
+     *  the clauses of a value made of parts are asked. */
+    private static InParts<ObservedValue> bareOf(
+            TypeView view, TermPath at, AdmissibleSet atThePlace, RuleReadingContext reading,
+            int most, BiFunction<TermPath, TypeView, InParts<ObservedValue>> numbersAt,
+            Walk walk) {
+        RuleReadingSource source = reading.source();
         List<Case> left = PartitionClasses.casesAt(view, atThePlace, reading);
-        InParts<ObservedValue> bare = switch (view.shape()) {
+        return switch (view.shape()) {
             // The truths or the named values the place is left, where every one of them can be
             // written as a row reads it; otherwise what the statements part the values at.
             case Shape.Scalar scalar when scalar.prim() == Type.Prim.BOOL -> {
@@ -208,8 +254,7 @@ final class ValuesOfAnElement {
                     if (!kept.contains(each)) {
                         continue;
                     }
-                    boolean oneValue = TypeView.of(Type.ref(each), source.inners(),
-                            source.symbols(), source.kinds(), source.sums()).shape()
+                    boolean oneValue = source.viewOf(Type.ref(each)).shape()
                             instanceof Shape.Unit;
                     InParts<ObservedValue> ofTheCase = valuesOf(Type.ref(each),
                             at.refine(Refinement.of(new Case.SumCase(each, oneValue))),
@@ -243,16 +288,6 @@ final class ValuesOfAnElement {
                  Shape.Tuple _, Shape.Function _, Shape.Uninhabited _, Shape.Bottom _,
                  Shape.Erroneous _, Shape.Undecided _ -> null;
         };
-        if (bare == null) {
-            return null;
-        }
-        // The names the type wears, the outermost around the rest.
-        InParts<ObservedValue> worn =
-                bare.map(each -> ObservedValue.wrapped(view.wrappers(), each));
-        InParts<ObservedValue> held = view.shape() instanceof Shape.Scalar ? worn
-                : walk.ofElements.leave(at, worn,
-                        value -> ElementValues.alone(at, type, value, reading));
-        return held.toldApartAt(place -> walk.stillAsked(at, place));
     }
 
     /**

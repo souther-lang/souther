@@ -17,13 +17,14 @@ import java.util.Map;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Values for the numbers a way asks apart from a relation are given where the statements together
  * leave them, and not where the region or any one statement does: under a region that says nothing,
  * {@code z + w >= 2}, {@code z + w <= 2}, {@code z - w >= 0} and {@code z - w <= 0} are met at one
- * each, and eliminating {@code z} to find that takes four pairs of bounds.
+ * each, and eliminating {@code z} to find that takes two pairs of bounds.
  */
 class AWitnessApartIsGivenValuesWhereTheBoundsTogetherLeaveThemTest {
 
@@ -49,14 +50,40 @@ class AWitnessApartIsGivenValuesWhereTheBoundsTogetherLeaveThemTest {
     @Test
     void numbersBoundedTogetherAreGivenTheValuesTheBoundsTogetherLeave() {
         assertEquals(new WholeValuesMeeting.Witness.Found(
-                Map.of(Z, ExactRatio.ONE, W, ExactRatio.ONE), 4), sought(AT_ONE_EACH, 4));
+                Map.of(Z, ExactRatio.ONE, W, ExactRatio.ONE), 2), sought(AT_ONE_EACH, 2));
+    }
+
+    /** However the bounds are written, and with {@code 2z + 3w} held at five from both sides. */
+    @Test
+    void theValuesAreTheSameHoweverTheBoundsAreWritten() {
+        Map<NumericTerm, ExactRatio> oneEach = Map.of(Z, ExactRatio.ONE, W, ExactRatio.ONE);
+        for (List<TakenConstraint.Affine> statements : List.of(
+                List.of(stated(2, -1, -1, Rel.LE), stated(-3, 1, 1, Rel.LT),
+                        stated(0, -1, 1, Rel.LE), stated(0, 1, -1, Rel.LE)),
+                List.of(stated(-5, 2, 3, Rel.GE), stated(-5, 2, 3, Rel.LE),
+                        stated(0, 3, -3, Rel.GE), stated(0, 1, -1, Rel.LE)))) {
+            assertEquals(oneEach, assertInstanceOf(WholeValuesMeeting.Witness.Found.class,
+                    sought(statements, 16)).values());
+        }
+    }
+
+    /** No whole number is between nought and one, and the one value the bounds leave each is held
+     *  out by a statement beside them. */
+    @Test
+    void noValuesAreGivenWhereTheBoundsLeaveNoWholeOnesOrTheyAreHeldOut() {
+        List<TakenConstraint.Affine> heldOut = new ArrayList<>(AT_ONE_EACH);
+        heldOut.add(stated(-3, 1, 2, Rel.NE));
+        for (List<TakenConstraint.Affine> statements : List.of(heldOut,
+                List.of(stated(0, 1, 1, Rel.GT), stated(-1, 1, 1, Rel.LT)))) {
+            assertInstanceOf(WholeValuesMeeting.Witness.NotShown.class, sought(statements, 16));
+        }
     }
 
     /** One pair short, {@code w} is given a value where nothing puts it, which leaves {@code z}
      *  none, and the figure is said to be why that may be. */
     @Test
     void anEliminationStoppedShortSaysSo() {
-        assertEquals(new WholeValuesMeeting.Witness.NotShown(true, 0), sought(AT_ONE_EACH, 3));
+        assertEquals(new WholeValuesMeeting.Witness.NotShown(true, 0), sought(AT_ONE_EACH, 1));
     }
 
     private static final NumericTerm A = new NumericTerm.ValueOf(TermPath.of("a"));

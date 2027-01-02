@@ -32,9 +32,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * a container inside the element asks of that container's elements, and what every element meets
  * about the numbers beside it.
  *
- * <p>A composer writes the elements of a container alike, so what it writes is a row whose
- * elements all meet what one is asked. Two elements asked for two things are then a row it did
- * not write, and that is said as its own answer — never as a way the model leaves no row along.
+ * <p>Where one element is asked for, the elements are written alike and all of them meet it. Where
+ * two are asked for two things no one element is, the container is written with an element for
+ * each.
  */
 class WhatAnElementIsAskedIsWrittenIntoTheElementsTest {
 
@@ -127,20 +127,14 @@ class WhatAnElementIsAskedIsWrittenIntoTheElementsTest {
                 () -> "an element of the row is gold: " + written(built));
     }
 
-    /**
-     * Some element of one case beside some element of the other is two elements, which a row of
-     * elements written alike is not — and not a way no row takes.
-     */
+    /** Some element of one case beside some element of the other is a row holding one of each. */
     @Test
-    void twoElementsAskedForTwoCasesAreNotAProof() {
-        Generator.BoundaryAttempt attempt = composedPast("someGold", "somePlain");
-        Generator.BoundaryAttempt.Unresolved unresolved =
-                assertInstanceOf(Generator.BoundaryAttempt.Unresolved.class, attempt);
-        assertFalse(unresolved.why().reason().provesInfeasible(),
-                () -> "elements that differ meet both: " + unresolved.why());
-        assertTrue(attempt.unrepresented().onTheWay().stream()
-                        .noneMatch(gap -> gap instanceof ReachabilityGap.ProvedImpossible),
-                () -> "and nothing on the way is proved closed: " + attempt.unrepresented());
+    void twoElementsAskedForTwoCasesAreWrittenAsOneOfEach() {
+        Generator.BoundaryAttempt.Built built = assertInstanceOf(
+                Generator.BoundaryAttempt.Built.class, composedPast("someGold", "somePlain"));
+        assertTrue(written(built).stream().anyMatch(each -> each.contains("Gold")
+                        && each.contains("Plain")),
+                () -> "one is gold and one is plain: " + written(built));
     }
 
     /**

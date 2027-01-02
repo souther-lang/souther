@@ -72,7 +72,7 @@ class AValueNoneStandsAtIsSteppedPastWhereverOneIsChosenTest {
         RuleReadingSource source = reading.source();
         IntFunction<FixtureTemplate> each = Partitions.valuesInside(
                 TypeView.of(Type.ref(subject(reading)), source.inners(), source.symbols(),
-                        source.kinds(), source.sums()), reading);
+                        source.kinds(), source.sums()), ChosenIn.ANYWHERE, reading);
         return IntStream.range(0, 3).mapToObj(each).filter(Objects::nonNull)
                 .map(FixtureTemplate::text).toList();
     }

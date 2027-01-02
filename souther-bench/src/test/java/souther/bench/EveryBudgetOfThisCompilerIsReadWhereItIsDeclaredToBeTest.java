@@ -179,9 +179,9 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + " keeps the most its container holds, so the points between that"
                             + " and the values meeting its statement are searched and the search"
                             + " stops at this figure"),
-            Map.entry("souther.compiler.partition.ACountHandedOn#<clinit>()V",
-                    "how far a count handed on is looked for, which the composer says as that"
-                            + " figure where none was found below it"),
+            Map.entry("souther.compiler.partition.CountsLookedFor#<clinit>()V",
+                    "how far a walk of the counts a container is looked for at goes, which whoever"
+                            + " walks them is told left some of them out"),
             // The ways a value is looked for along to show a run stops at a step: past the
             // figure the ways left are untried, and the step is said not resolved.
             Map.entry("souther.compiler.partition.StopsOfABody#<clinit>()V",
@@ -192,21 +192,23 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
             // says in what it comes back with.
             Map.entry("souther.compiler.partition.ContainerAsAWhole#<clinit>()V",
                     "how many values of each run a total is tried at, how many elements a"
-                            + " container is composed with, how many runs of what its elements"
-                            + " can come to are kept, and how many values an element is tried"
-                            + " moved to"),
+                            + " container is composed with, how many pairs of bounds on the"
+                            + " numbers of its elements are put together, and how many values"
+                            + " an element is tried moved to"),
             Map.entry("souther.compiler.partition.ContainerAsAWhole#choices()"
                             + "Lsouther/compiler/partition/TermRealizations$Together;",
                     "puts the most elements a container is composed with in what the choices"
                             + " fell short of, where holding the container to it took a number"
                             + " of the whole away"),
-            Map.entry("souther.compiler.partition.ContainerAsAWhole$Sized#spread("
-                            + "Ljava/util/List;Ljava/util/List;ILjava/util/function/Function;"
-                            + "Ljava/util/List;Ljava/util/List;Ljava/util/Set;Ljava/util/Set;)"
-                            + "Ljava/util/List;",
-                    "stops at the runs kept of what the elements can come to, or at the values"
-                            + " an element is tried moved to, and puts that figure in the set it is"
-                            + " handed"),
+            Map.entry("souther.compiler.partition.ContainerAsAWhole$Sized$Moving#met()"
+                            + "Lsouther/compiler/partition/CompositionShortfall;",
+                    "names the values an element is tried moved to, where they ran out, in what"
+                            + " the spread hands over where no container was found"),
+            Map.entry("souther.compiler.partition.ContainerAsAWhole$Sized$Moving$Numbers"
+                            + "#stoppedBy(Lsouther/compiler/numeric/LaterNumbersEliminated$Why;)V",
+                    "names the pairs of bounds put together, where an elimination stopped at"
+                            + " them, in what the spread hands over where no container was"
+                            + " found"),
             Map.entry("souther.compiler.partition.NumbersAskedFor#ofTheClass("
                             + "Lsouther/compiler/partition/NumericSet$InTheNumbers;"
                             + "Lsouther/compiler/check/Carrier;)"
@@ -248,6 +250,7 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + "Lsouther/compiler/inputs/Quantities;"
                             + "Lsouther/compiler/inputs/SearchRegion;"
                             + "Lsouther/compiler/check/RuleReadingContext;"
+                            + "Lsouther/compiler/partition/ElementsSideBySide;"
                             + "Lsouther/compiler/partition/CardinalityComposer$Standing;)"
                             + "Lsouther/compiler/partition/TermRealizations$Realization;",
                     "stops at the values an element is chosen among, at a size, at the sharings"
@@ -258,25 +261,23 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + "Ljava/util/function/Function;"
                             + "Lsouther/compiler/inputs/TermPath;"
                             + "Lsouther/compiler/meaning/Quantity$TheValue;"
-                            + "Ljava/util/List;ZZLjava/util/Set;)"
+                            + "Ljava/util/List;ZLjava/util/Set;)"
                             + "Lsouther/compiler/partition/CardinalityComposer$UnderEachValue;",
                     "stops listing the groups of elements under one value at the values an element"
                             + " is chosen among, and puts that figure in the set it is handed"),
-            Map.entry("souther.compiler.partition.CardinalityComposer#alikeUnderOneValue("
-                            + "Lsouther/compiler/types/Type;Lsouther/compiler/check/TypeView;"
-                            + "Lsouther/compiler/check/Shape$Sequence;"
-                            + "Lsouther/compiler/inputs/TermPath;Lsouther/compiler/inputs/TermPath;"
-                            + "Lsouther/compiler/partition/KeptOccurrences;"
-                            + "Lsouther/compiler/partition/NumericSet;"
-                            + "Lsouther/compiler/partition/NumericSet;"
+            Map.entry("souther.compiler.partition.CardinalityComposer#composeAlike("
+                            + "Lsouther/compiler/types/Type;"
                             + "Lsouther/compiler/partition/ElementRules;"
+                            + "Lsouther/compiler/partition/RealizationTarget$OfANumber;"
+                            + "Lsouther/compiler/partition/RealizationTarget$OfANumber;"
+                            + "Ljava/util/SequencedMap;"
                             + "Lsouther/compiler/inputs/Quantities;"
                             + "Lsouther/compiler/inputs/SearchRegion;"
                             + "Lsouther/compiler/check/RuleReadingContext;)"
                             + "Lsouther/compiler/partition/TermRealizations$Realization;",
-                    "stops at the values an element is chosen among, at a size or at the"
-                            + " containers offered, and hands the figure over in the shortfall it"
-                            + " comes back with"),
+                    "stops where every count looked for is past the most elements a container is"
+                            + " composed with, and hands the figure over in the shortfall it comes"
+                            + " back with"),
             // The values a number inside an element is listed at: the sizes a container inside it
             // is listed holding, and the combinations of places the numbers taken of one value are
             // built for, each put in the set the caller hands over.
@@ -405,56 +406,18 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + "Lsouther/compiler/partition/TermRealizations$Realization;",
                     "stops at a size or at the containers offered, and hands the figure over in"
                             + " the shortfall it comes back with"),
-            Map.entry("souther.compiler.partition.CardinalityComposer#composeAlike("
-                            + "Lsouther/compiler/types/Type;"
-                            + "Lsouther/compiler/partition/ElementRules;"
-                            + "Lsouther/compiler/partition/RealizationTarget$OfANumber;"
-                            + "Lsouther/compiler/partition/RealizationTarget$OfANumber;"
-                            + "Ljava/util/SequencedMap;Lsouther/compiler/inputs/Quantities;"
-                            + "Lsouther/compiler/inputs/SearchRegion;"
-                            + "Lsouther/compiler/check/RuleReadingContext;)"
+            Map.entry("souther.compiler.partition.CardinalityComposer$ValuesCountedFor#in("
+                            + "Lsouther/compiler/partition/NestedContainersAddingUp$Written;"
+                            + "Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/Set;"
+                            + "Ljava/util/Set;Ljava/util/Set;"
+                            + "Lsouther/compiler/diag/msg/SearchMessage;)"
                             + "Lsouther/compiler/partition/TermRealizations$Realization;",
-                    "stops at the containers offered and at the most elements a container is"
-                            + " composed with, and hands the figure over in the shortfall it"
+                    "stops at the combinations tried and at the most elements a container is"
+                            + " composed with, and hands the figures over in the shortfall it"
                             + " comes back with"),
-            Map.entry("souther.compiler.partition.CardinalityComposer#composeAcrossContainers("
-                            + "Lsouther/compiler/types/Type;"
-                            + "Lsouther/compiler/partition/ElementRules;"
-                            + "Lsouther/compiler/partition/RealizationTarget$OfANumber;"
-                            + "Ljava/util/SequencedMap;Lsouther/compiler/inputs/Quantities;"
-                            + "Lsouther/compiler/inputs/SearchRegion;"
-                            + "Lsouther/compiler/check/RuleReadingContext;)"
-                            + "Lsouther/compiler/partition/TermRealizations$Realization;",
-                    "stops at the containers offered and at the most elements a container is"
-                            + " composed with, and hands the figure over in the shortfall it"
-                            + " comes back with"),
-            Map.entry("souther.compiler.partition.CardinalityComposer"
-                            + "#composeAcrossContainersEqualToAKey("
-                            + "Lsouther/compiler/types/Type;"
-                            + "Lsouther/compiler/partition/ElementRules;"
-                            + "Ljava/util/List;"
-                            + "Ljava/util/SequencedMap;Lsouther/compiler/inputs/Quantities;"
-                            + "Lsouther/compiler/inputs/SearchRegion;"
-                            + "Lsouther/compiler/check/RuleReadingContext;)"
-                            + "Lsouther/compiler/partition/TermRealizations$Realization;",
-                    "stops at the containers offered and at the most elements a container is"
-                            + " composed with, and hands the figure over in the shortfall it"
-                            + " comes back with"),
-            Map.entry("souther.compiler.partition.NestedContainersAddingUp#alike("
-                            + "Lsouther/compiler/types/Type;Ljava/util/List;"
-                            + "Ljava/util/List;Ljava/util/List;"
-                            + "Lsouther/compiler/check/Carrier;"
-                            + "Lsouther/compiler/inputs/SearchRegion;"
-                            + "Lsouther/compiler/check/RuleReadingContext;I)"
-                            + "Lsouther/compiler/partition/TermRealizations$Realization;",
-                    "has no room for a grouping of the leaves past as many elements as a row"
-                            + " carries, nor for more rows than it is given room for, and hands"
-                            + " the figures over in the shortfall it comes back with"),
-            Map.entry("souther.compiler.partition.NestedContainersAddingUp#holdingThe("
-                            + "Lsouther/compiler/types/Type;Ljava/util/List;"
-                            + "Ljava/util/List;"
-                            + "Lsouther/compiler/inputs/SearchRegion;"
-                            + "Lsouther/compiler/check/RuleReadingContext;I)"
+            Map.entry("souther.compiler.partition.NestedContainersAddingUp$Written#holding("
+                            + "Ljava/util/List;IILsouther/compiler/partition/Tries;"
+                            + "Ljava/util/function/Predicate;)"
                             + "Lsouther/compiler/partition/TermRealizations$Realization;",
                     "has no room for a grouping of the elements past as many elements as a row"
                             + " carries, nor for more rows than it is given room for, and hands"
@@ -760,7 +723,7 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + " come to it together, and says so"),
             Map.entry("souther.compiler.partition.Generator$WayComposer#composes("
                             + "Ljava/util/Map;Ljava/util/Set;Ljava/util/Map;"
-                            + "Ljava/util/SequencedMap;Ljava/util/SequencedMap;Ljava/util/List;)"
+                            + "Ljava/util/SequencedMap;Ljava/util/SequencedMap;)"
                             + "Lsouther/compiler/partition/NumericWitness$Composed;",
                     "stops composing for the values of the numbers on the way and says which"
                             + " figure"),

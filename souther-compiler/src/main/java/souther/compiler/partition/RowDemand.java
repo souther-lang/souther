@@ -894,7 +894,7 @@ public sealed interface RowDemand {
      *                    the quantifier asks, or no count of the statement is read
      */
     record Exists(TermPath container, AnElementMeets ofAnElement, Relational holdingOne,
-                  Optional<Quantity.HowManyMeet> counted)
+                  Optional<Quantity.HowMany> counted)
             implements OfACondition {
 
         public Exists {
@@ -968,7 +968,7 @@ public sealed interface RowDemand {
      *                      is read
      */
     record ForAll(TermPath container, AnElementMeets ofEachElement, Relational holdingNone,
-                  Optional<Quantity.HowManyMeet> counted)
+                  Optional<Quantity.HowMany> counted)
             implements OfACondition {
 
         public ForAll {
@@ -1045,7 +1045,7 @@ public sealed interface RowDemand {
      *
      * @param count             what is counted: the container, and what an element is counted
      *                          for meeting — each element, or each different value those meeting
-     *                          it hold ({@link Quantity.HowManyDifferentMeet})
+     *                          it hold
      * @param met               how the count stands to {@code level} on every row this holds of
      * @param level             the number the count, with {@code against} added to it, is held
      *                          against
@@ -1056,16 +1056,12 @@ public sealed interface RowDemand {
      *                          and what it hands on to another container, where it is either
      *                          ({@link DemandReading#anElementMeeting})
      */
-    record SoMany(Quantity count, Rel met, ExactRatio level,
+    record SoMany(Quantity.HowMany count, Rel met, ExactRatio level,
                   LinearForm<NumericTerm> against, AnElementMeeting anElementMeeting)
             implements OfACondition {
 
         public SoMany {
             Objects.requireNonNull(count, "a count of the elements of some container");
-            if (!AStatementAtARow.countsElements(count)) {
-                throw new IllegalArgumentException("a count of the elements meeting something, or"
-                        + " of the values they hold, and not " + count);
-            }
             Objects.requireNonNull(met, "a count held against a number some way");
             Objects.requireNonNull(level, "a count held against some number");
             Objects.requireNonNull(against, "what is added to the count, or nothing");
@@ -1118,8 +1114,8 @@ public sealed interface RowDemand {
          *  to the count. */
         @Override
         public SequencedSet<NumericTerm> terms() {
-            SequencedSet<NumericTerm> out = new LinkedHashSet<>(AStatementAtARow.numbersOf(
-                    AStatementAtARow.meetingOf(count)));
+            SequencedSet<NumericTerm> out =
+                    new LinkedHashSet<>(AStatementAtARow.numbersOf(count.meeting()));
             out.addAll(NumericTerms.inOrder(against.coefs().keySet()));
             return Collections.unmodifiableSequencedSet(out);
         }
@@ -1129,10 +1125,8 @@ public sealed interface RowDemand {
         @Override
         public Set<TermPath> positions() {
             Set<TermPath> out = new LinkedHashSet<>();
-            out.add(AStatementAtARow.elementsOf(count).container().inputPosition());
-            if (count instanceof Quantity.HowManyDifferentMeet different) {
-                out.addAll(different.ofTheElement().places());
-            }
+            out.add(count.container());
+            out.addAll(count.valuePlaces());
             out.addAll(placesReadOff(terms()));
             return Collections.unmodifiableSet(out);
         }

@@ -10,20 +10,23 @@ import souther.compiler.inputs.Quantities;
 import souther.compiler.inputs.SearchRegion;
 import souther.compiler.inputs.TermOrders;
 import souther.compiler.inputs.TermPath;
+import souther.compiler.meaning.Quantity;
 import souther.compiler.numeric.Count;
 import souther.compiler.numeric.ExactAnswer;
 import souther.compiler.numeric.ExactRatio;
+import souther.compiler.numeric.LaterNumbersEliminated;
 import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Place;
 import souther.compiler.numeric.Rel;
+import souther.compiler.numeric.WholeNumberRuns;
+import souther.compiler.numeric.UnheldNumber;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.types.Type;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -33,9 +36,16 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Objects;
+import java.util.SequencedMap;
+import java.util.SequencedSet;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /**
@@ -55,12 +65,11 @@ import java.util.stream.Stream;
  * answers in any container coming to them.
  *
  * <p><b>Then the elements are moved to come to it.</b> The elements a sharing draws are the values
- * they were listed at, and a total of them is whatever those come to. Each is moved at every place
- * a total adds up, once for each place to the one number every total of it asks, inside the run of
- * that place it answers alike over and the region leaves it, its other numbers held to the runs
- * they answer alike over and moved with it where a rule ties them to it ({@link Sized#spread}).
- * Which values reach the number is worked out exactly over those runs, so a total the elements can
- * come to is one they are moved to.
+ * they were listed at, and a total of them is whatever those come to. So their numbers are chosen
+ * again, each inside a run it answers alike over and the region leaves it: one number for every
+ * element that shares it, and one of its own for each that does not ({@link Sized#spread}). Which
+ * values reach the number a total asks is worked out exactly over those, so a total the elements
+ * can come to is one they are moved to.
  *
  * <p><b>And asked of the region before it is offered.</b> A container is the region's to admit,
  * the container of none as much as any: with how many it holds and every number of the whole
@@ -77,8 +86,8 @@ final class ContainerAsAWhole {
     private static final int MOST_ELEMENTS =
             CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH.maximum();
 
-    private static final int MOST_RUNS =
-            CompositionBudget.RUNS_A_COUNTS_ELEMENTS_CAN_COME_TO.maximum();
+    private static final long MOST_PAIRS =
+            CompositionBudget.PAIRS_OF_BOUNDS_ON_A_COUNTS_ELEMENTS.maximum();
 
     private static final int MOST_VALUES_MOVED_TO =
             CompositionBudget.VALUES_AN_ELEMENT_IS_MOVED_TO_TRIED.maximum();
@@ -123,7 +132,6 @@ final class ContainerAsAWhole {
     /** What an element is declared as, which says how a place inside it is read and written. */
     private final Type declared;
     private final BehaviorInputs walks;
-    private final Function<Type, TypeView> views;
     private final List<OneNumber> numbers;
     /** What the row asks the container to come to, which the container of none is held to as
      *  every container is. */
@@ -149,7 +157,6 @@ final class ContainerAsAWhole {
         this.container = container;
         this.declared = ((Shape.Container) view.shape()).element();
         this.walks = new BehaviorInputs(List.of(), List.of(), reading.source(), reading.policy());
-        this.views = walks.cachedViews();
         this.numbers = List.copyOf(numbers);
         this.asked = List.copyOf(asked);
         this.counted = counted;
@@ -191,17 +198,21 @@ final class ContainerAsAWhole {
      * at what the rules and the region leave it ({@link ContainersAddingUp#howMany}) and the row
      * asks of it ({@code size}). Both are asked of the owner every other search asks, so a number
      * the rules refuse is never one a container is composed to come to.
+     *
+     * @param oneContainer whether the elements are those of one container standing at
+     *                     {@code container}; those of several put end to end are not what the
+     *                     number the rules count one by says, so nothing counts them
      */
-    static ContainerAsAWhole of(TermPath container, TypeView view,
+    static ContainerAsAWhole of(TermPath container, TypeView view, boolean oneContainer,
                                 List<CardinalityComposer.Asked> asked, List<ATotal> totals,
                                 Map<NumericTerm, Place> beside, NumericSet size,
                                 Quantities measuring, SearchRegion within,
                                 RuleReadingContext reading) {
         Map<NumericTerm, OneNumber> out = new LinkedHashMap<>();
         boolean howManyIsRead = false;
-        NumericTerm.FromOnePosition counted = ContainersAddingUp.countTaken(view, container,
-                reading);
-        SearchRegion composable = composableIn(view, container, within, reading);
+        NumericTerm.FromOnePosition counted = !oneContainer ? null
+                : ContainersAddingUp.countTaken(view, container, reading);
+        SearchRegion composable = composableIn(counted, within);
         for (ATotal each : totals) {
             NumbersOfTheWhole.AddedUp added = NumbersOfTheWhole.addedUp(each.term());
             Carrier carrier = carrierAt(added, measuring);
@@ -267,10 +278,8 @@ final class ContainerAsAWhole {
      * here comes to, and a total chosen there is one no elements are drawn for. The region as it
      * is where nothing counts the container, or it cannot carry the bound.
      */
-    private static SearchRegion composableIn(TypeView view, TermPath container,
-                                             SearchRegion within, RuleReadingContext reading) {
-        NumericTerm.FromOnePosition counted =
-                ContainersAddingUp.countTaken(view, container, reading);
+    private static SearchRegion composableIn(NumericTerm.FromOnePosition counted,
+                                             SearchRegion within) {
         return counted != null && within.assuming(new LinearForm<>(
                         ExactRatio.of(-MOST_ELEMENTS), Map.of(counted, ExactRatio.ONE)), Rel.LE)
                 instanceof SearchRegion.Assumption.Taken(SearchRegion taken) ? taken : within;
@@ -307,9 +316,9 @@ final class ContainerAsAWhole {
         // up to the figure.
         int remainders = 1;
         for (CardinalityComposer.Asked one : asked) {
-            List<ExactRatio> where = one.turnsAt(term, beside);
+            List<TurningPlace<ExactRatio>> where = one.turnsAt(term, beside);
             if (where != null) {
-                turns.addAll(where);
+                turns.addAll(TurningPlace.places(where));
             }
             remainders = Math.max(remainders, one.remaindersOf(term));
         }
@@ -349,14 +358,11 @@ final class ContainerAsAWhole {
             return new TermRealizations.Tried(List.of(),
                     new TermRealizations.Remainder.Exhausted());
         }
+        CountsLookedFor sizes = CountsLookedFor.of(size)
+                .between(Math.max(1, left.least()), left.most());
         List<Place> out = new ArrayList<>();
-        for (int many = Math.max(1, left.least()); many <= Math.min(left.most(), MOST_ELEMENTS);
-                many++) {
-            if (size == null || size.holds(Count.of(many), Carrier.WHOLE)) {
-                out.add(Count.of(many));
-            }
-        }
-        return new TermRealizations.Tried(out, left.most() > MOST_ELEMENTS
+        sizes.walked().forEach(many -> out.add(Count.of(many)));
+        return new TermRealizations.Tried(out, sizes.someAreLarger()
                 ? new TermRealizations.Remainder.StoppedAt(
                         CompositionBudget.ELEMENTS_A_COUNT_IS_COMPOSED_WITH)
                 : new TermRealizations.Remainder.Exhausted());
@@ -489,8 +495,8 @@ final class ContainerAsAWhole {
          * whichever totals of it are fixed — or null where some total asks no whole number of
          * them, or two totals of one place ask two.
          */
-        private Map<TermPath, Owed> owedAtEachPlace(int held) {
-            Map<TermPath, Owed> out = new LinkedHashMap<>();
+        private Map<TermPath, BigInteger> owedAtEachPlace(int held) {
+            Map<TermPath, BigInteger> out = new LinkedHashMap<>();
             for (OneNumber one : numbers) {
                 if (one.added() == null) {
                     continue;
@@ -499,9 +505,8 @@ final class ContainerAsAWhole {
                 if (target == null) {
                     return null;
                 }
-                Owed had = out.putIfAbsent(one.added().place(),
-                        new Owed(one.added().place(), one.carrier(), target));
-                if (had != null && !had.target().equals(target)) {
+                BigInteger had = out.putIfAbsent(one.added().place(), target);
+                if (had != null && !had.equals(target)) {
                     return null;
                 }
             }
@@ -578,330 +583,660 @@ final class ContainerAsAWhole {
         /**
          * Whether {@code elements} are a container the row and the region leave: as many as this
          * holds, coming to every total fixed, each element one the region leaves with its numbers
-         * standing beside these, and no two alike at a place {@code apart} keeps them apart at.
+         * standing beside these, and all of them ones that {@code stand} together.
          *
          * <p>The one question every container is offered on, the container of none's included —
          * what any reading on the way did not see, a class or a hole or a rule tying a number of
          * an element to another, the region answers here.
          *
          * @param parts where inside an element the numbers the region is asked at stand
-         * @param apart the fields the elements are kept apart at, the whole element for a set
+         * @param stand which elements the container may hold beside which
          */
         boolean admits(List<ObservedValue> elements, List<TermPath> parts,
-                       List<List<String>> apart) {
+                       ElementsSideBySide stand) {
             if (elements.size() != held || !fixed.comeToEvery(elements) || !leavesSomething()) {
                 return false;
             }
-            for (ObservedValue each : elements) {
-                Boolean left = admitted.get(each);
-                if (left == null) {
-                    left = region.given(numbersOf(each, parts, null)).emptiness().isEmpty();
-                    admitted.put(each, left);
-                }
-                if (!left) {
-                    return false;
-                }
-            }
-            return keptApart(elements, apart);
+            return elements.stream().allMatch(each -> leaves(each, parts))
+                    && stand.standTogether(elements);
+        }
+
+        /** Whether the region leaves {@code element}, with the numbers it holds at {@code parts}
+         *  standing beside these. */
+        private boolean leaves(ObservedValue element, List<TermPath> parts) {
+            return admitted.computeIfAbsent(element, each ->
+                    region.given(numbersOf(each, parts)).emptiness().isEmpty());
         }
 
         /**
-         * {@code drawn} with each element moved at every place a total adds up, so that the
-         * elements come to every total fixed — or null where no values of the runs they are moved
-         * in come to it.
+         * {@code drawn} with the numbers of its elements moved so that they come to every total
+         * fixed — or null where none of those looked at do.
          *
-         * <p>Once for each place, to the one number every total of it asks there
-         * ({@link Fixed#owedAtEachPlace}): moved once for each total, the second of two totals of
-         * one place would undo the first.
-         *
-         * <p>An element may start from any value it answers alike to, which {@code alike} lists
-         * for it: the values of a group answer every statement the same, and the run one of them
-         * stands in may reach where another's does not. Each start is moved inside the run of the
-         * place it answers alike over and the region leaves it, with its other numbers held to
-         * theirs ({@link #optionsOf}). What the elements can come to over all of those is worked
-         * out run by run ({@link #reachOf}), and the elements are moved from the last back to come
-         * to the number owed, each to the value of its run nearest where it started that leaves the
-         * ones before it a number they can come to, and what a rule ties to it moved with it.
-         * {@code variant} is which start an element tries first, since the values of a group are
-         * alike to the statements and not to everything the region knows of them.
-         *
-         * @param alike   for each element drawn, the values it answers alike to, or null where it
-         *                is to start from where it was drawn
-         * @param turns   where each place a total adds up turns over, with every number of the
-         *                whole standing where it is fixed; null at a place where that could not be
-         *                worked out, which leaves the elements where they were listed
-         * @param parts   where inside an element the numbers the region is asked at stand
-         * @param apart   the fields the elements are kept apart at, the whole element for a set,
-         *                which no element is moved to hold what another holds at
+         * @param turns where each place a number of an element stands at turns over, with every
+         *              number of the whole standing where it is fixed; null at a place where that
+         *              could not be worked out, which leaves the numbers there where they were
+         *              listed
+         * @param parts where inside an element the numbers the region is asked at stand
+         * @param stand which elements the container may hold beside which, which no element is
+         *              moved to be against
+         * @param met   told what kept this from looking at every choice, where it found none
          */
-        List<ObservedValue> spread(List<ObservedValue> drawn, List<List<ObservedValue>> alike,
-                                   int variant, Function<TermPath, List<ExactRatio>> turns,
-                                   List<TermPath> parts, List<List<String>> apart,
-                                   Set<CompositionBudget> refused,
-                                   Set<CompositionRepertoire> unnamed) {
-            List<ObservedValue> out = new ArrayList<>(drawn);
-            Map<TermPath, Owed> owed = fixed.owedAtEachPlace(out.size());
-            if (owed == null) {
+        List<ObservedValue> spread(Drawn drawn,
+                                   Function<TermPath, List<TurningPlace<ExactRatio>>> turns,
+                                   List<TermPath> parts, ElementsSideBySide stand,
+                                   Consumer<CompositionShortfall> met) {
+            Map<TermPath, BigInteger> owed = fixed.owedAtEachPlace(drawn.holds());
+            if (owed == null || owed.keySet().stream().anyMatch(at -> fieldsInside(at) == null)) {
                 return null;
             }
-            // The places already moved, which a start taken at a later place keeps where they
-            // were moved to: a value an element answers alike to is one start, and taken whole at
-            // the second place it would put the first place back where it was listed.
-            List<TermPath> moved = new ArrayList<>();
-            for (Owed one : owed.values()) {
-                List<String> fields = fieldsInside(one.place());
-                if (fields == null) {
-                    return null;
+            Moving moving = new Moving(drawn, owed, turns, parts, stand);
+            List<ObservedValue> out = moving.found();
+            if (out == null) {
+                met.accept(moving.met());
+            }
+            return out;
+        }
+
+        /**
+         * The numbers of the elements drawn, as the numbers to be chosen that they are.
+         *
+         * <p><b>Which numbers are one is what the elements share, and nothing else.</b> The
+         * elements of a group hold one value, so a number that value is read at is one number for
+         * all of them; every other number is each element's own, whatever group it is in
+         * ({@link Unknown}). A total is then a sum of these, one that several elements share
+         * weighing as often as it stands in, and what the region holds the numbers of an element
+         * to is said of the ones that element has. All of it is one system of bounds, and a
+         * number tied to another by a rule is chosen with it whether or not a total adds it up.
+         *
+         * <p>An element answers every statement alike inside the run its number stands in between
+         * the turns, and may start from any value listed as answering as it does, so it is moved
+         * inside the runs of one of them ({@link Start}). With one start taken for each, the
+         * numbers are chosen one at a time, each where the bounds leave it with those after it
+         * eliminated ({@link LaterNumbersEliminated}): nearest where it started first.
+         */
+        private final class Moving {
+
+            private final Drawn drawn;
+            private final Map<TermPath, BigInteger> owed;
+            private final Function<TermPath, List<TurningPlace<ExactRatio>>> turns;
+            private final List<TermPath> parts;
+            private final ElementsSideBySide stand;
+            private final Tries tries;
+            /** What the region holds the numbers of one element to together. */
+            private final List<LaterNumbersEliminated.Bound<NumericTerm>> rules;
+            /** Where the numbers that are moved stand, those a group shares first. */
+            private final List<TermPath> places;
+            /** Where the numbers that stand and that the rules read beside those moved are. */
+            private final List<TermPath> ruled;
+            /** For each group, for each way it is drawn, what each of its elements may start
+             *  from. */
+            private final List<List<List<List<Start>>>> starts;
+            /** What all of each group's numbers at each place a total adds up may come to. */
+            private final List<Map<TermPath, Span>> reach;
+            /** Whether some numbers met every bound, so that what turned the elements away is
+             *  something the bounds do not say. */
+            private boolean someWereLeft;
+            /** What stopped a part of the choosing short, but for the values tried running out. */
+            private CompositionShortfall eliminating = CompositionShortfall.NONE;
+
+            Moving(Drawn drawn, Map<TermPath, BigInteger> owed,
+                   Function<TermPath, List<TurningPlace<ExactRatio>>> turns, List<TermPath> parts,
+                   ElementsSideBySide stand) {
+                this.drawn = drawn;
+                this.owed = owed;
+                this.turns = turns;
+                this.parts = parts;
+                this.stand = stand;
+                this.rules = region.boundsOver(parts.stream()
+                        .<NumericTerm>map(NumericTerm.ValueOf::new).toList());
+                this.places = tiedTo(owed.keySet());
+                this.ruled = parts.stream().filter(part -> !places.contains(part)
+                        && rules.stream().anyMatch(rule -> rule.form().coefs()
+                                .containsKey(new NumericTerm.ValueOf(part)))).toList();
+                this.tries = new Tries(MOST_VALUES_MOVED_TO * (drawn.holds() + 1) * places.size());
+                // What an element may start from is told by what it is listed as, whichever group
+                // and whichever way of drawing that lists it.
+                Map<List<ObservedValue>, List<Start>> each = new HashMap<>();
+                this.starts = drawn.groups().stream().map(group -> oneOfEachAlike(
+                        group.ways().stream().map(way -> way.stream().map(listed ->
+                                each.computeIfAbsent(listed, this::startsOf)).toList())
+                                .toList())).toList();
+                this.reach = starts.stream().map(ways -> reachOf(ways.stream()
+                        .map(this::reachOfEach).toList())).toList();
+            }
+
+            /** What kept this from looking at every choice: what stopped it, or, where nothing
+             *  did and some numbers met every bound, that it looks at some of the elements there
+             *  are. */
+            private CompositionShortfall met() {
+                CompositionShortfall out = !tries.cutShort() ? eliminating
+                        : eliminating.and(CompositionShortfall.of(Set.of(
+                                CompositionBudget.VALUES_AN_ELEMENT_IS_MOVED_TO_TRIED)));
+                return (!out.nothing() || !someWereLeft) ? out : CompositionShortfall.writing(
+                        Set.of(CompositionRepertoire.ELEMENTS_CHOSEN_FOR_A_COUNT));
+            }
+
+            /** {@code these}, every place a chain of the rules ties to one of them, and every one
+             *  a group shares. */
+            private List<TermPath> tiedTo(Set<TermPath> these) {
+                Set<NumericTerm> tied = new LinkedHashSet<>();
+                these.forEach(each -> tied.add(new NumericTerm.ValueOf(each)));
+                for (int had = 0; had != tied.size();) {
+                    had = tied.size();
+                    rules.stream().map(rule -> rule.form().coefs().keySet())
+                            .filter(weighed -> !Collections.disjoint(weighed, tied))
+                            .forEach(tied::addAll);
                 }
-                List<List<Option>> options = new ArrayList<>();
-                for (int each = 0; each < out.size(); each++) {
-                    List<Option> of = new ArrayList<>();
-                    for (ObservedValue listed : alike == null || alike.get(each) == null
-                            ? List.of(out.get(each)) : alike.get(each)) {
-                        ObservedValue start = listed;
-                        for (TermPath before : moved) {
-                            List<String> there = fieldsInside(before);
-                            ObservedValue held = valueAt(out.get(each), there);
-                            start = start == null || held == null ? null
-                                    : placedAt(start, there, held);
-                        }
-                        if (start != null) {
-                            of.addAll(optionsOf(start, one, fields, turns, parts, moved));
+                return Stream.concat(these.stream(), parts.stream()
+                                .filter(part -> !these.contains(part)
+                                        && wholeCarrierAt(part) != null
+                                        && (drawn.holdsTheValueAt(part)
+                                        || tied.contains(new NumericTerm.ValueOf(part)))))
+                        .toList();
+            }
+
+            /** The first of every {@code ways} from which the same is made: one value and another
+             *  the elements may be moved between are one way. */
+            private static List<List<List<Start>>> oneOfEachAlike(List<List<List<Start>>> ways) {
+                Set<Object> met = new HashSet<>();
+                return ways.stream().filter(way -> met.add(way.stream().map(each ->
+                        each.stream().map(Start::made).toList()).toList())).toList();
+            }
+
+            /** What an element listed as {@code listed} may start from: the runs the numbers of
+             *  one of them may be moved in, with every one that may be moved in those. */
+            private List<Start> startsOf(List<ObservedValue> listed) {
+                Map<Object, Start> out = new LinkedHashMap<>();
+                for (ObservedValue each : listed) {
+                    List<Map<TermPath, Span>> runs = List.of(Map.of());
+                    for (TermPath place : places) {
+                        List<Span> here = spansOf(each, place);
+                        // A place no total adds up need hold no number in every element.
+                        if (here != null || owed.containsKey(place)) {
+                            runs = runs.stream().flatMap(had -> here == null ? Stream.empty()
+                                    : here.stream().map(run -> and(had, place, run))).toList();
                         }
                     }
-                    if (of.isEmpty()) {
+                    Map<NumericTerm, Place> stands = numbersOf(each, ruled);
+                    runs.forEach(moved -> {
+                        Start start = out.computeIfAbsent(List.of(moved, stands), _ ->
+                                new Start(new ArrayList<>(), moved, stands, new HashSet<>()));
+                        start.elements().add(each);
+                        ObservedValue beside = each;
+                        for (TermPath place : moved.keySet()) {
+                            beside = placedAt(beside, fieldsInside(place),
+                                    wholeCarrierAt(place).valueOf(Count.of(0)));
+                        }
+                        start.besideThem().add(List.of(beside, drawn.answers().apply(each)));
+                    });
+                }
+                return List.copyOf(out.values());
+            }
+
+            private static Map<TermPath, Span> and(Map<TermPath, Span> had, TermPath place,
+                                                   Span run) {
+                Map<TermPath, Span> out = new HashMap<>(had);
+                out.put(place, run);
+                return Collections.unmodifiableMap(out);
+            }
+
+            /** The runs {@code element} may be moved in at {@code place}: those the region leaves
+             *  the place, inside the one it answers alike over, the nearest where it stands
+             *  first — or null where it holds no whole number there. */
+            private List<Span> spansOf(ObservedValue element, TermPath place) {
+                BigInteger at = wholeAt(element, fieldsInside(place), wholeCarrierAt(place));
+                Span alike = at == null ? null : runsOf(element, place, turns);
+                List<WholeNumbersLeft> left = alike == null ? null : leftAt(region, place);
+                if (left == null) {
+                    return at == null ? null : List.of(new Span(at, at));
+                }
+                return left.stream().map(each -> alike.meeting(new Span(each.least(), each.most())))
+                        .filter(run -> !run.isEmpty() && mayHoldOne(run, run.nearest(at), place))
+                        .distinct()
+                        .sorted(Comparator.comparing(run -> run.nearest(at).subtract(at).abs()))
+                        .toList();
+            }
+
+            /** Whether the region may hold the number at {@code place} at one of {@code run}: one
+             *  near {@code nearest} is, or there are more past those looked at. */
+            private boolean mayHoldOne(Span run, BigInteger nearest, TermPath place) {
+                return holdsPast(run, nearest) || near(run, nearest).anyMatch(at ->
+                        heldAt(region, new NumericTerm.ValueOf(place), at));
+            }
+
+            /** What one of each of {@code open} comes to at each place a total adds up. */
+            private Map<TermPath, Span> reachOfEach(List<List<Start>> open) {
+                Map<TermPath, Span> out = new HashMap<>();
+                open.forEach(each -> reachOf(each.stream().map(Start::runs).toList())
+                        .forEach((place, run) -> out.merge(place, run, Span::plus)));
+                return out;
+            }
+
+            /** The least run around what each of {@code several} comes to at each place a total
+             *  adds up. */
+            private Map<TermPath, Span> reachOf(List<Map<TermPath, Span>> several) {
+                Map<TermPath, Span> out = new HashMap<>();
+                several.forEach(each -> each.forEach((place, run) -> {
+                    if (owed.containsKey(place)) {
+                        out.merge(place, run, Span::around);
+                    }
+                }));
+                return out;
+            }
+
+            /** The elements moved, from the first starts they can be. */
+            List<ObservedValue> found() {
+                List<List<ObservedValue>> out = new ArrayList<>();
+                DepthFirst.walk(new Starting(0, List.of(), List.of()), tries, this::past, all -> {
+                    List<ObservedValue> moved = new Numbers(all.taken()).chosen();
+                    if (moved != null) {
+                        out.add(moved);
+                    }
+                    return out.isEmpty();
+                });
+                return out.isEmpty() ? null : out.getFirst();
+            }
+
+            /** The ways to go on from {@code at} that leave every total one the elements can come
+             *  to, or null where each element has its start. */
+            private Iterable<Starting> past(Starting at) {
+                if (at.open().isEmpty() && at.groups() == starts.size()) {
+                    return null;
+                }
+                Stream<Starting> next = at.open().isEmpty()
+                        ? starts.get(at.groups()).stream()
+                                .map(way -> new Starting(at.groups() + 1, way, at.taken()))
+                        : at.open().getFirst().stream().map(start -> new Starting(at.groups(),
+                                at.open().subList(1, at.open().size()),
+                                Stream.concat(at.taken().stream(), Stream.of(start)).toList()));
+                return () -> next.filter(this::mayComeToEvery).iterator();
+            }
+
+            private boolean mayComeToEvery(Starting at) {
+                Map<TermPath, Span> comes = reachOfEach(Stream.concat(
+                        at.taken().stream().map(List::of), at.open().stream()).toList());
+                reach.subList(at.groups(), reach.size()).forEach(each -> each.forEach(
+                        (place, run) -> comes.merge(place, run, Span::plus)));
+                return owed.entrySet().stream().allMatch(each ->
+                        comes.containsKey(each.getKey())
+                                && comes.get(each.getKey()).holds(each.getValue()));
+            }
+
+            /**
+             * The numbers to be chosen with one start taken for each element, and the elements
+             * they make.
+             */
+            private final class Numbers {
+
+                private final List<Start> taken;
+                /** Which element the group of each starts at. */
+                private final int[] group;
+                /** What may be made for the group starting at each of those. */
+                private final Map<Integer, List<Object>> madeFor = new HashMap<>();
+                /** The value each of those holds, where the numbers it is read at are chosen. */
+                private final Map<Integer, Object> holds = new HashMap<>();
+                /** The values each of those has been looked at with beside what the ones before it
+                 *  hold now. */
+                private final NavigableMap<Integer, Set<Object>> lookedAt = new TreeMap<>();
+                /** The run each number is chosen in, those of one element beside each other. */
+                private final SequencedMap<Unknown, Span> runs = new LinkedHashMap<>();
+                /** The order they are chosen in. Two groups holding one value is the one thing
+                 *  the bounds do not say, so the numbers a value is read at come first: with
+                 *  those held apart, what is left is bounds alone. */
+                private final List<Unknown> order;
+                private final Map<Unknown, BigInteger> chosen = new HashMap<>();
+                private final List<ObservedValue> made = new ArrayList<>();
+                /** How many more pairs of bounds may be put together for these starts. */
+                private long pairs = MOST_PAIRS;
+
+                Numbers(List<Start> taken) {
+                    this.taken = taken;
+                    this.group = drawn.groupOfEach();
+                    for (int each = 0; each < taken.size(); each++) {
+                        madeFor.computeIfAbsent(group[each], _ -> new ArrayList<>())
+                                .add(taken.get(each).made());
+                        for (TermPath place : places) {
+                            runAt(each, place);
+                        }
+                    }
+                    this.order = runs.keySet().stream().sorted(Comparator.comparing(
+                            each -> !drawn.holdsTheValueAt(each.place()))).toList();
+                }
+
+                private void runAt(int element, TermPath place) {
+                    Span run = taken.get(element).runs().get(place);
+                    if (run != null) {
+                        runs.merge(numberAt(element, place), run, Span::meeting);
+                    }
+                }
+
+                /** Which number the {@code element}-th holds at {@code place}. */
+                private Unknown numberAt(int element, TermPath place) {
+                    return new Unknown(place,
+                            drawn.holdsTheValueAt(place) ? group[element] : element);
+                }
+
+                /** The elements these numbers are chosen for, or null where none of those looked
+                 *  at are. */
+                List<ObservedValue> chosen() {
+                    List<Integer> moved = order.stream()
+                            .filter(each -> drawn.holdsTheValueAt(each.place()))
+                            .map(Unknown::of).toList();
+                    // Beside one whose value is moved, the others hold theirs from the start.
+                    if (!moved.isEmpty() && !madeFor.keySet().stream()
+                            .filter(each -> !moved.contains(each)).allMatch(this::heldApart)) {
                         return null;
                     }
-                    options.add(of);
+                    List<LaterNumbersEliminated.Bound<Unknown>> bounds = bounds();
+                    return (bounds != null && from(0, List.of(bounds))) ? List.copyOf(made) : null;
                 }
-                List<List<Span>> reach = reachOf(options);
-                if (reach == null) {
-                    refused.add(CompositionBudget.RUNS_A_COUNTS_ELEMENTS_CAN_COME_TO);
-                    return null;
-                }
-                if (!Span.anyHolds(reach.getLast(), one.target())) {
-                    return null;
-                }
-                ObservedValue[] placed = new ObservedValue[out.size()];
-                Tries tries = new Tries(MOST_VALUES_MOVED_TO * (out.size() + 1));
-                // The runs said the number is reached, and only what they do not know of — a
-                // hole, a class, a number the region ties to it left none, an element kept apart
-                // from another — turns every value away: some of the ways were walked, or the
-                // figure stopped the walk.
-                if (!placing(out.size() - 1, one.target(), options, reach, variant, one, turns,
-                        parts, moved, apart, placed, tries)) {
-                    if (tries.cutShort()) {
-                        refused.add(CompositionBudget.VALUES_AN_ELEMENT_IS_MOVED_TO_TRIED);
-                    } else {
-                        unnamed.add(CompositionRepertoire.ELEMENTS_CHOSEN_FOR_A_COUNT);
+
+                /** What the numbers are held to: each to its run, those of an element to what the
+                 *  region holds an element to, and all of a place to what they are to come to —
+                 *  or null where no whole numbers do. */
+                private List<LaterNumbersEliminated.Bound<Unknown>> bounds() {
+                    Set<LaterNumbersEliminated.Bound<Unknown>> out = new LinkedHashSet<>();
+                    for (Map.Entry<Unknown, Span> each : runs.entrySet()) {
+                        if (each.getValue().isEmpty()) {
+                            return null;
+                        }
+                        LinearForm<Unknown> number = LinearForm.atom(each.getKey());
+                        end(number, each.getValue().low(), Rel.GE, out);
+                        end(number, each.getValue().high(), Rel.LE, out);
                     }
-                    return null;
+                    for (int element = 0; element < taken.size(); element++) {
+                        for (LaterNumbersEliminated.Bound<NumericTerm> rule : rules) {
+                            LinearForm<Unknown> said = saidOf(element, rule.form());
+                            if (said != null) {
+                                out.add(new LaterNumbersEliminated.Bound<>(said, rule.strict()));
+                            }
+                        }
+                    }
+                    for (Map.Entry<TermPath, BigInteger> each : owed.entrySet()) {
+                        Map<Unknown, Integer> often = new LinkedHashMap<>();
+                        for (int element = 0; element < taken.size(); element++) {
+                            often.merge(numberAt(element, each.getKey()), 1, Integer::sum);
+                        }
+                        BigInteger step = BigInteger.ZERO;
+                        Map<Unknown, ExactRatio> weights = new LinkedHashMap<>();
+                        for (Map.Entry<Unknown, Integer> one : often.entrySet()) {
+                            step = step.gcd(BigInteger.valueOf(one.getValue()));
+                            weights.put(one.getKey(), ExactRatio.of(one.getValue()));
+                        }
+                        if (each.getValue().mod(step).signum() != 0) {
+                            return null;
+                        }
+                        end(new LinearForm<>(ExactRatio.ZERO, weights), each.getValue(), Rel.EQ,
+                                out);
+                    }
+                    return List.copyOf(out);
                 }
-                out = new ArrayList<>(Arrays.asList(placed));
-                moved.add(one.place());
-            }
-            return out;
-        }
 
-        /**
-         * {@code start} as an element moved at the place {@code one} adds up: the whole number it
-         * holds there, a run it may be moved in, and the region it is moved in — one for each run
-         * the region leaves the place, since a number between two of them is one it refuses.
-         *
-         * <p>Every number of an element answers every statement alike inside the run between the
-         * nearest numbers its place turns over at, so each of them may be moved inside its own run
-         * and the element answers as it did ({@link ContainerAsAWhole#runsOf}). The region is
-         * asked of the element with each held to its run and the rest standing — what it holds
-         * elsewhere, and the places already moved — and the run of the place moved is what the
-         * region leaves it there, inside its own. A number a rule ties to the one moved is moved
-         * with it ({@link #realized}). None where the region leaves the place nothing so, which is
-         * no start.
-         */
-        private List<Option> optionsOf(ObservedValue start, Owed one, List<String> fields,
-                                       Function<TermPath, List<ExactRatio>> turns,
-                                       List<TermPath> parts, List<TermPath> moved) {
-            BigInteger at = wholeAt(start, fields, one.carrier());
-            if (at == null) {
-                return List.of();
-            }
-            SearchRegion around = heldToItsRuns(start, one.place(), turns, parts, moved);
-            if (around == null) {
-                return List.of();
-            }
-            List<WholeNumbersLeft> left = leftAt(around, one.place());
-            List<ExactRatio> where = turns.apply(one.place());
-            // An end no whole number is read at leaves the element where it is.
-            Stream<Span> runs = (where == null || left == null) ? Stream.of(new Span(at, at))
-                    : left.stream().map(each -> runOf(at, where, each, one.carrier())).distinct();
-            return runs.filter(run -> !run.isEmpty())
-                    .map(run -> new Option(start, at, run, around)).toList();
-        }
-
-        /**
-         * The region with {@code start} in it: each whole number of it but the one at
-         * {@code place} held to the run it answers alike over, and every other number, and the
-         * places already {@code moved}, standing — or null where the region leaves that nothing.
-         */
-        private SearchRegion heldToItsRuns(ObservedValue start, TermPath place,
-                                           Function<TermPath, List<ExactRatio>> turns,
-                                           List<TermPath> parts, List<TermPath> moved) {
-            Map<NumericTerm, Place> standing = new LinkedHashMap<>();
-            Map<NumericTerm.ValueOf, Span> runs = new LinkedHashMap<>();
-            for (TermPath part : parts) {
-                if (part.equals(place)) {
-                    continue;
-                }
-                Span run = moved.contains(part) ? null : runsOf(start, part, turns);
-                if (run == null) {
-                    standing.putAll(numbersOf(start, List.of(part), null));
-                } else {
-                    runs.put(new NumericTerm.ValueOf(part), run);
-                }
-            }
-            SearchRegion out = standing.isEmpty() ? region : region.given(standing);
-            for (Map.Entry<NumericTerm.ValueOf, Span> each : runs.entrySet()) {
-                out = within(out, each.getKey(), each.getValue());
-            }
-            return out.emptiness().isPresent() ? null : out;
-        }
-
-        /**
-         * The start of {@code option} with the number at {@code one}'s place moved to {@code to},
-         * and each other whole number of it held to its run moved, where a rule ties it to that
-         * one, to the value nearest where it was that the region leaves it with the ones before it
-         * standing — or null where the region leaves one of them none.
-         */
-        private ObservedValue realized(Option option, BigInteger to, Owed one,
-                                       Function<TermPath, List<ExactRatio>> turns,
-                                       List<TermPath> parts, List<TermPath> moved, Tries tries) {
-            ObservedValue out = placedAt(option.start(), fieldsInside(one.place()),
-                    one.carrier().valueOf(Count.of(new BigDecimal(to))));
-            SearchRegion here = option.around().given(new NumericTerm.ValueOf(one.place()),
-                    Count.of(new BigDecimal(to)));
-            for (TermPath part : parts) {
-                if (out == null) {
-                    return null;
-                }
-                Span run = part.equals(one.place()) || moved.contains(part) ? null
-                        : runsOf(out, part, turns);
-                if (run == null) {
-                    continue;
-                }
-                NumericTerm.ValueOf term = new NumericTerm.ValueOf(part);
-                Carrier carrier = wholeCarrierAt(part);
-                BigInteger was = wholeAt(out, fieldsInside(part), carrier);
-                List<WholeNumbersLeft> left = leftAt(here, part);
-                BigInteger at = null;
-                for (WholeNumbersLeft each : left == null ? List.<WholeNumbersLeft>of() : left) {
-                    Span span = run.meeting(new Span(each.least(), each.most()));
-                    BigInteger near = span.isEmpty() ? null
-                            : nearestHeld(span, was, here, term, tries);
-                    if (near != null && (at == null || near.subtract(was).abs()
-                            .compareTo(at.subtract(was).abs()) < 0)) {
-                        at = near;
+                private static void end(LinearForm<Unknown> form, BigInteger at, Rel rel,
+                                        Set<LaterNumbersEliminated.Bound<Unknown>> into) {
+                    if (at != null) {
+                        into.addAll(LaterNumbersEliminated.Bound.stated(new LinearForm<>(
+                                ExactRatio.of(at.negate()), form.coefs()), rel));
                     }
                 }
-                if (at == null) {
-                    return null;
-                }
-                Place placed = Count.of(new BigDecimal(at));
-                out = placedAt(out, fieldsInside(part), carrier.valueOf(placed));
-                here = here.given(term, placed);
-            }
-            return out;
-        }
 
-        /**
-         * Whether the elements up to the {@code each}-th can be moved to come to {@code left},
-         * each placed in {@code placed} where they can: the {@code each}-th to a value of its run
-         * that leaves the rest a number they can come to ({@code reach}), with what a rule ties to
-         * that value moved with it ({@link #realized}) and kept apart from the elements after it
-         * where {@code apart} keeps them apart — the value nearest where it started first, of the
-         * first start from the {@code variant}-th, and the next one where the elements before it
-         * cannot then be placed. No more values are tried in all than {@code tries} holds.
-         */
-        private boolean placing(int each, BigInteger left, List<List<Option>> options,
-                                List<List<Span>> reach, int variant, Owed one,
-                                Function<TermPath, List<ExactRatio>> turns, List<TermPath> parts,
-                                List<TermPath> moved, List<List<String>> apart,
-                                ObservedValue[] placed, Tries tries) {
-            if (each < 0) {
-                return true;
-            }
-            List<ObservedValue> after = Arrays.asList(placed).subList(each + 1, placed.length);
-            List<Option> of = options.get(each);
-            NumericTerm.ValueOf term = new NumericTerm.ValueOf(one.place());
-            for (int start = 0; start < of.size(); start++) {
-                Option option = of.get((start + variant) % of.size());
-                for (BigInteger at : candidates(option, reach.get(each), left, term, tries)) {
-                    if (!tries.spend()) {
+                /** {@code form}, which is of the numbers of an element, as one of those the
+                 *  {@code element}-th has — or null where it has no number at a place of it. */
+                private LinearForm<Unknown> saidOf(int element, LinearForm<NumericTerm> form) {
+                    Start start = taken.get(element);
+                    Map<NumericTerm, LinearForm<Unknown>> numbers = new HashMap<>();
+                    for (NumericTerm term : form.coefs().keySet()) {
+                        TermPath place = term.subjectPath();
+                        Place stands = start.stands().get(term);
+                        if (start.runs().containsKey(place)) {
+                            numbers.put(term, LinearForm.atom(numberAt(element, place)));
+                        } else if (stands instanceof Count count) {
+                            numbers.put(term, LinearForm.constant(count.exactly()));
+                        } else {
+                            return null;
+                        }
+                    }
+                    return form.over(numbers::get);
+                }
+
+                /**
+                 * Whether the numbers from the {@code next}-th on are chosen, and the elements
+                 * made with them.
+                 *
+                 * @param left what those chosen before leave the rest: after a number that no value
+                 *             is read at, what each of them is left once the ones after it are
+                 *             eliminated; until then, all the bounds together
+                 */
+                private boolean from(int next,
+                                     List<List<LaterNumbersEliminated.Bound<Unknown>>> left) {
+                    int had = made.size();
+                    if (!makesThoseDone()) {
+                        made.subList(had, made.size()).clear();
                         return false;
                     }
-                    ObservedValue element = realized(option, at, one, turns, parts, moved,
-                            tries);
-                    if (element == null || !keptApartFrom(element, after, apart)) {
-                        continue;
-                    }
-                    placed[each] = element;
-                    if (placing(each - 1, left.subtract(at), options, reach, variant, one, turns,
-                            parts, moved, apart, placed, tries)) {
+                    if (next == order.size()) {
                         return true;
                     }
-                }
-            }
-            return false;
-        }
-
-        /**
-         * The whole numbers of {@code option}'s run that leave {@code left} less them a number the
-         * elements before it can come to, and that the region neither holds apart nor puts
-         * outside the class of the place: nearest where it started first, and no more of them
-         * than the figure ({@link CompositionBudget#VALUES_AN_ELEMENT_IS_MOVED_TO_TRIED}), which
-         * {@code tries} is told of where it leaves some out.
-         */
-        private static List<BigInteger> candidates(Option option, List<Span> before,
-                                                   BigInteger left, NumericTerm.ValueOf term,
-                                                   Tries tries) {
-            List<BigInteger> out = new ArrayList<>();
-            for (Span reached : before) {
-                Span here = option.run().meeting(reached.subtractedFrom(left));
-                if (here.isEmpty()) {
-                    continue;
-                }
-                BigInteger nearest = here.nearest(option.at());
-                out.addAll(heldNear(here, nearest, option.around(), term, tries).stream()
-                        .filter(at -> !out.contains(at)).toList());
-            }
-            out.sort(Comparator.comparing(at -> at.subtract(option.at()).abs()));
-            if (out.size() > MOST_VALUES_MOVED_TO) {
-                tries.leftSomethingUndone();
-            }
-            return out.subList(0, Math.min(out.size(), MOST_VALUES_MOVED_TO));
-        }
-
-        /**
-         * The whole numbers of {@code span} no further from {@code nearest} than the figure that
-         * {@code around} neither holds apart nor puts outside the class of the place, nearest
-         * first; {@code tries} is told where the span holds more past them.
-         */
-        private static List<BigInteger> heldNear(Span span, BigInteger nearest,
-                                                 SearchRegion around, NumericTerm.ValueOf term,
-                                                 Tries tries) {
-            List<BigInteger> out = new ArrayList<>();
-            for (int step = 0; step <= MOST_VALUES_MOVED_TO; step++) {
-                for (BigInteger at : step == 0 ? List.of(nearest) : List.of(
-                        nearest.subtract(BigInteger.valueOf(step)),
-                        nearest.add(BigInteger.valueOf(step)))) {
-                    if (span.holds(at) && heldAt(around, term, at)) {
-                        out.add(at);
+                    Unknown number = order.get(next);
+                    NumericTerm.ValueOf term = new NumericTerm.ValueOf(number.place());
+                    boolean together = next == 0
+                            || drawn.holdsTheValueAt(order.get(next - 1).place());
+                    List<List<LaterNumbersEliminated.Bound<Unknown>>> levels =
+                            together ? levelsFrom(number, left.getFirst()) : left;
+                    someWereLeft |= levels != null;
+                    Span within = levels == null ? null : leftTo(number, levels.getFirst());
+                    if (within != null && !within.isEmpty()) {
+                        List<List<LaterNumbersEliminated.Bound<Unknown>>> rest =
+                                drawn.holdsTheValueAt(number.place()) ? left
+                                        : levels.subList(1, levels.size());
+                        for (BigInteger at : heldNear(within, within.nearest(whereItStarts(number)),
+                                one -> heldAt(region, term, one), tries)) {
+                            chosen.put(number, at);
+                            if (drawn.holdsTheValueAt(number.place())
+                                    && !heldApart(number.of())) {
+                                continue;
+                            }
+                            if (!tries.spend()) {
+                                break;
+                            }
+                            List<List<LaterNumbersEliminated.Bound<Unknown>>> then =
+                                    with(number, ExactRatio.of(at), rest);
+                            if (then != null && from(next + 1, then)) {
+                                return true;
+                            }
+                        }
+                        chosen.remove(number);
+                        if (drawn.holdsTheValueAt(number.place())) {
+                            holds.remove(number.of());
+                        }
                     }
+                    made.subList(had, made.size()).clear();
+                    return false;
+                }
+
+                /** {@code bounds} with {@code number} at {@code at}, or null where the arithmetic
+                 *  cannot hold one of them, which is said to have stopped this. */
+                private List<List<LaterNumbersEliminated.Bound<Unknown>>> with(
+                        Unknown number, ExactRatio at,
+                        List<List<LaterNumbersEliminated.Bound<Unknown>>> bounds) {
+                    List<List<LaterNumbersEliminated.Bound<Unknown>>> out = new ArrayList<>();
+                    for (List<LaterNumbersEliminated.Bound<Unknown>> level : bounds) {
+                        List<LaterNumbersEliminated.Bound<Unknown>> said = new ArrayList<>();
+                        for (LaterNumbersEliminated.Bound<Unknown> each : level) {
+                            Map<Unknown, ExactRatio> weights =
+                                    new LinkedHashMap<>(each.form().coefs());
+                            ExactRatio weight = weights.remove(number);
+                            switch (weight == null ? ExactAnswer.held(each.form().constant())
+                                    : weight.times(at).flatMap(each.form().constant()::plus)) {
+                                case ExactAnswer.Held<ExactRatio>(ExactRatio constant) -> said.add(
+                                        new LaterNumbersEliminated.Bound<>(
+                                                new LinearForm<>(constant, weights),
+                                                each.strict()));
+                                case ExactAnswer.Unheld<ExactRatio>(UnheldNumber why) -> {
+                                    stoppedBy(new LaterNumbersEliminated.Why.Arithmetic(why));
+                                    return null;
+                                }
+                            }
+                        }
+                        out.add(Collections.unmodifiableList(said));
+                    }
+                    return Collections.unmodifiableList(out);
+                }
+
+                private BigInteger whereItStarts(Unknown number) {
+                    return wholeAt(taken.get(number.of()).elements().getFirst(),
+                            fieldsInside(number.place()), wholeCarrierAt(number.place()));
+                }
+
+                /**
+                 * What {@code bounds} leave {@code number}, and then each of the others not chosen
+                 * yet, once the ones after it are eliminated — or null where they leave nothing.
+                 *
+                 * <p>The others come in an order of their own, and not the one they are chosen in:
+                 * those of one element after each other, so that the rules of an element are done
+                 * with in it and are not carried into every other through what the elements come to
+                 * together. Once no number a value is read at is left the two orders are one, and
+                 * what this leaves each is where it is chosen.
+                 */
+                private List<List<LaterNumbersEliminated.Bound<Unknown>>> levelsFrom(
+                        Unknown number, List<LaterNumbersEliminated.Bound<Unknown>> bounds) {
+                    List<Unknown> numbers = Stream.concat(Stream.of(number), runs.keySet().stream()
+                            .filter(one -> !one.equals(number) && !chosen.containsKey(one)))
+                            .toList();
+                    LaterNumbersEliminated<Unknown> eliminated =
+                            LaterNumbersEliminated.of(bounds, numbers, pairs);
+                    pairs -= eliminated.pairsCombined();
+                    if (eliminated instanceof LaterNumbersEliminated.StoppedShort<Unknown> stopped) {
+                        stoppedBy(stopped.why());
+                    }
+                    return LevelRealizer.levelsOf(eliminated);
+                }
+
+                private void stoppedBy(LaterNumbersEliminated.Why why) {
+                    eliminating = eliminating.and(switch (why) {
+                        case LaterNumbersEliminated.Why.Pairs _ -> CompositionShortfall.of(
+                                Set.of(CompositionBudget.PAIRS_OF_BOUNDS_ON_A_COUNTS_ELEMENTS));
+                        case LaterNumbersEliminated.Why.Arithmetic(UnheldNumber unheld) ->
+                                CompositionShortfall.of(Set.of(), Set.of(),
+                                        Set.of(new CompositionCapacity(CompositionCapacity
+                                                .Where.VALUES_A_TOTAL_IS_SPREAD_OVER, unheld)));
+                    });
+                }
+
+                /** Where {@code bounds}, of {@code number} alone, leave it, or null where the
+                 *  arithmetic cannot say. */
+                private Span leftTo(Unknown number,
+                                    List<LaterNumbersEliminated.Bound<Unknown>> bounds) {
+                    Span run = runs.get(number);
+                    WholeNumbersLeft left = new WholeNumbersLeft(run.low(), run.high(), Set.of());
+                    for (LaterNumbersEliminated.Bound<Unknown> each : bounds) {
+                        left = left == null ? null : left.meeting(each.form().coefs().get(number),
+                                each.form().constant(), each.strict() ? Rel.LT : Rel.LE);
+                    }
+                    return left == null ? null : new Span(left.least(), left.most());
+                }
+
+                /** Whether every element whose numbers are all chosen, made with them, may stand in
+                 *  the container. */
+                private boolean makesThoseDone() {
+                    while (made.size() < taken.size()) {
+                        int element = made.size();
+                        if (places.stream().anyMatch(place ->
+                                isAhead(numberAt(element, place)))) {
+                            return true;
+                        }
+                        ObservedValue one = taken.get(element).elements().stream()
+                                .map(from -> madeOf(element, from)).filter(Objects::nonNull)
+                                .findFirst().orElse(null);
+                        if (one == null) {
+                            return false;
+                        }
+                        made.add(one);
+                    }
+                    return true;
+                }
+
+                /** {@code from} as the {@code element}-th, with the numbers chosen, or null where
+                 *  it is none the container may hold. */
+                private ObservedValue madeOf(int element, ObservedValue from) {
+                    ObservedValue one = withThoseChosen(element, from);
+                    return (one != null && drawn.rulesTake().test(one)
+                            && drawn.answers().apply(one).equals(drawn.answers().apply(from))
+                            && leaves(one, parts)
+                            && stand.standsBeside(one, made)) ? one : null;
+                }
+
+                /**
+                 * Whether the group starting at {@code element}, once every number its value is
+                 * read at is chosen, holds one no other does, and one that no group made from the
+                 * same has been looked at with before it: a container that exchanges the values of
+                 * two such groups answers everything alike, so it has been looked at.
+                 */
+                private boolean heldApart(int element) {
+                    if (places.stream().anyMatch(place -> drawn.holdsTheValueAt(place)
+                            && isAhead(numberAt(element, place)))) {
+                        return true;
+                    }
+                    holds.remove(element);
+                    ObservedValue one = withThoseChosen(element,
+                            taken.get(element).elements().getFirst());
+                    Object value = one == null ? null : drawn.under().apply(one);
+                    if (value == null || holds.containsValue(value)
+                            || lookedAt.headMap(element).entrySet().stream().anyMatch(before ->
+                                    before.getValue().contains(value) && madeFor
+                                            .get(before.getKey()).equals(madeFor.get(element)))) {
+                        return false;
+                    }
+                    holds.put(element, value);
+                    lookedAt.tailMap(element, false).clear();
+                    lookedAt.computeIfAbsent(element, _ -> new HashSet<>()).add(value);
+                    return true;
+                }
+
+                /** Whether {@code number} is one still to be chosen. */
+                private boolean isAhead(Unknown number) {
+                    return runs.containsKey(number) && !chosen.containsKey(number);
+                }
+
+                private ObservedValue withThoseChosen(int element, ObservedValue from) {
+                    ObservedValue out = from;
+                    for (TermPath place : places) {
+                        BigInteger at = chosen.get(numberAt(element, place));
+                        if (at != null && out != null
+                                && taken.get(element).runs().containsKey(place)) {
+                            out = placedAt(out, fieldsInside(place), wholeCarrierAt(place)
+                                    .valueOf(Count.of(new BigDecimal(at))));
+                        }
+                    }
+                    return out;
                 }
             }
-            BigInteger past = BigInteger.valueOf(MOST_VALUES_MOVED_TO + 1L);
-            if (span.holds(nearest.subtract(past)) || span.holds(nearest.add(past))) {
+        }
+
+        /** The whole numbers of {@code span} no further from {@code nearest} than the figure that
+         *  {@code taken} takes, nearest first; {@code tries} is told where the span holds more past
+         *  them. */
+        private static List<BigInteger> heldNear(Span span, BigInteger nearest,
+                                                 Predicate<BigInteger> taken, Tries tries) {
+            if (holdsPast(span, nearest)) {
                 tries.leftSomethingUndone();
             }
-            return out;
+            return near(span, nearest).filter(taken).toList();
+        }
+
+        /** The whole numbers of {@code span} no further from {@code nearest} than the figure,
+         *  nearest first. */
+        private static Stream<BigInteger> near(Span span, BigInteger nearest) {
+            return IntStream.rangeClosed(0, MOST_VALUES_MOVED_TO).mapToObj(BigInteger::valueOf)
+                    .flatMap(step -> step.signum() == 0 ? Stream.of(nearest)
+                            : Stream.of(nearest.subtract(step), nearest.add(step)))
+                    .filter(span::holds);
+        }
+
+        /** Whether {@code span} holds more past those {@link #near} it. */
+        private static boolean holdsPast(Span span, BigInteger nearest) {
+            BigInteger past = BigInteger.valueOf(MOST_VALUES_MOVED_TO + 1L);
+            return span.holds(nearest.subtract(past)) || span.holds(nearest.add(past));
         }
 
         /** Whether {@code around} neither holds {@code term} apart from {@code at} nor puts
@@ -911,62 +1246,102 @@ final class ContainerAsAWhole {
             return !around.apartAt(term).has(Count.of(new BigDecimal(at)))
                     && around.classAt(term).holds(at);
         }
+    }
 
-        /** The whole number of {@code span} nearest {@code from} that {@code around} neither
-         *  holds apart nor puts outside the class of the place, looked for no further than the
-         *  figure past the nearest ({@link #heldNear}). */
-        private static BigInteger nearestHeld(Span span, BigInteger from, SearchRegion around,
-                                              NumericTerm.ValueOf term, Tries tries) {
-            List<BigInteger> held = heldNear(span, span.nearest(from), around, term, tries);
-            return held.isEmpty() ? null : held.getFirst();
+    /**
+     * The elements drawn for a container, in the groups they were drawn in.
+     *
+     * @param groups the groups, in the order their elements stand
+     * @param value  the value the elements of a group hold one of, or null where the elements are
+     *               in no groups told apart by one
+     * @param under  which value an element holds there, null where that is not told
+     * @param rulesTake whether the rules of an element take it
+     * @param answers what an element answers of what is asked of it, which one that is moved
+     *                answers as it did
+     */
+    record Drawn(List<Group> groups, Quantity.TheValue value,
+                 Function<ObservedValue, Object> under, Predicate<ObservedValue> rulesTake,
+                 Function<ObservedValue, ?> answers) {
+
+        /** What {@code placed} drew, each element starting from where it was drawn. */
+        static Drawn of(ElementsSideBySide.Placed placed, List<ElementsSideBySide.InOneOf> among,
+                        Quantity.TheValue value, Function<ObservedValue, Object> under,
+                        Predicate<ObservedValue> rulesTake, Function<ObservedValue, ?> answers) {
+            List<Group> groups = new ArrayList<>();
+            int from = 0;
+            for (int at = 0; at < among.size(); at++) {
+                ElementsSideBySide.Way taken = placed.ways().get(at);
+                List<List<ObservedValue>> first = new ArrayList<>();
+                for (List<ObservedValue> each : taken.among()) {
+                    SequencedSet<ObservedValue> starts = new LinkedHashSet<>();
+                    starts.add(placed.elements().get(from++));
+                    starts.addAll(each);
+                    first.add(List.copyOf(starts));
+                }
+                List<List<List<ObservedValue>>> ways = new ArrayList<>(List.of(first));
+                among.get(at).ways().forEach(way -> {
+                    if (!way.equals(taken)) {
+                        ways.add(way.among());
+                    }
+                });
+                groups.add(new Group(List.copyOf(ways)));
+            }
+            return new Drawn(Collections.unmodifiableList(groups), value, under, rulesTake, answers);
         }
 
-        /**
-         * What the first so many of {@code options} can come to, for each count of them from none
-         * on, as runs of whole numbers apart from one another — or null where the runs kept would
-         * be more than the figure.
-         */
-        private static List<List<Span>> reachOf(List<List<Option>> options) {
-            List<List<Span>> out = new ArrayList<>();
-            out.add(List.of(new Span(BigInteger.ZERO, BigInteger.ZERO)));
-            for (List<Option> each : options) {
-                List<Span> next = new ArrayList<>();
-                for (Span had : out.getLast()) {
-                    for (Option option : each) {
-                        next.add(had.plus(option.run()));
-                    }
-                }
-                List<Span> joined = Span.joined(next);
-                if (joined.size() > MOST_RUNS) {
-                    return null;
-                }
-                out.add(joined);
-            }
-            return out;
+        /** How many elements there are. */
+        int holds() {
+            return groups.stream().mapToInt(group -> group.ways().getFirst().size()).sum();
+        }
+
+        /** For each element, which the first of its group is. */
+        int[] groupOfEach() {
+            List<Integer> out = new ArrayList<>();
+            groups.forEach(group -> out.addAll(
+                    Collections.nCopies(group.ways().getFirst().size(), out.size())));
+            return out.stream().mapToInt(Integer::intValue).toArray();
+        }
+
+        /** Whether the value the elements of a group hold one of is read at {@code place}. */
+        boolean holdsTheValueAt(TermPath place) {
+            return value != null && value.isReadAlong(place);
         }
     }
 
-    /** What the numbers at {@code place}, written on {@code carrier}, are to come to across the
-     *  elements. */
-    private record Owed(TermPath place, Carrier carrier, BigInteger target) {}
-
     /**
-     * A value an element may start from, the whole number it holds where it is moved, the run it
-     * may be moved in, and the region with its other numbers standing, which says where inside
-     * the run it is held apart or of another class.
+     * Elements drawn holding one value.
+     *
+     * @param ways the ways they were drawn in, the one they stand in first: for each element what
+     *             it may start from, where it stands first
      */
-    private record Option(ObservedValue start, BigInteger at, Span run, SearchRegion around) {}
+    record Group(List<List<List<ObservedValue>>> ways) {}
+
+    /** A number to be chosen: the one at {@code place} of the {@code of}-th element, and of every
+     *  other that shares it with that one. */
+    private record Unknown(TermPath place, int of) {}
+
+    /** Where the numbers of an element may be moved, each inside its run of {@code runs} beside
+     *  what {@code stands}, and the values of it that may be moved there: {@code besideThem} is
+     *  what each of those answers and holds but for the numbers moved. */
+    private record Start(List<ObservedValue> elements, Map<TermPath, Span> runs,
+                         Map<NumericTerm, Place> stands, Set<Object> besideThem) {
+
+        /** What may be made from this: two starts alike in it differ in where the numbers moved
+         *  stand before they are. */
+        Object made() {
+            return List.of(runs, besideThem);
+        }
+    }
+
+    /** The starts taken for the elements so far, out of the first so many groups, and what the
+     *  elements of the last of those still to have one may start from. */
+    private record Starting(int groups, List<List<Start>> open, List<Start> taken) {}
 
     /**
      * The whole numbers from {@code low} to {@code high}, either end open where it is null: empty
      * where both are numbers and the first is past the second.
      */
     private record Span(BigInteger low, BigInteger high) {
-
-        /** Lowest first, an open low end before every other. */
-        private static final Comparator<Span> BY_LOW = (one, other) -> one.low == null
-                ? (other.low == null ? 0 : -1)
-                : other.low == null ? 1 : one.low.compareTo(other.low);
 
         boolean isEmpty() {
             return low != null && high != null && low.compareTo(high) > 0;
@@ -982,10 +1357,10 @@ final class ContainerAsAWhole {
                     high == null || other.high == null ? null : high.add(other.high));
         }
 
-        /** The numbers {@code from} less a number of this comes to. */
-        Span subtractedFrom(BigInteger from) {
-            return new Span(high == null ? null : from.subtract(high),
-                    low == null ? null : from.subtract(low));
+        /** The least run around both. */
+        Span around(Span other) {
+            return new Span((low == null || other.low == null) ? null : low.min(other.low),
+                    (high == null || other.high == null) ? null : high.max(other.high));
         }
 
         /** The numbers of both. */
@@ -1004,43 +1379,17 @@ final class ContainerAsAWhole {
             }
             return high != null && at.compareTo(high) > 0 ? high : at;
         }
-
-        /** Whether some span of {@code spans} holds {@code at}. */
-        static boolean anyHolds(List<Span> spans, BigInteger at) {
-            return spans.stream().anyMatch(each -> each.holds(at));
-        }
-
-        /** {@code spans} less the empty ones, those that meet or touch put together, lowest
-         *  first. */
-        static List<Span> joined(List<Span> spans) {
-            List<Span> sorted = new ArrayList<>(spans.stream().filter(each -> !each.isEmpty())
-                    .toList());
-            sorted.sort(BY_LOW);
-            List<Span> out = new ArrayList<>();
-            for (Span each : sorted) {
-                Span last = out.isEmpty() ? null : out.getLast();
-                if (last != null && (last.high == null || each.low == null
-                        || each.low.compareTo(last.high.add(BigInteger.ONE)) <= 0)) {
-                    out.set(out.size() - 1, new Span(last.low, last.high == null
-                            || each.high == null ? null : last.high.max(each.high)));
-                } else {
-                    out.add(each);
-                }
-            }
-            return out;
-        }
     }
 
     /**
      * The numbers {@code element} holds at {@code parts}, each as the place the region names it
-     * at, but the one at {@code except} where that is not null. A part the element holds nothing
-     * at, or holds no place of its order at, is left unsaid.
+     * at. A part the element holds nothing at, or holds no place of its order at, is left
+     * unsaid.
      */
-    private Map<NumericTerm, Place> numbersOf(ObservedValue element, List<TermPath> parts,
-                                              TermPath except) {
+    private Map<NumericTerm, Place> numbersOf(ObservedValue element, List<TermPath> parts) {
         Map<NumericTerm, Place> out = new LinkedHashMap<>();
         for (TermPath part : parts) {
-            List<String> fields = part.equals(except) ? null : fieldsInside(part);
+            List<String> fields = fieldsInside(part);
             ObservedValue value = fields == null ? null : valueAt(element, fields);
             NumericTerm.ValueOf term = new NumericTerm.ValueOf(part);
             TermOrders orders = value == null ? null : measuring.ordersOf(term);
@@ -1054,45 +1403,42 @@ final class ContainerAsAWhole {
     }
 
     /**
-     * The whole numbers the number {@code element} holds at {@code part} answers every statement
-     * alike over — between the nearest numbers {@code turns} says the place turns over at — or
-     * null where it is no whole number, or where it turns could not be worked out, which leaves it
-     * where it stands.
+     * The whole numbers around the one {@code element} holds at {@code part} that every statement
+     * answers as it does that one, {@code turns} saying where each turns over along the place — or
+     * null where it is no whole number, or where they turn could not be worked out, which leaves
+     * it where it stands.
      */
     private Span runsOf(ObservedValue element, TermPath part,
-                        Function<TermPath, List<ExactRatio>> turns) {
+                        Function<TermPath, List<TurningPlace<ExactRatio>>> turns) {
         Carrier carrier = wholeCarrierAt(part);
-        List<String> fields = carrier == null ? null : fieldsInside(part);
-        BigInteger at = fields == null ? null : wholeAt(element, fields, carrier);
-        List<ExactRatio> where = at == null ? null : turns.apply(part);
-        return where == null ? null : runOf(at, where, WholeNumbersLeft.EVERY, carrier);
+        BigInteger at = carrier == null ? null : wholeAt(element, fieldsInside(part), carrier);
+        List<TurningPlace<ExactRatio>> where = at == null ? null : turns.apply(part);
+        if (where == null) {
+            return null;
+        }
+        ExactRatio here = ExactRatio.of(new BigDecimal(at));
+        NumericDomain.Bounds stops = carrier.whereItStops();
+        WholeNumberRuns alike = WholeNumberRuns.between(stops.min(), stops.max());
+        for (TurningPlace<ExactRatio> turn : where) {
+            WholeNumberRuns answered = WholeNumberRuns.standing(turn.holding().whenHolding(
+                    turn.holding().holds(here.compareTo(turn.at()))), turn.at());
+            if (answered == null) {
+                return null;
+            }
+            alike = alike.and(answered);
+        }
+        WholeNumberRuns.Run around = alike.runAround(at);
+        return around == null ? null : new Span(around.from(), around.to());
     }
 
-    /** The order the numbers at {@code part} are written on, where it counts in whole numbers. */
+    /** The order the number each element has at {@code part} is written on, or null where it does
+     *  not count in whole numbers or fields alone do not lead there from an element, so that what
+     *  stands there is no one number of it. */
     private Carrier wholeCarrierAt(TermPath part) {
-        TermOrders orders = measuring.ordersOf(new NumericTerm.ValueOf(part));
+        TermOrders orders = fieldsInside(part) == null ? null
+                : measuring.ordersOf(new NumericTerm.ValueOf(part));
         Carrier carrier = orders == null ? null : orders.observed();
         return carrier != null && carrier.countsInWholeNumbers() ? carrier : null;
-    }
-
-    /** {@code region} with {@code term} held inside {@code run}; an end the region cannot carry is
-     *  left open, which leaves it wider and never narrower than what holds. */
-    private static SearchRegion within(SearchRegion region, NumericTerm.ValueOf term, Span run) {
-        if (run.low() != null && run.low().equals(run.high())) {
-            return region.given(term, Count.of(new BigDecimal(run.low())));
-        }
-        SearchRegion out = region;
-        if (run.low() != null && out.assuming(new LinearForm<>(ExactRatio.of(
-                        run.low().negate()), Map.of(term, ExactRatio.ONE)), Rel.GE)
-                instanceof SearchRegion.Assumption.Taken(SearchRegion taken)) {
-            out = taken;
-        }
-        if (run.high() != null && out.assuming(new LinearForm<>(ExactRatio.of(
-                        run.high().negate()), Map.of(term, ExactRatio.ONE)), Rel.LE)
-                instanceof SearchRegion.Assumption.Taken(SearchRegion taken)) {
-            out = taken;
-        }
-        return out;
     }
 
     /** The whole numbers {@code region} leaves the number at {@code place}, in each run it leaves
@@ -1116,75 +1462,16 @@ final class ContainerAsAWhole {
         return Collections.unmodifiableList(out);
     }
 
-    /** Whether no two of {@code elements} hold one value at any of the fields of {@code apart}. */
-    private boolean keptApart(List<ObservedValue> elements, List<List<String>> apart) {
-        for (List<String> fields : apart) {
-            Set<ObservedValue> seen = new HashSet<>();
-            for (ObservedValue each : elements) {
-                ObservedValue at = valueAt(each, fields);
-                if (at != null && !seen.add(at)) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
-    /** Whether {@code element} holds what none of {@code others} holds at each of the fields of
-     *  {@code apart}. */
-    private boolean keptApartFrom(ObservedValue element, List<ObservedValue> others,
-                                         List<List<String>> apart) {
-        for (List<String> fields : apart) {
-            ObservedValue at = valueAt(element, fields);
-            for (ObservedValue other : others) {
-                if (at != null && at.equals(valueAt(other, fields))) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
     /** What {@code held}, an element, holds at {@code fields}, the names it wears there taken
      *  off, or null where it holds nothing there. */
     private ObservedValue valueAt(ObservedValue held, List<String> fields) {
-        return walks.readingAt(held, declared, fields, views);
+        return walks.readingAt(held, declared, fields);
     }
 
     /** The fields from an element of the container down to {@code place}, or null where fields alone
      *  do not lead there. */
     private List<String> fieldsInside(TermPath place) {
         return place.fieldsUnder(container.element());
-    }
-
-    /**
-     * The whole numbers {@code at} can be moved to and still answer as it does: between the
-     * nearest number its place turns over at on either side, or at that number where it stands on
-     * one, and inside {@code left} and what {@code carrier} holds.
-     */
-    private static Span runOf(BigInteger at, List<ExactRatio> turns, WholeNumbersLeft left,
-                              Carrier carrier) {
-        ExactRatio here = ExactRatio.of(new BigDecimal(at));
-        WholeNumbersLeft written = WholeNumbersLeft.of(carrier.whereItStops());
-        Span inside = new Span(left.least(), left.most())
-                .meeting(new Span(written.least(), written.most()));
-        BigInteger low = inside.low();
-        BigInteger high = inside.high();
-        for (ExactRatio turn : turns) {
-            int side = turn.compareTo(here);
-            if (side == 0) {
-                return new Span(at, at);
-            }
-            if (side < 0 && turn.floor() instanceof ExactAnswer.Held<BigInteger>(BigInteger down)) {
-                BigInteger above = down.add(BigInteger.ONE);
-                low = low == null || above.compareTo(low) > 0 ? above : low;
-            }
-            if (side > 0 && turn.ceiling() instanceof ExactAnswer.Held<BigInteger>(BigInteger up)) {
-                BigInteger below = up.subtract(BigInteger.ONE);
-                high = high == null || below.compareTo(high) < 0 ? below : high;
-            }
-        }
-        return new Span(low, high);
     }
 
     /** The whole number {@code element} holds at {@code fields}, or null where it holds none
@@ -1202,6 +1489,6 @@ final class ContainerAsAWhole {
     /** {@code held}, an element, holding {@code value} at {@code fields}, under the names the
      *  place wears and with the rest of it as it was, or null where it has no such place. */
     private ObservedValue placedAt(ObservedValue held, List<String> fields, ObservedValue value) {
-        return walks.replacingAt(held, declared, fields, value, views);
+        return walks.replacingAt(held, declared, fields, value);
     }
 }

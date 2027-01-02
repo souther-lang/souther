@@ -3,8 +3,6 @@ package souther.compiler.partition;
 import souther.compiler.check.Carrier;
 import souther.compiler.check.NumericMeasures;
 import souther.compiler.check.RuleReadingSource;
-import souther.compiler.check.Shape;
-import souther.compiler.check.TypeView;
 import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.Position;
@@ -12,6 +10,9 @@ import souther.compiler.inputs.Quantities;
 import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.inputs.TermOrders;
 import souther.compiler.inputs.TermPath;
+import souther.compiler.meaning.DecisionSubject;
+import souther.compiler.meaning.PositionsAStatementReads;
+import souther.compiler.meaning.Quantity;
 import souther.compiler.numeric.Count;
 import souther.compiler.numeric.CountDomain;
 import souther.compiler.numeric.Endpoint;
@@ -21,38 +22,53 @@ import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.OrderedInterval;
 import souther.compiler.numeric.Place;
 import souther.compiler.observe.ObservedValue;
+import souther.compiler.observe.WhichValue;
 import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
- * The most elements of a container a count of them meeting a statement comes to, where something
- * says there is a most.
+ * The most a count of elements comes to, where something says there is a most.
  *
- * <p>Two things say it. The count is of elements the container holds, so it is never more than the
- * most the container holds — what the rules and the type leave the number that is its size, the
- * number a rule taking {@code Set.size} of it is read against. And a set holds each value of its
- * element once, so where its element has only so many values the count is never more than how
- * many of those meet the statement; a set of records of two truths, counted for one of them, holds
- * at most the two records where that one is true.
+ * <p>Two things say it. There are only so many elements: as many as the container holds — what the
+ * rules and the type leave the number that is its size, the number a rule taking {@code Set.size}
+ * of it is read against — and, of the containers inside the elements of another, as many as one of
+ * those holds for each of them. And elements told apart at a place hold a different value there
+ * each, so there are no more of them than values the place has in an element the statement does not
+ * fail of. A count of different values tells the elements it counts apart where the values stand,
+ * and the rules tell those of one container apart wherever they keep them apart
+ * ({@link ElementsKeptApart#placesAt}), a set at the element itself: a set of records of two
+ * truths, counted for one of them, holds at most the two records where that one is true, and
+ * the different truths there are at most the one.
  *
- * <p>The second is read off the element's values one at a time, each read as the element alone
- * ({@link ElementValues#alone}): a statement reading anything but the element — another position,
- * the container, its other elements — is told it could not walk there, and a value is counted
- * unless the statement fails of it. What the statement fails of with nothing else known, it fails
- * of whatever else stands beside the value. And it is read only where every value the element can
- * take is listed: each part with only so many values at all of them, and a number at every value
- * the rules leave it, where those are few enough to list. A value too many — one the rules refuse
- * elsewhere — makes the end looser and never wrong.
+ * <p>The values of a place are read off the element's values one at a time, each read as the
+ * element alone ({@link ElementValues#alone}): a statement reading anything but the element —
+ * another position, the container, its other elements — is told it could not walk there, and a
+ * value is counted unless the statement fails of it. What the statement fails of with nothing else
+ * known, it fails of whatever else stands beside the value. What stands at a part neither the
+ * place nor the statement reads, or at one with more values than are listed, is left unread in
+ * every value, which a statement reading it cannot tell of either; where it is a part of the value
+ * at the place, how many values there are is not known and nothing is bounded. A value too many —
+ * one the rules refuse elsewhere — makes the end looser and never wrong.
  *
- * <p>Where the figure the listing is held to stops it, the count keeps the most its container
- * holds, and the composer looking for a row between the two lists the same values, stops at the
- * same figure, and says so.
+ * <p>Where the figure the listing is held to stops it, the count keeps the other end, and the
+ * composer looking for a row between the two lists the same values, stops at the same figure, and
+ * says so.
  */
 final class HowManyCanMeet {
+
+    /** What is the most where nothing says there is one. */
+    private static final long NO_MOST = Long.MAX_VALUE;
+
+    /** What stands at a part of an element this lists no values of. */
+    private static final InParts<ObservedValue> LEFT_UNREAD = InParts.eachOfItsOwn(
+            List.of(new ObservedValue.Unknown("more values than are listed")));
 
     private HowManyCanMeet() {
     }
@@ -78,7 +94,8 @@ final class HowManyCanMeet {
                             Endpoint.inclusive(end)))
                     .orElse(BorderQuantity.NONE_OR_MORE);
         }
-        return takesAwayTheSizeOfItsContainer(counted, against, read)
+        return counted.counted().of() instanceof Quantity.Elements.OfOne
+                && takesAwayTheSizeOfItsContainer(counted, against, read)
                 ? new NumericDomain.Bounds(null, Endpoint.inclusive(Count.of(0)))
                 : NumericDomain.Bounds.OPEN;
     }
@@ -129,18 +146,32 @@ final class HowManyCanMeet {
     }
 
     private static Optional<Count> workedOut(CountedElements counted, InputReading read) {
-        TermPath container = counted.container();
-        Position at = read.domain().at(container);
-        if (at == null) {
-            return Optional.empty();
+        long most = switch (counted.counted().of()) {
+            case Quantity.Elements.OfOne _ -> mostOfOne(counted, read);
+            case Quantity.Elements.OfAllInside(DecisionSubject outer, var _) ->
+                    NestedContainersAddingUp.times(mostHeld(outer.inputPosition(), read),
+                            mostOfOne(counted, read));
+        };
+        if (counted.differentAt().isPresent()) {
+            most = toldApartAt(counted.differentAt().get(), counted, read, most);
         }
-        long held = mostHeld(container, at.type(), read);
-        long most = Math.min(held, ofTheValuesMeeting(counted, at.type(), read, held));
-        return most == Long.MAX_VALUE ? Optional.empty() : Optional.of(Count.of(most));
+        return most == NO_MOST ? Optional.empty() : Optional.of(Count.of(most));
+    }
+
+    /** The most elements of one container at {@link CountedElements#container} the statement does
+     *  not fail of. */
+    private static long mostOfOne(CountedElements counted, InputReading read) {
+        long most = mostHeld(counted.container(), read);
+        List<TermPath> apart = ElementsKeptApart.placesAt(counted.container(), read);
+        for (TermPath each : apart == null ? List.<TermPath>of() : apart) {
+            most = toldApartAt(new Quantity.TheValue.AtAPlace(new DecisionSubject.AnInput(each)),
+                    counted, read, most);
+        }
+        return most;
     }
 
     /**
-     * The most the container at {@code container} holds, or {@link Long#MAX_VALUE} where nothing
+     * The most the container at {@code container} holds, or {@link #NO_MOST} where nothing
      * says: what the rules leave the number that is how many it holds, which carries what its type
      * leaves it as well.
      *
@@ -148,13 +179,14 @@ final class HowManyCanMeet {
      * the question there is whether the rules leave it room, and a container no rule measures is
      * not taken to be one they leave none.
      */
-    private static long mostHeld(TermPath container, Type type, InputReading read) {
-        NumericTerm.TakenOf held = sizeOf(container, type, read);
+    private static long mostHeld(TermPath container, InputReading read) {
+        Position at = read.domain().at(container);
+        NumericTerm.TakenOf held = at == null ? null : sizeOf(container, at.type(), read);
         NumericDomain.Bounds runs = held == null ? null : read.quantities().runsBetween(held);
         int most = runs == null ? Integer.MAX_VALUE : CountDomain.mostFrom(runs.max());
         // Below none is a size no container has, which is the rules leaving the input nothing and
         // is said where that is asked; it is no end for a count.
-        return most == Integer.MAX_VALUE || most < 0 ? Long.MAX_VALUE : most;
+        return (most == Integer.MAX_VALUE || most < 0) ? NO_MOST : most;
     }
 
     /** The number that is how many the container at {@code container} holds, or null where its
@@ -167,50 +199,60 @@ final class HowManyCanMeet {
     }
 
     /**
-     * How many values of the element of a set the statement does not fail of, or
-     * {@link Long#MAX_VALUE} where that is no bound on the count.
+     * The most elements the statement does not fail of that all hold different values at
+     * {@code place}, or {@code most} where that is no more: how many values stand there in such an
+     * element, where every one of them is listed and read.
      *
-     * <p>Of a set, which holds each value of its element once. A list holds one over again, and a
-     * map holds each key once with values that may repeat, so how many of its keys there are is
-     * the end of its entries, and that end is the most it holds.
-     *
-     * <p>The reading stops once as many as {@code held} meet it, past which the count is bounded by
-     * the container and not by these.
+     * <p>Two values are one only where they are so whatever their types are
+     * ({@link WhichValue#surely}): taken for two where the types would make them one, the end is
+     * looser and never wrong.
      */
-    private static long ofTheValuesMeeting(CountedElements counted, Type type, InputReading read,
-                                           long held) {
-        RuleReadingSource source = read.rules();
-        if (!(TypeView.shapeOf(type, source.inners(), source.symbols(), source.kinds(),
-                        source.sums()) instanceof Shape.Sequence(Shape.Sequence.Kind kind,
-                                Type element))
-                || kind != Shape.Sequence.Kind.SET) {
-            return Long.MAX_VALUE;
+    private static long toldApartAt(Quantity.TheValue place, CountedElements counted,
+                                    InputReading read, long most) {
+        TermPath container = counted.container();
+        Type element = read.domain().typeAt(container.element(), read.rules());
+        Optional<List<TermPath>> stated = PositionsAStatementReads.of(counted.meeting());
+        List<TermPath> looked = new ArrayList<>(place.places());
+        stated.ifPresent(looked::addAll);
+        if (element == null) {
+            return most;
         }
         Quantities quantities = read.quantities();
-        ElementValues values = ElementValues.of(counted.container(), element, read.ruleReading(),
-                ElementRules.NONE, counted.perElement()::turnsOnTheValueAt,
-                (at, _) -> everyValueAt(at, quantities));
-        if (values == null || !values.listed().all()) {
-            return Long.MAX_VALUE;
+        ValuesOfAnElement.Taken taken = (at, _, every) -> {
+            InParts<ObservedValue> there = (stated.isEmpty()
+                    || looked.stream().anyMatch(at::standsAtUnderOrAround)) ? every.get() : null;
+            return there == null ? LEFT_UNREAD : there;
+        };
+        ElementValues values = ElementValues.of(container, element, read.ruleReading(),
+                ElementRules.NONE, _ -> true, (at, _) -> everyValueAt(at, quantities), taken);
+        if (!values.listed().all()) {
+            return most;
         }
-        long meet = 0;
-        for (ObservedValue value : values.listed().values()) {
-            if (meet >= held) {
-                return held;
+        Set<Object> different = new HashSet<>();
+        for (ObservedValue each : values.listed().values()) {
+            if (different.size() >= most) {
+                return most;
             }
-            if (!(counted.perElement().at(values.alone(value))
-                    instanceof AStatementAtARow.Answer.Fails)) {
-                meet++;
+            BorderQuantity.Observation alone = values.alone(each);
+            if (counted.perElement().at(alone) instanceof AStatementAtARow.Answer.Fails) {
+                continue;
             }
+            TermPath at = AStatementAtARow.placeOf(alone, place);
+            ObservedValue there = AStatementAtARow.valueAt(alone, at);
+            WhichValue which = there == null ? null : alone.whichStandsAt(at, there);
+            if (which == null) {
+                return most;
+            }
+            different.add(which.surely());
         }
-        return meet;
+        return Math.min(most, different.size());
     }
 
     /**
      * Every value in the run the rules leave the number at {@code at}, each a part of its own, or
-     * null where that is not a few values this can list: a number on no order, one whose run has no end or fills, or one
-     * with more values in it than the element is listed at. A value the rules take out of the run
-     * is listed too, which makes the end looser and never wrong.
+     * null where that is not a few values this can list: a number on no order, one whose run
+     * has no end or fills, or one with more values in it than the element is listed at. A value
+     * the rules take out of the run is listed too, which makes the end looser and never wrong.
      */
     private static InParts<ObservedValue> everyValueAt(TermPath at, Quantities quantities) {
         NumericTerm term = new NumericTerm.ValueOf(at);

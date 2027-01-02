@@ -79,8 +79,7 @@ class AMapIsRebuiltAroundTheValueARewriteChangedTest {
         BehaviorInputs where = new BehaviorInputs(List.of("snap"), List.of(named("Snap")),
                 RuleReadings.ofSource(MODEL), POLICY);
         return where.rewritingBelow(snap, named("Snap"), THE_LISTS,
-                (here, _, _) -> Stream.of(repeatedFirst((ObservedValue.Sequence) here)),
-                where.cachedViews());
+                (here, _, _) -> Stream.of(repeatedFirst((ObservedValue.Sequence) here)));
     }
 
     /** The list with its first element held again after it. */

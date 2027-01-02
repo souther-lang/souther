@@ -73,7 +73,7 @@ final class WholeValuesMeeting {
          * None shown, which is not that none is.
          *
          * @param pastThePairs whether the elimination stopped short at the pairs it was allowed
-         *                     ({@link LaterNumbersEliminated.Why#PAIRS}), which may be why
+         *                     ({@link LaterNumbersEliminated.Why.Pairs}), which may be why
          */
         record NotShown(boolean pastThePairs, long pairsCombined) implements Witness {
         }
@@ -145,7 +145,7 @@ final class WholeValuesMeeting {
                 LaterNumbersEliminated.of(bounds, terms, pairs);
         Witness notShown = new Witness.NotShown(
                 eliminated instanceof LaterNumbersEliminated.StoppedShort<NumericTerm> stopped
-                        && stopped.why() == LaterNumbersEliminated.Why.PAIRS,
+                        && stopped.why() instanceof LaterNumbersEliminated.Why.Pairs,
                 eliminated.pairsCombined());
         List<List<LaterNumbersEliminated.Bound<NumericTerm>>> levels = new ArrayList<>();
         switch (eliminated) {

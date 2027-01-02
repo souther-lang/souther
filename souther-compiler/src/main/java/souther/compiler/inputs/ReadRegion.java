@@ -61,6 +61,12 @@ record ReadRegion(ReadQuantities within) implements SearchRegion {
     }
 
     @Override
+    public List<LaterNumbersEliminated.Bound<NumericTerm>> boundsOver(
+            Collection<NumericTerm> terms) {
+        return within.boundsOver(terms);
+    }
+
+    @Override
     public SearchRegion assuming(NumericTerm.FromOnePosition term,
                                  souther.compiler.numeric.Place at, Rel rel) {
         ReadQuantities taken = within.assuming(term, at, rel);

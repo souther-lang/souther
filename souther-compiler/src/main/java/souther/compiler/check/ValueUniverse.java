@@ -41,8 +41,7 @@ public final class ValueUniverse {
      */
     public static long howManyDiffer(Type type, RuleReadingContext reading) {
         RuleReadingSource source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         List<TypeSymbol> names = new ArrayList<>(view.wrappers());
         if (view.shape() instanceof Shape.Sum sum) {
             names.add(sum.name());

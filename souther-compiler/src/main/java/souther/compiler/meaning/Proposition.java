@@ -579,20 +579,13 @@ public sealed interface Proposition {
             case Quantity.ThePieceAt piece -> mayBeAnElementOf(piece.string(), container);
             case Quantity.IsAmongThePieces among -> mayBeAnElementOf(among.value(), container)
                     || mayBeAnElementOf(among.string(), container);
-            case Quantity.HowManyMeet(DecisionSubject counted, Proposition each) ->
-                    isAnElementOf(counted, container) || each.mayTurnOnAnElementOf(container);
-            case Quantity.HowManyMeetAcross(DecisionSubject counted, DecisionSubject _,
-                                            Proposition each) ->
-                    isAnElementOf(counted, container) || each.mayTurnOnAnElementOf(container);
+            // Of several containers put end to end, it is the outer's element only where they all
+            // are inside it.
+            case Quantity.HowMany count ->
+                    isAnElementOf(count.of().subjects().getFirst(), container)
+                            || count.meeting().mayTurnOnAnElementOf(container);
             case Quantity.HowManyHold(List<Proposition> each) -> each.stream()
                     .anyMatch(one -> one.mayTurnOnAnElementOf(container));
-            case Quantity.HowManyDifferent(DecisionSubject counted, Quantity.TheValue _) ->
-                    isAnElementOf(counted, container);
-            case Quantity.HowManyDifferentMeet(DecisionSubject counted, Quantity.TheValue _,
-                                               var meeting) -> isAnElementOf(counted, container)
-                    || meeting.statement().mayTurnOnAnElementOf(container);
-            case Quantity.HowManyDifferentAcross(DecisionSubject counted, DecisionSubject _) ->
-                    isAnElementOf(counted, container);
             case Quantity.HowManyDifferentBelow below ->
                     isAnElementOf(new DecisionSubject.AnInput(below.root()), container)
                             || isAnElementOf(new DecisionSubject.AnInput(below.map()), container);
@@ -2233,7 +2226,7 @@ public sealed interface Proposition {
 
     /**
      * Whether some part of {@code stated} is one nothing read. A count holds none
-     * ({@link Quantity.HowManyMeet}), so a comparison is read through wherever it was made.
+     * ({@link Quantity.HowMany}), so a comparison is read through wherever it was made.
      */
     static boolean leavesSomethingUnread(Proposition stated) {
         return firstStopIn(stated) != null;
@@ -2559,24 +2552,13 @@ public sealed interface Proposition {
                  Quantity.WhatAnOperationAnswers _, Quantity.HowManyCarried _,
                  Quantity.APieceOf _, Quantity.ThePieceAt _, Quantity.IsAmongThePieces _,
                  Quantity.TheKeptTotal _ -> false;
-            case Quantity.HowManyMeet count -> count.container() instanceof DecisionSubject.AnAnswer
-                    || aboutAnAnswer(count.ofTheElement());
-            case Quantity.HowManyMeetAcross count ->
-                    count.container() instanceof DecisionSubject.AnAnswer
-                            || aboutAnAnswer(count.ofTheElement());
+            case Quantity.HowMany count ->
+                    count.of().container() instanceof DecisionSubject.AnAnswer
+                            || count.differentAt().stream().anyMatch(value ->
+                                    value.where() instanceof DecisionSubject.AnAnswer)
+                            || aboutAnAnswer(count.meeting());
             case Quantity.HowManyHold held -> held.each().stream()
                     .anyMatch(Proposition::aboutAnAnswer);
-            case Quantity.HowManyDifferent different ->
-                    different.container() instanceof DecisionSubject.AnAnswer
-                            || different.ofTheElement().where() instanceof DecisionSubject.AnAnswer;
-            case Quantity.HowManyDifferentMeet different ->
-                    different.container() instanceof DecisionSubject.AnAnswer
-                            || different.ofTheElement().where()
-                                    instanceof DecisionSubject.AnAnswer
-                            || aboutAnAnswer(different.meeting().statement());
-            case Quantity.HowManyDifferentAcross across ->
-                    across.container() instanceof DecisionSubject.AnAnswer
-                            || across.ofTheOccurrence() instanceof DecisionSubject.AnAnswer;
             case Quantity.HowManyDifferentBelow _ -> false;
             case Quantity.SumOver sum -> sum.container() instanceof DecisionSubject.AnAnswer
                     || anAnswerIn(sum.ofTheElement());
@@ -2606,7 +2588,8 @@ public sealed interface Proposition {
      * is counted — or null where it says how many.
      *
      * <p>A count is never fewer than none and comes to none exactly where no element meets what is
-     * counted. So {@code count >= 1}, {@code count > 0} and {@code count /= 0} are some element
+     * counted, whether each element is counted or the different values they hold, and of one
+     * container or of several put end to end. So {@code count >= 1}, {@code count > 0} and {@code count /= 0} are some element
      * meeting it, {@code count == 0} and {@code count < 1} none doing so, and {@code count >= 0}
      * every row: one statement each, made one proposition whichever was written, and the same one
      * the element that witnesses a filter's answer holding something is read as. A relation that
@@ -2625,7 +2608,8 @@ public sealed interface Proposition {
         }
         ExactRatio least = null;
         for (Map.Entry<Quantity, ExactRatio> each : form.coefs().entrySet()) {
-            if (!(each.getKey() instanceof Quantity.HowManyMeet) || each.getValue().signum() <= 0) {
+            if (!(each.getKey() instanceof Quantity.HowMany)
+                    || each.getValue().signum() <= 0) {
                 return null;
             }
             least = least == null || each.getValue().compareTo(least) < 0 ? each.getValue() : least;
@@ -2664,7 +2648,7 @@ public sealed interface Proposition {
     private static Proposition someMeets(LinearForm<Quantity> counts) {
         List<Proposition> meeting = new ArrayList<>(counts.coefs().size());
         for (Quantity count : counts.coefs().keySet()) {
-            if (count instanceof Quantity.HowManyMeet meets) {
+            if (count instanceof Quantity.HowMany meets) {
                 meeting.add(meets.someMeets());
             }
         }

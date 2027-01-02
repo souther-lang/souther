@@ -18,8 +18,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Where a value stops or starts being one of a set is every place the set says it turns at: the
- * ends of a run, and each value singled out or taken out of it.
+ * Where a value stops or starts being one of a set is every place the set says it turns at — the
+ * ends of a run, and each value singled out or taken out of it — and the values of the set are
+ * those standing to each of them as the set says.
  *
  * <p>Held as the property and not as each set's answer. A value taken out of a run is inside the
  * run's extent, so a reader of the extent alone chose values either side of the run's ends and
@@ -37,18 +38,13 @@ class WhereStandingInASetTurnsIsEveryPlaceItsMembershipChangesTest {
                     List.of(Count.of(0), Count.of(2))));
 
     @Test
-    void wheneverTwoNeighboursAreOnEitherSideOfTheSetOneOfThemIsAPlaceItTurnsAt() {
+    void aNumberIsOneOfTheSetWhereItStandsToEveryTurnAsTheSetDoes() {
         for (NumericSet.OfRuns set : SETS) {
-            List<Place> turns = set.turnsAt();
-            for (int k = -FAR; k < FAR; k++) {
-                Count here = Count.of(k);
-                Count next = Count.of(k + 1);
-                if (set.holds(here, Carrier.WHOLE) != set.holds(next, Carrier.WHOLE)) {
-                    int at = k;
-                    assertTrue(turns.stream().anyMatch(t -> t.sameAs(here) || t.sameAs(next)),
-                            () -> set + " holds one of " + at + " and " + (at + 1)
-                                    + " and not the other, and turns at " + turns);
-                }
+            for (int k = -FAR; k <= FAR; k++) {
+                Count at = Count.of(k);
+                assertEquals(set.holds(at, Carrier.WHOLE), set.turnsAt().stream().allMatch(
+                                turn -> turn.holding().holds(at.compareTo(turn.at()))),
+                        () -> set + " at " + at + ", turning at " + set.turnsAt());
             }
         }
     }
@@ -64,7 +60,8 @@ class WhereStandingInASetTurnsIsEveryPlaceItsMembershipChangesTest {
         Set<CompositionRepertoire> unnamed = EnumSet.noneOf(CompositionRepertoire.class);
 
         List<Place> chosen = CardinalityComposer.valuesAlongAnOrder(Carrier.TEXT,
-                NumericDomain.Bounds.OPEN, awayFromEmpty.turnsAt(), 1, OfTheType.ANY, unnamed)
+                NumericDomain.Bounds.OPEN, TurningPlace.places(awayFromEmpty.turnsAt()), 1,
+                OfTheType.ANY, unnamed)
                 .values();
 
         assertTrue(chosen.stream().anyMatch(each -> each.sameAs(Text.of(""))),

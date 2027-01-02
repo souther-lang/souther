@@ -406,11 +406,10 @@ class WhatADerivationConcludesIsWhatItsRuleComputesTest {
     @Test
     void aReadingOfANumberOfAnotherKindThanTheLawsIsRefused() {
         Derivation.TheCall call = callOfGet();
-        Quantity differentInTheList = new Quantity.HowManyDifferent(new DecisionSubject.AnInput(B),
-                new Quantity.TheValue.AtAPlace(new DecisionSubject.AnInput(B.element())));
-        Quantity metInTheList = new Quantity.HowManyMeet(new DecisionSubject.AnInput(B), truth(B.element()));
-        Quantity differentAtTheIndex = new Quantity.HowManyDifferent(new DecisionSubject.AnInput(A),
-                new Quantity.TheValue.AtAPlace(new DecisionSubject.AnInput(A.element())));
+        Quantity differentInTheList = howManyDifferentIn(B);
+        Quantity metInTheList = Quantity.HowMany.meeting(new DecisionSubject.AnInput(B),
+                truth(B.element()));
+        Quantity differentAtTheIndex = howManyDifferentIn(A);
         for (Derivation ofAnotherKind : List.of(readingOfGet(INDEX, differentInTheList),
                 readingOfGet(INDEX, metInTheList), readingOfGet(differentAtTheIndex, LENGTH))) {
             assertThrows(IllegalArgumentException.class, () -> new Derivation.ByALaw(call,
@@ -674,23 +673,27 @@ class WhatADerivationConcludesIsWhatItsRuleComputesTest {
                 new LawSubject.ElementOf<>(list), new SideAnswered(AnswerAspect.PRESENCE, true));
         LawProposition.Compared<DeclaredArgument> counting = new LawProposition.Compared<>(
                 LinearForm.atom(new LawNumber.HowManyMeet<>(list, ofTheElement)), Rel.GT);
-        Quantity count = new Quantity.HowManyMeet(new DecisionSubject.AnInput(B), truth(B.element()));
+        Quantity count = Quantity.HowMany.meeting(new DecisionSubject.AnInput(B),
+                truth(B.element()));
         Derivation meetsIt = new Derivation.OnTheSideALawNames(
                 (LawProposition.Observed<?>) ofTheElement, truthAt(B.element()));
         Derivation meetsTheOther = new Derivation.OnTheSideALawNames(
                 (LawProposition.Observed<?>) other, new Derivation.PresentInASubject(
                         new DecisionSubject.AnInput(B.element())));
         assertEquals(true, Derivation.ByALaw.readsTheLaw(counting, countedAs(counting, count,
-                new Derivation.AComparisonRead.Counted(new DecisionSubject.AnInput(B), meetsIt,
+                new Derivation.AComparisonRead.Counted(new Quantity.Elements.OfOne(
+                        new DecisionSubject.AnInput(B)), meetsIt,
                         Optional.empty())), call));
         // Counted as the reading says it was, and still not of the law's statement or container.
-        Quantity countOfTheOther = new Quantity.HowManyMeet(new DecisionSubject.AnInput(B), new Proposition.Present(
-                new DecisionSubject.AnInput(B.element()), true));
+        Quantity countOfTheOther = Quantity.HowMany.meeting(new DecisionSubject.AnInput(B),
+                new Proposition.Present(new DecisionSubject.AnInput(B.element()), true));
         assertEquals(false, Derivation.ByALaw.readsTheLaw(counting, countedAs(counting,
-                countOfTheOther, new Derivation.AComparisonRead.Counted(new DecisionSubject.AnInput(B), meetsTheOther,
+                countOfTheOther, new Derivation.AComparisonRead.Counted(new Quantity.Elements.OfOne(
+                        new DecisionSubject.AnInput(B)), meetsTheOther,
                         Optional.empty())), call));
         assertEquals(false, Derivation.ByALaw.readsTheLaw(counting, countedAs(counting, count,
-                new Derivation.AComparisonRead.Counted(new DecisionSubject.AnInput(A), meetsIt,
+                new Derivation.AComparisonRead.Counted(new Quantity.Elements.OfOne(
+                        new DecisionSubject.AnInput(A)), meetsIt,
                         Optional.empty())), call));
         // Every element settling the statement alike: all of the container, or none of it.
         LawProposition<DeclaredArgument> ofTheClosure = new LawProposition.Observed<>(
@@ -711,7 +714,8 @@ class WhatADerivationConcludesIsWhatItsRuleComputesTest {
             Map<LawNumber<?>, LinearForm<Quantity>> numbers = Map.of(
                     countingByTheClosure.form().coefs().keySet().iterator().next(), stated.count());
             Derivation read = Derivation.ALawComparison.of(countingByTheClosure, numbers, Map.of(),
-                    List.of(new Derivation.AComparisonRead.Counted(new DecisionSubject.AnInput(B), stated.settled(),
+                    List.of(new Derivation.AComparisonRead.Counted(new Quantity.Elements.OfOne(
+                        new DecisionSubject.AnInput(B)), stated.settled(),
                             Optional.empty())));
             assertEquals(stated.reads(), Derivation.ByALaw.readsTheLaw(countingByTheClosure, read,
                     call), () -> "a count read as " + stated);
@@ -1071,5 +1075,13 @@ class WhatADerivationConcludesIsWhatItsRuleComputesTest {
                 new Proposition.Unread(Optional.empty(), 1, why, true, true))), stated);
         assertEquals(new Proposition.Unread(Optional.empty(), 0, why, true, true),
                 conclusion.of(stopped));
+    }
+
+    /** How many different elements the container at {@code container} holds. */
+    private static Quantity howManyDifferentIn(TermPath container) {
+        return new Quantity.HowMany(
+                new Quantity.Elements.OfOne(new DecisionSubject.AnInput(container)),
+                new Proposition.Always(true), Optional.of(new Quantity.TheValue.AtAPlace(
+                        new DecisionSubject.AnInput(container.element()))));
     }
 }

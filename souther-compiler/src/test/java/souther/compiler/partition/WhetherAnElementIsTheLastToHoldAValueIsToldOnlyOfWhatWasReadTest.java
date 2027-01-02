@@ -105,20 +105,16 @@ class WhetherAnElementIsTheLastToHoldAValueIsToldOnlyOfWhatWasReadTest {
                 .toArray(ObservedValue[]::new));
     }
 
-    /**
-     * Equality of the observations tells only where that is the language's sameness. A key observed
-     * as a decimal at two scales may be one amount, which a row does not say, so no element holding
-     * one is said to be the last or not.
-     */
+    /** A key observed as a decimal at two scales is one amount, and so one key. */
     @Test
-    void aKeyThatIsADecimalAtTwoScalesIsNotToldForEither() {
+    void aKeyThatIsADecimalAtTwoScalesIsOneKey() {
         String keyedByADecimal = MODEL.replace("sku: String", "sku: Decimal");
         ObservedValue one = new ObservedValue.Decimal(new BigDecimal("1.0"));
         ObservedValue other = new ObservedValue.Decimal(new BigDecimal("1.00"));
 
-        assertEquals(new BorderQuantity.Lastness.CouldNotTell(ReadingGap.SAMENESS_NOT_TOLD),
+        assertEquals(new BorderQuantity.Lastness.NotLast(),
                 lastnessIn(keyedByADecimal, 0, one, other));
-        assertEquals(new BorderQuantity.Lastness.CouldNotTell(ReadingGap.SAMENESS_NOT_TOLD),
+        assertEquals(new BorderQuantity.Lastness.Last(),
                 lastnessIn(keyedByADecimal, 1, one, other));
     }
 

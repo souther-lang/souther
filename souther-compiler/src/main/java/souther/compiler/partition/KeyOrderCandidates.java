@@ -116,12 +116,10 @@ public final class KeyOrderCandidates {
     private final Plan plan;
 
     /** What each type is under the declarations, worked out once for the rows of one search. */
-    private final Function<Type, TypeView> views;
 
-    private KeyOrderCandidates(BehaviorInputs inputs, Plan plan, Function<Type, TypeView> views) {
+    private KeyOrderCandidates(BehaviorInputs inputs, Plan plan) {
         this.inputs = inputs;
         this.plan = plan;
-        this.views = views;
     }
 
     /** A field below an element, and what it is declared as. */
@@ -155,10 +153,9 @@ public final class KeyOrderCandidates {
      */
     public static Optional<KeyOrderCandidates> of(CaseOfAStatement.KeyOrder target,
                                                   BehaviorInputs inputs) {
-        Function<Type, TypeView> views = inputs.cachedViews();
-        Plan plan = planOf(target, inputs, views);
+        Plan plan = planOf(target, inputs);
         return plan == null ? Optional.empty()
-                : Optional.of(new KeyOrderCandidates(inputs, plan, views));
+                : Optional.of(new KeyOrderCandidates(inputs, plan));
     }
 
     /**
@@ -199,8 +196,7 @@ public final class KeyOrderCandidates {
         return roundsOf(schedule.blocks(), mostSitesIn(held)).flatMap(round ->
                         inputs.rewritingBelow(held, inputs.types().get(plan.parameter()),
                                 plan.container().steps(),
-                                (here, _, _) -> heldTwice(here, schedule, round, apart, pool),
-                                views))
+                                (here, _, _) -> heldTwice(here, schedule, round, apart, pool)))
                 .limit(MOST_REWRITES_LOOKED_AT)
                 .map(each -> ObservedFixtures.of(each, subject.types().get(plan.parameter()),
                         subject.ruleReading()))
@@ -216,8 +212,7 @@ public final class KeyOrderCandidates {
                 });
     }
 
-    private static Plan planOf(CaseOfAStatement.KeyOrder target, BehaviorInputs inputs,
-                               Function<Type, TypeView> views) {
+    private static Plan planOf(CaseOfAStatement.KeyOrder target, BehaviorInputs inputs) {
         TermPath container = target.order().container();
         List<String> key = fieldsBelowAnElement(container, target.order().position());
         int parameter = inputs.parameters().indexOf(container.head());
@@ -225,14 +220,14 @@ public final class KeyOrderCandidates {
                 each instanceof TermPath.Step.Field || each instanceof TermPath.Step.Element)) {
             return null;
         }
-        Type held = inputs.typeRead(inputs.types().get(parameter), container.steps(), views);
+        Type held = inputs.typeRead(inputs.types().get(parameter), container.steps());
         // A set has no order to repeat a key in.
-        if (held == null || !(views.apply(held).shape() instanceof Shape.Sequence list)
+        if (held == null || !(inputs.viewOf(held).shape() instanceof Shape.Sequence list)
                 || list.kind() != Shape.Sequence.Kind.LIST
-                || inputs.typeRead(list.element(), BehaviorInputs.fieldSteps(key), views) == null) {
+                || inputs.typeRead(list.element(), BehaviorInputs.fieldSteps(key)) == null) {
             return null;
         }
-        List<Target> targets = targetsOf(inputs, views, list.element(), key,
+        List<Target> targets = targetsOf(inputs, list.element(), key,
                 readBy(target.statement(), container));
         return targets.isEmpty() ? null
                 : new Plan(parameter, container, key, list.element(), targets,
@@ -265,16 +260,16 @@ public final class KeyOrderCandidates {
 
     /** The fields that can be given another value, other than the key and what holds or is held
      *  by it: the ones the statement reads where that is known, and otherwise every one. */
-    private static List<Target> targetsOf(BehaviorInputs inputs, Function<Type, TypeView> views,
+    private static List<Target> targetsOf(BehaviorInputs inputs,
                                           Type element, List<String> key,
                                           List<List<String>> reads) {
         List<List<String>> fields = reads != null ? reads
-                : leavesBelow(views, element, List.of(), 0);
+                : leavesBelow(inputs, element, List.of(), 0);
         List<Target> out = new ArrayList<>();
         for (List<String> each : fields) {
-            Type type = inputs.typeRead(element, BehaviorInputs.fieldSteps(each), views);
+            Type type = inputs.typeRead(element, BehaviorInputs.fieldSteps(each));
             if (type != null && !startsWith(each, key) && !startsWith(key, each)
-                    && variesAsAValue(views.apply(type).shape())) {
+                    && variesAsAValue(inputs.viewOf(type).shape())) {
                 out.add(new Target(each, type));
             }
         }
@@ -287,9 +282,9 @@ public final class KeyOrderCandidates {
 
     /** Every field below {@code type} that is a value to be given another, in the order the
      *  declarations write them. */
-    private static List<List<String>> leavesBelow(Function<Type, TypeView> views, Type type,
+    private static List<List<String>> leavesBelow(BehaviorInputs inputs, Type type,
                                                   List<String> reached, int levels) {
-        Shape shape = views.apply(type).shape();
+        Shape shape = inputs.viewOf(type).shape();
         if (!reached.isEmpty() && variesAsAValue(shape)) {
             return List.of(reached);
         }
@@ -300,7 +295,7 @@ public final class KeyOrderCandidates {
         product.fields().forEach((name, held) -> {
             List<String> next = new ArrayList<>(reached);
             next.add(name);
-            out.addAll(leavesBelow(views, held, next, levels + 1));
+            out.addAll(leavesBelow(inputs, held, next, levels + 1));
         });
         return Collections.unmodifiableList(out);
     }
@@ -330,7 +325,7 @@ public final class KeyOrderCandidates {
      */
     private List<ObservedValue> valuesFor(Type type, List<String> fields, Pool pool,
                                           List<Place> named) {
-        Shape shape = views.apply(type).shape();
+        Shape shape = inputs.viewOf(type).shape();
         if (shape instanceof Shape.Sum) {
             return casesOf(type, fields, pool);
         }
@@ -375,7 +370,7 @@ public final class KeyOrderCandidates {
     }
 
     private List<ObservedValue> writeCasesOf(Type type, List<String> fields, Pool pool) {
-        TypeView view = views.apply(type);
+        TypeView view = inputs.viewOf(type);
         if (!(view.shape() instanceof Shape.Sum sum)) {
             return List.of();
         }
@@ -695,7 +690,7 @@ public final class KeyOrderCandidates {
                         most[0] = Math.max(most[0], sitesIn(elements.size()));
                     }
                     return Stream.empty();
-                }, views).forEach(_ -> { });
+                }).forEach(_ -> { });
         return most[0];
     }
 
@@ -752,8 +747,7 @@ public final class KeyOrderCandidates {
      */
     private ObservedValue overwritten(List<ObservedValue> elements, int first, int second,
                                       Target target, ObservedValue earlier, ObservedValue later) {
-        ObservedValue key = inputs.readingAt(elements.get(first), plan.element(), plan.key(),
-                views);
+        ObservedValue key = inputs.readingAt(elements.get(first), plan.element(), plan.key());
         ObservedValue keyed = key == null ? null : with(elements.get(second), plan.key(), key);
         ObservedValue one = with(elements.get(first), target.fields(), earlier);
         ObservedValue other = keyed == null ? null : with(keyed, target.fields(), later);
@@ -804,15 +798,15 @@ public final class KeyOrderCandidates {
     private ObservedValue keptApartAt(List<ObservedValue> held, int at, List<String> run,
                                       Pool pool) {
         ObservedValue element = held.get(at);
-        ObservedValue mine = inputs.readingAt(element, plan.element(), run, views);
-        Type type = inputs.typeRead(plan.element(), BehaviorInputs.fieldSteps(run), views);
+        ObservedValue mine = inputs.readingAt(element, plan.element(), run);
+        Type type = inputs.typeRead(plan.element(), BehaviorInputs.fieldSteps(run));
         if (mine == null || type == null) {
             return null;
         }
         Set<ObservedValue> elsewhere = new LinkedHashSet<>();
         for (int each = 0; each < held.size(); each++) {
             ObservedValue theirs = each == at ? null
-                    : inputs.readingAt(held.get(each), plan.element(), run, views);
+                    : inputs.readingAt(held.get(each), plan.element(), run);
             if (theirs != null) {
                 elsewhere.add(theirs);
             }
@@ -856,7 +850,7 @@ public final class KeyOrderCandidates {
 
         private boolean asked(Target target, ObservedValue value) {
             // As the position wears it: the names the field's type wears go on once, here.
-            ObservedValue worn = ObservedValue.wrapped(views.apply(target.type()).wrappers(),
+            ObservedValue worn = ObservedValue.wrapped(inputs.viewOf(target.type()).wrappers(),
                     value);
             return switch (ObservedFixtures.of(worn, target.type(), subject.ruleReading())) {
                 case ObservedFixtures.Writing.Written<FixtureTemplate>(var written) ->
@@ -881,7 +875,7 @@ public final class KeyOrderCandidates {
      *  where there is no such place in it. */
     private ObservedValue with(ObservedValue element, List<String> names,
                                ObservedValue replacement) {
-        return inputs.replacingAt(element, plan.element(), names, replacement, views);
+        return inputs.replacingAt(element, plan.element(), names, replacement);
     }
 
     /**

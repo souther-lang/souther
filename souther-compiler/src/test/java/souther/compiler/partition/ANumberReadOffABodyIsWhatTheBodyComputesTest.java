@@ -206,7 +206,8 @@ class ANumberReadOffABodyIsWhatTheBodyComputesTest {
     @Test
     void howManyKeysAFoldOverAFlatteningFilesIsWhatTheFoldAnswers() {
         Quantity read = theOnlyNumber("labelled");
-        assertInstanceOf(Quantity.HowManyDifferentAcross.class, read);
+        assertInstanceOf(Quantity.Elements.OfAllInside.class,
+                assertInstanceOf(Quantity.HowMany.class, read).of());
         assertEquals(List.of(0, 0, 2, 1, 1, 3), counted(read, RACKS),
                 "the cases tell each part of the number apart");
         answered("labelledCount", read, RACKS, inputs -> "(" + written(inputs.get("r")) + ")");
@@ -220,7 +221,8 @@ class ANumberReadOffABodyIsWhatTheBodyComputesTest {
     @Test
     void howManyKeysAFoldOverAMapIntoTuplesFilesIsWhatTheFoldAnswers() {
         Quantity read = theOnlyNumber("accounted");
-        assertInstanceOf(Quantity.HowManyDifferent.class, read);
+        assertInstanceOf(Quantity.Elements.OfOne.class,
+                assertInstanceOf(Quantity.HowMany.class, read).of());
         assertEquals(List.of(0, 1, 1, 2, 2), counted(read, LEDGERS),
                 "the cases tell each part of the number apart");
         answered("accountedCount", read, LEDGERS, inputs -> "(" + written(inputs.get("l")) + ")");
@@ -240,7 +242,8 @@ class ANumberReadOffABodyIsWhatTheBodyComputesTest {
     @Test
     void howManyDifferentValuesAWalkOfUnionsGathersIsWhatTheWalkAnswers() {
         Quantity read = theOnlyNumber("joined");
-        assertInstanceOf(Quantity.HowManyDifferentAcross.class, read);
+        assertInstanceOf(Quantity.Elements.OfAllInside.class,
+                assertInstanceOf(Quantity.HowMany.class, read).of());
         assertEquals(List.of(0, 1, 2, 1, 3, 3), counted(read, SHELVES),
                 "the cases tell each part of the number apart");
         answered("joinedCount", read, SHELVES, inputs -> "(" + written(inputs.get("s")) + ")");
@@ -270,11 +273,10 @@ class ANumberReadOffABodyIsWhatTheBodyComputesTest {
     private static int counted(Quantity read, Map<String, Object> inputs) {
         Set<Object> different = new HashSet<>();
         switch (read) {
-            case Quantity.HowManyDifferent each ->
+            case Quantity.HowMany each when each.everyElement() ->
                     different.addAll(valuesAt(inputs, place(assertInstanceOf(
-                            Quantity.TheValue.AtAPlace.class, each.ofTheElement()).at())));
-            case Quantity.HowManyDifferentAcross across ->
-                    different.addAll(valuesAt(inputs, place(across.ofTheOccurrence())));
+                            Quantity.TheValue.AtAPlace.class,
+                            each.differentAt().orElseThrow()).at())));
             case Quantity.HowManyDifferentBelow below -> {
                 Map<?, ?> map = (Map<?, ?>) only(valuesAt(inputs, below.map()));
                 List<Object> reached = new ArrayList<>(valuesAt(inputs, below.root()));
@@ -381,9 +383,12 @@ class ANumberReadOffABodyIsWhatTheBodyComputesTest {
                         rules.symbols(), rules.newtypes(), new ConditionNumbering(module, behavior,
                                 ConditionOccurrence.Reading.DIVIDING)), true).entries();
         assertEquals(1, stated.size(), () -> "one statement: " + stated);
-        RowDemand.ForTheRun run = assertInstanceOf(RowDemand.ForTheRun.class,
-                assertInstanceOf(OnTheWay.TakenIn.class, stated.getFirst()).demand(),
-                () -> "the run decides it: " + stated);
+        RowDemand demand = assertInstanceOf(OnTheWay.TakenIn.class, stated.getFirst()).demand();
+        if (demand instanceof RowDemand.SoMany many) {
+            return many.count();
+        }
+        RowDemand.ForTheRun run = assertInstanceOf(RowDemand.ForTheRun.class, demand,
+                () -> "a row is composed for the number, or the run decides it: " + stated);
         Proposition.Compared compared = assertInstanceOf(Proposition.Compared.class,
                 run.statement());
         LinearForm<Quantity> form = assertInstanceOf(Relation.Affine.class,

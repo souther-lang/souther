@@ -1,8 +1,11 @@
 package souther.compiler.check;
 
 import souther.compiler.core.Core;
+import souther.compiler.identity.DecidedByTheRest;
 import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.Rel;
+import souther.compiler.revision.RevisionKnowledge;
+import souther.compiler.revision.RevisionWork;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
@@ -66,6 +69,34 @@ public final class ElementsApart {
         }
         at.addAll(keptApartByTheRules);
         return longestOnly(at);
+    }
+
+    /**
+     * What the elements of {@code view} are to be apart at, and nothing where they may repeat.
+     *
+     * @param held what the rules of the value holding this one keep its elements apart at
+     *             ({@link FieldDomains.Held#keptApart}), nothing where nothing holds it or they say
+     *             nothing of it
+     */
+    public static List<List<String>> at(TypeView view, List<List<String>> held,
+                                 RuleReadingContext reading) {
+        return at(view.wrappers(), view.shape(), held, reading);
+    }
+
+    /** The same, of a position read as the names it wears and the shape under them. */
+    public static List<List<String>> at(List<TypeSymbol> worn, Shape shape, List<List<String>> held,
+                                 RuleReadingContext reading) {
+        if (!(shape instanceof Shape.Sequence)) {
+            return List.of();
+        }
+        List<List<String>> written = new ArrayList<>(held);
+        for (TypeSymbol each : worn) {
+            if (each instanceof TypeSymbol.AtModule named) {
+                written.addAll(reading.revision().settled(new WrittenOn(named, reading.source()))
+                        .getOrDefault(RuleKey.THE_VALUE, List.of()));
+            }
+        }
+        return of(shape, written);
     }
 
     /**
@@ -133,8 +164,7 @@ public final class ElementsApart {
         List<List<String>> out = new ArrayList<>();
         Type at = root;
         for (int i = 0; i < steps.size(); i++) {
-            TypeView view = TypeView.of(at, source.inners(), source.symbols(), source.kinds(),
-                    source.sums());
+            TypeView view = source.viewOf(at);
             RuleKey rest = new RuleKey(steps.subList(i, steps.size()));
             for (TypeSymbol wears : view.wrappers()) {
                 if (wears instanceof TypeSymbol.AtModule named) {
@@ -174,8 +204,7 @@ public final class ElementsApart {
                                             Function<TypeSymbol.AtModule,
                                                     Map<RuleKey, List<List<String>>>> written,
                                             RuleReadingSource source) {
-        TypeView view = TypeView.of(there, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(there);
         // Only a container has elements to keep apart, and no name's rules are read for the rest.
         if (!(view.shape() instanceof Shape.Sequence)) {
             return List.of();
@@ -488,4 +517,49 @@ public final class ElementsApart {
     }
 
     private ElementsApart() {}
+
+    /**
+     * What the rules written on one name keep the elements of its value apart at, as work settled
+     * by the name and the source its rules are read from.
+     *
+     * <p>The source by its origin, as a record composed for the revision is keyed: two sources
+     * with one origin are one world to read in, and the source carried is what does the work and no
+     * part of which work this is.
+     */
+    public static final class WrittenOn implements RevisionWork<Map<RuleKey, List<List<String>>>> {
+
+        private final TypeSymbol.AtModule named;
+
+        private final RuleReadingSource.Origin origin;
+
+        @DecidedByTheRest
+        private final RuleReadingSource source;
+
+        public WrittenOn(TypeSymbol.AtModule named, RuleReadingSource source) {
+            this.named = named;
+            this.origin = source.origin();
+            this.source = source;
+        }
+
+        @Override
+        public Map<RuleKey, List<List<String>>> workedOut(RevisionKnowledge revision) {
+            return ElementsApart.writtenOn(named, source);
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof WrittenOn it && named.equals(it.named)
+                    && origin.equals(it.origin);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(named, origin);
+        }
+
+        @Override
+        public String toString() {
+            return "WrittenOn[" + named + "]";
+        }
+    }
 }

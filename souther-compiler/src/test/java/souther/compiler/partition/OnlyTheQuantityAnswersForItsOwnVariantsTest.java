@@ -72,10 +72,12 @@ class OnlyTheQuantityAnswersForItsOwnVariantsTest {
         List<Path> sources = EveryShippedMessageCatalogIsCompleteAndValidTest.mainSources();
         assertFalse(sources.isEmpty(), "found no sources at all — the scan missed the tree");
 
-        // The name as a word of its own, wherever it stands in the file.
+        // The name as a border's, wherever it stands in the file: written of the sealed type, or a
+        // word of its own in its package. Written of another type it is that one's.
         Map<String, Pattern> asAWord = new LinkedHashMap<>();
         variants.forEach(variant -> asAWord.put(variant,
-                Pattern.compile("\\b" + Pattern.quote(variant) + "\\b")));
+                Pattern.compile("(?:\\bBorderQuantity\\s*\\.\\s*|(?<![\\w.]))"
+                        + Pattern.quote(variant) + "\\b")));
         Set<String> naming = new TreeSet<>();
         for (Path source : sources) {
             String named = source.toString().replace('\\', '/').replaceAll(".*/src/main/java/", "");

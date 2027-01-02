@@ -1,5 +1,6 @@
 package souther.compiler.partition;
 
+import souther.compiler.check.ElementsApart;
 import souther.compiler.check.RuleReadingContext;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.Shape;
@@ -220,7 +221,7 @@ final class PlanComposer {
                 // list's its rules or those of what holds it keep apart — hold it once: one the
                 // rules ask to hold more has no room for them all to be it.
                 List<List<String>> apart =
-                        ElementsKeptApart.at(plan.worn(), carrier, plan.keptApart(), reading);
+                        ElementsApart.at(plan.worn(), carrier, plan.keptApart(), reading);
                 if (plan.eachOf() && !apart.isEmpty() && plan.holds().least() > 1) {
                     yield Proposals.NONE;
                 }

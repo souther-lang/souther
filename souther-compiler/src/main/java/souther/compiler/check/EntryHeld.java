@@ -401,8 +401,7 @@ public final class EntryHeld {
                         source.kinds(), source.sums()) instanceof Shape.Product(TypeSymbol _,
                         var fields))
                 || !(fields.get(map.steps().getFirst()) instanceof Type mapType)
-                || !(TypeView.of(mapType, source.inners(), source.symbols(), source.kinds(),
-                        source.sums()).shape() instanceof Shape.Mapping(Type _, Type value))) {
+                || !(source.viewOf(mapType).shape() instanceof Shape.Mapping(Type _, Type value))) {
             return null;
         }
         return value;
@@ -476,8 +475,7 @@ public final class EntryHeld {
     private static Admission admission(Type type, BigDecimal number, TypeSymbol.AtModule within,
                                        RuleReadingContext reading) {
         RuleReadingSource source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         if (within != null && view.wrappers().contains(within)) {
             return Admission.NOT_SHOWN;
         }
@@ -616,8 +614,7 @@ public final class EntryHeld {
     private static Type typeAt(Type type, List<String> place, RuleReadingSource source) {
         Type at = type;
         for (String field : place) {
-            if (!(TypeView.of(at, source.inners(), source.symbols(), source.kinds(), source.sums())
-                    .shape() instanceof Shape.Product(TypeSymbol _, var fields))
+            if (!(source.viewOf(at).shape() instanceof Shape.Product(TypeSymbol _, var fields))
                     || !(fields.get(field) instanceof Type next)) {
                 return null;
             }
@@ -643,8 +640,7 @@ public final class EntryHeld {
     private static Among numberAmong(Type type, OrderedRuns asked, TypeSymbol.AtModule within,
                                      RuleReadingContext reading) {
         RuleReadingSource source = reading.source();
-        TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
-                source.sums());
+        TypeView view = source.viewOf(type);
         DeclaredBounds.Values own = DeclaredBounds.ofItsValues(view, reading);
         boolean whole = view.shape() instanceof Shape.Scalar(Type.Prim prim)
                 && prim == Type.Prim.INT;

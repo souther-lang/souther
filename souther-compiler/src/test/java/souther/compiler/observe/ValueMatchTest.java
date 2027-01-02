@@ -14,7 +14,6 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The equality two structured values are compared by.
@@ -270,6 +269,13 @@ class ValueMatchTest {
                         new ObservedValue.Temporal("2026-07-25"), Type.Prim.named("Date")).reason());
     }
 
+    /** A moment is one value whichever of its spellings was read. */
+    @Test
+    void aTimeIsTheMomentHoweverItWasSpelled() {
+        holds(new ObservedValue.Temporal("16:00"), new ObservedValue.Temporal("16:00:00"),
+                Type.Prim.named("Time"));
+    }
+
     @Test
     void anAbsentValueIsNotAPresentOne() {
         assertEquals(Mismatch.Reason.ABSENCE,
@@ -281,7 +287,6 @@ class ValueMatchTest {
     void aRatioIsItsRecordHoweverItsFourNumbersWereWritten() {
         ObservedValue half = new ObservedValue.Ratio(BigInteger.ONE, BigInteger.TWO, 0, 0);
         assertEquals(half, new ObservedValue.Ratio(BigInteger.ONE, BigInteger.ONE, -1, 0));
-        assertTrue(half.isSameWhereEqual());
     }
 
     @Test

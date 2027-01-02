@@ -497,6 +497,10 @@ class EverySchemaWordIsAccountedForTest {
     private static final Set<String> DECISION_WORDS =
             new LinkedHashSet<>(List.of("case", "comparison", "arm"));
 
+    /** Figures of the composing that a report may name and that nothing is held to now. */
+    private static final Set<String> FIGURES_NOTHING_IS_HELD_TO =
+            Set.of("runs_a_counts_elements_can_come_to");
+
     /**
      * Every enumerated field the schema has.
      *
@@ -714,9 +718,11 @@ class EverySchemaWordIsAccountedForTest {
                     Generator.UnresolvedCombination.Reason.class),
             // And what each word's searches met of this compiler's, in the three vocabularies a
             // search meets things in. Held against the types themselves, so a figure added to this
-            // compiler is one the document admits without anybody editing the schema by hand.
+            // compiler is one the document admits without anybody editing the schema by hand. One
+            // word names a figure nothing is held to any more, and is retired rather than gone,
+            // since reports of this version carry it.
             new Vocabulary("$defs.compositionBudget", List.of("$defs", "compositionBudget"),
-                    CompositionBudget.class),
+                    FIGURES_NOTHING_IS_HELD_TO, CompositionBudget.class),
             // And the rest of this compiler's figures, which a reading that stopped names beside
             // the composing's own under `figure`. Held against the type for the reason above.
             new Vocabulary("$defs.workFigure", List.of("$defs", "workFigure"), WorkFigure.class),
@@ -724,12 +730,12 @@ class EverySchemaWordIsAccountedForTest {
                     List.of("$defs", "decision", "properties", "obligations", "items",
                             "properties", "synthesisShortfalls", "items", "properties", "figures",
                             "items"),
-                    CompositionBudget.class),
+                    FIGURES_NOTHING_IS_HELD_TO, CompositionBudget.class),
             new Vocabulary("decision.obligations[].synthesisShortfalls[].planCut[]",
                     List.of("$defs", "decision", "properties", "obligations", "items",
                             "properties", "synthesisShortfalls", "items", "properties", "planCut",
                             "items"),
-                    CompositionBudget.class),
+                    FIGURES_NOTHING_IS_HELD_TO, CompositionBudget.class),
             new Vocabulary("decision.obligations[].synthesisShortfalls[].populations[]",
                     List.of("$defs", "decision", "properties", "obligations", "items",
                             "properties", "synthesisShortfalls", "items", "properties",
