@@ -13,6 +13,8 @@ import java.util.function.Consumer;
 import java.util.function.IntFunction;
 import java.util.function.UnaryOperator;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 /**
  * A body may be as deep as a definition holds ({@code source-structural-complexity-is-bounded}), so
  * a chain of {@code let}s that each use the one before it, once or twice, is a source the language
@@ -268,5 +270,27 @@ class AChainOfLetsIsReadInWorkThatGrowsWithItsLengthTest {
             }
             return withAStopIn(before + "\n    let y = Int.floorMod(7, a" + links + ")");
         });
+    }
+
+    /** What a name comes to on an arm is read once whichever reader asks for it, so the readers of
+     *  a chain, one for each name of it, read no more than the square of its length. */
+    @Test
+    void aChainThroughAHelperThatChoosesByOneTruthIsReadOnceOnEachArm() {
+        assertTrue(namesReadThroughAHelper(4) <= 4 * namesReadThroughAHelper(2));
+    }
+
+    private static long namesReadThroughAHelper(int links) {
+        long[] names = {0};
+        AffineForms.NAMES_READ = names;
+        try {
+            ACompiledModel.measured(chain(links, "x", "pick(p, PREV) + pick(p, PREV)", "LAST > 0",
+                    "x: Int, p: Bool")
+                    + "let pick (c: Bool, x: Int): Int = if c then x + 1 else x\n",
+                    Adequacy.Asked.reportOnly(Adequacy.Level.OFF))
+                    .db().ask(new Adequacy.Coverage("m")).value();
+        } finally {
+            AffineForms.NAMES_READ = null;
+        }
+        return names[0];
     }
 }

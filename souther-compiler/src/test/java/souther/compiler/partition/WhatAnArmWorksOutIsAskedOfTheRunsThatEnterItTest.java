@@ -38,8 +38,7 @@ class WhatAnArmWorksOutIsAskedOfTheRunsThatEnterItTest {
     private static Asked askedOfTheLeftSide(String body, WorkedOutToReachIt[] asked) {
         ReadComparisons read = ReadComparisons.ofTheAnalysis("""
                 module w1
-                data T = { p1: Bool, p2: Bool, p3: Bool, p4: Bool, p5: Bool, p6: Bool,
-                    q1: Int, q2: Int, q3: Int, q4: Int, q5: Int, q6: Int }
+                data T = { p1: Bool, p2: Bool, p3: Bool, q1: Int, q2: Int, q3: Int }
                 behavior m : (n: Int, k: Int, t: T) -> Bool
                 let m (n, k, t) = %s
                 """.formatted(body), "m");
@@ -126,10 +125,10 @@ class WhatAnArmWorksOutIsAskedOfTheRunsThatEnterItTest {
     }
 
     private static void asManyMoreAreKeptForAsManyMoreNames(String condition) {
+        long one = answersKept(1, condition);
         long two = answersKept(2, condition);
-        long four = answersKept(4, condition);
-        assertTrue(four > two, "what each name comes to is kept");
-        assertEquals(four - two, answersKept(6, condition) - four);
+        assertTrue(two > one, "what each name comes to is kept");
+        assertEquals(two - one, answersKept(3, condition) - two);
     }
 
     /** {@code t.q1 < 10} says nothing of {@code n} by itself: it bounds {@code n} by the arm

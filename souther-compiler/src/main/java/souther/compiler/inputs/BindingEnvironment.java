@@ -91,6 +91,11 @@ final class BindingEnvironment {
     /** {@link #turningOn}, once it was asked. */
     private volatile ValueRead.Known<WhatAValueTurnsOn.On> turningOn;
 
+    /** The environments one name further in ({@link #binding}), by the name and what it is. */
+    private volatile Map<Bound, BindingEnvironment> inside;
+
+    private record Bound(BindingId name, WhatANameIs held) {}
+
     /** One entering of a body, told from every other and from nothing else. */
     private static final class Entered {}
 
@@ -511,8 +516,26 @@ final class BindingEnvironment {
      * ({@link #handing}). What the name is given is held as it was written: a build of a value is
      * read as its definition, in the reading a definition is read in, by the one place that says
      * what a name stands for ({@link InputReads#meaningOf}).
+     *
+     * <p>One for each name and what it is, as a reading is one for each environment and what is
+     * taken ({@link #reading(ChoicesTaken)}): a {@code let} is gone into by every walk that comes
+     * to it, and what was answered inside it is kept by the environment it was answered in. A value
+     * handed over is an entering of its own each time.
      */
     BindingEnvironment binding(BindingId binding, WhatANameIs held) {
+        if (held.handedOver() != null) {
+            return bindingAnew(binding, held);
+        }
+        Map<Bound, BindingEnvironment> made = inside;
+        if (made == null) {
+            made = new ConcurrentHashMap<>();
+            inside = made;
+        }
+        return made.computeIfAbsent(new Bound(binding, held),
+                _ -> bindingAnew(binding, held));
+    }
+
+    private BindingEnvironment bindingAnew(BindingId binding, WhatANameIs held) {
         boolean over = held.handedOver() != null;
         Handed left = handed.without(binding);
         return new BindingEnvironment(body, bound.with(binding, held), left,

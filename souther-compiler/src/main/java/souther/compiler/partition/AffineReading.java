@@ -76,7 +76,6 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.BiFunction;
 import java.util.function.Function;
-import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import java.util.function.Predicate;
@@ -295,20 +294,20 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
      * them as one number; a form that stands alone is read with a {@code met} of its own.
      */
     static LinearForm<NumericTerm> formOf(Core expression, InputReads reads, InputReading read,
-                                          ElementsMet met, NamesKept kept) {
-        return outcomeOf(expression, reads, read, met, kept)
+                                          ElementsMet met) {
+        return outcomeOf(expression, reads, read, met)
                 instanceof AffineForms.Outcome.Composed<NumericTerm, InputReads> composed
                 ? composed.form() : null;
     }
 
     /**
      * What reading {@code expression} as a form of the input's numbers comes to ({@link #formOf}),
-     * and where it stopped where it did not compose, with what each name came to kept by
-     * {@code kept}, for another reading of the same kind to take.
+     * and where it stopped where it did not compose.
      *
-     * <p>Kept by its owner and by nothing shorter lived: a table that lasts as long as one walk is
-     * a name read down to the bottom of its chain by every walk that starts above it, which is the
-     * square of the chain for the walks one for each link make.
+     * <p>What each name came to is kept by the input ({@link FormsOfNames}) and by nothing shorter
+     * lived: a table that lasts as long as one reading, or as one reader, is a name read down to
+     * the bottom of its chain by every one of them that starts above it, which is the square of the
+     * chain for the readings one for each link make.
      *
      * <p>Only here, where nothing of what is told is asked for afterwards: what a name comes to is
      * then the form or the stop and the elements it asked of, and not what the walk inside it told.
@@ -316,33 +315,57 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
     static AffineForms.Outcome<NumericTerm, InputReads> outcomeOf(Core expression,
                                                                   InputReads reads,
                                                                   InputReading read,
-                                                                  ElementsMet met,
-                                                                  NamesKept kept) {
-        return AffineForms.outcome(expression, reads,
-                reading(read, new LinkedHashSet<>(), met, new WhatWasTold(), null, kept));
+                                                                  ElementsMet met) {
+        return AffineForms.outcome(expression, reads, reading(read, new LinkedHashSet<>(), met,
+                new WhatWasTold(), null, read.settled(FormsOfNames.ASKED, new NamesOfAnInput())));
     }
 
-    /** Where what a name came to is kept to be taken by another reading. */
-    interface NamesKept {
+    /** What the names of one input came to as forms of its numbers. */
+    private record NamesOfAnInput() {}
 
-        /**
-         * What {@code question} of the value a name was given comes to read at {@code at}, held
-         * to {@code elements}: taken where it was read before, and otherwise {@code fresh}.
-         * {@code figureAsked} says how many times the figure counting the readings has been asked
-         * of, and an answer made while it was asked of is the answer of the figure's state then.
-         */
-        <T> T answerOf(ValueStanding.NameQuestion question, Core value, InputReads at,
-                       ElementsMet elements, Supplier<T> fresh, IntSupplier figureAsked);
-    }
+    /**
+     * What the value a name was given comes to as a form of the numbers of one input, and folded:
+     * one answer for each value and where it is read, whoever asks.
+     *
+     * <p>A function of the value, the environment, the elements it asks of and what is left of the
+     * figure counting elements. So an answer is taken where the elements stand as they did when it
+     * was made, and kept only where it asked that figure nothing ({@link KeptAnswers}).
+     */
+    private static final class FormsOfNames {
 
-    /** Names kept by no one: each is read afresh, as a reading that stands alone has them. */
-    enum Unkept implements NamesKept {
-        EVERY_NAME_AFRESH;
+        private static final ReadingQuestion<NamesOfAnInput, FormsOfNames> ASKED =
+                new ReadingQuestion<>((_, _) -> new FormsOfNames());
 
-        @Override
-        public <T> T answerOf(ValueStanding.NameQuestion question, Core value, InputReads at,
-                              ElementsMet elements, Supplier<T> fresh, IntSupplier figureAsked) {
-            return fresh.get();
+        private record Asked(ValueStanding.NameQuestion question, NodeRead value) {}
+
+        private record Answered(ElementsMet.Footprint left, Object answer) {}
+
+        private final Map<Asked, List<Answered>> kept = new HashMap<>();
+
+        /** What {@code asked} comes to held to {@code met}: taken where it was read before, and
+         *  otherwise {@code fresh}. */
+        private <T> T answerOf(Asked asked, ElementsMet met, WhatWasTold told,
+                               Supplier<T> fresh) {
+            List<Answered> before = kept.computeIfAbsent(asked, _ -> new ArrayList<>(1));
+            for (Answered one : before) {
+                if (met.agrees(one.left())) {
+                    met.takes(one.left());
+                    // Kept under the question by this method alone, with the type it answers.
+                    @SuppressWarnings("unchecked")
+                    T answer = (T) one.answer();
+                    return answer;
+                }
+            }
+            int figureAsked = told.askedOfTheFigure();
+            try (ElementsMet.Noting noting = met.noting()) {
+                T made = fresh.get();
+                ElementsMet.Footprint left = noting.ended();
+                if (left != null && KeptAnswers.keepable(figureAsked, told.askedOfTheFigure(),
+                        made)) {
+                    before.add(new Answered(left, made));
+                }
+                return made;
+            }
         }
     }
 
@@ -620,7 +643,7 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
 
     private static Arithmetic reading(
             InputReading ofTheInput, Set<NumericTerm> named, ElementsMet met, WhatWasTold told,
-            StoppedValues stoppedAt, NamesKept namesKept) {
+            StoppedValues stoppedAt, FormsOfNames namesKept) {
         return reading(ofTheInput, named, met, told, stoppedAt, namesKept,
                 stoppedAt == null ? _ -> false : stoppedAt::saidOnItsWays);
     }
@@ -633,7 +656,7 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
      */
     private static Arithmetic reading(
             InputReading ofTheInput, Set<NumericTerm> named, ElementsMet met, WhatWasTold told,
-            StoppedValues stoppedAt, NamesKept namesKept, Predicate<Core> saidOnTheirWays) {
+            StoppedValues stoppedAt, FormsOfNames namesKept, Predicate<Core> saidOnTheirWays) {
         return reading(ofTheInput, named, met, told, stoppedAt, namesKept, saidOnTheirWays,
                 WorkedOutToReachIt.of(ofTheInput));
     }
@@ -641,7 +664,7 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
     /** The same, asking {@code workedOut} what a run works out to reach a value. */
     private static Arithmetic reading(
             InputReading ofTheInput, Set<NumericTerm> named, ElementsMet met, WhatWasTold told,
-            StoppedValues stoppedAt, NamesKept namesKept, Predicate<Core> saidOnTheirWays,
+            StoppedValues stoppedAt, FormsOfNames namesKept, Predicate<Core> saidOnTheirWays,
             WorkedOutToReachIt workedOut) {
         InputDomain inputs = ofTheInput.domain();
         RuleReadingSource ruleSource = ofTheInput.rules();
@@ -690,8 +713,8 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
             public <T> T answerOfAName(ValueStanding.NameQuestion question, Core value,
                                        InputReads at, Supplier<T> fresh) {
                 return namesKept == null ? fresh.get()
-                        : namesKept.answerOf(question, value, at, met, fresh,
-                                told::askedOfTheFigure);
+                        : namesKept.answerOf(new FormsOfNames.Asked(question,
+                                new NodeRead(value, at)), met, told, fresh);
             }
 
             /**

@@ -211,7 +211,6 @@ import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import java.util.function.IntSupplier;
 import java.util.function.LongUnaryOperator;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -3289,11 +3288,9 @@ final class Pullback {
         }
         ElementsMet ends = new ElementsMet();
         LinearForm<NumericTerm> from = AffineReading.formOf(
-                call.args().get(between.from().position()), stands.at(), read, ends,
-                sharedFactorNames);
+                call.args().get(between.from().position()), stands.at(), read, ends);
         LinearForm<NumericTerm> to = AffineReading.formOf(
-                call.args().get(between.to().position()), stands.at(), read, ends,
-                sharedFactorNames);
+                call.args().get(between.to().position()), stands.at(), read, ends);
         if (from == null || to == null) {
             return Optional.empty();
         }
@@ -6175,11 +6172,9 @@ final class Pullback {
         // elements together, apart from the comparison's own.
         ElementsMet ends = new ElementsMet();
         LinearForm<NumericTerm> from = AffineReading.formOf(
-                call.args().get(between.from().position()), container.at(), read, ends,
-                sharedFactorNames);
+                call.args().get(between.from().position()), container.at(), read, ends);
         LinearForm<NumericTerm> to = AffineReading.formOf(
-                call.args().get(between.to().position()), container.at(), read, ends,
-                sharedFactorNames);
+                call.args().get(between.to().position()), container.at(), read, ends);
         return from == null || to == null ? Optional.empty()
                 : Optional.of(new Quantity.AWholeNumberInTurn(from, to));
     }
@@ -12965,37 +12960,29 @@ final class Pullback {
 
 
     /**
-     * What the value a name was given came to, for each question asked of it, kept
-     * ({@link ValueStanding.Names#answerOfAName}). One for each family of readings: what a name
-     * comes to as a form of the quantities is not what it comes to as a form of the input's
-     * numbers.
+     * What the value a name was given came to as a form of the quantities, for each question asked
+     * of it, kept ({@link ValueStanding.Names#answerOfAName}).
      *
      * <p>Held by a class of its own: an answer that stopped carries the environment it stopped in,
      * and a field of that type would make this class one that keeps an environment and walks it.
      */
-    private final class KeptNames implements AffineReading.NamesKept {
+    private final class KeptNames {
 
         private final SharedReads<ReadingState.Inputs, Guards, Left, Spendless<Object>> shared =
                 new SharedReads<>(new TheScene());
 
-        @Override
-        public <T> T answerOf(ValueStanding.NameQuestion question, Core value, InputReads at,
-                              ElementsMet elements, Supplier<T> fresh, IntSupplier figureAsked) {
-            int askedBefore = figureAsked.getAsInt();
+        <T> T answerOf(ValueStanding.NameQuestion question, Core value, InputReads at,
+                       ElementsMet elements, Supplier<T> fresh) {
             @SuppressWarnings("unchecked")
             T answer = (T) shared.shared(value, at, question, elements,
-                    () -> spendingNothing(fresh::get),
-                    kept -> KeptAnswers.keepable(kept.spentNothing(), askedBefore,
-                            figureAsked.getAsInt(), kept.value())).value();
+                    () -> spendingNothing(fresh::get), kept -> kept.spentNothing()
+                            && KeptAnswers.stoppedAtNoFigure(kept.value())).value();
             return answer;
         }
     }
 
     @NoPartOfAReading(Why.MEMO)
     private final KeptNames sharedNames = new KeptNames();
-
-    @NoPartOfAReading(Why.MEMO)
-    private final KeptNames sharedFactorNames = new KeptNames();
 
     /** How the value a name stands for answered each side, kept ({@link #observe}), by the side. */
     @NoPartOfAReading(Why.MEMO)
@@ -13681,7 +13668,7 @@ final class Pullback {
                                        InputReads at, Supplier<T> fresh) {
                 return asked != null && question == ValueStanding.NameQuestion.FORM
                         ? fresh.get()
-                        : sharedNames.answerOf(question, value, at, held, fresh, () -> 0);
+                        : sharedNames.answerOf(question, value, at, held, fresh);
             }
 
             @Override
@@ -16576,7 +16563,7 @@ final class Pullback {
             return null;
         }
         LinearForm<NumericTerm> form = AffineReading.formOf(division.dividend(), division.at(),
-                read, new ElementsMet(), sharedFactorNames);
+                read, new ElementsMet());
         if (form == null) {
             return remainderOverABoundValue(division);
         }
@@ -16873,7 +16860,7 @@ final class Pullback {
                 ? through.denotes() : new Denotation(factor, at);
         return sharedForms.shared(read.value(), read.at(), null, met,
                 () -> spendingNothing(() -> FormRead.of(AffineReading.outcomeOf(read.value(),
-                        read.at(), this.read, met, sharedFactorNames))),
+                        read.at(), this.read, met))),
                 answer -> answer.spentNothing() && !answer.value().reachedAFigure())
                 .value().form().orElse(null);
     }

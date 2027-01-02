@@ -221,7 +221,7 @@ class EveryAnswerThisReadingPublishesCarriesWhatMakesItOneTest {
         if (type == ClosureUses.Application.class) {
             return new ClosureUses.Application(new ValueName.Helper("example", "f"),
                     OccurrenceLineage.ORIGINAL, SOMETHING,
-                    HowAClosureIsApplied.values()[0], SOMETHING, null,
+                    HowAClosureIsApplied.TO_EVERY_ELEMENT, SOMETHING, null,
                     new Core.Block(List.of(), List.of(), SOMETHING, new SourcePos(0, 0)), Set.of());
         }
         if (type == RunSource.TraversalOrder.class) {

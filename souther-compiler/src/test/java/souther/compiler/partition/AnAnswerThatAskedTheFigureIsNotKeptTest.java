@@ -40,22 +40,21 @@ class AnAnswerThatAskedTheFigureIsNotKeptTest {
 
     @Test
     void anAnswerThatLeftTheFigureAloneIsKeptWhetherItIsAFormOrAStop() {
-        assertTrue(KeptAnswers.keepable(true, 3, 3, A_FORM));
-        assertTrue(KeptAnswers.keepable(true, 3, 3, A_PLAIN_STOP));
+        assertTrue(KeptAnswers.keepable(3, 3, A_FORM));
+        assertTrue(KeptAnswers.keepable(3, 3, A_PLAIN_STOP));
     }
 
     @Test
     void anAnswerThatAskedTheFigureIsNotKeptWhateverItCameTo() {
         for (Object answer : new Object[] {A_FORM, A_PLAIN_STOP, A_STOP_AT_A_FIGURE}) {
-            assertFalse(KeptAnswers.keepable(true, 3, 4, answer), "asked once: " + answer);
-            assertFalse(KeptAnswers.keepable(true, 3, 7, answer), "asked often: " + answer);
+            assertFalse(KeptAnswers.keepable(3, 4, answer), "asked once: " + answer);
+            assertFalse(KeptAnswers.keepable(3, 7, answer), "asked often: " + answer);
         }
     }
 
     @Test
-    void anAnswerThatChargedWhatIsLeftOrStoppedAtAFigureIsNotKept() {
-        assertFalse(KeptAnswers.keepable(false, 3, 3, A_FORM));
-        assertFalse(KeptAnswers.keepable(true, 3, 3, A_STOP_AT_A_FIGURE));
+    void anAnswerThatStoppedAtAFigureIsNotKept() {
+        assertFalse(KeptAnswers.keepable(3, 3, A_STOP_AT_A_FIGURE));
     }
 
     /** What the rule above is told by: asked of whether it answers or refuses. */

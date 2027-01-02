@@ -898,8 +898,7 @@ final class StopsOfABody {
         if (node instanceof Core.Binary quotient
                 && AbortSites.ofAnOperator(quotient).contains(AbortKind.DIVISION_BY_ZERO)) {
             LinearForm<NumericTerm> divisor = AffineReading.formOf(quotient.right(),
-                    reached.reads(), read, new ElementsMet(),
-                    AffineReading.Unkept.EVERY_NAME_AFRESH);
+                    reached.reads(), read, new ElementsMet());
             if (divisor == null) {
                 // How many a list written out holds: one number, coming on each way of keeping
                 // its elements to how many are kept. Where every way keeps one, nothing stops.
@@ -1041,8 +1040,7 @@ final class StopsOfABody {
             }
         }
         Keeping keeping = keeping(call.args().get(list), at, each -> AffineReading.formOf(
-                each.value(), each.at(), read, new ElementsMet(),
-                AffineReading.Unkept.EVERY_NAME_AFRESH));
+                each.value(), each.at(), read, new ElementsMet()));
         if (keeping == null) {
             return null;
         }
@@ -1419,8 +1417,7 @@ final class StopsOfABody {
      * the value's owner says where it comes from.
      */
     private LinearForm<UndividedByARelation.IntOperand> operand(Core operand, InputReads at) {
-        LinearForm<NumericTerm> form = AffineReading.formOf(operand, at, read, new ElementsMet(),
-                AffineReading.Unkept.EVERY_NAME_AFRESH);
+        LinearForm<NumericTerm> form = AffineReading.formOf(operand, at, read, new ElementsMet());
         if (form != null) {
             return form.over(term -> LinearForm.atom(
                     new UndividedByARelation.IntOperand.OfTheInput(term)));
@@ -1565,7 +1562,7 @@ final class StopsOfABody {
             }
             // A form of the input's numbers is what a row makes it, whatever the row.
             LinearForm<NumericTerm> form = AffineReading.formOf(node, value.at(), read,
-                    new ElementsMet(), AffineReading.Unkept.EVERY_NAME_AFRESH);
+                    new ElementsMet());
             if (form != null) {
                 return Attainments.of(List.of(Attainment.always(form)));
             }

@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -79,6 +80,19 @@ class WhatANameHoldsIsSettledWhereItIsBoundTest {
     private static Denotation held(BindingId binding, InputReads reads) {
         return assertInstanceOf(ReadMeaning.Through.class,
                 reads.meaningOf(read(binding), SYMBOLS, NEWTYPES)).denotes();
+    }
+
+    /** What is answered inside a {@code let} is kept by the reading it is answered in, so every
+     *  walk that goes into it from one reading is in one reading there. */
+    @Test
+    void aLetGoneIntoAgainFromOneReadingIsReadInOneReading() {
+        InputReads at = top();
+        Core given = sum(read(N), read(K));
+
+        InputReads inside = at.and(binder(X), given);
+
+        assertSame(inside, at.and(binder(X), given));
+        assertNotEquals(inside, at.and(binder(X), read(N)));
     }
 
     @Test

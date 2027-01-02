@@ -19,16 +19,18 @@ final class KeptAnswers {
     /**
      * Whether an answer may be kept.
      *
-     * @param chargedNothing   whether the reading took nothing from the readings still allowed
      * @param figureAskedBefore how many times the figure counting elements had been asked of
      *                          when the reading began
      * @param figureAskedAfter  and when it ended
      * @param answer            what it came to
      */
-    static boolean keepable(boolean chargedNothing, int figureAskedBefore, int figureAskedAfter,
-                            Object answer) {
-        return chargedNothing && figureAskedBefore == figureAskedAfter
-                && !(answer instanceof AffineForms.Outcome.StoppedAt<?, ?> stop
+    static boolean keepable(int figureAskedBefore, int figureAskedAfter, Object answer) {
+        return figureAskedBefore == figureAskedAfter && stoppedAtNoFigure(answer);
+    }
+
+    /** Whether {@code answer} is no stop at a figure, which is a fact of the work done. */
+    static boolean stoppedAtNoFigure(Object answer) {
+        return !(answer instanceof AffineForms.Outcome.StoppedAt<?, ?> stop
                 && stop.why().declinedFigure().isPresent());
     }
 }
