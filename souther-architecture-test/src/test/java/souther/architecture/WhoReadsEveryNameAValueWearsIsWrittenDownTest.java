@@ -200,18 +200,10 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
                             + "InputReading;Ljava/util/Map;Ljava/util/List;)I", THE_POSITION),
             row(PARTITION + "BehaviorInputs", "viewOf", "(" + TYPE + ")L" + TYPE_VIEW + ";",
                     THE_POSITION),
-            row(PARTITION + "CardinalityComposer", "compose",
-                    "(" + TYPE + "L" + PARTITION + "ElementRules;L" + INPUTS
-                            + "TermPath;Ljava/util/List;"
-                            + "Ljava/util/List;Ljava/util/List;Ljava/util/SequencedMap;L" + PARTITION
-                            + "RealizationTarget$OfANumber;Ljava/util/List;Ljava/util/List;L"
-                            + INPUTS + "Quantities;L" + INPUTS + "SearchRegion;" + CONTEXT + ")"
-                            + REALIZATION,
-                    THE_POSITION),
             row(PARTITION + "CardinalityComposer", "composeAcross",
                     "(Ljava/util/List;Ljava/util/List;Ljava/util/SequencedMap;L" + INPUTS
-                            + "TermPath;L" + INPUTS + "TermPath;L" + PARTITION + "NumericSet;"
-                            + "Ljava/util/List;" + TYPE
+                            + "TermPath;L" + INPUTS + "TermPath;L" + PARTITION
+                            + "ContainersAddingUp$HowManyIsAskedFor;" + TYPE
                             + "L" + PARTITION
                             + "ElementRules;Lsouther/compiler/meaning/Quantity$TheValue;L"
                             + INPUTS + "Quantities;L" + INPUTS + "SearchRegion;"
@@ -224,6 +216,15 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
                             + "RealizationTarget$OfANumber;Ljava/util/SequencedMap;L" + INPUTS
                             + "Quantities;L" + INPUTS + "SearchRegion;" + CONTEXT + ")"
                             + REALIZATION,
+                    THE_POSITION),
+            row(PARTITION + "CardinalityComposer", "composeOneByOne",
+                    "(Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;L"
+                            + PARTITION + "NumericSet;Ljava/util/List;Ljava/util/List;"
+                            + "Ljava/util/SequencedMap;L" + INPUTS + "TermPath;" + TYPE
+                            + "L" + PARTITION
+                            + "ElementRules;Lsouther/compiler/meaning/Quantity$TheValue;L"
+                            + INPUTS + "Quantities;L" + INPUTS + "SearchRegion;"
+                            + CONTEXT + ")" + REALIZATION,
                     THE_POSITION),
             row(PARTITION + "CardinalityComposer$Standing$WhereItIsWritten", "written",
                     "(Ljava/util/List;IIL" + PARTITION + "Tries;Ljava/util/function/Predicate;)"

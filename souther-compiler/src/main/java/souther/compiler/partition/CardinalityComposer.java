@@ -145,7 +145,6 @@ final class CardinalityComposer {
                                                 List<ContainerAsAWhole.ATotal> totals,
                                                 Quantities measuring, SearchRegion within,
                                                 RuleReadingContext reading) {
-        RuleReadingSource ruleSource = reading.source();
         List<Asked> asked = new ArrayList<>();
         // Each count as the counts it is asked for, and not as the one a row was named at: the
         // item and every condition on the way that ask for it leave a region, and which count of
@@ -206,13 +205,23 @@ final class CardinalityComposer {
                 return notChosen(new SearchMessage.CountedAcrossTheContainersHoldingThem(
                         String.valueOf(container)));
             }
-            return composeAcross(asked, standingAt, demands, container, across.get(), size,
-                    together, sourceType, ofElements, apartAt, measuring, within, reading);
+            // Either is a question about one of the containers, and the elements are chosen for all
+            // of them.
+            if (size != null || !together.isEmpty()) {
+                return notChosen(new SearchMessage.AskedOfOneOfTheContainers(
+                        String.valueOf(container)));
+            }
+            return composeAcross(asked, standingAt, demands, container, across.get(), null,
+                    sourceType, ofElements, apartAt, measuring, within, reading);
         }
         // Whether any element holds a container with something in it meeting a statement is whether
         // any of those in all the containers put end to end does. Chosen over all of them where what
-        // one of those answers turns on those in the other containers, which no element says.
-        if (joints.isEmpty() && totals.isEmpty() && !asked.isEmpty()
+        // one of those answers turns on those in the other containers, which no element says; how
+        // many elements this container holds is still asked of this one. Chosen one element of this
+        // container at a time as well where that writes nothing: what is written either way is read
+        // whole before it is offered, and each leaves out rows the other writes.
+        TermRealizations.Realization overAll = null;
+        if (joints.isEmpty() && totals.isEmpty() && together.isEmpty() && !asked.isEmpty()
                 && chosenAlone(asked, container, apartAt) != null) {
             List<Asked> ofAll = new ArrayList<>();
             Set<TermPath> inside = new LinkedHashSet<>();
@@ -227,12 +236,46 @@ final class CardinalityComposer {
             }
             if (ofAll.size() == asked.size() && inside.size() == 1) {
                 TermPath in = inside.iterator().next();
-                return composeAcross(ofAll, standingAt, demands, in, container, size, together,
+                overAll = composeAcross(ofAll, standingAt, demands, in, container,
+                        size == null ? null
+                                : new ContainersAddingUp.HowManyIsAskedFor(size, Carrier.WHOLE),
                         sourceType, ofElements, theValueReadUnder(ofAll, in), measuring, within,
                         reading);
+                if (overAll instanceof TermRealizations.Realization.Built) {
+                    return overAll;
+                }
             }
         }
-        TypeView view = ruleSource.viewOf(sourceType);
+        TermRealizations.Realization oneByOne = composeOneByOne(asked, counts, together, joints,
+                size, standingAt, totals, demands, container, sourceType, ofElements, apartAt,
+                measuring, within, reading);
+        // One that left nothing untried found there is none, whatever the other left untried.
+        if (overAll == null || oneByOne instanceof TermRealizations.Realization.Built
+                || oneByOne instanceof TermRealizations.Realization.None) {
+            return oneByOne;
+        }
+        if (overAll instanceof TermRealizations.Realization.None) {
+            return overAll;
+        }
+        UnbuiltAttempts attempts = new UnbuiltAttempts();
+        attempts.add(oneByOne);
+        attempts.add(overAll);
+        return attempts.came(CompositionShortfall.NONE, oneByOne);
+    }
+
+    /**
+     * The container at {@code container} where it stands, its own elements chosen for what is
+     * asked of each of them ({@link #compose}).
+     */
+    private static TermRealizations.Realization composeOneByOne(
+            List<Asked> asked, List<RealizationTarget.ACount> counts,
+            List<RealizationTarget.ElementsMeetingTogether> together, List<Joint> joints,
+            NumericSet size, List<RealizationTarget.OfANumber> standingAt,
+            List<ContainerAsAWhole.ATotal> totals,
+            SequencedMap<RealizationTarget, AskedAt> demands, TermPath container, Type sourceType,
+            ElementRules ofElements, Quantity.TheValue apartAt, Quantities measuring,
+            SearchRegion within, RuleReadingContext reading) {
+        TypeView view = reading.source().viewOf(sourceType);
         if (!(view.shape() instanceof Shape.Sequence holding)
                 || !container.element().outermostContainer().equals(container)) {
             return notChosen(new SearchMessage.NoListOrSetWrittenWhereItStands(
@@ -299,19 +342,16 @@ final class CardinalityComposer {
      * chosen with the containers they stand in
      * ({@link NestedContainersAddingUp.Written#holding}).
      *
-     * <p>Not where something is asked of how many elements one of the containers holds, nor of a
-     * statement its elements meet together: either is a question about one container, and the
-     * elements are chosen for all of them.
+     * @param held how many elements the outer container is asked to hold, or null where nothing
+     *             asks: its own however the elements of the others are chosen, so it is met where
+     *             they are shared out
      */
     private static TermRealizations.Realization composeAcross(
             List<Asked> asked, List<RealizationTarget.OfANumber> standingAt,
             SequencedMap<RealizationTarget, AskedAt> demands, TermPath container, TermPath across,
-            NumericSet size, List<RealizationTarget.ElementsMeetingTogether> together,
-            Type sourceType, ElementRules ofElements, Quantity.TheValue apartAt,
-            Quantities measuring, SearchRegion within, RuleReadingContext reading) {
-        if (size != null || !together.isEmpty()) {
-            return notChosen(new SearchMessage.AskedOfOneOfTheContainers(String.valueOf(container)));
-        }
+            ContainersAddingUp.HowManyIsAskedFor held, Type sourceType, ElementRules ofElements,
+            Quantity.TheValue apartAt, Quantities measuring, SearchRegion within,
+            RuleReadingContext reading) {
         for (Asked each : asked) {
             if (each instanceof Asked.SoManyMeeting(AStatementAtARow perElement, _, _, _)
                     && !perElement.answersHoweverTheElementsAreSharedOut(container, across)) {
@@ -343,7 +383,7 @@ final class CardinalityComposer {
                         ElementsApart.at(view, inner.keptApart(), reading), reading),
                 new Standing.AcrossTheElementsOf(across,
                         new NestedContainersAddingUp(container.element()).writtenIn(sourceType,
-                                ofElements.keptApart(), within, reading)));
+                                ofElements.keptApart(), within, held, reading)));
     }
 
     /**
@@ -1857,7 +1897,7 @@ final class CardinalityComposer {
                         measuring,
                         within, reading, unheld, unnamed, refused));
         NestedContainersAddingUp.Written containers = new NestedContainersAddingUp(place)
-                .writtenIn(sourceType, ofElements.keptApart(), within, reading);
+                .writtenIn(sourceType, ofElements.keptApart(), within, null, reading);
         return ValuesCountedFor.in(containers, List.of(candidates.getFirst()),
                 List.of(CountsLookedFor.of(wanted).from(1)), beside, refused, unnamed, unheld,
                 new SearchMessage.NoContainersHoldAValueAsOften(String.valueOf(place)));
@@ -1939,7 +1979,7 @@ final class CardinalityComposer {
             }
         }
         NestedContainersAddingUp.Written containers = new NestedContainersAddingUp(place)
-                .writtenIn(sourceType, ofElements.keptApart(), within, reading);
+                .writtenIn(sourceType, ofElements.keptApart(), within, null, reading);
         return ValuesCountedFor.in(containers, counted,
                 wanted.stream().map(CountsLookedFor::of).toList(), beside, refused, unnamed, unheld,
                 new SearchMessage.NoContainersHoldTheKeysAsOften(String.valueOf(place)));

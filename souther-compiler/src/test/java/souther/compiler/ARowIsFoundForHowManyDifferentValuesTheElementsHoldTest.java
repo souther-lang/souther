@@ -494,4 +494,32 @@ class ARowIsFoundForHowManyDifferentValuesTheElementsHoldTest {
                         "List.filter(x -> x.value == 1, List.flatMap(w -> w.value, ws))"), "One",
                 "Map.size(Map.filterEntries((_, count) -> count == 2, countsOf(xs.value))) > 0");
     }
+
+    /**
+     * How many lists there are is asked of the list holding them, whatever is asked of the
+     * elements of them all: as a number, as an end that one list falls short of, and with more
+     * lists than the elements of all of them are composed for.
+     */
+    @Test
+    void howManyContainersThereAreIsAskedOfTheOneHoldingThem() {
+        someValueTwiceAmong(2, "List.length(xs) == 2");
+        someValueTwiceAmong(1, "List.length(xs) <= 2");
+        someValueTwiceAmong(2, "List.length(xs) == 10");
+    }
+
+    private static void someValueTwiceAmong(int inEach, String howManyLists) {
+        everyRuleIsTakenOf("""
+                data Bit = Int
+                    invariant value >= 0 && value <= 1
+
+                data Inner = List<Bit>
+                    invariant List.length(value) == %d
+
+                let countsOf (ws: List<Inner>): Map<Int, Int> =
+                    List.fold((acc, x) -> Map.updateOrInsert(x.value, 1, n -> n + 1, acc),
+                        Map.empty, List.filter(x -> x.value == 1,
+                            List.flatMap(w -> w.value, ws)))
+                """.formatted(inEach), "List<Inner>", howManyLists
+                + " && Map.size(Map.filterEntries((_, count) -> count == 2, countsOf(xs))) > 0");
+    }
 }

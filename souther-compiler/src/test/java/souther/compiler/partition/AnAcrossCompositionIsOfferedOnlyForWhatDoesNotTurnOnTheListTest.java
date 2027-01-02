@@ -113,7 +113,8 @@ class AnAcrossCompositionIsOfferedOnlyForWhatDoesNotTurnOnTheListTest {
         List<ObservedValue> elements = List.of(forecastOf(forecast, "USD", 1),
                 forecastOf(forecast, "EUR", 2));
         NestedContainersAddingUp.Written desks = new NestedContainersAddingUp(FORECASTS.element())
-                .writtenIn(read.desks(), List.of(), read.measuring().region(), read.reading());
+                .writtenIn(read.desks(), List.of(), read.measuring().region(), null,
+                        read.reading());
 
         TermRealizations.Realization roomy = shared(desks, elements, 4);
         int wanted = assertInstanceOf(TermRealizations.Realization.Built.class, roomy)

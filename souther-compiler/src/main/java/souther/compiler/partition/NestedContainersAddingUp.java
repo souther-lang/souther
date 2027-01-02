@@ -135,17 +135,20 @@ final class NestedContainersAddingUp {
      * The containers of {@code container} the run is inside of, as elements chosen for all the
      * innermost of them are written in. What each level is, is worked out here once, however many
      * choices of elements are then written in them.
+     *
+     * @param held how many elements the outermost of them is asked to hold, or null where nothing
+     *             asks
      */
     Written writtenIn(Type container, List<List<String>> keptApart, SearchRegion within,
-                      RuleReadingContext reading) {
+                      ContainersAddingUp.HowManyIsAskedFor held, RuleReadingContext reading) {
         ContainersAddingUp.WhatWasLeft left = new ContainersAddingUp.WhatWasLeft();
-        Levels made = levelsOf(container, keptApart, within, reading, null, DemandsInside.NOTHING,
+        Levels made = levelsOf(container, keptApart, within, reading, held, DemandsInside.NOTHING,
                 left);
         if (made.refused() != null) {
-            return new Written(run, made, List.of(), null, left.shortfall(), reading);
+            return new Written(run, made, List.of(), held, null, left.shortfall(), reading);
         }
         Level holds = made.levels().getLast();
-        return new Written(run, made, made.levels().stream().map(Level::howMany).toList(),
+        return new Written(run, made, made.levels().stream().map(Level::howMany).toList(), held,
                 new ElementsSideBySide(holds.holding().element(),
                         ElementsApart.at(holds.view(), holds.held(), reading), reading),
                 left.shortfall(), reading);
@@ -155,12 +158,14 @@ final class NestedContainersAddingUp {
      * Containers that whole elements are shared out over.
      *
      * @param run   where the elements are
+     * @param held  how many elements the outermost of them is asked to hold, or null
      * @param stand which elements the innermost of them may hold beside which, null where the
      *              levels were refused
      * @param met   what working the levels out met
      */
     record Written(TermPath run, Levels made, List<DeclaredBounds.CountRange> counts,
-                   ElementsSideBySide stand, CompositionShortfall met, RuleReadingContext reading) {
+                   ContainersAddingUp.HowManyIsAskedFor held, ElementsSideBySide stand,
+                   CompositionShortfall met, RuleReadingContext reading) {
 
         /** The most elements the innermost containers hold between them; no end is said where
          *  the levels were refused, which is said where elements are written. */
@@ -224,12 +229,12 @@ final class NestedContainersAddingUp {
             left.met(met);
             List<Level> levels = made.levels();
             CompositionBudget figure = CompositionBudget.ELEMENTS_A_TOTAL_IS_SPREAD_OVER;
-            Groupings groupings = groupingsOf(counts, many, null, figure.maximum());
+            Groupings groupings = groupingsOf(counts, many, held, figure.maximum());
             if (groupings.refused()) {
                 left.refused(figure);
             }
             List<Layout> layouts = new ArrayList<>();
-            Layout widest = widest(counts, 0, many, figure.maximum());
+            Layout widest = widest(counts, 0, many, held, figure.maximum());
             if (widest != null) {
                 layouts.add(widest);
             }
@@ -640,7 +645,7 @@ final class NestedContainersAddingUp {
      * into as many containers as there are of them.
      */
     private static Layout widest(List<DeclaredBounds.CountRange> counts, int at, long count,
-                                 long room) {
+                                 ContainersAddingUp.HowManyIsAskedFor asked, long room) {
         DeclaredBounds.CountRange here = counts.get(at);
         long least = Math.max(here.least(), 0);
         if (at == counts.size() - 1) {
@@ -651,6 +656,9 @@ final class NestedContainersAddingUp {
         long eachMost = leaves(counts, at + 1, true);
         long smallest = Math.max(eachFewest, 1);
         long many = Math.min(here.most(), count / smallest);
+        while (asked != null && many >= least && !asked.holds((int) many)) {
+            many--;
+        }
         if (many < least || many > room || (eachMost > 0 && times(many, eachMost) < count)
                 || times(many, eachFewest) > count) {
             return null;
@@ -662,7 +670,7 @@ final class NestedContainersAddingUp {
         List<Layout> within = new ArrayList<>();
         long left = room - many;
         for (long share : shares) {
-            Layout one = widest(counts, at + 1, share, left);
+            Layout one = widest(counts, at + 1, share, null, left);
             if (one == null) {
                 return null;
             }

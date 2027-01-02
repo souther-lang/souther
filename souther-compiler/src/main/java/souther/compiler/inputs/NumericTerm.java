@@ -2695,23 +2695,25 @@ public sealed interface NumericTerm
 
         /**
          * Whether a number read off this is read off nothing but the elements of the one
-         * occurrence of {@code container} an element stands in — the element alone, or the
-         * elements beside it there — so that composing the container is what chooses it.
+         * occurrence of {@code container} an element stands in — the element alone, the
+         * elements beside it there, or those of every container inside them — so that composing
+         * the container is what chooses it.
          *
          * @param container the container this was answered for
          */
         default boolean readsOnlyTheElementsOf(TermPath container) {
             return switch (this) {
                 case ItAlone _ -> true;
-                case ThoseUnderItsKey key -> acrossItAlone(key.across(), container);
-                case AllOfThem all -> acrossItAlone(all.across(), container);
+                case ThoseUnderItsKey key -> outermostOf(key.across(), container);
+                case AllOfThem all -> outermostOf(all.across(), container);
                 case NoneOfThem _, Otherwise _ -> false;
             };
         }
 
-        /** Whether {@code across} is the one container {@code container}. */
-        private static boolean acrossItAlone(List<TermPath> across, TermPath container) {
-            return across.size() == 1
+        /** Whether {@code container} is the outermost of {@code across}, which every other is
+         *  inside an element of. */
+        private static boolean outermostOf(List<TermPath> across, TermPath container) {
+            return !across.isEmpty()
                     && across.getFirst().standsAtTheSamePlaceOnEveryRow(container);
         }
 

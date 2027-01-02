@@ -813,9 +813,9 @@ final class AStatementAtARow {
      * containers at {@code container} out from another.
      *
      * <p>A number of every element of all of them that some statement keeps names the containers
-     * as where its elements are, and is the same however they are shared out: what it reads of a
-     * container is what the statement reads of it, and what it reads beside its elements
-     * ({@link NumericTerm#placesReadBeside}).
+     * as where its elements are, and is the same however they are shared out as far as the
+     * statement is: what it is under and what it puts together are read inside its elements, so
+     * the places the statement is read off are every other place it is.
      */
     private static List<TermPath> placesToldApart(NumericTerm term, TermPath container,
                                                   TermPath across) {
@@ -827,14 +827,13 @@ final class AStatementAtARow {
                  NumericTerm.OccurrencesOfAKey _, NumericTerm.GatheredUnderAKey _,
                  NumericTerm.ProductOf _ -> null;
         };
-        if (kept == null || !term.runsReadAcross().equals(
+        if (kept == null || !kept.position().equals(container) || !term.runsReadAcross().equals(
                 List.of(over(container, Optional.of(across))))) {
             return term.placesReadOff();
         }
         return PositionsAStatementReads
                 .everyPlaceOf(kept.meeting(), each -> placesToldApart(each, container, across))
-                .map(read -> Stream.concat(read.stream(), term.placesReadBeside().stream()).toList())
-                .orElse(term.placesReadOff());
+                .orElseGet(term::placesReadOff);
     }
 
     /**
