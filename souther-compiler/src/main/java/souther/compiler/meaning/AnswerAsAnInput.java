@@ -8,9 +8,11 @@ import souther.compiler.inputs.TermPath;
 import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.Rel;
+import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.observe.Figure;
 import souther.compiler.values.Operand;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -273,6 +275,20 @@ public final class AnswerAsAnInput {
         Map<Quantity, ExactRatio> coefs = new LinkedHashMap<>(form.coefs());
         return Proposition.compared(
                 new Relation.Affine(new LinearForm<>(form.constant(), coefs), proposition), held);
+    }
+
+    /** That {@code term} stands in one of {@code runs}, for a number of the input asked of an
+     *  element as the numbers a search looks for it at. */
+    public static Proposition standingIn(NumericTerm term, WholeNumberRuns runs) {
+        return Proposition.any(runs.runs().stream().map(run -> Proposition.all(List.of(
+                against(term, Rel.GE, run.from()), against(term, Rel.LE, run.to())))).toList());
+    }
+
+    private static Proposition against(NumericTerm term, Rel states, BigInteger at) {
+        Relation.OneWay<Quantity> one = Relation.OneWay.of(new LinearForm<>(
+                ExactRatio.of(at.negate()),
+                Map.of(new DecisionAtom.OfTheInput(term), ExactRatio.ONE)), states);
+        return ofAComparison(one.form(), one.proposition(), one.holds());
     }
 
     /**

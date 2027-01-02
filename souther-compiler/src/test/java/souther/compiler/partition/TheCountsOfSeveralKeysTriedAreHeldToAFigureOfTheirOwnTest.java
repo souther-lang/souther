@@ -43,7 +43,7 @@ class TheCountsOfSeveralKeysTriedAreHeldToAFigureOfTheirOwnTest {
         AtomicInteger composed = new AtomicInteger();
         CardinalityComposer.ValuesCountedFor search = new CardinalityComposer.ValuesCountedFor(
                 values, wanted, List.of(new ObservedValue.Integer(100)), 0, Long.MAX_VALUE,
-                (elements, room) -> {
+                (among, many, room) -> {
                     composed.incrementAndGet();
                     return nothingComposes();
                 });
@@ -62,7 +62,7 @@ class TheCountsOfSeveralKeysTriedAreHeldToAFigureOfTheirOwnTest {
                 List.of(new ObservedValue.Integer(0), new ObservedValue.Integer(1)),
                 List.of(CountsLookedFor.of(List.of()),
                         CountsLookedFor.of(new NumericSet.At(Count.of(-1)))),
-                List.of(), 0, Long.MAX_VALUE, (elements, room) -> nothingComposes());
+                List.of(), 0, Long.MAX_VALUE, (among, many, room) -> nothingComposes());
 
         search.run();
 
@@ -107,6 +107,18 @@ class TheCountsOfSeveralKeysTriedAreHeldToAFigureOfTheirOwnTest {
         assertEquals(0, composed.get());
     }
 
+    /** How often a value that is no key occurs is asked nothing, so one of them fills whatever
+     *  the keys leave of the containers. */
+    @Test
+    void oneValueBesideTheKeysFillsWhatTheyLeave() {
+        List<ObservedValue> beside = List.of(new ObservedValue.Integer(0));
+        for (int ofOne : List.of(0, 1, 4)) {
+            AtomicInteger composed = new AtomicInteger();
+            keys(ofOne, 0, beside, 4, 4, composed);
+            assertEquals(1, composed.get(), ofOne + " of four");
+        }
+    }
+
     private static CardinalityComposer.ValuesCountedFor keys(int ofOne, int ofOther,
                                                              List<ObservedValue> beside,
                                                              long fewest, long most,
@@ -115,7 +127,7 @@ class TheCountsOfSeveralKeysTriedAreHeldToAFigureOfTheirOwnTest {
                 List.of(new ObservedValue.Integer(1), new ObservedValue.Integer(2)),
                 List.of(CountsLookedFor.of(new NumericSet.At(Count.of(ofOne))),
                         CountsLookedFor.of(new NumericSet.At(Count.of(ofOther)))),
-                beside, fewest, most, (elements, room) -> {
+                beside, fewest, most, (among, many, room) -> {
                     composed.incrementAndGet();
                     return nothingComposes();
                 });
@@ -134,7 +146,7 @@ class TheCountsOfSeveralKeysTriedAreHeldToAFigureOfTheirOwnTest {
         AtomicInteger composed = new AtomicInteger();
         CardinalityComposer.ValuesCountedFor search = new CardinalityComposer.ValuesCountedFor(
                 values, wanted, List.of(), 0, Long.MAX_VALUE,
-                (elements, room) -> {
+                (among, many, room) -> {
                     composed.incrementAndGet();
                     return nothingComposes();
                 });

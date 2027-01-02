@@ -265,21 +265,19 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + "Lsouther/compiler/partition/CardinalityComposer$UnderEachValue;",
                     "stops listing the groups of elements under one value at the values an element"
                             + " is chosen among, and puts that figure in the set it is handed"),
-            Map.entry("souther.compiler.partition.CardinalityComposer#alikeUnderOneValue("
-                            + "Lsouther/compiler/types/Type;Lsouther/compiler/check/TypeView;"
-                            + "Lsouther/compiler/check/Shape$Sequence;"
-                            + "Lsouther/compiler/inputs/TermPath;Lsouther/compiler/inputs/TermPath;"
-                            + "Lsouther/compiler/partition/KeptOccurrences;"
-                            + "Lsouther/compiler/partition/CountsLookedFor;"
-                            + "Lsouther/compiler/partition/CountsLookedFor;Z"
+            Map.entry("souther.compiler.partition.CardinalityComposer#composeAlike("
+                            + "Lsouther/compiler/types/Type;"
                             + "Lsouther/compiler/partition/ElementRules;"
+                            + "Lsouther/compiler/partition/RealizationTarget$OfANumber;"
+                            + "Lsouther/compiler/partition/RealizationTarget$OfANumber;"
+                            + "Ljava/util/SequencedMap;"
                             + "Lsouther/compiler/inputs/Quantities;"
                             + "Lsouther/compiler/inputs/SearchRegion;"
                             + "Lsouther/compiler/check/RuleReadingContext;)"
                             + "Lsouther/compiler/partition/TermRealizations$Realization;",
-                    "stops at the values an element is chosen among, at a size or at the"
-                            + " containers offered, and hands the figure over in the shortfall it"
-                            + " comes back with"),
+                    "stops where every count looked for is past the most elements a container is"
+                            + " composed with, and hands the figure over in the shortfall it comes"
+                            + " back with"),
             // The values a number inside an element is listed at: the sizes a container inside it
             // is listed holding, and the combinations of places the numbers taken of one value are
             // built for, each put in the set the caller hands over.
@@ -408,12 +406,6 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
                             + "Lsouther/compiler/partition/TermRealizations$Realization;",
                     "stops at a size or at the containers offered, and hands the figure over in"
                             + " the shortfall it comes back with"),
-            Map.entry("souther.compiler.partition.CardinalityComposer#alikeAmong("
-                            + "Lsouther/compiler/partition/CountsLookedFor;"
-                            + "Lsouther/compiler/partition/CountsLookedFor;ZLjava/util/Set;"
-                            + "Ljava/util/function/BiFunction;)Ljava/util/List;",
-                    "says the most elements a container is composed with left some out, among the"
-                            + " figures its callers hand over in their shortfall"),
             Map.entry("souther.compiler.partition.CardinalityComposer$ValuesCountedFor#in("
                             + "Lsouther/compiler/partition/NestedContainersAddingUp$Written;"
                             + "Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/Set;"

@@ -438,4 +438,56 @@ class ARowIsFoundForHowManyDifferentValuesTheElementsHoldTest {
                 """, "Vs", "List.isEmpty(List.filter(x -> x.on, xs.value))"
                 + " && List.length(xs.value) == 2");
     }
+
+    /** What a container of two values holds besides the one that occurs as often as asked occurs
+     *  as often as there is room for, whether the elements are the values or hold them, and
+     *  whether every element is counted or those a statement keeps. */
+    @Test
+    void someValueAsOftenAsAskedAmongTooFewValuesForTheRestToDiffer() {
+        String bit = """
+                data Bit = Int
+                    invariant value >= 0 && value <= 1
+
+                data E = { k: Bit }
+                """;
+        someValueOccursTwiceOfFour(bit, "Bit", "x.value", "xs");
+        someValueOccursTwiceOfFour(bit, "E", "x.k.value", "xs");
+        someValueOccursTwiceOfFour(bit, "Bit", "x.value", "List.filter(x -> x.value == 1, xs)");
+    }
+
+    private static void someValueOccursTwiceOfFour(String declared, String element, String key,
+                                                   String counted) {
+        everyRuleIsTakenOf(declared + """
+
+                let countsOf (xs: List<%s>): Map<Int, Int> =
+                    List.fold((acc, x) -> Map.updateOrInsert(%s, 1, n -> n + 1, acc),
+                        Map.empty, xs)
+                """.formatted(element, key), "List<" + element + ">", "List.length(xs) == 4"
+                + " && Map.size(Map.filterEntries((_, count) -> count == 2, countsOf("
+                + counted + "))) > 0");
+    }
+
+    /** That no value occurs so often in any of several containers is asked of them all together:
+     *  a value occurring otherwise leaves room for another that does. */
+    @Test
+    void noValueAsOftenAsAskedInContainersInsideTheElements() {
+        String declared = """
+                data Bit = Int
+                    invariant value >= 0 && value <= 1
+
+                data Four = List<Bit>
+                    invariant List.length(value) == 4
+
+                data One = List<Four>
+                    invariant List.length(value) == 1
+
+                let countsOf (ws: List<Four>): Map<Int, Int> =
+                    List.fold((acc, x) -> Map.updateOrInsert(x.value, 1, n -> n + 1, acc),
+                        Map.empty, List.flatMap(w -> w.value, ws))
+                """;
+        for (int often : List.of(1, 3)) {
+            everyRuleIsTakenOf(declared, "One", "Map.size(Map.filterEntries((_, count) -> count == "
+                    + often + ", countsOf(xs.value))) > 0");
+        }
+    }
 }

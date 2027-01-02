@@ -121,7 +121,7 @@ class SeveralAttemptsThatBuiltNothingAreToldByAllTheyMetTest {
                 values, wanted,
                 List.of(new ObservedValue.Integer(100), new ObservedValue.Integer(101)),
                 0, Long.MAX_VALUE,
-                (elements, room) ->
+                (among, many, room) ->
                         calls.getAndIncrement() == 0 ? stopped() : nothing());
 
         search.run();

@@ -57,6 +57,7 @@ import java.util.SequencedSet;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 /**
  * A statement over a row's own numbers, put to rows: each relation it is over, read as the quantity
@@ -735,6 +736,44 @@ final class AStatementAtARow {
                     : each.ofTheElement().turnsOnAmong(container, under, across));
         }
         return out;
+    }
+
+    /** That some element of the container at {@code container} meets {@code meeting}. */
+    record SomeInside(TermPath container, AStatementAtARow meeting) {}
+
+    /** Which container this says holds some element meeting something, and what it meets — or null
+     *  where this says anything else. */
+    SomeInside someInside() {
+        if (!(stated instanceof Proposition.Some some) || !some.holds()) {
+            return null;
+        }
+        OverTheElements one = elements.values().iterator().next();
+        return new SomeInside(one.container(), one.ofTheElement());
+    }
+
+    /** The value each number this reads is read among the elements holding, where it is read
+     *  among those: how often an element's own value occurs, and what is gathered under it. */
+    Stream<Quantity.TheValue> valuesReadUnder() {
+        return numbers().stream().flatMap(each -> switch (each) {
+            case NumericTerm.Multiplicity often -> Stream.of(theValueAt(often.place()));
+            case NumericTerm.OccurrencesOfItsValue often ->
+                    Stream.of(theValueAt(often.subjectPath()));
+            case NumericTerm.ExtremeOfItsKey end -> Stream.of(theValueAt(end.key()));
+            case NumericTerm.GatheredUnderItsKey gathered -> Stream.of(switch (gathered.key()) {
+                case ElementKey.At(ElementProjection way) ->
+                        theValueAt(way.from(gathered.elements()));
+                case ElementKey.ByCase key ->
+                        new Quantity.TheValue.ChosenByCase(gathered.elements(), key);
+            });
+            case NumericTerm.FromOnePosition _, NumericTerm.TakenOver _,
+                 NumericTerm.OccurrencesOfAKey _, NumericTerm.GatheredUnderAKey _,
+                 NumericTerm.ProductOf _ -> Stream.<Quantity.TheValue>empty();
+        });
+    }
+
+    /** The value at {@code place} of every element. */
+    static Quantity.TheValue theValueAt(TermPath place) {
+        return new Quantity.TheValue.AtAPlace(new DecisionSubject.AnInput(place));
     }
 
     /**

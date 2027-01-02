@@ -68,6 +68,13 @@ record CountsLookedFor(WholeNumberSet counts) {
         return new CountsLookedFor(counts.and(from(BigInteger.valueOf(least), null)));
     }
 
+    /** These, {@code least} in place of those below it. */
+    CountsLookedFor orAtLeast(long least) {
+        WholeNumberSet raised = from(least).counts;
+        return new CountsLookedFor(between(0, least).isNone() ? raised
+                : raised.or(from(BigInteger.valueOf(least), BigInteger.valueOf(least))));
+    }
+
     /** Those of these no greater than every one of {@code others}. */
     CountsLookedFor within(CountsLookedFor others) {
         BigInteger most = others.counts.greatest();
