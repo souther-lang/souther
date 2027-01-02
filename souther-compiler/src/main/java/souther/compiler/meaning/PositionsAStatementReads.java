@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * The positions of the input a proposition reads, where it reads nothing else.
@@ -27,10 +28,15 @@ import java.util.Set;
  */
 public final class PositionsAStatementReads {
 
+    /** A number named at the one place it is filed under. */
+    private static final Function<NumericTerm, List<TermPath>> FILED_UNDER =
+            term -> List.of(term.subjectPath());
+
     /** Where the positions go, and whether an answer is read as naming nothing of the input. */
     private final Set<TermPath> out = new LinkedHashSet<>();
     private final boolean answersNameNothing;
-    private final boolean everyPlace;
+    /** Which places a number is read as naming. */
+    private final Function<NumericTerm, List<TermPath>> ofANumber;
     /** Whether a value a binding holds is read as itself rather than as nothing a place is. */
     private final boolean valuesBound;
     private final Set<Quantity.OfABinding> bound = new LinkedHashSet<>();
@@ -40,19 +46,19 @@ public final class PositionsAStatementReads {
     /** Whether a value a binding holds is read as the places what it is handed is of. */
     private final boolean handedOff;
 
-    private PositionsAStatementReads(boolean answersNameNothing, boolean everyPlace) {
-        this(answersNameNothing, everyPlace, false);
+    private PositionsAStatementReads(boolean answersNameNothing, Function<NumericTerm, List<TermPath>> ofANumber) {
+        this(answersNameNothing, ofANumber, false);
     }
 
-    private PositionsAStatementReads(boolean answersNameNothing, boolean everyPlace,
+    private PositionsAStatementReads(boolean answersNameNothing, Function<NumericTerm, List<TermPath>> ofANumber,
                                      boolean valuesBound) {
-        this(answersNameNothing, everyPlace, valuesBound, false);
+        this(answersNameNothing, ofANumber, valuesBound, false);
     }
 
-    private PositionsAStatementReads(boolean answersNameNothing, boolean everyPlace,
+    private PositionsAStatementReads(boolean answersNameNothing, Function<NumericTerm, List<TermPath>> ofANumber,
                                      boolean valuesBound, boolean handedOff) {
         this.answersNameNothing = answersNameNothing;
-        this.everyPlace = everyPlace;
+        this.ofANumber = ofANumber;
         this.valuesBound = valuesBound;
         this.handedOff = handedOff;
     }
@@ -119,7 +125,7 @@ public final class PositionsAStatementReads {
      * application.
      */
     public static Optional<Set<ReadSubject>> everyPlaceAndValueOf(Proposition stated) {
-        PositionsAStatementReads reading = new PositionsAStatementReads(false, true, true);
+        PositionsAStatementReads reading = new PositionsAStatementReads(false, NumericTerm::placesReadOff, true);
         return reading.reads(stated) ? Optional.of(reading.placesAndValues()) : Optional.empty();
     }
 
@@ -136,14 +142,14 @@ public final class PositionsAStatementReads {
      * what a walk carried, a piece of a string.
      */
     public static Optional<Set<ReadSubject>> ofANumber(Quantity quantity) {
-        PositionsAStatementReads reading = new PositionsAStatementReads(false, true, true);
+        PositionsAStatementReads reading = new PositionsAStatementReads(false, NumericTerm::placesReadOff, true);
         return reading.reads(quantity) ? Optional.of(reading.placesAndValues()) : Optional.empty();
     }
 
     /** The positions {@code stated} reads, in the order it names them, or empty where it reads
      *  something else as well. */
     public static Optional<List<TermPath>> of(Proposition stated) {
-        PositionsAStatementReads reading = new PositionsAStatementReads(false, false);
+        PositionsAStatementReads reading = new PositionsAStatementReads(false, FILED_UNDER);
         return reading.reads(stated) ? Optional.of(List.copyOf(reading.out)) : Optional.empty();
     }
 
@@ -155,7 +161,13 @@ public final class PositionsAStatementReads {
      * than silent, so that no question asked of the places leaves one unasked.
      */
     public static Optional<List<TermPath>> everyPlaceOf(Proposition stated) {
-        PositionsAStatementReads reading = new PositionsAStatementReads(false, true);
+        return everyPlaceOf(stated, NumericTerm::placesReadOff);
+    }
+
+    /** The same, with each number read as naming what {@code ofANumber} says. */
+    public static Optional<List<TermPath>> everyPlaceOf(Proposition stated,
+            Function<NumericTerm, List<TermPath>> ofANumber) {
+        PositionsAStatementReads reading = new PositionsAStatementReads(false, ofANumber);
         return reading.reads(stated) ? Optional.of(List.copyOf(reading.out)) : Optional.empty();
     }
 
@@ -168,7 +180,7 @@ public final class PositionsAStatementReads {
      */
     public static Optional<List<TermPath>> everyPlaceItTurnsOn(Proposition stated) {
         PositionsAStatementReads reading =
-                new PositionsAStatementReads(false, true, false, true);
+                new PositionsAStatementReads(false, NumericTerm::placesReadOff, false, true);
         return reading.reads(stated) ? Optional.of(List.copyOf(reading.out)) : Optional.empty();
     }
 
@@ -208,7 +220,7 @@ public final class PositionsAStatementReads {
         if (!Proposition.aboutAnAnswer(stated)) {
             return Optional.empty();
         }
-        PositionsAStatementReads reading = new PositionsAStatementReads(true, false);
+        PositionsAStatementReads reading = new PositionsAStatementReads(true, FILED_UNDER);
         return reading.reads(stated) ? Optional.of(List.copyOf(reading.out)) : Optional.empty();
     }
 
@@ -324,11 +336,7 @@ public final class PositionsAStatementReads {
     }
 
     private boolean reads(NumericTerm term) {
-        if (everyPlace) {
-            out.addAll(term.placesReadOff());
-        } else {
-            out.add(term.subjectPath());
-        }
+        out.addAll(ofANumber.apply(term));
         return true;
     }
     private boolean reads(DecisionSubject subject) {

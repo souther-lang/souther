@@ -467,10 +467,11 @@ class ARowIsFoundForHowManyDifferentValuesTheElementsHoldTest {
                 + counted + "))) > 0");
     }
 
-    /** That no value occurs so often in any of several containers is asked of them all together:
-     *  a value occurring otherwise leaves room for another that does. */
+    /** Whether any value occurs so often in several containers is asked of them all together, of
+     *  every element as of those a statement keeps: a value occurring otherwise leaves room for
+     *  another that does. */
     @Test
-    void noValueAsOftenAsAskedInContainersInsideTheElements() {
+    void someValueOrNoneAsOftenAsAskedInContainersInsideTheElements() {
         String declared = """
                 data Bit = Int
                     invariant value >= 0 && value <= 1
@@ -489,5 +490,8 @@ class ARowIsFoundForHowManyDifferentValuesTheElementsHoldTest {
             everyRuleIsTakenOf(declared, "One", "Map.size(Map.filterEntries((_, count) -> count == "
                     + often + ", countsOf(xs.value))) > 0");
         }
+        everyRuleIsTakenOf(declared.replace("List.flatMap(w -> w.value, ws)",
+                        "List.filter(x -> x.value == 1, List.flatMap(w -> w.value, ws))"), "One",
+                "Map.size(Map.filterEntries((_, count) -> count == 2, countsOf(xs.value))) > 0");
     }
 }

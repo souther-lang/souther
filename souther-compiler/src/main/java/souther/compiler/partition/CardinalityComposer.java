@@ -31,12 +31,10 @@ import souther.compiler.numeric.Today;
 import souther.compiler.numeric.Towards;
 import souther.compiler.numeric.UnheldNumber;
 import souther.compiler.numeric.UsualPlace;
-import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.observe.WhichValue;
 import souther.compiler.types.Type;
 
-import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -211,15 +209,15 @@ final class CardinalityComposer {
             return composeAcross(asked, standingAt, demands, container, across.get(), size,
                     together, sourceType, ofElements, apartAt, measuring, within, reading);
         }
-        // That no element holds a container with something in it meeting a statement is that none
-        // of those in all the containers put end to end does. Chosen over all of them where what
+        // Whether any element holds a container with something in it meeting a statement is whether
+        // any of those in all the containers put end to end does. Chosen over all of them where what
         // one of those answers turns on those in the other containers, which no element says.
         if (joints.isEmpty() && totals.isEmpty() && !asked.isEmpty()
                 && chosenAlone(asked, container, apartAt) != null) {
             List<Asked> ofAll = new ArrayList<>();
             Set<TermPath> inside = new LinkedHashSet<>();
             for (Asked each : asked) {
-                if (each instanceof Asked.SoManyMeeting many && many.isOfNone()
+                if (each instanceof Asked.SoManyMeeting many && many.isWhetherAny()
                         && many.perElement().someInside()
                         instanceof AStatementAtARow.SomeInside(TermPath in, var meeting)) {
                     inside.add(in);
@@ -1788,8 +1786,8 @@ final class CardinalityComposer {
         }
         Quantity.TheValue value = AStatementAtARow.theValueAt(place);
         askedOfEach.add(new Asked.SoManyMeeting(
-                AStatementAtARow.of(AnswerAsAnInput.standingIn(alike.term(), WholeNumberRuns.of(
-                        often.stream().map(BigInteger::valueOf).toList())), "", measuring), SOME,
+                AStatementAtARow.of(AnswerAsAnInput.isOneOf(alike.term(), often), "", measuring),
+                SOME,
                 Optional.of(value), Optional.empty()));
         ElementsSideBySide stand = new ElementsSideBySide(holding.element(),
                 ElementsApart.at(view, ofElements.keptApart(), reading), reading);
@@ -2285,9 +2283,9 @@ final class CardinalityComposer {
                              Optional<Quantity.TheValue> differentAt, Optional<TermPath> across)
                 implements Asked {
 
-            /** Whether it asks that no element meets the statement. */
-            boolean isOfNone() {
-                return asMany(0) && wanted.onePlace();
+            /** Whether it asks no more than whether any element meets the statement. */
+            boolean isWhetherAny() {
+                return (asMany(0) && wanted.onePlace()) || wanted.canonical().equals(SOME);
             }
 
             /** Read the way the row's own reading reads the count: of the elements, or of the

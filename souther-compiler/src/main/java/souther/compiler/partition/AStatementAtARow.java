@@ -794,7 +794,8 @@ final class AStatementAtARow {
      * place of the input is not known to be the same wherever they are written.
      */
     boolean answersHoweverTheElementsAreSharedOut(TermPath container, TermPath across) {
-        return PositionsAStatementReads.everyPlaceOf(stated)
+        return PositionsAStatementReads
+                .everyPlaceOf(stated, term -> placesToldApart(term, container, across))
                 .map(places -> places.stream()
                         .noneMatch(place -> aroundTheElement(place, container, across)))
                 .orElse(false);
@@ -803,8 +804,37 @@ final class AStatementAtARow {
     /** Whether {@code term} is read off a place around an element of {@code container}, inside
      *  {@code across} ({@link #answersHoweverTheElementsAreSharedOut}). */
     static boolean readsAroundTheElement(NumericTerm term, TermPath container, TermPath across) {
-        return term.placesReadOff().stream()
+        return placesToldApart(term, container, across).stream()
                 .anyMatch(place -> aroundTheElement(place, container, across));
+    }
+
+    /**
+     * The places {@code term} is read off that can tell one way of sharing the elements of the
+     * containers at {@code container} out from another.
+     *
+     * <p>A number of every element of all of them that some statement keeps names the containers
+     * as where its elements are, and is the same however they are shared out: what it reads of a
+     * container is what the statement reads of it, and what it reads beside its elements
+     * ({@link NumericTerm#placesReadBeside}).
+     */
+    private static List<TermPath> placesToldApart(NumericTerm term, TermPath container,
+                                                  TermPath across) {
+        KeptOccurrences kept = switch (term) {
+            case NumericTerm.OccurrencesOfItsValue often -> often.selection();
+            case NumericTerm.GatheredUnderItsKey gathered -> gathered.selection();
+            case NumericTerm.FromOnePosition _, NumericTerm.TakenOver _,
+                 NumericTerm.Multiplicity _, NumericTerm.ExtremeOfItsKey _,
+                 NumericTerm.OccurrencesOfAKey _, NumericTerm.GatheredUnderAKey _,
+                 NumericTerm.ProductOf _ -> null;
+        };
+        if (kept == null || !term.runsReadAcross().equals(
+                List.of(over(container, Optional.of(across))))) {
+            return term.placesReadOff();
+        }
+        return PositionsAStatementReads
+                .everyPlaceOf(kept.meeting(), each -> placesToldApart(each, container, across))
+                .map(read -> Stream.concat(read.stream(), term.placesReadBeside().stream()).toList())
+                .orElse(term.placesReadOff());
     }
 
     /**

@@ -251,4 +251,22 @@ class WhatAnElementAnswersIsTheSameHoweverTheElementsAreSharedOutTest {
         assertTrue(sameWhereverTheyAreWritten(NumericTerm.OccurrencesOfItsValue.of(
                 new RunSource.FlattenedOccurrences(CURRENCY), null)));
     }
+
+    /** A number of the elements of every list that a statement keeps is the elements' as far as
+     *  the statement is: the lists say where its elements are, and not what it comes to. */
+    @Test
+    void whatAStatementKeepsOfEveryListIsAsTheStatementIs() {
+        assertTrue(sameWhereverTheyAreWritten(
+                keptBy(new Proposition.Present(at(AMOUNT), true))));
+        assertFalse(sameWhereverTheyAreWritten(
+                keptBy(new Proposition.Present(at(FORECASTS), true))), "read of the list");
+        assertFalse(sameWhereverTheyAreWritten(
+                keptBy(new Proposition.Present(at(FLOOR), true))), "read beside the list");
+    }
+
+    private static NumericTerm keptBy(Proposition stated) {
+        return NumericTerm.OccurrencesOfItsValue.of(new RunSource.FlattenedOccurrences(CURRENCY),
+                new KeptOccurrences(at(FORECASTS), stated,
+                        AStatementAtARow.of(stated, "f", null)));
+    }
 }
