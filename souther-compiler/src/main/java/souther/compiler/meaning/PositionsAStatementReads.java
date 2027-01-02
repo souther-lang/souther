@@ -28,10 +28,6 @@ import java.util.function.Function;
  */
 public final class PositionsAStatementReads {
 
-    /** A number named at the one place it is filed under. */
-    private static final Function<NumericTerm, List<TermPath>> FILED_UNDER =
-            term -> List.of(term.subjectPath());
-
     /** Where the positions go, and whether an answer is read as naming nothing of the input. */
     private final Set<TermPath> out = new LinkedHashSet<>();
     private final boolean answersNameNothing;
@@ -46,16 +42,19 @@ public final class PositionsAStatementReads {
     /** Whether a value a binding holds is read as the places what it is handed is of. */
     private final boolean handedOff;
 
-    private PositionsAStatementReads(boolean answersNameNothing, Function<NumericTerm, List<TermPath>> ofANumber) {
+    private PositionsAStatementReads(boolean answersNameNothing,
+                                     Function<NumericTerm, List<TermPath>> ofANumber) {
         this(answersNameNothing, ofANumber, false);
     }
 
-    private PositionsAStatementReads(boolean answersNameNothing, Function<NumericTerm, List<TermPath>> ofANumber,
+    private PositionsAStatementReads(boolean answersNameNothing,
+                                     Function<NumericTerm, List<TermPath>> ofANumber,
                                      boolean valuesBound) {
         this(answersNameNothing, ofANumber, valuesBound, false);
     }
 
-    private PositionsAStatementReads(boolean answersNameNothing, Function<NumericTerm, List<TermPath>> ofANumber,
+    private PositionsAStatementReads(boolean answersNameNothing,
+                                     Function<NumericTerm, List<TermPath>> ofANumber,
                                      boolean valuesBound, boolean handedOff) {
         this.answersNameNothing = answersNameNothing;
         this.ofANumber = ofANumber;
@@ -125,7 +124,8 @@ public final class PositionsAStatementReads {
      * application.
      */
     public static Optional<Set<ReadSubject>> everyPlaceAndValueOf(Proposition stated) {
-        PositionsAStatementReads reading = new PositionsAStatementReads(false, NumericTerm::placesReadOff, true);
+        PositionsAStatementReads reading = new PositionsAStatementReads(false,
+                NumericTerm::placesReadOff, true);
         return reading.reads(stated) ? Optional.of(reading.placesAndValues()) : Optional.empty();
     }
 
@@ -142,14 +142,16 @@ public final class PositionsAStatementReads {
      * what a walk carried, a piece of a string.
      */
     public static Optional<Set<ReadSubject>> ofANumber(Quantity quantity) {
-        PositionsAStatementReads reading = new PositionsAStatementReads(false, NumericTerm::placesReadOff, true);
+        PositionsAStatementReads reading = new PositionsAStatementReads(false,
+                NumericTerm::placesReadOff, true);
         return reading.reads(quantity) ? Optional.of(reading.placesAndValues()) : Optional.empty();
     }
 
     /** The positions {@code stated} reads, in the order it names them, or empty where it reads
      *  something else as well. */
     public static Optional<List<TermPath>> of(Proposition stated) {
-        PositionsAStatementReads reading = new PositionsAStatementReads(false, FILED_UNDER);
+        PositionsAStatementReads reading = new PositionsAStatementReads(false,
+                PositionsAStatementReads::filedUnder);
         return reading.reads(stated) ? Optional.of(List.copyOf(reading.out)) : Optional.empty();
     }
 
@@ -180,7 +182,8 @@ public final class PositionsAStatementReads {
      */
     public static Optional<List<TermPath>> everyPlaceItTurnsOn(Proposition stated) {
         PositionsAStatementReads reading =
-                new PositionsAStatementReads(false, NumericTerm::placesReadOff, false, true);
+                new PositionsAStatementReads(false, NumericTerm::placesReadOff, false,
+                        true);
         return reading.reads(stated) ? Optional.of(List.copyOf(reading.out)) : Optional.empty();
     }
 
@@ -220,7 +223,8 @@ public final class PositionsAStatementReads {
         if (!Proposition.aboutAnAnswer(stated)) {
             return Optional.empty();
         }
-        PositionsAStatementReads reading = new PositionsAStatementReads(true, FILED_UNDER);
+        PositionsAStatementReads reading = new PositionsAStatementReads(true,
+                PositionsAStatementReads::filedUnder);
         return reading.reads(stated) ? Optional.of(List.copyOf(reading.out)) : Optional.empty();
     }
 
@@ -333,6 +337,11 @@ public final class PositionsAStatementReads {
     private boolean kept(Quantity.OfABinding value) {
         bound.add(value);
         return true;
+    }
+
+    /** The one place {@code term} is filed under. */
+    private static List<TermPath> filedUnder(NumericTerm term) {
+        return List.of(term.subjectPath());
     }
 
     private boolean reads(NumericTerm term) {
