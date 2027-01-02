@@ -46,17 +46,24 @@ final class ValueRead implements ChoicesTaken.Settled {
     /** Of a name, what is said of it apart from the values it is made of. */
     private final List<Object> said;
     private final List<ValueRead> parts;
+    /** Whether which of the two parts is which says nothing of the value. */
+    private final boolean aPair;
     private final int hash;
     private final KnownAlike equalTo = new KnownAlike();
 
     private ValueRead(Object place, List<Object> said, List<ValueRead> parts) {
+        this(place, said, parts, false);
+    }
+
+    private ValueRead(Object place, List<Object> said, List<ValueRead> parts, boolean aPair) {
         this.place = place;
         this.said = said;
         this.parts = List.copyOf(parts);
+        this.aPair = aPair;
         int h = 31 * (place instanceof Core node ? Core.hashWithoutWalking(node) : place.hashCode())
                 + said.hashCode();
         for (ValueRead each : parts) {
-            h = 31 * h + each.hash;
+            h = (aPair ? h : 31 * h) + each.hash;
         }
         this.hash = h;
     }
@@ -65,6 +72,11 @@ final class ValueRead implements ChoicesTaken.Settled {
      *  nothing of where, and works out one answer of the same values. */
     static ValueRead workedOut(Object how, List<ValueRead> parts) {
         return new ValueRead(how, List.of(), parts);
+    }
+
+    /** The same, of two values {@code how} says one thing of whichever way round they are. */
+    static ValueRead workedOutOfAPair(Object how, ValueRead one, ValueRead other) {
+        return new ValueRead(how, List.of(), List.of(one, other), true);
     }
 
     /** What {@code e} is of the tree, whatever type it stands as: the node, or for a name what binds
@@ -218,10 +230,25 @@ final class ValueRead implements ChoicesTaken.Settled {
         private final ValueRead one;
         private final ValueRead other;
         private int alike;
+        /** Whether the parts are held each against the other's other one. */
+        private boolean crossed;
 
         Comparing(ValueRead one, ValueRead other) {
             this.one = one;
             this.other = other;
+        }
+
+        /** The part of the other value the next part of the one is held against. */
+        ValueRead theirs() {
+            return other.parts.get(crossed ? 1 - alike : alike);
+        }
+
+        /** Whether there is another way round to hold the parts, which is then the one taken. */
+        boolean turnsRound() {
+            boolean turns = one.aPair && !crossed;
+            crossed |= turns;
+            alike = 0;
+            return turns;
         }
     }
 
@@ -252,20 +279,27 @@ final class ValueRead implements ChoicesTaken.Settled {
                 continue;
             }
             ValueRead mine = last.one.parts.get(last.alike);
-            ValueRead theirs = last.other.parts.get(last.alike);
+            ValueRead theirs = last.theirs();
             if (mine == theirs || mine.equalTo.to(theirs.equalTo)) {
                 last.alike++;
             } else if (mine.isAlikeButForItsParts(theirs)) {
                 open.push(new Comparing(mine, theirs));
             } else {
-                return false;
+                // Two values are unlike where a part is, but for a pair not yet turned round.
+                while (!open.isEmpty() && !open.peek().turnsRound()) {
+                    open.pop();
+                }
+                if (open.isEmpty()) {
+                    return false;
+                }
             }
         }
         return true;
     }
 
     private boolean isAlikeButForItsParts(ValueRead that) {
-        return hash == that.hash && parts.size() == that.parts.size() && said.equals(that.said)
+        return hash == that.hash && parts.size() == that.parts.size()
+                && aPair == that.aPair && said.equals(that.said)
                 && place.equals(that.place);
     }
 

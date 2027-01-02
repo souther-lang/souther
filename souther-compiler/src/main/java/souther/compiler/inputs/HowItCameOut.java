@@ -6,42 +6,43 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * What is settled of a value on some runs: that what it comes out as is one of some outcomes, or
- * none of them.
+ * What is settled of the answer to a question on some runs ({@link WhatDecides}): that it is one of
+ * some outcomes, or none of them.
  *
- * <p>The outcomes are the value's own — a truth is one of two, a value of a sum is of a case, an
- * attempt builds a value or departs by a clause — and nothing about which arm of which choice
+ * <p>The outcomes are the question's own — a truth is one of two, a value of a sum is of a case, an
+ * attempt builds a value or is refused by a clause — and nothing about which arm of which choice
  * asked. So a choice that names its arms in another order, or fewer of them, is asked the same
- * thing: whether what its arm is taken on can be, given what is settled.
+ * thing.
  *
+ * @param <O>      what an answer to the question is
  * @param outcomes the outcomes named
  * @param among    whether it is one of them, and not none of them
  */
-record HowItCameOut(Set<Object> outcomes, boolean among) {
+record HowItCameOut<O>(Set<O> outcomes, boolean among) {
 
     HowItCameOut {
         Objects.requireNonNull(outcomes, "something is settled of some outcomes");
         outcomes = Set.copyOf(outcomes);
     }
 
-    static HowItCameOut as(Object outcome) {
-        return new HowItCameOut(Set.of(outcome), true);
+    static <O> HowItCameOut<O> as(O outcome) {
+        return new HowItCameOut<>(Set.of(outcome), true);
     }
 
-    static HowItCameOut oneOf(Collection<?> outcomes) {
-        return new HowItCameOut(new HashSet<>(outcomes), true);
+    static <O> HowItCameOut<O> oneOf(Collection<O> outcomes) {
+        return new HowItCameOut<>(Set.copyOf(outcomes), true);
     }
 
-    static HowItCameOut noneOf(Collection<?> outcomes) {
-        return new HowItCameOut(new HashSet<>(outcomes), false);
+    static <O> HowItCameOut<O> noneOf(Collection<O> outcomes) {
+        return new HowItCameOut<>(Set.copyOf(outcomes), false);
     }
 
     /** What is settled where both are. */
-    HowItCameOut and(HowItCameOut other) {
+    HowItCameOut<O> and(HowItCameOut<O> other) {
         if (!among && other.among) {
             return other.and(this);
         }
-        Set<Object> both = new HashSet<>(outcomes);
+        Set<O> both = new HashSet<>(outcomes);
         if (!among) {
             both.addAll(other.outcomes);
         } else if (other.among) {
@@ -49,7 +50,7 @@ record HowItCameOut(Set<Object> outcomes, boolean among) {
         } else {
             both.removeAll(other.outcomes);
         }
-        return new HowItCameOut(both, among);
+        return new HowItCameOut<>(both, among);
     }
 
     /** Whether nothing comes out so. */

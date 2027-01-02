@@ -760,14 +760,13 @@ final class InputPath {
      * <p>The one place a walk across a choice takes its arms, so that none reads an arm in the
      * names outside it. A name a {@code match} arm binds means what {@link InputReads#choosing}
      * says it does, and a walk that read the arm without it would take the name for no position
-     * and the rule about it for one nobody wrote. A condition binds nothing.
+     * and the rule about it for one nobody wrote.
      */
     private List<Arm> armsOf(Core e, InputReads reads) {
         return switch (Core.withoutStanding(e)) {
-            case Core.If iff -> List.of(new Arm(iff.then(), reads), new Arm(iff.els(), reads));
-            case Core.Match match -> match.cases().stream()
-                    .map(arm -> new Arm(arm.body(), reads.insideArm(
-                            Choice.Decides.ofCase(match, arm), newtypes)))
+            case Core.If _, Core.Match _ -> Choice.of(Core.withoutStanding(e)).arms().stream()
+                    .map(arm -> new Arm(arm.answers(),
+                            reads.insideArm(arm.decidedBy(), newtypes)))
                     .toList();
             default -> null;
         };

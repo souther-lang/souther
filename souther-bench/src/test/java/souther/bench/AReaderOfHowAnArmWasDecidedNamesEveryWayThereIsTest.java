@@ -94,10 +94,10 @@ class AReaderOfHowAnArmWasDecidedNamesEveryWayThereIsTest {
         READERS.put("souther.compiler.check.Choice$Decides#binds", "the one name an arm has for the"
                 + " value its choice was decided by, for a reader that asks whether a name is one"
                 + " of those. Not what the name denotes, which is each environment's answer");
-        READERS.put("souther.compiler.inputs.WhatDecides#settledBy", "how what decides the choice"
-                + " came out where the arm is taken, of which values: what an arm by the same value"
-                + " elsewhere is held against. Not what it states of the input, which is the"
-                + " reading of a condition's answer");
+        READERS.put("souther.compiler.inputs.RunsWhere#taking", "the runs that take the arm, by"
+                + " what each was asked and answered, and the only account of them: what an arm of"
+                + " another choice asking the same is held against. Not what it states of the"
+                + " input, which is the reading of a condition's answer");
         READERS.put("souther.compiler.partition.AffineReading$1#whereItIsTaken", "the numbers an"
                 + " arm's whole-number answer comes to where the arm is taken: a condition"
                 + " comparing that answer with a number written out holds it to that side of the"

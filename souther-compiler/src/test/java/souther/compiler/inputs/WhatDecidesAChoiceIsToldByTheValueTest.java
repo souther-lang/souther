@@ -3,7 +3,6 @@ package souther.compiler.inputs;
 import org.junit.jupiter.api.Test;
 import souther.compiler.ACompiledModel;
 import souther.compiler.check.AnalysisBody;
-import souther.compiler.check.Choice;
 import souther.compiler.check.ElementBindings;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.RuleReadings;
@@ -14,7 +13,7 @@ import souther.compiler.query.Compilation;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.IntStream;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -28,19 +27,19 @@ class WhatDecidesAChoiceIsToldByTheValueTest {
     /** One pair of cases is ordered one way by one enumeration and the other way by another. */
     @Test
     void twoOrdersOfOnePairAreTwoValues() {
-        List<WhatDecides> by = decidingTheChoicesOf("either(up(s, t), down(s, t))");
+        List<Set<WhatDecides<?>>> by = decidingTheChoicesOf("either(up(s, t), down(s, t))");
         assertNotEquals(by.getFirst(), by.getLast());
-        List<WhatDecides> alike = decidingTheChoicesOf("either(up(s, t), up(s, t))");
+        List<Set<WhatDecides<?>>> alike = decidingTheChoicesOf("either(up(s, t), up(s, t))");
         assertEquals(alike.getFirst(), alike.getLast());
     }
 
     /** What an operation orders by is the checker's to say, and no argument of it does. */
     @Test
     void aListSortedByTwoOrdersIsTwoValues() {
-        List<WhatDecides> by = decidingTheChoicesOf(
+        List<Set<WhatDecides<?>>> by = decidingTheChoicesOf(
                 "either(inOneOrder([s, t]), inTheOther([s, t]))");
         assertNotEquals(by.getFirst(), by.getLast());
-        List<WhatDecides> alike = decidingTheChoicesOf(
+        List<Set<WhatDecides<?>>> alike = decidingTheChoicesOf(
                 "either(inOneOrder([s, t]), inOneOrder([s, t]))");
         assertEquals(alike.getFirst(), alike.getLast());
     }
@@ -48,13 +47,13 @@ class WhatDecidesAChoiceIsToldByTheValueTest {
     /** What a closure asks a behavior for one call it asks again for another. */
     @Test
     void twoCallsHandedAClosureThatAsksABehaviorAreTwoValues() {
-        List<WhatDecides> asking = decidingTheChoicesOf("""
+        List<Set<WhatDecides<?>>> asking = decidingTheChoicesOf("""
                 {
                     let p = x -> ask(x) > 0
                     either(List.any(p, xs), List.any(p, xs))
                 }""");
         assertNotEquals(asking.getFirst(), asking.getLast());
-        List<WhatDecides> pure = decidingTheChoicesOf("""
+        List<Set<WhatDecides<?>>> pure = decidingTheChoicesOf("""
                 {
                     let p = x -> x > 0
                     either(List.any(p, xs), List.any(p, xs))
@@ -65,10 +64,65 @@ class WhatDecidesAChoiceIsToldByTheValueTest {
     /** Nothing added up is a number of the type it is added up at. */
     @Test
     void aListOfNothingIsAnotherValueAtAnotherType() {
-        List<WhatDecides> by = decidingTheChoicesOf("either(noInts([]), noDecimals([]))");
+        List<Set<WhatDecides<?>>> by = decidingTheChoicesOf("either(noInts([]), noDecimals([]))");
         assertNotEquals(by.getFirst(), by.getLast());
-        List<WhatDecides> alike = decidingTheChoicesOf("either(noInts([]), noInts([]))");
+        List<Set<WhatDecides<?>>> alike = decidingTheChoicesOf("either(noInts([]), noInts([]))");
         assertEquals(alike.getFirst(), alike.getLast());
+    }
+
+    /** Half of a whole number is none of it and half of a decimal is not, and nothing beside the
+     *  two products says which they are. */
+    @Test
+    void aProductOfNothingIsAnotherValueAtAnotherTypeThroughANameForTheList() {
+        List<Set<WhatDecides<?>>> by = decidingTheChoicesOf(
+                "{\n let none = []\n either(halvesAnInt(none), halvesADecimal(none))\n}");
+        assertNotEquals(by.getFirst(), by.getLast());
+    }
+
+    /** Which side of an equality a value is on is no part of it, whatever the two hash to: these
+     *  texts to one number. */
+    @Test
+    void anEqualityIsOneValueWhicheverWayRoundItsSidesAre() {
+        List<Set<WhatDecides<?>>> by = decidingTheChoicesOf(
+                "either(\"Aa\" == \"BB\", \"BB\" == \"Aa\")");
+        assertEquals(by.getFirst(), by.getLast());
+        List<Set<WhatDecides<?>>> within = decidingTheChoicesOf(
+                "either((\"Aa\" == \"BB\") == (n == k), (k == n) == (\"BB\" == \"Aa\"))");
+        assertEquals(within.getFirst(), within.getLast());
+        List<Set<WhatDecides<?>>> others = decidingTheChoicesOf(
+                "either(\"Aa\" == \"BB\", \"Aa\" == \"Aa\")");
+        assertNotEquals(others.getFirst(), others.getLast());
+    }
+
+    /** That a value is of a case says nothing of whether it can be built, asked of one value. */
+    @Test
+    void whichCaseAValueIsLeavesEveryArmOfAnAttemptToBuildIt() {
+        assertEquals(List.of(List.of(0, 1), List.of(0, 1)), leftOfTheSecond("""
+                (match wide(Pos { value = n }) with
+                 | Pos -> 1
+                 | C -> 2) + (if Pos { value = n } as p then 1 else 2)"""));
+    }
+
+    /** Three cases parted one from two and another from two are three ways and not four, and a
+     *  choice by another value beside them is as many of each as it has arms. */
+    @Test
+    void choicesByOneValueAreAsManyReadingsAsTheyTellCasesApart() {
+        Read read = read("""
+                (match t with
+                 | C -> 1
+                 | D | G -> 2) + (match t with
+                 | D -> 1
+                 | C | G -> 2) + (match s with
+                 | A -> 1
+                 | B -> 2)""");
+        List<Denotation> choices = choicesOf(read.body(), read.reads());
+        InputReads split = read.reads();
+        List<Long> readings = new ArrayList<>();
+        for (Denotation choice : choices) {
+            split = armsOf(choice, read).getLast().on(split);
+            readings.add(split.readingsASplitIsOneOf(List.of(choice)));
+        }
+        assertEquals(List.of(2L, 3L, 6L), readings);
     }
 
     /** One comparison has as many spellings as its sides and its denial give it, and a run on an
@@ -129,30 +183,31 @@ class WhatDecidesAChoiceIsToldByTheValueTest {
         Read read = read(body);
         List<Denotation> choices = choicesOf(read.body(), read.reads());
         Denotation second = choices.getLast();
-        return IntStream.range(0, Choice.of(choices.getFirst().value()).arms().size())
-                .mapToObj(part -> on(choices.getFirst(), part, second.at(), read)
+        return armsOf(choices.getFirst(), read).stream()
+                .map(arm -> arm.on(second.at())
                         .armsARunMayTake(second.value(), read.rules().symbols(),
                                 read.rules().newtypes()).stream().map(OneArm::part).toList())
                 .toList();
     }
 
     private static InputReads on(Denotation choice, int part, InputReads reads, Read read) {
-        return OneArm.of(choice, part, read.rules().symbols(), read.rules().newtypes())
-                .on(reads, 1, read.rules().symbols(), read.rules().newtypes());
+        return armsOf(choice, read).get(part).on(reads);
+    }
+
+    private static List<OneArm> armsOf(Denotation choice, Read read) {
+        return choice.at().armsARunMayTake(choice.value(), read.rules().symbols(),
+                read.rules().newtypes());
     }
 
     private record Read(Core body, InputReads reads, RuleReadingSource rules) {}
 
-    private static List<WhatDecides> decidingTheChoicesOf(String body) {
+    private static List<Set<WhatDecides<?>>> decidingTheChoicesOf(String body) {
         Read read = read(body);
-        List<WhatDecides> out = choicesOf(read.body(), read.reads()).stream()
-                .map(each -> decides(each, read)).toList();
+        List<Set<WhatDecides<?>>> out = choicesOf(read.body(), read.reads()).stream()
+                .map(each -> each.at().askedToChoose(each.value(), read.rules().symbols(),
+                        read.rules().newtypes())).toList();
         assertEquals(2, out.size(), "two choices are written");
         return out;
-    }
-
-    private static WhatDecides decides(Denotation choice, Read read) {
-        return WhatDecides.of(choice, read.rules().symbols(), read.rules().newtypes());
     }
 
     /** Each choice of a sum, read where the names on the way to it are bound. */
@@ -166,6 +221,7 @@ class WhatDecidesAChoiceIsToldByTheValueTest {
             }
             case Core.If choice -> List.of(new Denotation(choice, reads));
             case Core.Match choice -> List.of(new Denotation(choice, reads));
+            case Core.IfConstructed choice -> List.of(new Denotation(choice, reads));
             default -> List.of();
         };
     }
@@ -183,6 +239,9 @@ class WhatDecidesAChoiceIsToldByTheValueTest {
                 data D
                 data G
                 data H = C | D | G
+                data Pos = { value: Int }
+                    invariant value > 0
+                data W = Pos | C
 
                 let up (x: E, y: E): Bool = x < y
                 let down (x: F, y: F): Bool = x < y
@@ -190,6 +249,13 @@ class WhatDecidesAChoiceIsToldByTheValueTest {
                 let inTheOther (them: List<F>): Bool = List.isEmpty(List.sort(them))
                 let noInts (them: List<Int>): Bool = List.sum(them) == 0
                 let noDecimals (them: List<Decimal>): Bool = List.sum(them) == 0.0m
+                let halvesAnInt (them: List<Int>): Bool =
+                    List.product(them) / (List.product(them) + List.product(them))
+                        == List.product(them)
+                let halvesADecimal (them: List<Decimal>): Bool =
+                    List.product(them) / (List.product(them) + List.product(them))
+                        == List.product(them)
+                let wide (w: W): W = w
                 let either (a: Bool, b: Bool): Int = (if a then 1 else 0) + (if b then 10 else 0)
 
                 behavior ask : (n: Int) -> Int

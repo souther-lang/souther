@@ -164,19 +164,25 @@ class AConditionOverValuesWrittenOutIsReadOnEachApplicationTest {
         assertFalse(unreadIn(within), () -> "within the figure: " + within);
         Proposition past = stated(choices("w.n", side + 1) + " > "
                 + choices("w.first.days", side + 1));
-        assertEquals(List.of(PAST_THE_TOTAL_READINGS), whysIn(past));
+        assertEquals(Set.of(PAST_THE_TOTAL_READINGS), Set.copyOf(whysIn(past)));
     }
 
     /**
-     * The case a value is, where an arm selects by it, is split where it is met, every case of it at
-     * once: past how many readings one condition makes, it is not walked at all.
+     * The case a value is, where an arm selects by it, is split as a value compared is: an if by as
+     * many arms as are read in all, which for {@code n} cases is {@code 2(n - 1)}.
      */
     @Test
-    void theCasesOfAValueAnArmSelectsByAreCountedBeforeAnyIsRead() {
-        Proposition past = stated("(match " + cases(0, MOST + 1) + " with\n    | Lo -> true\n"
-                + "    | Hi -> false)");
-        assertEquals(List.of(PAST_THE_READINGS), whysIn(past),
+    void theCasesOfAValueAnArmSelectsByAreCountedInAll() {
+        Proposition within = selectedByCases(MOST + 1);
+        assertFalse(unreadIn(within), () -> "as many as the figure: " + within);
+        Proposition past = selectedByCases(MOST + 2);
+        assertEquals(Set.of(PAST_THE_TOTAL_READINGS), Set.copyOf(whysIn(past)),
                 () -> "one case more than the figure: " + past);
+    }
+
+    private static Proposition selectedByCases(int count) {
+        return stated("(match " + cases(0, count) + " with\n    | Lo -> true\n"
+                + "    | Hi -> false)");
     }
 
     /**

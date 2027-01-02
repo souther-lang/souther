@@ -20,9 +20,13 @@ import souther.compiler.query.Compilation;
 import souther.compiler.query.PartitionEvidence;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.function.LongUnaryOperator;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -128,26 +132,61 @@ class AValueHasOneAnswerWhereverARunAsksItTest {
                 + " then p.value else n) - n >= k");
     }
 
-    /** Two sides chosen by one value are as many comparisons as it has cases, and not as many as
-     *  the pairs of them, which here are more than one condition is read in. */
+    /** A run that matched a value builds it all the same: what it matched as is no answer to
+     *  whether it can be built. */
     @Test
-    void twoSidesChosenByOneValueAreReadOnceForEachCase() {
-        int cases = 17;
-        StringBuilder model = new StringBuilder("module demo\n");
-        StringBuilder sum = new StringBuilder("data Of = ");
-        StringBuilder left = new StringBuilder("(match s with");
-        StringBuilder right = new StringBuilder("(match s with");
-        for (int i = 0; i < cases; i++) {
-            model.append("data C").append(i).append('\n');
-            sum.append(i == 0 ? "C" : " | C").append(i);
-            left.append("\n | C").append(i).append(" -> n + ").append(i);
-            right.append("\n | C").append(i).append(" -> k - ").append(i);
+    void aValueMatchedIsStillBuiltByAnAttemptInsideTheArm() {
+        Proposition stated = statedOf("(match wide(Pos { value = 1 }) with\n"
+                + " | Pos -> (if Pos { value = 1 } as p then 1 else 2)\n | A | B -> 3)"
+                + " == n");
+
+        for (long n = 1; n <= 3; n++) {
+            assertEquals(n == 1, holds(stated, Map.of("n", n)), "n = " + n);
         }
-        PartitionEvidence measured = measured(model.append(sum)
-                .append("\nbehavior g : (s: Of, n: Int, k: Int) -> Bool\nlet g (s, n, k) = ")
-                .append(left).append(") < ").append(right).append(")\n").toString());
+    }
+
+    /** What is stated is one thing whatever an arm no run takes answers. */
+    @Test
+    void whatAnArmNoRunTakesAnswersIsNoPartOfWhatIsStated() {
+        assertEquals(statedWhereTheArmNoRunTakesAnswers("n > 7"),
+                statedWhereTheArmNoRunTakesAnswers("k > 8"));
+    }
+
+    private static Proposition statedWhereTheArmNoRunTakesAnswers(String answer) {
+        return statedOf("""
+                match t with
+                 | A -> n > 1
+                 | B | Pos -> (match t with
+                     | A -> %s
+                     | B -> n > 2
+                     | Pos -> n > 3)""".formatted(answer));
+    }
+
+    /** Two sides chosen by one value are as many comparisons as the two tell its cases apart, and
+     *  not as many as the pairs of their arms, which here are more than one condition is read in:
+     *  each side names one half of the cases one by one and the rest together. */
+    @Test
+    void twoSidesChosenByOneValueAreReadOnceForEachWayTheyTellItsCasesApart() {
+        int half = 16;
+        List<String> ones = IntStream.range(0, half).mapToObj(i -> "C" + i).toList();
+        List<String> others = IntStream.range(0, half).mapToObj(i -> "D" + i).toList();
+        List<String> cases = new ArrayList<>(List.of("E"));
+        cases.addAll(ones);
+        cases.addAll(others);
+        PartitionEvidence measured = measured("module demo\n"
+                + cases.stream().map(one -> "data " + one + "\n").collect(Collectors.joining())
+                + "data Of = " + String.join(" | ", cases)
+                + "\nbehavior g : (s: Of, n: Int, k: Int) -> Bool\nlet g (s, n, k) = "
+                + namingEach(ones, others, "n") + " < " + namingEach(others, ones, "k") + "\n");
         assertTrue(measured.notRead().stream().noneMatch(each -> each.reason()
                 == UndividedPosition.Reason.RULE_MEANING_NOT_READ), measured::toString);
+    }
+
+    private static String namingEach(List<String> each, List<String> together, String added) {
+        return "(match s with" + IntStream.range(0, each.size())
+                .mapToObj(i -> "\n | " + each.get(i) + " -> " + added + " + " + i)
+                .collect(Collectors.joining())
+                + "\n | E | " + String.join(" | ", together) + " -> " + added + ")";
     }
 
     /** What an earlier step answered was worked out on the arm that step took: below nought, after
@@ -236,12 +275,15 @@ class AValueHasOneAnswerWhereverARunAsksItTest {
                 data S = A | B
                 data Pos = { value: Int } invariant value > 0
 
+                data T = A | B | Pos
+                let wide (t: T): T = t
+
                 let either = if List.isEmpty([1]) then 1 else 3
 
                 let step (p: Bool, a: Int): Int = if p then a + 1 else a
 
-                behavior g : (p: Bool, s: S, n: Int, k: Int) -> Bool
-                let g (p, s, n, k) =\s""" + body + "\n", "Main"));
+                behavior g : (p: Bool, s: S, t: T, n: Int, k: Int) -> Bool
+                let g (p, s, t, n, k) =\s""" + body + "\n", "Main"));
         AnalysisBody analysis = compilation.db().ask(new Bodies.Checked("demo")).value()
                 .analysisBodies().get("g");
         RuleReadingSource rules = RuleReadings.of(compilation, "demo");

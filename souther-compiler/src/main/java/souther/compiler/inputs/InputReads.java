@@ -925,11 +925,15 @@ public final class InputReads {
                 new ChoicesTaken.TakenAs.AFormOfItsArguments(form), readings));
     }
 
-    /** This reading, and that what decides a choice came out as {@code how} says: the same readings
-     *  as this one is, since an arm is entered by the runs that enter it and not by a reading of
-     *  each. */
-    InputReads knowing(Map<WhatDecides, HowItCameOut> how) {
-        return on(choices.knowing(how));
+    /** This reading, on the runs here that are among {@code runs}: the same readings as this one
+     *  is, since an arm is entered by the runs that enter it and not by a reading of each. */
+    InputReads knowing(RunsWhere runs) {
+        return on(choices.knowing(runs));
+    }
+
+    /** This reading, as one of those a choice taken on {@code arms} splits it into. */
+    InputReads splitInto(List<RunsWhere> arms) {
+        return on(choices.splitInto(arms));
     }
 
     /**
@@ -975,41 +979,52 @@ public final class InputReads {
         if (choice == null || choice.arms().size() < 2) {
             return null;
         }
-        List<Integer> left = partsARunMayTake(choice, symbols, newtypes);
-        return left.size() > 1 ? null
-                : OneArm.of(new Denotation(e, this), left.getFirst(), symbols, newtypes).answers();
+        List<RunsWhere> arms = RunsWhere.takingEach(e, this, symbols, newtypes);
+        List<Integer> left = partsARunMayTake(arms);
+        return left.size() > 1 ? null : entered(e, choice, arms, left.getFirst(), symbols,
+                newtypes).answers();
     }
 
     /**
      * The arms of the choice {@code e} some run here may take, each entered ({@link OneArm}): every
-     * one of them but those taken where what decides the choice came out some way it did not on the
-     * way here. None where {@code e} is no choice.
+     * one of them but those no run on the way here is among the runs of. None where {@code e} is no
+     * choice.
      */
     public List<OneArm> armsARunMayTake(Core e, Symbols symbols, DeclarationNewtypes newtypes) {
         Choice choice = Choice.of(Core.withoutStanding(e));
-        return choice == null ? List.of() : partsARunMayTake(choice, symbols, newtypes).stream()
-                .map(part -> OneArm.of(new Denotation(e, this), part, symbols, newtypes)).toList();
+        if (choice == null) {
+            return List.of();
+        }
+        List<RunsWhere> arms = RunsWhere.takingEach(e, this, symbols, newtypes);
+        return partsARunMayTake(arms).stream()
+                .map(part -> entered(e, choice, arms, part, symbols, newtypes)).toList();
     }
 
-    /** Which arms those are, of {@code choice} where it stands here: asked before any is entered. */
-    private List<Integer> partsARunMayTake(Choice choice, Symbols symbols,
-                                           DeclarationNewtypes newtypes) {
-        List<Integer> every = IntStream.range(0, choice.arms().size()).boxed().toList();
+    private OneArm entered(Core e, Choice choice, List<RunsWhere> arms, int part, Symbols symbols,
+                           DeclarationNewtypes newtypes) {
+        Choice.Arm arm = choice.arms().get(part);
+        return new OneArm(new Denotation(e, this), part, new Denotation(arm.answers(),
+                withWhatItBinds(arm.decidedBy(), symbols, newtypes).knowing(arms.get(part))),
+                arms);
+    }
+
+    /** Which of {@code arms} those are: asked before any is entered. */
+    private List<Integer> partsARunMayTake(List<RunsWhere> arms) {
+        List<Integer> every = IntStream.range(0, arms.size()).boxed().toList();
         if (!choices.decidesAny()) {
             return every;
         }
-        List<Integer> left = every.stream().filter(part -> mayCome(WhatDecides.settledBy(
-                choice.arms().get(part).decidedBy(), this, symbols, newtypes))).toList();
+        List<Integer> left = every.stream().filter(part -> choices.meets(arms.get(part))).toList();
         // Where what is settled leaves none, no run is here, and nothing is said of its arms.
         return left.isEmpty() ? every : left;
     }
 
-    /** Whether each of {@code how} may have come out so on the way here. */
-    private boolean mayCome(Map<WhatDecides, HowItCameOut> how) {
-        return how.entrySet().stream().allMatch(each -> {
-            HowItCameOut settled = choices.of(each.getKey());
-            return settled == null || !settled.and(each.getValue()).isNone();
-        });
+    /** What is asked to tell which arm of the choice {@code e} a run takes; nothing where
+     *  {@code e} is no choice. */
+    public Set<WhatDecides<?>> askedToChoose(Core e, Symbols symbols,
+                                             DeclarationNewtypes newtypes) {
+        return Choice.of(Core.withoutStanding(e)) == null ? Set.of()
+                : RunsWhere.askedOf(RunsWhere.takingEach(e, this, symbols, newtypes));
     }
 
     /**
@@ -2669,7 +2684,7 @@ public final class InputReads {
 
     /**
      * The reading an arm's answer is read in: this, with what the arm binds entered, and with what
-     * taking it settles of what decides the choice ({@link WhatDecides#settledBy}).
+     * taking it settles of what decides the choice ({@link RunsWhere#taking}).
      *
      * <p>The one way into an arm. To take an arm is to be where what decides it came out so, and a
      * reading that entered the names of one without the other would go on to read, of a choice by
@@ -2678,7 +2693,7 @@ public final class InputReads {
     public InputReads choosing(Choice.Decides decidedBy, Symbols symbols,
                                DeclarationNewtypes newtypes) {
         return withWhatItBinds(decidedBy, symbols, newtypes)
-                .knowing(WhatDecides.settledBy(decidedBy, this, symbols, newtypes));
+                .knowing(RunsWhere.taking(decidedBy, this, symbols, newtypes));
     }
 
     /**
@@ -3748,9 +3763,8 @@ public final class InputReads {
                     outer, endsIn, out, symbols, newtypes);
             // A condition chooses by no case of the element and binds no name.
             case Core.If iff -> {
-                for (Choice.Arm arm : Choice.of(iff).arms()) {
-                    if (!armsAnswering(arm.answers(),
-                            there.choosing(arm.decidedBy(), symbols, newtypes), held, standing,
+                for (OneArm arm : there.armsARunMayTake(iff, symbols, newtypes)) {
+                    if (!armsAnswering(arm.answers().value(), arm.answers().at(), held, standing,
                             choices.then(null), outer, endsIn, out, symbols, newtypes)) {
                         yield false;
                     }
@@ -3780,9 +3794,9 @@ public final class InputReads {
                                             ChoicesOnTheWay choices, TermPath outer,
                                             ArmsEndIn endsIn, List<AnArmAnswered> out,
                                             Symbols symbols, DeclarationNewtypes newtypes) {
-        for (Core.Case taken : match.cases()) {
-            InputReads inside = there.choosing(Choice.Decides.ofCase(match, taken), symbols,
-                    newtypes);
+        for (OneArm arm : there.armsARunMayTake(match, symbols, newtypes)) {
+            Core.Case taken = match.cases().get(arm.part());
+            InputReads inside = arm.answers().at();
             Map<BindingId, ElementProjection> bound = standing;
             ElementProjection narrowed = null;
             if (taken.binder() != null && taken.binder().binding() != null) {

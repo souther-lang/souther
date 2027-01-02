@@ -88,6 +88,8 @@ final class BindingEnvironment {
     private volatile ValueRead.Known<ValueRead> values;
     /** {@link #valuesAsWorkedOut}, once one was. */
     private volatile ValueRead.Known<ValueRead> workedOut;
+    /** {@link #armsTaken}, once it was asked. */
+    private volatile ValueRead.Known<List<RunsWhere>> armsTaken;
     /** {@link #turningOn}, once it was asked. */
     private volatile ValueRead.Known<WhatAValueTurnsOn.On> turningOn;
 
@@ -340,13 +342,24 @@ final class BindingEnvironment {
         return known;
     }
 
-    /** The values read here by what works them out ({@link WhatDecides}) that were asked after: no
+    /** The values read here by what works them out ({@link ValueAsMade}) that were asked after: no
      *  part of what this is. */
     ValueRead.Known<ValueRead> valuesAsWorkedOut() {
         ValueRead.Known<ValueRead> known = workedOut;
         if (known == null) {
             known = new ValueRead.Known<>();
             workedOut = known;
+        }
+        return known;
+    }
+
+    /** The runs that take each arm of the choices read here ({@link RunsWhere#takingEach}), of
+     *  those asked after: no part of what this is. */
+    ValueRead.Known<List<RunsWhere>> armsTaken() {
+        ValueRead.Known<List<RunsWhere>> known = armsTaken;
+        if (known == null) {
+            known = new ValueRead.Known<>();
+            armsTaken = known;
         }
         return known;
     }

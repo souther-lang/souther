@@ -4411,6 +4411,12 @@ final class Terms {
     private Naming naming(Core raw, Denotations at, Map<BindingId, Term> bound, int depth,
                           Leaf leaf) {
         Naming named = namingOf(raw, at, bound, depth, leaf);
+        // A list of no elements has none to say its type, and is one of whatever it stands as
+        // here: a name given one is read at as many types as it is used at.
+        if (named instanceof Naming.Named empty
+                && empty.term().shape() == Term.Shape.EMPTY_LIST) {
+            named = new Naming.Named(interned.emptyList(raw.type()));
+        }
         if (named instanceof Naming.Named it) {
             orderOfTheValue(it.term(), raw.type());
         }
@@ -4679,7 +4685,6 @@ final class Terms {
             case HowAValueIsMade.ADate(Type.Prim kind, String text) -> interned.called(
                     ValueName.Stdlib.namespace(kind.shown()), List.of(interned.written(text)));
             case HowAValueIsMade.AUnit(TypeSymbol data) -> interned.unit(data);
-            case HowAValueIsMade.AnEmptyList(Type type) -> interned.emptyList(type);
             case HowAValueIsMade.NoValue(Type type) -> interned.none(type);
             case HowAValueIsMade.Negated _ -> interned.negated(of.getFirst());
             case HowAValueIsMade.AList _ -> interned.list(of);
@@ -4706,7 +4711,7 @@ final class Terms {
                     ? joinedText(operation, of) : interned.called(operation, of);
             // The list is the last each operation ordering one takes, after the key where there
             // is one, and is handed as the places its elements take in that order.
-            case HowAValueIsMade.Called(ValueName operation, TypeSymbol order) -> {
+            case HowAValueIsMade.Called(ValueName operation, TypeSymbol order, Type _) -> {
                 List<Term> handed = new ArrayList<>(of);
                 if (order != null) {
                     handed.add(interned.placed(order, handed.removeLast()));

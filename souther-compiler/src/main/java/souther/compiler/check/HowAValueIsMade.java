@@ -13,9 +13,9 @@ import java.util.Optional;
  * What an expression works its value out by, apart from the values it is worked out of.
  *
  * <p>Two expressions made the same way of the same values are one value, wherever each is written.
- * So everything the answer turns on that is no value it is made of is said here: what an empty list
- * is a list of, which enumeration's order a comparison is on, which fields a construction gives.
- * What is left out is told apart by nothing a reader of a value may ask after.
+ * So everything the answer turns on that is no value it is made of is said here: at which
+ * type an operation is applied, which enumeration's order a comparison is on, which fields a
+ * construction gives. What is left out is told apart by nothing a reader of a value may ask after.
  *
  * <p>The one account of it. Who names a value a rule is about ({@link Terms}) and who tells which
  * choices are decided together each have names of their own to read the parts through, and neither
@@ -29,10 +29,6 @@ public sealed interface HowAValueIsMade {
     record ADate(Type.Prim kind, String text) implements HowAValueIsMade {}
 
     record AUnit(TypeSymbol data) implements HowAValueIsMade {}
-
-    /** A list of no elements, at its type: what the library works out over none of them, a sum or
-     *  a product, is a number of the element type, and two of them are two values. */
-    record AnEmptyList(Type type) implements HowAValueIsMade {}
 
     record NoValue(Type type) implements HowAValueIsMade {}
 
@@ -71,8 +67,16 @@ public sealed interface HowAValueIsMade {
     /** Two lists or two texts put end to end, which {@code operation} is as well. */
     record Joined(ValueName operation) implements HowAValueIsMade {}
 
-    /** An operation applied; {@code order} is the enumeration it orders a list by, or null. */
-    record Called(ValueName operation, TypeSymbol order) implements HowAValueIsMade {}
+    /**
+     * An operation applied, at a type: what one written for every element type works out is another
+     * thing at each, and a value it is handed need not say which — the sum of no elements is a
+     * whole number or a decimal by what was asked for.
+     *
+     * @param order   the enumeration it orders a list by, or null
+     * @param answers the type of what it answers
+     */
+    record Called(ValueName operation, TypeSymbol order, Type answers)
+            implements HowAValueIsMade {}
 
     /** An expression as what it works out of which. */
     record Of(HowAValueIsMade how, List<Core> parts) {
@@ -98,9 +102,6 @@ public sealed interface HowAValueIsMade {
                     new Of(new ADate(written.kind(), written.text()), List.of());
             case Core.UnitValue unit -> new Of(new AUnit(unit.data()), List.of());
             case Core.Neg neg -> new Of(new Negated(), List.of(neg.operand()));
-            // Asked of what it stands as: a list written with no elements has none to say its type.
-            case Core.ListLit list when list.elements().isEmpty() ->
-                    new Of(new AnEmptyList(standing.type()), List.of());
             case Core.ListLit list -> new Of(new AList(), list.elements());
             case Core.Tuple tuple -> new Of(new ATuple(), tuple.elements());
             case Core.TupleGet get -> new Of(new PartOfATuple(get.index()), List.of(get.tuple()));
@@ -116,15 +117,17 @@ public sealed interface HowAValueIsMade {
                     List.of(binary.left(), binary.right()));
             case Core.PreservedCall call -> {
                 AnOperationApplied agreed = AnOperationApplied.asTheOperationItAgreesWith(call);
-                yield agreed != null ? new Of(new Called(agreed.operation(), null), agreed.args())
-                        : new Of(new Called(call.operation(), orderOf(call.settled())),
+                yield agreed != null ? new Of(new Called(agreed.operation(), null, call.type()),
+                                agreed.args())
+                        : new Of(new Called(call.operation(), orderOf(call.settled()),
+                                call.type()),
                                 call.args());
             }
             case Core.Call call when call.fn() instanceof Core.Reached reached
                     && reached.denotes().answersAlikeWhereverAsked() ->
                     new Of(new Called(reached.denotes(), call.settlement()
                             instanceof Core.CallSettlement.AtKernel(var _, Core.KernelFact fact)
-                            ? orderOf(fact) : null), call.args());
+                            ? orderOf(fact) : null, call.type()), call.args());
             case Core.Call _, Core.Read _, Core.MaterialisedValue _, Core.Widen _,
                  Core.If _, Core.Match _, Core.IfConstructed _, Core.LetIn _,
                  Core.Block _, Core.Apply _, Core.Unreachable _ -> null;

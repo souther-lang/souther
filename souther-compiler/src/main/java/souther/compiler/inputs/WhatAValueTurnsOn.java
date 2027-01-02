@@ -104,11 +104,10 @@ record WhatAValueTurnsOn(Symbols symbols, DeclarationNewtypes newtypes)
                 continue;
             }
             Denotation at = new Denotation(node, here.reading());
-            if (WhatDecides.of(at, symbols, newtypes) instanceof WhatDecides by) {
-                own.add(by);
+            if (Choice.of(node) != null) {
                 own.add(at.what());
-                Choice.of(node).arms().forEach(arm -> own.addAll(WhatDecides.settledBy(
-                        arm.decidedBy(), at.at(), symbols, newtypes).keySet()));
+                own.addAll(RunsWhere.askedOf(
+                        RunsWhere.takingEach(node, at.at(), symbols, newtypes)));
             } else if (node instanceof Core.PreservedCall || node instanceof Core.Call) {
                 own.add(at.what());
             }

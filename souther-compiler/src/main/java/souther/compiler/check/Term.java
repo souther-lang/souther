@@ -1459,7 +1459,8 @@ final class Term {
         }
 
         Term list(List<Term> elements) {
-            return of(Shape.LIST, null, elements);
+            return elements.isEmpty() ? emptyList(Type.EMPTY_LIST)
+                    : of(Shape.LIST, null, elements);
         }
 
         /** A list written with no elements, held at its type as {@link #none} is: an empty list

@@ -105,7 +105,7 @@ class OnlyAClaimSaysWhatAComparisonStatesTest {
                             + " with what is asserted of it carried beside"),
             new Licence("souther.compiler.check.Terms.termOf",
                     "names the value a comparison in a body is, which is written as a term"),
-            new Licence("souther.compiler.inputs.WhatDecides.ByHowItIsMade.compared",
+            new Licence("souther.compiler.inputs.ValueAsMade.compared",
                     "names the value a choice is decided by, so that two choices by one comparison"
                             + " are decided together whichever way round each is written"));
 
