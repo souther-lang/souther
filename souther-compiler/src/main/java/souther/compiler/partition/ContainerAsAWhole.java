@@ -44,6 +44,7 @@ import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /**
@@ -705,8 +706,12 @@ final class ContainerAsAWhole {
                         && rules.stream().anyMatch(rule -> rule.form().coefs()
                                 .containsKey(new NumericTerm.ValueOf(part)))).toList();
                 this.tries = new Tries(MOST_VALUES_MOVED_TO * (drawn.holds() + 1) * places.size());
+                // What an element may start from is told by what it is listed as, whichever group
+                // and whichever way of drawing that lists it.
+                Map<List<ObservedValue>, List<Start>> each = new HashMap<>();
                 this.starts = drawn.groups().stream().map(group -> oneOfEachAlike(
-                        group.ways().stream().map(way -> way.stream().map(this::startsOf).toList())
+                        group.ways().stream().map(way -> way.stream().map(listed ->
+                                each.computeIfAbsent(listed, this::startsOf)).toList())
                                 .toList())).toList();
                 this.reach = starts.stream().map(ways -> reachOf(ways.stream()
                         .map(this::reachOfEach).toList())).toList();
@@ -807,9 +812,8 @@ final class ContainerAsAWhole {
             /** Whether the region may hold the number at {@code place} at one of {@code run}: one
              *  near {@code nearest} is, or there are more past those looked at. */
             private boolean mayHoldOne(Span run, BigInteger nearest, TermPath place) {
-                Tries looked = new Tries(0);
-                return !heldNear(run, nearest, at -> heldAt(region,
-                        new NumericTerm.ValueOf(place), at), looked).isEmpty() || looked.cutShort();
+                return holdsPast(run, nearest) || near(run, nearest).anyMatch(at ->
+                        heldAt(region, new NumericTerm.ValueOf(place), at));
             }
 
             /** What one of each of {@code open} comes to at each place a total adds up. */
@@ -881,6 +885,8 @@ final class ContainerAsAWhole {
                 private final int[] group;
                 /** What may be made for the group starting at each of those. */
                 private final Map<Integer, List<Object>> madeFor = new HashMap<>();
+                /** The value each of those holds, where the numbers it is read at are chosen. */
+                private final Map<Integer, Object> holds = new HashMap<>();
                 /** The values each of those has been looked at with beside what the ones before it
                  *  hold now. */
                 private final NavigableMap<Integer, Set<Object>> lookedAt = new TreeMap<>();
@@ -925,6 +931,14 @@ final class ContainerAsAWhole {
                 /** The elements these numbers are chosen for, or null where none of those looked
                  *  at are. */
                 List<ObservedValue> chosen() {
+                    List<Integer> moved = order.stream()
+                            .filter(each -> drawn.holdsTheValueAt(each.place()))
+                            .map(Unknown::of).toList();
+                    // Beside one whose value is moved, the others hold theirs from the start.
+                    if (!moved.isEmpty() && !madeFor.keySet().stream()
+                            .filter(each -> !moved.contains(each)).allMatch(this::heldApart)) {
+                        return null;
+                    }
                     List<LaterNumbersEliminated.Bound<Unknown>> bounds = bounds();
                     return (bounds != null && from(0, List.of(bounds))) ? List.copyOf(made) : null;
                 }
@@ -1008,7 +1022,7 @@ final class ContainerAsAWhole {
                 private boolean from(int next,
                                      List<List<LaterNumbersEliminated.Bound<Unknown>>> left) {
                     int had = made.size();
-                    if (!makesThoseDone(next)) {
+                    if (!makesThoseDone()) {
                         made.subList(had, made.size()).clear();
                         return false;
                     }
@@ -1030,8 +1044,8 @@ final class ContainerAsAWhole {
                         for (BigInteger at : heldNear(within, within.nearest(whereItStarts(number)),
                                 one -> heldAt(region, term, one), tries)) {
                             chosen.put(number, at);
-                            if (drawn.holdsTheValueAt(number.place()) && !heldApart(number.of(),
-                                    Set.copyOf(order.subList(next + 1, order.size())))) {
+                            if (drawn.holdsTheValueAt(number.place())
+                                    && !heldApart(number.of())) {
                                 continue;
                             }
                             if (!tries.spend()) {
@@ -1044,6 +1058,9 @@ final class ContainerAsAWhole {
                             }
                         }
                         chosen.remove(number);
+                        if (drawn.holdsTheValueAt(number.place())) {
+                            holds.remove(number.of());
+                        }
                     }
                     made.subList(had, made.size()).clear();
                     return false;
@@ -1131,14 +1148,13 @@ final class ContainerAsAWhole {
                     return left == null ? null : new Span(left.least(), left.most());
                 }
 
-                /** Whether every element whose numbers are all among the first {@code next}, made
-                 *  with them, may stand in the container. */
-                private boolean makesThoseDone(int next) {
-                    Set<Unknown> ahead = Set.copyOf(order.subList(next, order.size()));
+                /** Whether every element whose numbers are all chosen, made with them, may stand in
+                 *  the container. */
+                private boolean makesThoseDone() {
                     while (made.size() < taken.size()) {
                         int element = made.size();
                         if (places.stream().anyMatch(place ->
-                                ahead.contains(numberAt(element, place)))) {
+                                isAhead(numberAt(element, place)))) {
                             return true;
                         }
                         ObservedValue one = taken.get(element).elements().stream()
@@ -1163,38 +1179,35 @@ final class ContainerAsAWhole {
                 }
 
                 /**
-                 * Whether the groups whose value is read at none {@code ahead} hold different ones,
-                 * and {@code last}, where its value has just been chosen, one that no group made
-                 * from the same has been looked at with before it: a container that exchanges the
-                 * values of two such groups answers everything alike, so it has been looked at.
+                 * Whether the group starting at {@code element}, once every number its value is
+                 * read at is chosen, holds one no other does, and one that no group made from the
+                 * same has been looked at with before it: a container that exchanges the values of
+                 * two such groups answers everything alike, so it has been looked at.
                  */
-                private boolean heldApart(int last, Set<Unknown> ahead) {
-                    Map<Integer, Object> holds = new HashMap<>();
-                    for (int each : madeFor.keySet()) {
-                        if (places.stream().filter(drawn::holdsTheValueAt)
-                                .anyMatch(place -> ahead.contains(numberAt(each, place)))) {
-                            continue;
-                        }
-                        ObservedValue one = withThoseChosen(each,
-                                taken.get(each).elements().getFirst());
-                        Object value = one == null ? null : drawn.under().apply(one);
-                        if (value == null || holds.containsValue(value)) {
-                            return false;
-                        }
-                        holds.put(each, value);
-                    }
-                    Object value = holds.get(last);
-                    if (value == null) {
+                private boolean heldApart(int element) {
+                    if (places.stream().anyMatch(place -> drawn.holdsTheValueAt(place)
+                            && isAhead(numberAt(element, place)))) {
                         return true;
                     }
-                    if (lookedAt.headMap(last).entrySet().stream().anyMatch(before ->
-                            before.getValue().contains(value)
-                                    && madeFor.get(before.getKey()).equals(madeFor.get(last)))) {
+                    holds.remove(element);
+                    ObservedValue one = withThoseChosen(element,
+                            taken.get(element).elements().getFirst());
+                    Object value = one == null ? null : drawn.under().apply(one);
+                    if (value == null || holds.containsValue(value)
+                            || lookedAt.headMap(element).entrySet().stream().anyMatch(before ->
+                                    before.getValue().contains(value) && madeFor
+                                            .get(before.getKey()).equals(madeFor.get(element)))) {
                         return false;
                     }
-                    lookedAt.tailMap(last, false).clear();
-                    lookedAt.computeIfAbsent(last, _ -> new HashSet<>()).add(value);
+                    holds.put(element, value);
+                    lookedAt.tailMap(element, false).clear();
+                    lookedAt.computeIfAbsent(element, _ -> new HashSet<>()).add(value);
                     return true;
+                }
+
+                /** Whether {@code number} is one still to be chosen. */
+                private boolean isAhead(Unknown number) {
+                    return runs.containsKey(number) && !chosen.containsKey(number);
                 }
 
                 private ObservedValue withThoseChosen(int element, ObservedValue from) {
@@ -1217,21 +1230,25 @@ final class ContainerAsAWhole {
          *  them. */
         private static List<BigInteger> heldNear(Span span, BigInteger nearest,
                                                  Predicate<BigInteger> taken, Tries tries) {
-            List<BigInteger> out = new ArrayList<>();
-            for (int step = 0; step <= MOST_VALUES_MOVED_TO; step++) {
-                for (BigInteger at : step == 0 ? List.of(nearest) : List.of(
-                        nearest.subtract(BigInteger.valueOf(step)),
-                        nearest.add(BigInteger.valueOf(step)))) {
-                    if (span.holds(at) && taken.test(at)) {
-                        out.add(at);
-                    }
-                }
-            }
-            BigInteger past = BigInteger.valueOf(MOST_VALUES_MOVED_TO + 1L);
-            if (span.holds(nearest.subtract(past)) || span.holds(nearest.add(past))) {
+            if (holdsPast(span, nearest)) {
                 tries.leftSomethingUndone();
             }
-            return out;
+            return near(span, nearest).filter(taken).toList();
+        }
+
+        /** The whole numbers of {@code span} no further from {@code nearest} than the figure,
+         *  nearest first. */
+        private static Stream<BigInteger> near(Span span, BigInteger nearest) {
+            return IntStream.rangeClosed(0, MOST_VALUES_MOVED_TO).mapToObj(BigInteger::valueOf)
+                    .flatMap(step -> step.signum() == 0 ? Stream.of(nearest)
+                            : Stream.of(nearest.subtract(step), nearest.add(step)))
+                    .filter(span::holds);
+        }
+
+        /** Whether {@code span} holds more past those {@link #near} it. */
+        private static boolean holdsPast(Span span, BigInteger nearest) {
+            BigInteger past = BigInteger.valueOf(MOST_VALUES_MOVED_TO + 1L);
+            return span.holds(nearest.subtract(past)) || span.holds(nearest.add(past));
         }
 
         /** Whether {@code around} neither holds {@code term} apart from {@code at} nor puts
