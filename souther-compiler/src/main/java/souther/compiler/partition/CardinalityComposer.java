@@ -3500,10 +3500,6 @@ final class CardinalityComposer {
         List<List<V>> drawn(int[] share) {
             return eachAsOften(share).stream().map(values::get).toList();
         }
-
-        SearchMessage unreadSaid() {
-            return new SearchMessage.AnElementAStatementCouldNotBeReadAt(String.valueOf(unread));
-        }
     }
 
     /** Which value {@code element}, an element read alone, holds at {@code at}, or null where that is
