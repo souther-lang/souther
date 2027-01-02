@@ -222,6 +222,41 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
                 cameOfTheWayHolding(type, way, "load(at).a < load(%s).a".formatted(second)));
     }
 
+    /**
+     * What a row hands a call is a value with a type as well as parts, so two values of one shape
+     * are two questions where they are of two types.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = ';', value = {
+            "Made    ; A { id = 1 } ; B { id = 1 } ; true",
+            "Made    ; A { id = 1 } ; A { id = 1 } ; false",
+            "Colour  ; Red          ; Blue         ; true",
+            "Colour  ; Red          ; Red          ; false",
+            "Wrapped ; U(1)         ; O(1)         ; true",
+            "Wrapped ; U(1)         ; U(1)         ; false"})
+    void twoValuesOfOneShapeAreTwoQuestionsWhereTheyAreOfTwoTypes(String type, String first,
+                                                                  String second, boolean apart) {
+        assertEquals(new AnswersStoodIn.NothingComposed(apart
+                        ? Generator.UnresolvedCombination.Reason.A_TABLE_IS_WHAT_THIS_NEEDS
+                        : Generator.UnresolvedCombination.Reason.NOTHING_STANDS_IN_FOR_A_DEPENDENCY),
+                cameOfTheWayHolding(type, "true",
+                        "load(%s).a < load(%s).a".formatted(first, second)));
+    }
+
+    /**
+     * That no one value meets the way is not that a table does: a table answers each question with
+     * one value too, and where no values for them meet the way together there is no table to ask for.
+     */
+    @Test
+    void aTableIsAskedForOnlyWhereOneWouldMeetTheWay() {
+        assertEquals(new AnswersStoodIn.NothingComposed(
+                        Generator.UnresolvedCombination.Reason.NOTHING_STANDS_IN_FOR_A_DEPENDENCY),
+                cameOfTheWayHolding("load(0).a < load(1).a && load(1).a < load(0).a"));
+        assertEquals(new AnswersStoodIn.NothingComposed(
+                        Generator.UnresolvedCombination.Reason.A_TABLE_IS_WHAT_THIS_NEEDS),
+                cameOfTheWayHolding("load(0).a < load(1).a && load(1).a < load(2).a"));
+    }
+
     private static AnswersStoodIn cameOfTheWayHolding(String condition) {
         return cameOfTheWayHolding("Int", "true", condition);
     }
@@ -231,6 +266,15 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
                 module m
 
                 data Both = { a: Int, b: Int }
+                data A = { id: Int }
+                data B = { id: Int }
+                data Made = A | B
+                data Red
+                data Blue
+                data Colour = Red | Blue
+                data U = Int
+                data O = Int
+                data Wrapped = U | O
 
                 behavior load : (at: %1$s) -> Both
 
@@ -242,11 +286,11 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
         DecisionReading.Ruled ruled = db.ask(new Adequacy.DecisionReadings("m")).value()
                 .get("find").found().stream()
                 .filter(each -> !each.demands().stated().isEmpty()
-                        && each.demands().stated().getFirst()
+                        && each.demands().stated().stream().allMatch(demand -> demand
                         instanceof AnswerDemand.AStatement(var _, var _,
                                 Proposition.Compared compared)
                         && !compared.relation().proposition().whenHolding(compared.holds())
-                                .holds(0)).findFirst().orElseThrow();
+                                .holds(0))).findFirst().orElseThrow();
         List<AnswersStoodIn> came = new ArrayList<>();
         MeasuredInput subject = Adequacy.subjectOf(db, "m", "find");
         Reachability.Reaching past = assertInstanceOf(Reachability.Reaching.class,

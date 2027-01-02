@@ -4675,12 +4675,10 @@ final class Terms {
 
     private Term termOf(HowAValueIsMade how, List<Term> of, Leaf leaf) {
         return switch (how) {
-            case HowAValueIsMade.Written(Long number) -> interned.written(number);
-            case HowAValueIsMade.Written(BigDecimal number) -> interned.written(number);
-            case HowAValueIsMade.Written(String text) -> interned.written(text);
-            case HowAValueIsMade.Written(Boolean truth) -> interned.written(truth);
-            case HowAValueIsMade.Written(Object other) ->
-                    throw new IllegalStateException("no source writes " + other);
+            case HowAValueIsMade.AWholeNumber(long number) -> interned.written(number);
+            case HowAValueIsMade.ADecimal(BigDecimal number) -> interned.written(number);
+            case HowAValueIsMade.AText(String text) -> interned.written(text);
+            case HowAValueIsMade.ATruth(boolean truth) -> interned.written(truth);
             // Named as the construction it is written as. The text alone would be the term the
             // string of it has, and a `Date` is not the text of one.
             case HowAValueIsMade.ADate(Type.Prim kind, String text) -> interned.called(

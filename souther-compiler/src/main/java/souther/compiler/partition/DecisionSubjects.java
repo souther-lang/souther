@@ -5,6 +5,7 @@ import souther.compiler.cst.CstLexer;
 import souther.compiler.check.ValueStanding;
 import souther.compiler.check.DeclarationAccess;
 import souther.compiler.check.DeclarationNewtypes;
+import souther.compiler.check.HowAValueIsMade;
 import souther.compiler.check.NumericMeasures;
 import souther.compiler.check.Symbols;
 import souther.compiler.inputs.NumericTerm;
@@ -22,17 +23,21 @@ import souther.compiler.inputs.TermPath;
 import souther.compiler.inputs.TraversalDirection;
 import souther.compiler.inputs.ValuesAt;
 import souther.compiler.meaning.DecisionArgument;
+import souther.compiler.meaning.DecisionArgument.WhatWorksItOut;
 import souther.compiler.meaning.DecisionAtom;
 import souther.compiler.meaning.DecisionSubject;
 import souther.compiler.meaning.InjectedAnswer;
 import souther.compiler.meaning.Quantity;
 import souther.compiler.meaning.ReadThroughNames;
 import souther.compiler.meaning.ValueIdentity;
+import souther.compiler.types.BindingId;
+import souther.compiler.types.ModelOccurrence;
 import souther.compiler.types.Type;
 
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -228,91 +233,151 @@ record DecisionSubjects(InputDomain inputs, Symbols symbols, DeclarationAccess d
     /**
      * What {@code e} asks the dependency about.
      *
-     * <p>Something a row controls, or a number the model settles. The second is asked of the same
-     * walk the arithmetic folds a call with, so an expression this compiler works out to a number
-     * is the number it works out to — the question a body asks by writing it is the question it
-     * asks by writing the answer. Anything else is a value the model works out, named by how
-     * ({@link DecisionArgument.WorkedOut}).
+     * <p>Something a row controls, or a number the model settles or works out of what a row writes.
+     * The second is asked of the same walk the arithmetic folds a call with, so an expression this
+     * compiler works out to a number is the number it works out to — the question a body asks by
+     * writing it is the question it asks by writing the answer. Anything else is a value the model
+     * works out of others, each of which is asked the same ({@link DecisionArgument.WorkedOut}).
      */
     private DecisionArgument argumentOf(Core e, InputReads at) {
+        return argumentOf(e, at, new Met(new HashMap<>(), Map.of()));
+    }
+
+    /**
+     * What was met on the way to a value an argument is made of.
+     *
+     * @param names what each name read so far stands for, so that one is read once — null as long
+     *              as it is being read: a name that comes round to itself is told by where it stands
+     * @param bound the names an expression on the way here binds for its own parts, as which of
+     *              them each is: such a name is no value of the place the argument is read at, and
+     *              two expressions that differ in what they call theirs are one
+     */
+    private record Met(Map<NameMet, DecisionArgument> names,
+                       Map<BindingId, WhatWorksItOut.BoundInside> bound) {
+
+        /** The same, for the parts of {@code e}. */
+        Met inside(Core e) {
+            Set<BindingId> made = new LinkedHashSet<>();
+            Core.binderOf(e, made);
+            if (made.isEmpty()) {
+                return this;
+            }
+            Map<BindingId, WhatWorksItOut.BoundInside> inside = new HashMap<>(bound);
+            made.forEach(each ->
+                    inside.put(each, new WhatWorksItOut.BoundInside(inside.size())));
+            return new Met(names, inside);
+        }
+    }
+
+    private DecisionArgument argumentOf(Core standing, InputReads at, Met met) {
+        // Beside a newtype, what holds the value may hold one of another wrapping the same.
+        if (standing instanceof Core.Widen(Core value, var _) && newtypes.wraps(value.type())) {
+            return new DecisionArgument.WorkedOut(value.type().toString(),
+                    new WhatWorksItOut.StandingAs(value.type()),
+                    List.of(argumentOf(value, at, met)));
+        }
+        Core e = Core.withoutStanding(standing);
+        if (e instanceof Core.Read name && met.bound().get(name.binding())
+                instanceof WhatWorksItOut.BoundInside own) {
+            return new DecisionArgument.WorkedOut(name.name(), own, List.of());
+        }
         DecisionSubject stands = of(e, at);
         if (stands != null) {
             return new DecisionArgument.OfASubject(stands);
         }
-        LinearForm<NumericTerm> form = AffineForms.outcome(e, at, ofTheNumbersOfTheInput())
-                instanceof AffineForms.Outcome.Composed<NumericTerm, InputReads>(var composed)
-                ? composed : null;
-        return form != null && form.coefs().isEmpty()
-                ? new DecisionArgument.OfANumber(form.constant())
-                : new DecisionArgument.WorkedOut(workedOut(e, at, new HashSet<>()),
-                        Optional.ofNullable(form));
-    }
-
-    /**
-     * How {@code e}, read in {@code at}, is worked out: the expression, each name in it written as
-     * what it stands for there — a subject a row controls as that subject, a name read through as
-     * what it was given, one of several values as all of them, and one that stands for none of these
-     * as itself.
-     *
-     * @param met the bindings already read through on the way here, so a name that came round to
-     *            itself is written as itself
-     */
-    private String workedOut(Core standing, InputReads at, Set<NameMet> met) {
-        Core e = Core.withoutStanding(standing);
-        DecisionSubject subject = of(e, at);
-        if (subject != null) {
-            return subject.spelled();
+        if (AffineForms.outcome(e, at, ofTheNumbersOfTheInput())
+                instanceof AffineForms.Outcome.Composed<NumericTerm, InputReads>(var form)) {
+            return new DecisionArgument.OfNumbers(form);
         }
         Denotation taken = at.taken(e, symbols, newtypes);
         if (taken != null) {
-            return workedOut(taken.value(), taken.at(), met);
+            return argumentOf(taken.value(), taken.at(), met);
         }
         return switch (e) {
-            case Core.Read name when met.add(at.met(name.binding())) ->
-                    switch (at.meaningOf(name, symbols, newtypes)) {
-                        case ReadMeaning.Through(Denotation denotes) ->
-                                workedOut(denotes.value(), denotes.at(), met);
-                        case ReadMeaning.OneOf one -> {
-                            List<String> each = new ArrayList<>();
-                            one.valuesWhere(kept).forEach(value -> each.add(
-                                    workedOut(value.value(), value.at(), new HashSet<>(met))));
-                            yield "one of " + each;
-                        }
-                        case ReadMeaning.Position _, ReadMeaning.Element _,
-                             ReadMeaning.NoneHeld _, ReadMeaning.MoreThanAreWrittenOut _,
-                             ReadMeaning.Unknown _ -> name.name();
-                    };
-            case Core.Read name -> name.name();
-            case Core.LetIn let -> workedOut(let.body(), at.and(let.binder(), let.value()), met);
+            case Core.Read name -> named(name, at, met);
+            case Core.LetIn let -> argumentOf(let.body(), at.and(let.binder(), let.value()), met);
             // A newtype made of one value is that value wearing a name.
             case Core.Construct construct when newtypes.of(construct.typeName().key())
                     && construct.values().size() == 1 ->
-                    workedOut(construct.values().getFirst().value(), at, met);
-            case Core.Int written -> Long.toString(written.value());
-            case Core.Decimal written -> ExactRatio.spelledBounded(written.value());
-            case Core.Str written -> CstLexer.literalOf(written.value());
-            case Core.Bool written -> Boolean.toString(written.value());
-            case Core.Temporal written -> written.text();
-            // The names read off a value, written as the accesses they stand for.
-            case Core.FieldProjection projection ->
-                    workedOut(projection.lastAccess(), at, met);
+                    argumentOf(construct.values().getFirst().value(), at, met);
             default -> {
-                List<String> parts = new ArrayList<>();
-                Core.forEachChild(e, child -> parts.add(workedOut(child, at, met)));
-                yield what(e) + parts;
+                Denotation here = new Denotation(e, at);
+                HowAValueIsMade.Of made = here.made(symbols, newtypes);
+                List<Core> parts = new ArrayList<>();
+                if (made == null) {
+                    Core.forEachChild(e, parts::add);
+                } else {
+                    parts.addAll(made.parts());
+                }
+                Met inside = met.inside(e);
+                yield new DecisionArgument.WorkedOut(what(e), made == null ? whatMakes(here)
+                        : new WhatWorksItOut.AnyValue(made.how()),
+                        parts.stream().map(part -> argumentOf(part, at, inside)).toList());
             }
         };
     }
 
+    /** What {@code name} stands for: what it was given where it is read through, and where it is one
+     *  of several that one beside all it may be, as the values or as what holds them. */
+    private DecisionArgument named(Core.Read name, InputReads at, Met met) {
+        NameMet here = at.met(name.binding());
+        if (met.names().containsKey(here)) {
+            DecisionArgument known = met.names().get(here);
+            return known != null ? known : oneOf(name.name(), name, List.of(), met);
+        }
+        met.names().put(here, null);
+        DecisionArgument made = switch (at.meaningOf(name, symbols, newtypes)) {
+            case ReadMeaning.Through(Denotation denotes) ->
+                    argumentOf(denotes.value(), denotes.at(), met);
+            case ReadMeaning.OneOf one -> oneOf("one of ", name, one.valuesWhere(kept), met);
+            case ReadMeaning.Position _, ReadMeaning.Element _, ReadMeaning.NoneHeld _,
+                 ReadMeaning.MoreThanAreWrittenOut _, ReadMeaning.Unknown _ ->
+                    oneOf(name.name(), name, at.containersTheElementCameFrom(name), met);
+        };
+        met.names().put(here, made);
+        return made;
+    }
+
+    private DecisionArgument oneOf(String word, Core.Read name, List<Denotation> of, Met met) {
+        return new DecisionArgument.WorkedOut(word, new WhatWorksItOut.OneOfThem(name.binding()),
+                of.stream().map(each -> argumentOf(each.value(), each.at(), met)).toList());
+    }
+
+    /** What works {@code made} out of its parts, where no reader of a value tells it by how it is
+     *  made ({@link Denotation#made}). */
+    private static WhatWorksItOut whatMakes(Denotation made) {
+        return switch (Core.withoutStanding(made.value())) {
+            case Core.If _ -> new WhatWorksItOut.ByATruth();
+            case Core.Match match -> new WhatWorksItOut.ByItsCase(match.cases().stream()
+                    .map(arm -> Optional.ofNullable(arm.pattern())
+                            .map(Core.ResolvedPattern::selectors)).toList());
+            case Core.IfConstructed attempt -> new WhatWorksItOut.ByWhatRefusesIt(
+                    attempt.els().stream().map(Core.ElseArm::clause).toList());
+            case Core.Block block -> new WhatWorksItOut.AFunctionOf(block.paramTypes());
+            case Core.Call call -> new WhatWorksItOut.OneEvaluation(
+                    ModelOccurrence.statedAt(call.occurrence()), made.readOn());
+            case Core.PreservedCall call -> new WhatWorksItOut.OneEvaluation(
+                    ModelOccurrence.statedAt(call.occurrence()), made.readOn());
+            default -> new WhatWorksItOut.OneEvaluation(Optional.empty(), made.readOn());
+        };
+    }
+
     /** What kind of expression {@code e} is, or which operation it applies, as a word. */
-    private static String what(Core e) {
-        Core it = Core.withoutStanding(e);
-        return switch (it) {
+    private static String what(Core standing) {
+        Core e = Core.withoutStanding(standing);
+        return switch (e) {
+            case Core.Str written -> CstLexer.literalOf(written.value());
+            case Core.Bool written -> Boolean.toString(written.value());
+            case Core.Temporal written -> written.text();
+            case Core.UnitValue unit -> unit.data().name();
+            case Core.Construct built -> built.typeName().name();
             case Core.Call call -> call.fn().rendered();
             case Core.PreservedCall call -> call.declared().operation().toString();
             case Core.Binary binary -> binary.op().toString();
             case Core.FieldAccess access -> "." + access.field();
-            default -> it.getClass().getSimpleName();
+            // The names read off a value, written as the accesses they stand for.
+            case Core.FieldProjection run -> what(run.lastAccess());
+            default -> e.getClass().getSimpleName();
         };
     }
 

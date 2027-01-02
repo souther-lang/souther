@@ -234,7 +234,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.SequencedSet;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -4691,12 +4693,12 @@ public final class Adequacy {
     }
 
     /**
-     * A subject of one position for what one dependency answers.
+     * A subject of a position for each of {@code answers}, which are what one dependency answers.
      *
      * <p>Made here because this is where a behavior's input is read and paired with what is
      * measured at it, and a second maker of a reading would be free to read the same declarations
      * another way. What it stands for is not an input — it is what a row pins a dependency to — and
-     * it is read by the composer of one value and by nothing else.
+     * it is read by the composer of those values and by nothing else.
      *
      * <p>Named by what no source can write, because nothing outside the composer reads the name: a
      * spelling an author could also write would turn up in a message about their model as a
@@ -4711,14 +4713,15 @@ public final class Adequacy {
      */
     private static AnswerSubjects.Standing standingFor(
             Db db, String module, souther.compiler.partition.MeasuredInput beside,
-            souther.compiler.types.Type answers) {
+            List<Type> answers) {
         RuleReadingSource reading = Shapes.ruleReading(db, module).value();
         souther.compiler.check.ReadingPolicy policy = db.ask(new Front.Reading()).value();
         if (reading == null || policy == null) {
             return null;
         }
         souther.compiler.inputs.InputReading read = souther.compiler.inputs.InputDomain.of(
-                List.of(new souther.compiler.inputs.InputDomain.Parameter(ANSWER, null, answers)),
+                IntStream.range(0, answers.size()).mapToObj(at -> new InputDomain.Parameter(
+                        at == 0 ? ANSWER : ANSWER + at, null, answers.get(at))).toList(),
                 RuleReadingContext.of(reading, policy, beside.machines(), Front.dayOf(db)),
                 new Shapes.CountedElsewhere(db), InputDemand.NONE,
                 // An answer, which no row stands anything in for.
@@ -4729,54 +4732,34 @@ public final class Adequacy {
     }
 
     /**
-     * One subject per dependency, made once for the behavior.
+     * What the answers of each dependency are composed over, each subject made once for the behavior
+     * and where it is first asked for.
      *
      * <p>Once and not once per way through the body. What a dependency answers does not depend on
      * which rule a row is being composed for, and a subject made per rule reads every declaration
      * that answer reaches once for every rule — which is the reading of one type done as many times
      * as the body has ways.
-     *
-     * <p>Without an entry for a dependency whose answer no position stands at, which is what a
-     * composer reads as a value it cannot make.
      */
     private static Map<ValueName.Behavior, AnswerSubjects> standingForEach(
             Db db, String module, souther.compiler.partition.MeasuredInput beside,
             RequiredDependencies requires) {
+        Map<List<Type>, Optional<AnswerSubjects.Standing>> made = new ConcurrentHashMap<>();
+        Function<List<Type>, AnswerSubjects.Standing> over = types -> made.computeIfAbsent(types,
+                _ -> Optional.ofNullable(standingFor(db, module, beside, types))).orElse(null);
         Map<ValueName.Behavior, AnswerSubjects> out = new LinkedHashMap<>();
         for (RequiredDependencies.Required each : requires.inOrder()) {
             // A union of cases is no position's shape, so what a value of it is, is a value of one
-            // of its cases — and each of those is a type a position stands at. Read as one subject
-            // apiece rather than refused, since a row standing nothing in for such a dependency is
-            // a row nothing applies.
-            if (each.signature().out() instanceof BoundaryOutput.Cases cases) {
-                Map<souther.compiler.types.TypeSymbol, AnswerSubjects.Standing> byCase =
-                        new LinkedHashMap<>();
-                List<souther.compiler.types.TypeSymbol> ordered =
-                        cases.members().stream().sorted().toList();
-                // In the order the cases themselves come in, which is the one a case carries and
-                // not the one a set happened to hold them in. A way that says nothing about which
-                // case an answer is takes the first, so where that order is a set's, one run
-                // composes one case and the next composes another — and a block that offers
-                // different rows for one model twice is one nobody can read against the last.
-                for (souther.compiler.types.TypeSymbol member : ordered) {
-                    AnswerSubjects.Standing standing = standingFor(db, module, beside,
-                            new souther.compiler.types.Type.Ref(member));
-                    if (standing != null) {
-                        byCase.put(member, standing);
-                    }
-                }
-                if (!byCase.isEmpty()) {
-                    out.put(each.dependency(), new AnswerSubjects(null, ordered, byCase));
-                }
-                continue;
-            }
-            AnswerSubjects.Standing standing =
-                    standingFor(db, module, beside, each.signature().out().type());
-            if (standing != null) {
-                out.put(each.dependency(), new AnswerSubjects(standing, List.of(), Map.of()));
-            }
+            // of its cases — and each of those is a type a position stands at. In the order the
+            // cases themselves come in, which is the one a case carries and not the one a set
+            // happened to hold them in: a way that says nothing about which case an answer is takes
+            // the first, and a block that offers different rows for one model twice is one nobody
+            // can read against the last.
+            out.put(each.dependency(), each.signature().out() instanceof BoundaryOutput.Cases cases
+                    ? new AnswerSubjects(cases.members().stream().sorted()
+                            .<Type>map(Type.Ref::new).toList(), true, over)
+                    : new AnswerSubjects(List.of(each.signature().out().type()), false, over));
         }
-        return java.util.Collections.unmodifiableMap(out);
+        return Collections.unmodifiableMap(out);
     }
 
     /** What the reading of a dependency's answer calls the whole of it. */

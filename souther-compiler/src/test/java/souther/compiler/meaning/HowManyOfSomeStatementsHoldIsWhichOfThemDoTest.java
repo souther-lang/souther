@@ -182,7 +182,7 @@ class HowManyOfSomeStatementsHoldIsWhichOfThemDoTest {
 
         assertEquals(new AnswerAsAnInput.Remade.PastAFigure(
                         CompositionBudget.READINGS_OF_ONE_CONDITION.reached()),
-                AnswerAsAnInput.of(half, "$answer", null, null, Map.of()));
+                AnswerAsAnInput.of(half, _ -> "$answer", null, null, Map.of()));
         assertEquals(Set.of(), AnswerAsAnInput.inputNumbersIn(half),
                 "about the input's truths, and so about none of its numbers");
         assertEquals(half, AnswerAsAnInput.ofTheRow(half, Map.of()));

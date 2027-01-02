@@ -4,7 +4,7 @@ import souther.compiler.inputs.ATruthAsked;
 import souther.compiler.inputs.Denotation;
 import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.ReadMeaning;
-import souther.compiler.inputs.ThereTogether;
+import souther.compiler.inputs.ThereOn;
 import souther.compiler.meaning.Proposition;
 
 import java.util.ArrayList;
@@ -54,11 +54,8 @@ final class KeptTruths {
         return keptWhere -> stillOpen(keptWhere, read);
     }
 
-    private static List<ReadMeaning.Occurrence.Kept> stillOpen(
-            List<ReadMeaning.Occurrence.Kept> keptWhere, InputReading read) {
-        if (keptWhere.isEmpty()) {
-            return keptWhere;
-        }
+    private static ThereOn stillOpen(List<ReadMeaning.Occurrence.Kept> keptWhere,
+                                     InputReading read) {
         List<ReadMeaning.Occurrence.Kept> out = new ArrayList<>();
         for (ReadMeaning.Occurrence.Kept kept : keptWhere) {
             if (kept instanceof ReadMeaning.Occurrence.Kept.ATruth(Denotation truth, boolean holds,
@@ -84,9 +81,8 @@ final class KeptTruths {
                      Proposition.WhereItAnswers _, Proposition.OfTheWays _ -> out.add(kept);
             }
         }
-        if (!ThereTogether.onSomeRun(out, read.symbols(), read.newtypes())) {
-            return null;
-        }
-        return out.size() == keptWhere.size() ? keptWhere : out;
+        ThereOn on = ThereOn.of(out.size() == keptWhere.size() ? keptWhere : out, read.symbols(),
+                read.newtypes());
+        return on.isSomeRun() ? on : null;
     }
 }

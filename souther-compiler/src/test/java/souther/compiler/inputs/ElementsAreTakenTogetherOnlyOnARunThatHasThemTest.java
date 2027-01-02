@@ -65,14 +65,14 @@ class ElementsAreTakenTogetherOnlyOnARunThatHasThemTest {
         Denotation list = new Denotation(analysis.core(), InputReads.ofParametersWhereCallsStand(
                 inputs.parameterReads(), inputs.declared(rules),
                 ElementBindings.of(analysis, rules.newtypes()), inputs.dependencies()));
-        List<ReadMeaning.Occurrence> elements = assertInstanceOf(
+        List<ReadMeaning.There> elements = assertInstanceOf(
                 WrittenOutElements.Walked.Each.class, WrittenOutElements.of(
                         list, rules.symbols(), rules.newtypes()))
-                .asWritten();
+                .thereWhere(kept -> ThereOn.of(kept, rules.symbols(), rules.newtypes()));
         return ThereTogether.of(elements, elements.stream()
                         .map(each -> Set.of(((Core.Int) Core.withoutStanding(
-                                each.value().value())).value())).toList(),
-                rules.symbols(), rules.newtypes(), new ThereTogether.Amounts<>(Set.of(0L),
+                                each.occurrence().value().value())).value())).toList(),
+                new ThereTogether.Amounts<>(Set.of(0L),
                         (one, other) -> one.stream().flatMap(each -> other.stream()
                                 .map(beside -> each + beside)).collect(Collectors.toSet()),
                         (one, other) -> Stream.of(one, other).flatMap(Set::stream)

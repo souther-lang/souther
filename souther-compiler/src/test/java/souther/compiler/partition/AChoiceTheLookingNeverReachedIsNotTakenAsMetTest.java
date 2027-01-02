@@ -81,7 +81,7 @@ class AChoiceTheLookingNeverReachedIsNotTakenAsMetTest {
                                                     List<List<AnAnswerComposed.Asked>> into) {
         into.add(way);
         return AnAnswerComposed.Attempt.of(
-                new AnAnswerComposed.Outcome.Composed(FixtureTemplate.bool(true)));
+                new AnAnswerComposed.Outcome.Composed(List.of(FixtureTemplate.bool(true))));
     }
 
     private static AnswerDemand.AStatement statement(int occurrence) {

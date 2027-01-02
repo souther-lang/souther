@@ -125,7 +125,7 @@ public sealed interface ReadMeaning {
          * open — none where every one was dropped on every row.
          */
         public List<Occurrence> occurrencesWhere(WhereKept kept) {
-            return decided(occurrences, kept);
+            return decided(occurrences, kept).stream().map(There::occurrence).toList();
         }
 
         /** The value of each occurrence there on some row, whatever it is kept by there. */
@@ -164,23 +164,27 @@ public sealed interface ReadMeaning {
      * {@code occurrences}, leaving out the ones {@code kept} says are dropped on every row and the
      * truths it says hold on every row.
      */
-    static List<Occurrence> decided(List<Occurrence> occurrences, WhereKept kept) {
-        List<Occurrence> out = new ArrayList<>();
+    static List<There> decided(List<Occurrence> occurrences, WhereKept kept) {
+        List<There> out = new ArrayList<>();
         for (Occurrence each : occurrences) {
-            List<Occurrence.Kept> open = kept.stillOpen(each.keptWhere());
+            ThereOn open = kept.stillOpen(each.keptWhere());
             if (open != null) {
-                out.add(open == each.keptWhere() ? each
-                        : new Occurrence(each.value(), open, each.answered(), each.within(),
-                                each.written()));
+                out.add(new There(open.keptWhere() == each.keptWhere() ? each
+                        : new Occurrence(each.value(), open.keptWhere(), each.answered(),
+                                each.within(), each.written()), open));
             }
         }
         return out;
     }
 
+    /** An occurrence there on some row, and the runs it is there on. */
+    record There(Occurrence occurrence, ThereOn on) {}
+
     /**
-     * Which of the truths an occurrence was kept by are still open: those that hold on some rows and
-     * not on others. Null where one holds on no row, which leaves the occurrence out of the
-     * container; one that holds on every row is no condition, and is left out of what is open.
+     * Which of the truths an occurrence was kept by are still open, those that hold on some rows and
+     * not on others, as the runs they leave it there on. Null where it is there on none, which
+     * leaves the occurrence out of the container; one that holds on every row is no condition, and
+     * is left out of what is open.
      *
      * <p>A reading of truths, which is the reading of conditions this reading of names is beneath:
      * a reader holding one hands it here, and every reader holding one decides the same.
@@ -189,9 +193,9 @@ public sealed interface ReadMeaning {
     interface WhereKept {
 
         /** Decides nothing: every occurrence is there, kept by every truth it was kept by. */
-        WhereKept NOTHING_DECIDED = keptWhere -> keptWhere;
+        WhereKept NOTHING_DECIDED = ThereOn::unread;
 
-        List<Occurrence.Kept> stillOpen(List<Occurrence.Kept> keptWhere);
+        ThereOn stillOpen(List<Occurrence.Kept> keptWhere);
     }
 
     /**

@@ -57,6 +57,11 @@ public final class WrittenOutElements {
 
             /** The occurrences there on some row ({@link ReadMeaning.OneOf#occurrencesWhere}). */
             public List<ReadMeaning.Occurrence> occurrencesWhere(ReadMeaning.WhereKept kept) {
+                return thereWhere(kept).stream().map(ReadMeaning.There::occurrence).toList();
+            }
+
+            /** The same, each with the runs it is there on. */
+            public List<ReadMeaning.There> thereWhere(ReadMeaning.WhereKept kept) {
                 return ReadMeaning.decided(each, kept);
             }
 

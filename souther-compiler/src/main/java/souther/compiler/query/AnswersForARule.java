@@ -11,18 +11,17 @@ import souther.compiler.partition.AnswerDemand;
 import souther.compiler.partition.AnswersDemanded;
 import souther.compiler.partition.AnswersStoodIn;
 import souther.compiler.partition.CompositionAccount;
+import souther.compiler.partition.CompositionBudget;
 import souther.compiler.partition.DemandGap;
 import souther.compiler.partition.EveryWayOfChoosing;
 import souther.compiler.partition.FixtureTemplate;
 import souther.compiler.partition.Generator;
 import souther.compiler.partition.LookingForARow;
 import souther.compiler.partition.MeasuredInput;
-import souther.compiler.meaning.DecisionArgument;
-import souther.compiler.meaning.InjectedAnswer;
 import souther.compiler.partition.StandInAttempt;
 import souther.compiler.partition.StoodInAnswer;
 import souther.compiler.partition.WhatARowAsks;
-import souther.compiler.types.TypeSymbol;
+import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
@@ -31,7 +30,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
@@ -94,9 +92,9 @@ final class AnswersForARule {
      * of once.
      *
      * @param requires what the behavior has to stand in for, in the order it requires them
-     * @param standing one subject per dependency a value can be composed for, and no entry for one
-     *                 whose answer no position stands at. Handed in rather than made: where a
-     *                 reading of a type is made is where every reading of a behavior's input is made
+     * @param standing what the answers of each dependency are composed over. Handed in rather than
+     *                 made: where a reading of a type is made is where every reading of a
+     *                 behavior's input is made
      * @param blocks   what the module's {@code fake} blocks declare, which is what says whether a
      *                 dependency is answered without the row writing anything
      * @param mostValues for each dependency, how many values each of its parameters takes at most,
@@ -123,8 +121,9 @@ final class AnswersForARule {
      * a subject for each.
      */
     MeasuredInput subjectOf(ValueName.Behavior dependency) {
-        AnswerSubjects subjects = standing.get(dependency);
-        return subjects == null || subjects.whole() == null ? null : subjects.whole().subject();
+        AnswerSubjects.Standing whole = standing.containsKey(dependency)
+                ? standing.get(dependency).whole() : null;
+        return whole == null ? null : whole.subject();
     }
 
     /**
@@ -163,8 +162,8 @@ final class AnswersForARule {
     Iterable<StandInAttempt> of(AnswersDemanded demanded, Map<NumericTerm, ExactRatio> pinned,
                                 WhatARowAsks onTheRow,
                                 LookingForARow looking) {
-        Map<ValueName.Behavior, Map<Set<List<DecisionArgument>>, List<AnswerDemand>>> asked =
-                demanded.byWhatIsAsked(onTheRow);
+        Map<ValueName.Behavior, AnswersDemanded.Asked> asked =
+                demanded.ofEachDependency(onTheRow);
         List<List<Alternative>> apiece = new ArrayList<>();
         // What is known where no row of this comes of any of it, which is the evidence of the
         // dependencies decided so far. A demand one of them composed a value for is one something
@@ -172,8 +171,8 @@ final class AnswersForARule {
         // nothing met would put this compiler's word on a value it has.
         Evidence withoutARow = Evidence.NOTHING;
         for (RequiredDependencies.Required each : requires.inOrder()) {
-            StandingIn here = standingIn(each, asked.getOrDefault(each.dependency(), Map.of()),
-                    pinned, looking);
+            StandingIn here = standingIn(each, asked.getOrDefault(each.dependency(),
+                    AnswersDemanded.Asked.NOTHING), pinned, looking);
             if (here instanceof StandingIn.None(var why, var evidence)) {
                 return List.of(new StandInAttempt(new AnswersStoodIn.NothingComposed(why),
                         account(demanded, withoutARow.and(evidence))));
@@ -363,99 +362,62 @@ final class AnswersForARule {
      * the module was written for — and what the run reaches decides whether it was.
      */
     private StandingIn standingIn(RequiredDependencies.Required required,
-                                  Map<Set<List<DecisionArgument>>, List<AnswerDemand>> asked,
+                                  AnswersDemanded.Asked asked,
                                   Map<NumericTerm, ExactRatio> pinned,
                                   LookingForARow looking) {
-        if (asked.isEmpty() && stated(required.dependency())) {
+        if (asked.demands().isEmpty() && stated(required.dependency())) {
             return byTheModule(required, Evidence.NOTHING);
         }
         // A row writes one value for a dependency, which answers every call of it, so what every
-        // asking wants is asked of that one value together. Which askings are which is
-        // InjectedAnswer's and stays in the account; it is no reason to compose a value apiece and
-        // look for one they share, since two askings with a value each may have none in common
-        // and still have a value that meets both. A way that asks nothing wants any one value.
+        // asking wants is asked of that one value together. A way that asks nothing wants any one
+        // value.
         LookingForARow.Mark from = looking.from();
-        if (asked.keySet().stream().flatMap(Set::stream).distinct().count() != 1) {
-            List<AnswerDemand> every = new ArrayList<>();
-            asked.values().forEach(every::addAll);
-            Composing together = composed(required, every, pinned, looking);
-            if (!together.values().isEmpty()) {
-                List<Alternative> alternatives = new ArrayList<>();
-                List<AnswerDemand> met = new ArrayList<>();
-                for (Candidate each : together.values()) {
-                    alternatives.add(new Alternative(
-                            new StoodInAnswer.OnTheRow(required.dependency(), each.value()),
-                            new Evidence(each.met(), each.said())));
-                    met.addAll(each.met());
-                }
-                return new StandingIn.Any(alternatives,
-                        new Evidence(met, together.written()));
-            }
-            if (asked.isEmpty()) {
-                // No two calls are asked to answer apart, so a table is not what is missing: this
-                // composed no value of the answer.
-                return none(from, Generator.UnresolvedCombination.Reason
-                        .NOTHING_STANDS_IN_FOR_A_DEPENDENCY, Evidence.metNothing(together.written()));
-            }
-        }
-        Map<Set<List<DecisionArgument>>, List<Candidate>> values = new LinkedHashMap<>();
-        List<DemandGap> said = new ArrayList<>();
-        List<AnswerDemand> metBySomething = new ArrayList<>();
-        // What relates the answers to two questions was asked above of the one value standing for
-        // both, and none met it: it is met only where the two answer apart, as a table may have
-        // them. So a value is composed here for what is asked of one question, however many times
-        // a run asks it, and where something relates two no value serves every asking.
-        boolean relatesTwo = false;
-        for (Map.Entry<Set<List<DecisionArgument>>, List<AnswerDemand>> each : asked.entrySet()) {
-            if (each.getKey().size() > 1) {
-                relatesTwo = true;
-                continue;
-            }
-            Composing composed = composed(required, each.getValue(), pinned, looking);
-            said.addAll(composed.written());
-            composed.values().forEach(candidate -> metBySomething.addAll(candidate.met()));
-            if (composed.values().isEmpty()) {
-                // The row leans on the table the module states, which is a row that runs and not
-                // a row composed against what the way asks. Nothing of this dependency is met by
-                // it — not the asking that came to nothing, not the askings a value was composed
-                // for and the row does not write, and not the ones after this one, which are not
-                // asked at all. Which demands those are is the account's to say, and it says it of
-                // what the way stated rather than of what this loop reached.
-                Evidence evidence = new Evidence(metBySomething, said);
-                return stated(required.dependency()) ? byTheModule(required, evidence)
-                        : none(from, Generator.UnresolvedCombination.Reason
-                                .NOTHING_STANDS_IN_FOR_A_DEPENDENCY, evidence);
-            }
-            values.put(each.getKey(), composed.values());
-        }
-        List<Candidate> serving = relatesTwo ? List.of() : servingEveryAsking(values);
-        if (!serving.isEmpty()) {
+        Composing together = composed(required, asked.ofOneValue(), pinned, looking);
+        if (!together.values().isEmpty()) {
             List<Alternative> alternatives = new ArrayList<>();
-            for (Candidate each : serving) {
+            for (Candidate each : together.values()) {
                 alternatives.add(new Alternative(
                         new StoodInAnswer.OnTheRow(required.dependency(), each.value()),
-                        new Evidence(each.met(), each.said())));
+                        each.evidence()));
             }
-            // And where no row comes of the standing-in at all, what some value of this dependency
-            // met is still met: the demands under it were composed for, whatever then ended the
-            // rest. Read as the row's own, it would answer for a value the row does not carry.
-            return new StandingIn.Any(alternatives, new Evidence(metBySomething, said));
+            return new StandingIn.Any(alternatives, together.evidence());
         }
-        // The way wants the dependency to answer differently at different calls, which wants a
-        // table — written once for a module and part of the environment several rows share rather
-        // than part of a row. Nothing here composes one, so the row leans on the one the module
-        // states, and where the module states none there is nothing for this way to be tried with.
-        //
-        // Said of every demand of every asking, because that is what such a row does not meet: the
-        // values that were composed answer one asking apiece and the row writes none of them.
-        List<DemandGap> everyAsking = new ArrayList<>(said);
-        asked.values().forEach(demands -> demands.forEach(demand ->
-                everyAsking.add(new DemandGap.Uncomposed(demand,
-                        new DemandGap.WhyNotComposed.OneValueAnswersEveryCall()))));
-        Evidence wanting = new Evidence(metBySomething, everyAsking);
-        return stated(required.dependency()) ? byTheModule(required, wanting)
-                : none(from, Generator.UnresolvedCombination.Reason.A_TABLE_IS_WHAT_THIS_NEEDS,
-                        wanting);
+        // No one value does, and a table answers each question with a value of its own. Whether
+        // that is what the way needs is asked the same way, of the values together: what relates
+        // two of them may be met by no two values either, and then no table meets the way. What
+        // nothing relates is met apart, so each part is asked on its own.
+        Composing last = together;
+        boolean aTable = asked.many() > 1;
+        if (aTable) {
+            for (AnswersDemanded.Asked part : asked.unrelated()) {
+                last = composed(required, part, pinned, looking);
+                if (last.values().isEmpty()) {
+                    aTable = false;
+                    break;
+                }
+            }
+        }
+        // Nothing of this dependency is met by a row from here, whatever values were composed: the
+        // row writes none of them. A table is written once for a module and is part of the
+        // environment several rows share rather than part of a row, so nothing here composes one.
+        // Where a part came to nothing, what its composing said is said, and which demands beside
+        // it go unmet is the account's to say.
+        Evidence evidence = Evidence.metNothing(!aTable ? last.written()
+                : asked.demands().stream().<DemandGap>map(demand -> new DemandGap.Uncomposed(demand,
+                        new DemandGap.WhyNotComposed.OneValueAnswersEveryCall())).toList());
+        // The row leans on the table the module states, which is a row that runs and not a row
+        // composed against what the way asks; where the module states none there is nothing for
+        // this way to be tried with.
+        if (stated(required.dependency())) {
+            return byTheModule(required, evidence);
+        }
+        // What was not built or not looked at may be what stands in, as one value too.
+        boolean leftSome = last.leftSome() || from.leftAt().aBuildRanOut();
+        return new StandingIn.None(leftSome
+                ? Generator.UnresolvedCombination.Reason.THE_SEARCH_LEFT_SOMETHING_UNTRIED
+                : aTable ? Generator.UnresolvedCombination.Reason.A_TABLE_IS_WHAT_THIS_NEEDS
+                        : Generator.UnresolvedCombination.Reason
+                                .NOTHING_STANDS_IN_FOR_A_DEPENDENCY, evidence);
     }
 
     /**
@@ -485,86 +447,39 @@ final class AnswersForARule {
      * A row that leans on the table the module states.
      *
      * <p>The row meets nothing the way asks of the dependency, since what it writes for it is
-     * nothing: a value this composed for one asking is a value that row does not carry. What is
-     * known where no row comes of the standing-in at all is the other question and keeps what was
-     * composed, which is why the two are handed over apart.
+     * nothing: a value this composed for one asking is a value that row does not carry.
      */
     private static StandingIn byTheModule(RequiredDependencies.Required required,
                                           Evidence evidence) {
         return new StandingIn.Any(List.of(new Alternative(
-                new StoodInAnswer.InTheModule(required.dependency()),
-                Evidence.metNothing(evidence.said()))), evidence);
-    }
-
-    /** Nothing stands in, which {@code why} says where every value looked for {@code from} there on
-     *  was built or refused. Where building one ran out, that one may be what stands in. */
-    private static StandingIn none(LookingForARow.Mark from,
-                                   Generator.UnresolvedCombination.Reason why,
-                                   Evidence evidence) {
-        return new StandingIn.None(from.leftAt().aBuildRanOut()
-                ? Generator.UnresolvedCombination.Reason.THE_SEARCH_LEFT_SOMETHING_UNTRIED : why,
-                evidence);
+                new StoodInAnswer.InTheModule(required.dependency()), evidence)), evidence);
     }
 
     /**
-     * Every value that serves every asking, which is what the askings have in common.
-     *
-     * <p>Asked of what the row would write, which is what a {@code with} is. It is not a question
-     * about which askings are one — that is {@link InjectedAnswer}'s and was settled where the body
-     * was read — but about whether one value answers the askings a row makes.
-     *
-     * <p>An intersection and not a comparison of two, because an asking may leave several values
-     * open: two askings that leave the cases of a union open leave the cases they share, and a walk
-     * taking one apiece and comparing them would find two askings with a value in common to have
-     * none.
-     *
-     * <p>What tells two candidates apart is {@link Candidate#writes}, which is what a row writes
-     * for the value. Each asking composes its own value, so two answers to one asking are alike in
-     * what a row would write and need not be alike in how they were made.
-     *
-     * @param values the values composed for each asking, of which there is at least one
-     */
-    private static List<Candidate> servingEveryAsking(
-            Map<Set<List<DecisionArgument>>, List<Candidate>> values) {
-        Map<WhatARowWrites, Candidate> serving = null;
-        for (List<Candidate> each : values.values()) {
-            Map<WhatARowWrites, Candidate> here = new LinkedHashMap<>();
-            each.forEach(candidate -> here.putIfAbsent(candidate.writes(), candidate));
-            if (serving == null) {
-                serving = here;
-            } else {
-                serving.keySet().retainAll(here.keySet());
-                // What the one value was not composed against, over every asking it serves. The
-                // row writes one line for all of them, so a demand of any asking that nothing was
-                // composed against is a demand that line does not meet.
-                serving.replaceAll((writes, candidate) -> candidate.and(here.get(writes)));
-            }
-        }
-        return List.copyOf(serving.values());
-    }
-
-    /**
-     * Every value of the dependency's answer meeting {@code demands}, each with what it was not
+     * The values of the dependency's answer meeting {@code asked}, each with what it was not
      * composed against, and what the composers wrote down beside them.
      *
      * <p>The first is the row's and the second is for a caller that has no row. A value composed
      * for one case of a union carries what that value was short of; a case that came to nothing is
      * not what the row carries and its answers are read only where no case gave one.
+     *
+     * <p>Where one value is asked for, every one there is a case for; where several are, whether
+     * there are any, which is all a caller with no row to write them on has to ask.
      */
     private Composing composed(RequiredDependencies.Required required,
-                               List<AnswerDemand> demands,
+                               AnswersDemanded.Asked asked,
                                Map<NumericTerm, ExactRatio> pinned,
                                LookingForARow looking) {
         Generator.CandidateCheck check = checking.apply(required.signature().out());
-        if (!demands.isEmpty()) {
-            return composing(required, demands, pinned, check, looking);
+        if (!asked.demands().isEmpty()) {
+            return composing(required, asked, pinned, check, looking);
         }
         Composing had = askedNothing.get(required.dependency());
         if (had != null) {
             return had;
         }
         LookingForARow.Mark from = looking.from();
-        Composing made = composing(required, demands, pinned, check, looking);
+        Composing made = composing(required, asked, pinned, check, looking);
         if (from.leftAt().aBuildRanOut()) {
             return made;
         }
@@ -574,29 +489,40 @@ final class AnswersForARule {
 
     /** {@link #composed}, worked out. */
     private Composing composing(RequiredDependencies.Required required,
-                                List<AnswerDemand> demands,
+                                AnswersDemanded.Asked asked,
                                 Map<NumericTerm, ExactRatio> pinned,
                                 Generator.CandidateCheck check,
                                 LookingForARow looking) {
         Generator.CandidateCheck noting = check.noting(looking::aBuildRanOut);
-        AnswerSubjects subjects = standing.get(required.dependency());
-        List<AnswerSubjects.Feasible> over = subjects == null ? List.of()
-                : subjects.against(demands);
         List<Candidate> out = new ArrayList<>();
         List<DemandGap> written = new ArrayList<>();
-        for (AnswerSubjects.Feasible each : over) {
-            AnAnswerComposed.Attempt attempt =
-                    AnAnswerComposed.of(each.standing().subject(),
-                            each.standing().statements(), pinned, each.demands(), noting);
+        AnswerSubjects subjects = standing.get(required.dependency());
+        AnswerSubjects.Feasible feasible = subjects.against(asked);
+        boolean several = asked.many() > 1;
+        int looked = 0;
+        for (List<Type> types : feasible.ways()) {
+            if (several) {
+                if (!out.isEmpty()) {
+                    break;
+                }
+                if (looked++ == CompositionBudget.WAYS_A_WAY_IS_LOOKED_ALONG.maximum()) {
+                    return new Composing(out, written, true);
+                }
+            }
+            if (!(subjects.over().apply(types) instanceof AnswerSubjects.Standing over)) {
+                continue;
+            }
+            AnAnswerComposed.Attempt attempt = AnAnswerComposed.of(over.subject(),
+                    over.statements(), pinned, feasible.left(), noting);
             written.addAll(attempt.unaccounted());
-            if (attempt.outcome() instanceof AnAnswerComposed.Outcome.Composed(var value)) {
+            if (attempt.outcome() instanceof AnAnswerComposed.Outcome.Composed(var values)) {
                 // This value's own evidence, and never the asking's: what another case could not
                 // put under a value of its own is nothing about the value this is.
-                out.add(new Candidate(each.caseOfTheAnswer(), value,
-                        met(demands, attempt.unaccounted()), attempt.unaccounted()));
+                out.add(new Candidate(values.getFirst(), new Evidence(
+                        met(asked.demands(), attempt.unaccounted()), attempt.unaccounted())));
             }
         }
-        return new Composing(out, written);
+        return new Composing(out, written, false);
     }
 
     /**
@@ -625,65 +551,26 @@ final class AnswersForARule {
      * without travels with that value ({@link Candidate}), since it is that row's; what is here is
      * for the case there is no row of this compiler's to carry it, where the account belongs to
      * whatever the row leans on instead.
+     *
+     * @param leftSome whether a figure left some choice of their cases unlooked at, and none of
+     *                 those looked at came to values
      */
-    private record Composing(List<Candidate> values, List<DemandGap> written) {
+    private record Composing(List<Candidate> values, List<DemandGap> written, boolean leftSome) {
 
         private Composing {
             values = List.copyOf(values);
             written = List.copyOf(written);
         }
-    }
 
-    /**
-     * One value a row could stand a dependency in with.
-     *
-     * <p>Two of these are one value where {@link #writes} says so, which is asked of the candidate
-     * rather than left to what the two happen to be made of.
-     *
-     * @param caseOfTheAnswer which case of a union this is a value of, or null where the answer is
-     *                        not a union
-     */
-    private record Candidate(TypeSymbol caseOfTheAnswer, FixtureTemplate value,
-                             List<AnswerDemand> met, List<DemandGap> said) {
-
-        private Candidate {
-            met = List.copyOf(met);
-            said = List.copyOf(said);
-        }
-
-        /** This value, with what it met and did not meet of another asking it serves too. */
-        Candidate and(Candidate serving) {
-            if (serving == null) {
-                return this;
-            }
-            List<AnswerDemand> bothMet = new ArrayList<>(met);
-            bothMet.addAll(serving.met);
-            List<DemandGap> bothSaid = new ArrayList<>(said);
-            bothSaid.addAll(serving.said);
-            return new Candidate(caseOfTheAnswer, value, bothMet, bothSaid);
-        }
-
-        /**
-         * What tells this candidate from another where the question is whether one value answers
-         * every asking a row makes.
-         *
-         * <p>What a row writes, which is the answer {@link RowKey} gives to the same question about
-         * a whole row. A {@code with} is a line of source and two askings are served by one value
-         * when the row writes one line for both of them, so that is what is compared — the case
-         * beside it, which is the fact a candidate carries that the line is of.
-         *
-         * <p><b>And not the value as it is made.</b> A {@link FixtureTemplate} holds the tree a
-         * decoder builds as well as the text, and a name inside that tree carries which reference
-         * of a declaration the run composed — a number minted to tell two occurrences apart
-         * ({@link souther.compiler.types.FixtureReferenceOrigin}). Compared as it is made, two
-         * askings answered by one value would be two the moment the value is a name, because each
-         * asking composed its own occurrence of it.
-         */
-        WhatARowWrites writes() {
-            return new WhatARowWrites(caseOfTheAnswer, value.text());
+        /** What is known of the demands where no row is composed of any of these: what some value
+         *  met is met, whichever it was. */
+        Evidence evidence() {
+            return new Evidence(values.stream().flatMap(each -> each.evidence().met().stream())
+                    .toList(), written);
         }
     }
 
-    /** One value as a row writes it, which is what two askings have in common or do not. */
-    private record WhatARowWrites(TypeSymbol caseOfTheAnswer, String written) {}
+    /** One value a row could stand a dependency in with — where several are asked for, the first
+     *  of them — and what is known of the demands by it. */
+    private record Candidate(FixtureTemplate value, Evidence evidence) {}
 }

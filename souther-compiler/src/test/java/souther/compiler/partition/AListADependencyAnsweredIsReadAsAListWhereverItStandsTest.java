@@ -921,7 +921,7 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
                     () -> "a value is composed for " + each.way() + ": " + attempt);
             assertTrue(attempt.unaccounted().isEmpty(),
                     () -> "and it meets every demand: " + attempt.unaccounted());
-            out.add(elementsOf(composed.value().text()));
+            out.add(elementsOf(composed.values().getFirst().text()));
         }
         return out;
     }
@@ -938,7 +938,9 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
         List<Tried> out = new ArrayList<>();
         for (AnswersDemanded each : waysOf(body)) {
             out.add(new Tried(each, AnAnswerComposed.of(subject, StatementsOfAnInput.of(reading),
-                    Map.of(), each.stated(), Generator.CandidateCheck.ANY)));
+                    Map.of(), each.ofEachDependency(WhatARowAsks.AS_WRITTEN).values().stream()
+                            .findFirst().orElse(AnswersDemanded.Asked.NOTHING).ofOneValue(),
+                    Generator.CandidateCheck.ANY)));
         }
         return out;
     }

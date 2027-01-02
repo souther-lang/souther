@@ -378,27 +378,25 @@ record FormRange(ExactRatio least, ExactRatio greatest) {
                 instanceof WrittenOutElements.Walked.Each written)) {
             return null;
         }
-        List<ReadMeaning.Occurrence> elements = written.occurrencesWhere(KeptTruths.readIn(read));
+        List<ReadMeaning.There> elements = written.thereWhere(KeptTruths.readIn(read));
         List<FormRange> each = new ArrayList<>();
-        for (ReadMeaning.Occurrence one : elements) {
-            FormRange numbers = ofAnElement.apply(one.value());
+        for (ReadMeaning.There one : elements) {
+            FormRange numbers = ofAnElement.apply(one.occurrence().value());
             if (numbers == null) {
                 return null;
             }
             each.add(numbers);
         }
-        return ofThoseThere(elements, each, read, together, nothing);
+        return ofThoseThere(elements, each, together, nothing);
     }
 
     /** The same, {@code each} of the {@code elements} in their order being the numbers one comes to
      *  where it is there: only those a run has together are put together
      *  ({@link ThereTogether}). */
-    static FormRange ofThoseThere(List<ReadMeaning.Occurrence> elements, List<FormRange> each,
-                                  InputReading read, BinaryOperator<FormRange> together,
-                                  ExactRatio nothing) {
-        return ThereTogether.of(elements, each, read.symbols(), read.newtypes(),
-                new ThereTogether.Amounts<>(new FormRange(nothing, nothing), together,
-                        FormRange::hull));
+    static FormRange ofThoseThere(List<ReadMeaning.There> elements, List<FormRange> each,
+                                  BinaryOperator<FormRange> together, ExactRatio nothing) {
+        return ThereTogether.of(elements, each, new ThereTogether.Amounts<>(
+                new FormRange(nothing, nothing), together, FormRange::hull));
     }
 
     /** The numbers a sum of one of these and one of {@code other}'s comes to ({@link #combined}). */

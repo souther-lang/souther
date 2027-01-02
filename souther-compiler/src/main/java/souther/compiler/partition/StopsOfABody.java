@@ -1112,8 +1112,9 @@ final class StopsOfABody {
         List<List<TakenConstraint.Affine>> keptBy = new ArrayList<>();
         List<List<List<TakenConstraint.Affine>>> droppedBy = new ArrayList<>();
         List<FormRange> ranges = new ArrayList<>();
-        List<ReadMeaning.Occurrence> elements = written.occurrencesWhere(KeptTruths.readIn(read));
-        for (ReadMeaning.Occurrence each : elements) {
+        List<ReadMeaning.There> elements = written.thereWhere(KeptTruths.readIn(read));
+        for (ReadMeaning.There there : elements) {
+            ReadMeaning.Occurrence each = there.occurrence();
             LinearForm<NumericTerm> form = worth.apply(each.value());
             if (form == null) {
                 return null;
@@ -1152,8 +1153,8 @@ final class StopsOfABody {
             keptBy.add(kept);
             droppedBy.add(dropped);
         }
-        FormRange range = FormRange.ofThoseThere(elements, ranges, read,
-                FormRange::plus, ExactRatio.ZERO);
+        FormRange range = FormRange.ofThoseThere(elements, ranges, FormRange::plus,
+                ExactRatio.ZERO);
         if (range == null) {
             return null;
         }

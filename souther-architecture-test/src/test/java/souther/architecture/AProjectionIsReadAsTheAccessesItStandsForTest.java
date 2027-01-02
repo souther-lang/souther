@@ -903,10 +903,12 @@ class AProjectionIsReadAsTheAccessesItStandsForTest {
         row(out, c + "partition/Pullback", "measuredByCases", "(L" + c + "inputs/Denotation;"
                 + "Ljava/util/Map;)L" + c + "partition/Pullback$SizedByCases;", Reading.STRUCTURE,
                 CHOICES_AND_CALLS);
-        row(out, c + "partition/DecisionSubjects", "workedOut", "(" + core + reads
-                + "Ljava/util/Set;)Ljava/lang/String;", Reading.NAMES,
-                "writes a projection as the access it ends with, whose target is the projection one"
-                        + " name shorter, so its names are written as the accesses they stand for");
+        row(out, c + "partition/DecisionSubjects", "argumentOf", "(" + core + reads + "L" + c
+                + "partition/DecisionSubjects$Met;)L" + c + "meaning/DecisionArgument;",
+                Reading.STRUCTURE,
+                "goes down the parts how a value is made says it has, and a projection is one of"
+                        + " the values that says so of: the access it ends with, whose target is"
+                        + " the projection one name shorter");
         row(out, c + "partition/PredicateReadings", "walk", "(" + core + "Ljava/lang/String;L" + c
                 + "inputs/InputReading;" + reads + "L" + c + "partition/LiveFlow;ZLjava/util/List;L"
                 + c + "partition/RuleReachNumbering;Ljava/util/Set;L" + c

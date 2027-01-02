@@ -24,12 +24,12 @@ import java.util.function.Function;
 
 /**
  * A statement about what one dependency answered, said of the input that stands for its answers
- * while one value is composed for them: two evaluations it relates are that one value.
+ * while values are composed for them: two evaluations put under one name are one value.
  *
  * <p>What a statement means does not turn on whose value it is about, so it is put in the words a
  * statement about a position of the input is in, and the readers that ask what such a statement
- * asks of a row ask it. A place inside the answer becomes the place of the
- * same path under the name the composed subject gives the whole of the answer; nothing here says
+ * asks of a row ask it. A place inside an answer becomes the place of the
+ * same path under the name the composed subject gives the whole of that answer; nothing here says
  * what a quantifier, a count or a comparison asks, which is what keeps it from being a second
  * account of those.
  *
@@ -41,7 +41,7 @@ import java.util.function.Function;
  */
 public final class AnswerAsAnInput {
 
-    private final String head;
+    private final Function<InjectedAnswer, String> heads;
     private final NewtypeInners inners;
     private final Symbols symbols;
     private final Set<InjectedAnswer> answers = new LinkedHashSet<>();
@@ -50,9 +50,10 @@ public final class AnswerAsAnInput {
     private final Set<NumericTerm> inputs = new LinkedHashSet<>();
     private final List<LinearForm<Quantity>> comparisons = new ArrayList<>();
 
-    private AnswerAsAnInput(String head, NewtypeInners inners, Symbols symbols,
-                            Map<NumericTerm, ExactRatio> pinned, boolean askingWhatItIsAbout) {
-        this.head = head;
+    private AnswerAsAnInput(Function<InjectedAnswer, String> heads, NewtypeInners inners,
+                            Symbols symbols, Map<NumericTerm, ExactRatio> pinned,
+                            boolean askingWhatItIsAbout) {
+        this.heads = heads;
         this.inners = inners;
         this.symbols = symbols;
         this.pinned = pinned;
@@ -60,12 +61,13 @@ public final class AnswerAsAnInput {
     }
 
     /**
-     * {@code stated} over the input named {@code head}, with each number of the behavior's own
-     * input put at the value in {@code pinned}.
+     * {@code stated} over the input holding each answer where {@code heads} names it, with each
+     * number of the behavior's own input put at the value in {@code pinned}.
      */
-    public static Remade of(Proposition stated, String head, NewtypeInners inners,
-                            Symbols symbols, Map<NumericTerm, ExactRatio> pinned) {
-        AnswerAsAnInput reading = new AnswerAsAnInput(head, inners, symbols,
+    public static Remade of(Proposition stated, Function<InjectedAnswer, String> heads,
+                            NewtypeInners inners, Symbols symbols,
+                            Map<NumericTerm, ExactRatio> pinned) {
+        AnswerAsAnInput reading = new AnswerAsAnInput(heads, inners, symbols,
                 new LinkedHashMap<>(pinned), false);
         // Remade choice by choice and not count by count: a part about the input alone is left
         // out of one of several things and held of all of them, which comes to something else of
@@ -385,13 +387,14 @@ public final class AnswerAsAnInput {
     public static List<LinearForm<Quantity>> comparisonsIn(Proposition stated, String head,
                                                            NewtypeInners inners,
                                                            Symbols symbols) {
-        AnswerAsAnInput reading = new AnswerAsAnInput(head, inners, symbols, Map.of(), true);
+        AnswerAsAnInput reading =
+                new AnswerAsAnInput(_ -> head, inners, symbols, Map.of(), true);
         return reading.proposition(stated) == null ? null : List.copyOf(reading.comparisons);
     }
 
     private static AnswerAsAnInput asking(Proposition stated) {
         AnswerAsAnInput reading =
-                new AnswerAsAnInput("$answer", null, null, Map.of(), true);
+                new AnswerAsAnInput(_ -> "$answer", null, null, Map.of(), true);
         return reading.proposition(stated) == null ? null : reading;
     }
 
@@ -576,11 +579,13 @@ public final class AnswerAsAnInput {
     /** The same place as a position of the input standing for the answer, or null for a position
      *  of the behavior's own input. */
     private DecisionSubject subject(DecisionSubject of) {
-        if (!(of instanceof DecisionSubject.AnAnswer answer)) {
-            return null;
-        }
+        return of instanceof DecisionSubject.AnAnswer answer
+                ? new DecisionSubject.AnInput(place(answer)) : null;
+    }
+
+    private TermPath place(DecisionSubject.AnAnswer answer) {
         answers.add(answer.answered());
-        return new DecisionSubject.AnInput(TermPath.of(head, answer.steps()));
+        return TermPath.of(heads.apply(answer.answered()), answer.steps());
     }
 
     /** {@code of} at the input standing for the answer, or null where it is no place of an
@@ -668,22 +673,17 @@ public final class AnswerAsAnInput {
 
     private Quantity quantity(Quantity quantity) {
         return switch (quantity) {
-            case DecisionAtom.OfAnAnswer(DecisionSubject.AnAnswer at) -> {
-                answers.add(at.answered());
-                yield new DecisionAtom.OfTheInput(
-                        new NumericTerm.ValueOf(TermPath.of(head, at.steps())));
-            }
+            case DecisionAtom.OfAnAnswer(DecisionSubject.AnAnswer at) ->
+                    new DecisionAtom.OfTheInput(new NumericTerm.ValueOf(place(at)));
             case DecisionAtom.TakenOfAnAnswer taken -> {
-                answers.add(taken.of().answered());
-                TermPath place = TermPath.of(head, taken.of().steps());
+                TermPath place = place(taken.of());
                 NumericTerm term = hasNoReadingToTakeTheNumberBy() ? new NumericTerm.ValueOf(place)
                         : NumericTerm.TakenOf.asItStands(taken.operation(), place,
                                 taken.arguments(), taken.at(), inners, symbols);
                 yield term == null ? null : new DecisionAtom.OfTheInput(term);
             }
             case DecisionAtom.ComputedOverAnAnswer computed -> {
-                answers.add(computed.list().answered());
-                TermPath place = TermPath.of(head, computed.list().steps());
+                TermPath place = place(computed.list());
                 NumericTerm term = hasNoReadingToTakeTheNumberBy() ? new NumericTerm.ValueOf(place)
                         : InputNumber.overWhatWasComputed(computed.operation(), place,
                                 computed.computation(), computed.each(), computed.direction(),

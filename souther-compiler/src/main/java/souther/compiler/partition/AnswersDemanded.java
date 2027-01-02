@@ -6,11 +6,13 @@ import souther.compiler.meaning.Proposition;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 /**
@@ -81,22 +83,80 @@ public record AnswersDemanded(List<AnswerDemand> stated,
         read = List.copyOf(read);
     }
 
-    /** The demands of each dependency, and of those the ones that ask one value to answer the same
-     *  questions as a row puts them ({@link WhatARowAsks}), in the order those were first asked. */
-    public Map<ValueName.Behavior, Map<Set<List<DecisionArgument>>, List<AnswerDemand>>>
-            byWhatIsAsked(WhatARowAsks onTheRow) {
-        Map<ValueName.Behavior, Map<Set<List<DecisionArgument>>, List<AnswerDemand>>> out =
-                new LinkedHashMap<>();
-        Map<ValueName.Behavior, List<List<DecisionArgument>>> questions = new HashMap<>();
-        for (AnswerDemand each : stated) {
-            List<List<DecisionArgument>> told =
-                    questions.computeIfAbsent(each.of().dependency(), _ -> new ArrayList<>());
-            Set<List<DecisionArgument>> asked = each.of().answers().stream()
-                    .map(InjectedAnswer::arguments).map(one -> onTheRow.question(one, told))
-                    .collect(Collectors.toUnmodifiableSet());
-            out.computeIfAbsent(each.of().dependency(), _ -> new LinkedHashMap<>())
-                    .computeIfAbsent(asked, _ -> new ArrayList<>()).add(each);
+    /**
+     * What is asked of the answers of one dependency, and which value each answer is of.
+     *
+     * <p>What stands a dependency in is a value for each set of questions it answers alike: a row
+     * writes one for all of them, and a table one for each. Either is looked for the same way, as
+     * the values that together meet the demands.
+     *
+     * @param demands what is asked, in the order the way asks it
+     * @param values  which value each answer the demands are about is, counting from nought
+     */
+    public record Asked(List<AnswerDemand> demands, Map<InjectedAnswer, Integer> values) {
+
+        /** Nothing asked, which one value of any kind meets. */
+        public static final Asked NOTHING = new Asked(List.of(), Map.of());
+
+        public Asked {
+            demands = List.copyOf(demands);
+            values = Map.copyOf(values);
         }
+
+        /** How many values there are to look for. */
+        public int many() {
+            return Math.max(1, (int) values.values().stream().distinct().count());
+        }
+
+        /** The same asked of one value, which every answer is. */
+        public Asked ofOneValue() {
+            return new Asked(demands, values.keySet().stream()
+                    .collect(Collectors.toMap(each -> each, _ -> 0)));
+        }
+
+        /** The same, as the parts no demand relates: whatever meets each of them meets this. */
+        public List<Asked> unrelated() {
+            List<Set<Integer>> related = new ArrayList<>();
+            for (AnswerDemand each : demands) {
+                Set<Integer> here = new TreeSet<>(valuesOf(each));
+                List<Set<Integer>> joined = related.stream()
+                        .filter(had -> !Collections.disjoint(had, here)).toList();
+                joined.forEach(here::addAll);
+                related.removeAll(joined);
+                related.add(here);
+            }
+            return related.stream().map(List::copyOf).map(of -> {
+                Map<InjectedAnswer, Integer> out = new HashMap<>();
+                values.forEach((answer, value) -> {
+                    if (of.contains(value)) {
+                        out.put(answer, of.indexOf(value));
+                    }
+                });
+                return new Asked(demands.stream().filter(each -> of.containsAll(valuesOf(each)))
+                        .toList(), out);
+            }).toList();
+        }
+
+        private List<Integer> valuesOf(AnswerDemand demand) {
+            return demand.of().answers().stream().map(values::get).toList();
+        }
+    }
+
+    /** What is asked of each dependency, its answers to one question as a row puts it
+     *  ({@link WhatARowAsks}) being one value. */
+    public Map<ValueName.Behavior, Asked> ofEachDependency(WhatARowAsks onTheRow) {
+        Map<ValueName.Behavior, List<AnswerDemand>> demands = new LinkedHashMap<>();
+        stated.forEach(each -> demands.computeIfAbsent(each.of().dependency(),
+                _ -> new ArrayList<>()).add(each));
+        Map<ValueName.Behavior, Asked> out = new LinkedHashMap<>();
+        demands.forEach((dependency, asked) -> {
+            List<List<DecisionArgument>> told = new ArrayList<>();
+            Map<InjectedAnswer, Integer> values = new HashMap<>();
+            asked.forEach(each -> each.of().answers().forEach(answer ->
+                    values.computeIfAbsent(answer,
+                            _ -> onTheRow.question(answer.arguments(), told))));
+            out.put(dependency, new Asked(asked, values));
+        });
         return out;
     }
 }

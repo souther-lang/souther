@@ -2383,7 +2383,7 @@ public sealed interface Core {
     }
 
     /** Adds to {@code out} the names {@code node} itself binds. */
-    private static void binderOf(Core node, Set<BindingId> out) {
+    static void binderOf(Core node, Set<BindingId> out) {
         switch (node) {
             case Block block -> block.params().forEach(each -> out.add(each.binding()));
             case LetIn let -> out.add(let.binder().binding());

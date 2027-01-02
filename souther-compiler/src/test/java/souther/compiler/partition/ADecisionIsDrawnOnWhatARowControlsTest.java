@@ -211,7 +211,7 @@ class ADecisionIsDrawnOnWhatARowControlsTest {
         assertEquals(1, columns.size(), columns.toString());
         DecisionAtom asked = assertInstanceOf(DecisionCondition.AComparison.class,
                 columns.iterator().next()).form().coefs().keySet().iterator().next();
-        assertEquals(List.of(new DecisionArgument.OfANumber(ExactRatio.of(42))),
+        assertEquals(List.of(DecisionArgument.OfNumbers.of(ExactRatio.of(42))),
                 assertInstanceOf(DecisionAtom.OfAnAnswer.class, asked).at().answered()
                         .arguments(), asked.toString());
     }
