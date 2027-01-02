@@ -553,6 +553,9 @@ class AProjectionIsReadAsTheAccessesItStandsForTest {
                 "(" + core + "Ljava/util/Set;Ljava/util/Set;)V", Reading.THE_TREE_THAT_RUNS, RUNS);
         row(out, c + "core/WhatABodyReads", "holds", "(" + core + "L" + c + "core/Core$Read;)Z",
                 Reading.THE_TREE_THAT_RUNS, RUNS);
+        row(out, c + "core/WhatABodyReads", "appliesToOneAnswer", "(" + core + ")Z",
+                Reading.STRUCTURE, "whether a closure asks what may answer twice: a projection asks"
+                        + " nothing of its own, and its base is walked on into");
         row(out, c + "core/WhatABodyReads", "valuesBoundIn", "(" + core + ")Ljava/util/Map;",
                 Reading.THE_TREE_THAT_RUNS, RUNS);
         row(out, c + "core/WhatABodyReads", "namesReadIn", "(" + core + ")Ljava/util/Set;",
@@ -648,6 +651,9 @@ class AProjectionIsReadAsTheAccessesItStandsForTest {
                 Reading.EACH_SUBEXPRESSION, ASKS_EACH);
         row(out, c + "inputs/InputUses$Walk", "fieldOf", "(" + core + ")" + core,
                 Reading.NAMES, READS_THE_NAMES);
+        row(out, c + "inputs/WhatDecides", "stepAt", "(L" + c + "inputs/Denotation;L" + c
+                + "check/Symbols;L" + c + "check/DeclarationNewtypes;)L" + c
+                + "inputs/WhatDecides$Step;", Reading.NAMES, READS_THE_NAMES);
         row(out, c + "inputs/InputPath", "introducing", "(" + core + reads + "L" + c
                 + "inputs/InputPath$OfAConstruction;)L" + c + "inputs/PathResolution;",
                 Reading.NAMES, READS_THE_NAMES);

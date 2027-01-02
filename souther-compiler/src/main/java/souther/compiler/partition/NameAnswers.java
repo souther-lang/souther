@@ -62,8 +62,9 @@ final class NameAnswers {
 
     /** What the reading {@code at} takes {@code node} as, or null where it takes it as nothing
      *  else ({@link InputReads#taken}). */
-    static ValueStanding.ReadThrough<InputReads> taken(Core node, InputReads at) {
-        Denotation as = at.taken(node);
+    static ValueStanding.ReadThrough<InputReads> taken(Core node, InputReads at, Symbols symbols,
+                                                       DeclarationNewtypes newtypes) {
+        Denotation as = at.taken(node, symbols, newtypes);
         return as == null ? null : asked(as);
     }
 

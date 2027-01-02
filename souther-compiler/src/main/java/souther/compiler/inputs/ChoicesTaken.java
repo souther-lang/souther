@@ -37,8 +37,8 @@ final class ChoicesTaken {
     static final ChoicesTaken NONE = new ChoicesTaken(1, null, Map.of(), Map.of());
 
     /**
-     * What a node is taken as: another value, or a number of the arguments the node, a call, was
-     * given.
+     * What something settled is taken as: a value as another value, or as a number of the arguments
+     * the call it is was given; what decides a choice as one of its arms.
      */
     sealed interface TakenAs {
 
@@ -52,19 +52,27 @@ final class ChoicesTaken {
 
         /** A form of the values the call the node is was given, read where the call stands. */
         record AFormOfItsArguments(LinearForm<Core> form) implements TakenAs {}
+
+        /** Of what decides a choice ({@link WhatDecides}), the arm a run takes, as the choice
+         *  numbers them. */
+        record AnArm(int part) implements TakenAs {}
     }
+
+    /** What is settled on the way here: a value, as another value or a form, or what decides a
+     *  choice, as the arm it comes out to. */
+    sealed interface Settled permits ValueRead, WhatDecides {}
 
     /**
      * That {@code what} is taken as {@code as}, over what {@code older} says: a choice as the answer
      * of the arm the reading is on, a call of an operation defined by cases as what the case the
-     * reading is on answers.
+     * reading is on answers, what decides the choice as the arm.
      *
      * @param hash of this and everything older, worked out as it is made: a chain is asked for it
      *             wherever a reading is a key
      */
-    private record Taken(ValueRead what, TakenAs as, Taken older, int hash) {
+    private record Taken(Settled what, TakenAs as, Taken older, int hash) {
 
-        Taken(ValueRead what, TakenAs as, Taken older) {
+        Taken(Settled what, TakenAs as, Taken older) {
             this(what, as, older, 31 * (31 * what.hashCode() + as.hashCode())
                     + (older == null ? 0 : older.hash()));
         }
@@ -131,16 +139,37 @@ final class ChoicesTaken {
         // its names are is worked out only where it is.
         Object place = ValueRead.placeOf(e);
         for (Taken at = taken; at != null; at = at.older()) {
-            if (at.what().isAt(place) && at.what().equals(here.valueOf(e))) {
+            if (at.what() instanceof ValueRead value && value.isAt(place)
+                    && value.equals(here.valueOf(e))) {
                 return at.as();
             }
         }
         return null;
     }
 
+    /** Which arm {@code what} comes out to on the way here, or null where nothing on it says. */
+    Integer armOf(WhatDecides what) {
+        for (Taken at = taken; at != null; at = at.older()) {
+            if (at.as() instanceof TakenAs.AnArm(int part) && at.what().equals(what)) {
+                return part;
+            }
+        }
+        return null;
+    }
+
+    /** Whether something on the way here says which arm of a choice is taken. */
+    boolean decidesAny() {
+        for (Taken at = taken; at != null; at = at.older()) {
+            if (at.as() instanceof TakenAs.AnArm) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** These, and {@code what} taken as {@code as}, on one of {@code arms} readings for each these
      *  are on. */
-    ChoicesTaken taking(ValueRead what, TakenAs as, int arms) {
+    ChoicesTaken taking(Settled what, TakenAs as, int arms) {
         return new ChoicesTaken(readings * arms, new Taken(what, as, taken), widths, settled);
     }
 
@@ -231,7 +260,7 @@ final class ChoicesTaken {
 
     @Override
     public String toString() {
-        List<ValueRead> values = new ArrayList<>();
+        List<Settled> values = new ArrayList<>();
         for (Taken at = taken; at != null; at = at.older()) {
             values.add(at.what());
         }

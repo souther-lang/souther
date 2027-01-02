@@ -605,6 +605,9 @@ class WhereAnOperatorMayStillBeHeldIsWrittenDownTest {
             new Held("souther.compiler.partition.AffineReading.1.addsAWrittenWholeNumber",
                     "asks whether a walk's step is the answer so far plus a written whole number,"
                             + " so that every answer so far lies between the seed and the answer"),
+            new Held("souther.compiler.inputs.WhatDecides.stepAt",
+                    "puts it among what tells one value from another worked out of the same"
+                            + " operands: two operators over them come to two values"),
             new Held("souther.compiler.inputs.InputNumber.lookedUpBy",
                     "asks whether a walk's step adds the entry's value times the lookup of the"
                             + " entry's key in another map, with a written nought where it holds"

@@ -1,6 +1,7 @@
 package souther.compiler.core;
 
 import souther.compiler.types.BindingId;
+import souther.compiler.types.Type;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -69,6 +70,29 @@ public final class WhatABodyReads {
             }
         }
         return Collections.unmodifiableSet(out);
+    }
+
+    /**
+     * Whether {@code handed}, applied twice to the same values, comes to the same: no function at
+     * all, or a closure that asks nothing which may answer twice with two values. A function that
+     * is no closure here has a body nothing here reads, and may.
+     */
+    public static boolean appliesToOneAnswer(Core handed) {
+        if (!Type.holdsAFunction(handed.type())) {
+            return true;
+        }
+        return Core.withoutStanding(handed) instanceof Core.Block closure
+                && !Core.anyNode(closure.body(), WhatABodyReads::mayAnswerTwoValues);
+    }
+
+    private static boolean mayAnswerTwoValues(Core node) {
+        return switch (Core.withoutStanding(node)) {
+            case Core.Call call -> !(call.fn() instanceof Core.Reached reached
+                    && reached.denotes().answersAlikeWhereverAsked());
+            case Core.Apply _ -> true;
+            case Core.Read name -> Type.holdsAFunction(name.type());
+            default -> false;
+        };
     }
 
     /** The values {@code e} binds each name to by a {@code let}. */

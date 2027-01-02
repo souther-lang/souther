@@ -86,6 +86,8 @@ final class BindingEnvironment {
     private volatile Map<ChoicesTaken, InputReads> readings;
     /** {@link #valuesRead}, once one was. */
     private volatile ValueRead.Known values;
+    /** {@link #valuesAsWorkedOut}, once one was. */
+    private volatile ValueRead.Known workedOut;
 
     /** One entering of a body, told from every other and from nothing else. */
     private static final class Entered {}
@@ -327,6 +329,17 @@ final class BindingEnvironment {
         if (known == null) {
             known = new ValueRead.Known();
             values = known;
+        }
+        return known;
+    }
+
+    /** The values read here by what works them out ({@link WhatDecides}) that were asked after: no
+     *  part of what this is. */
+    ValueRead.Known valuesAsWorkedOut() {
+        ValueRead.Known known = workedOut;
+        if (known == null) {
+            known = new ValueRead.Known();
+            workedOut = known;
         }
         return known;
     }

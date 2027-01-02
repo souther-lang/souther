@@ -1339,11 +1339,10 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                         told.toldOnlyForWhereARunStops();
                     }
                 }
-                for (WorkedOutToReachIt.Part each : WorkedOutToReachIt.partsOf(here)) {
+                for (WorkedOutToReachIt.Part each : reached.partsOf(worked)) {
                     if (!(each instanceof WorkedOutToReachIt.Part.AStep(
-                            Evaluated.Step.Always _))) {
-                        passedOverOnSomeRuns(new Denotation(each.expression(), at),
-                                reached.onThe(here, each, at));
+                            Evaluated.Step.Always _, _))) {
+                        passedOverOnSomeRuns(each.value(), reached.onThe(here, each, at));
                     }
                 }
             }
@@ -2684,7 +2683,8 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
 
             @Override
             public ValueStanding.ReadThrough<InputReads> taken(Core node, InputReads at) {
-                ValueStanding.ReadThrough<InputReads> as = NameAnswers.taken(node, at);
+                ValueStanding.ReadThrough<InputReads> as = NameAnswers.taken(node, at,
+                        ruleSource.symbols(), ruleSource.newtypes());
                 return as != null || !at.isInsideAnApplicationOverCodePoints() ? as
                         : NameAnswers.armOfAMatchOnAFoundElement(node, at, ruleSource.symbols(),
                                 ruleSource.newtypes(), reached);
@@ -3751,7 +3751,7 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                                      Function<Core, UndividedByARelation.IntOperation>
                                              landsInAMonth,
                                      Predicate<Core> saidOnItsWays,
-                                     Predicate<Core> saidOnItsArms,
+                                     Predicate<Denotation> saidOnItsArms,
                                      BiFunction<Core, InputReads, UndividedByARelation.IntOperation>
                                              monthsWorkedOut) {
 
@@ -4056,7 +4056,8 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
          *  a choice, and kept what it works out on each
          *  ({@link WhatTheAnalysisAnswersFor#saidOnItsArms}). */
         boolean saidOnItsArms(Held held) {
-            return answersFor.saidOnItsArms().test(held.expression);
+            return held.at != null && answersFor.saidOnItsArms().test(
+                    new Denotation(held.expression, held.at));
         }
 
         /** Whether {@code held} is the stopped expression or a bound value the derivation names,

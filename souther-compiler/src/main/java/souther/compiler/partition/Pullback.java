@@ -97,6 +97,7 @@ import souther.compiler.inputs.ValuesAt;
 import souther.compiler.inputs.ValuesHeld;
 import souther.compiler.inputs.WhatAConstructionAsks;
 import souther.compiler.inputs.WhatARelationLeavesUndivided;
+import souther.compiler.inputs.WhatDecides;
 import souther.compiler.inputs.WrittenOutElements;
 import souther.compiler.meaning.AlikeUnderAValue;
 import souther.compiler.meaning.Conclusion;
@@ -1756,6 +1757,11 @@ final class Pullback {
         // What a walk carried, or a recursion's call answered, stands for how it came out on one
         // side, and for nothing else asked of it.
         AnswerAspect side = asked instanceof Asked.OnASide(AnswerAspect aspect) ? aspect : null;
+        // A choice the way here settled is the arm it comes out to, and states what that states.
+        Denotation taken = reads.taken(e, read.rules().symbols(), read.rules().newtypes());
+        if (taken != null && !(e instanceof Core.Read)) {
+            return observe(taken.value(), asked, taken.at());
+        }
         switch (e) {
             case Core.Read name when carried.get(name.binding()) instanceof Carried supposed -> {
                 return supposed.aspect() == side
@@ -1789,17 +1795,20 @@ final class Pullback {
             }
             case Core.If iff -> {
                 Derivation cond = observe(iff.cond(), AnswerAspect.TRUTH, reads);
-                Derivation then = observe(iff.then(), asked, reads);
-                return madeBy(iff,
-                        new Derivation.IfThenElse(cond, then, observe(iff.els(), asked, reads)));
+                Denotation choice = new Denotation(iff, reads);
+                Denotation then = OneArm.of(choice, 0, iff.then(), reads, read.rules()).answers();
+                Denotation els = OneArm.of(choice, 1, iff.els(), reads, read.rules()).answers();
+                return madeBy(iff, new Derivation.IfThenElse(cond,
+                        observe(then.value(), asked, then.at()),
+                        observe(els.value(), asked, els.at())));
             }
             case Core.Match match -> {
-                return madeBy(match,
-                        armsOfAMatch(match, reads, (body, inside) -> observe(body, asked, inside)));
+                return madeBy(match, armsOfAMatch(match, reads,
+                        arm -> observe(arm.answers().value(), asked, arm.answers().at())));
             }
             case Core.IfConstructed attempt -> {
                 return madeBy(attempt, armsOfAnAttempt(attempt, reads,
-                        (body, inside) -> observe(body, asked, inside)));
+                        arm -> observe(arm.answers().value(), asked, arm.answers().at())));
             }
             default -> { }
         }
@@ -3779,11 +3788,11 @@ final class Pullback {
          *  ({@link #saidOnItsWays}). */
         private final Tallied.Table<Core, Boolean> saidOnItsWays =
                 said.table(IdentityHashMap::new);
-        /** The choices the rule read the comparison again on each arm of, each with whether what
-         *  the comparison works out on every arm was kept where a reader of where a run stops
-         *  finds it ({@link #saidOnItsArms}). */
-        private final Tallied.Table<Core, Boolean> saidOnItsArms =
-                said.table(IdentityHashMap::new);
+        /** What decides each choice the rule read the comparison again on each arm of, with
+         *  whether what the comparison works out on every arm was kept where a reader of where a
+         *  run stops finds it ({@link #saidOnItsArms}). */
+        private final Tallied.Table<WhatDecides, Boolean> saidOnItsArms =
+                said.table(HashMap::new);
         /** The expressions the rule read as the form of one operand of theirs, each with that
          *  operand ({@link AffineReading.WhatTheAnalysisAnswersFor#readByTheFormOf}). */
         private final Tallied.Table<Core, Core> readByTheFormOf =
@@ -3849,22 +3858,22 @@ final class Pullback {
             return Boolean.TRUE.equals(everySaying.get().saidOnItsWays.get(held));
         }
 
-        /** That the rule read the comparison again on one more arm of {@code choice}, and
-         *  {@code said} whether what it works out there was kept. One arm it was not kept on is
-         *  every arm's. */
-        void saysOnItsArms(Core choice, boolean said) {
-            everyTime(saidOnItsArms::get, saidOnItsArms::put, Core.withoutStanding(choice), said);
+        /** That the rule read the comparison again on one more arm of the choices {@code by}
+         *  decides, and {@code said} whether what it works out there was kept. One arm it was not
+         *  kept on is every arm's. */
+        void saysOnItsArms(WhatDecides by, boolean said) {
+            everyTime(saidOnItsArms::get, saidOnItsArms::put, by, said);
         }
 
         /**
-         * Whether the rule read the comparison again on every arm of {@code held}, a choice, and
-         * kept what it works out on each where a reader of where a run stops finds it
-         * ({@link #saysOnItsArms}): every operation the comparison works out over the choice's
-         * value is then said on the arms, told or said to be untold. Not that any arm stops no
+         * Whether the rule read the comparison again on every arm of the choices {@code by}
+         * decides, and kept what it works out on each where a reader of where a run stops finds it
+         * ({@link #saysOnItsArms}): every operation the comparison works out over the value of such
+         * a choice is then said on the arms, told or said to be untold. Not that any arm stops no
          * run.
          */
-        boolean saidOnItsArms(Core held) {
-            return Boolean.TRUE.equals(everySaying.get().saidOnItsArms.get(held));
+        boolean saidOnItsArms(WhatDecides by) {
+            return by != null && Boolean.TRUE.equals(everySaying.get().saidOnItsArms.get(by));
         }
 
         Core readByTheFormOf(Core held) {
@@ -4034,8 +4043,8 @@ final class Pullback {
 
         /** That one more reading of {@code of} was said or not: one it was not said in is every
          *  one's. */
-        private static void everyTime(Function<Core, Boolean> before,
-                                      BiConsumer<Core, Boolean> into, Core of, boolean said) {
+        private static <K> void everyTime(Function<K, Boolean> before,
+                                          BiConsumer<K, Boolean> into, K of, boolean said) {
             if (!said || before.apply(of) == null) {
                 into.accept(of, said);
             }
@@ -4049,7 +4058,7 @@ final class Pullback {
             private final Map<ArmRead, EachOnce<OnThisArm>> onTheArms = new LinkedHashMap<>();
             private final Map<Derivation, TotalOnItsWays> onTheWays = new IdentityHashMap<>();
             private final Map<Core, Boolean> saidOnItsWays = new IdentityHashMap<>();
-            private final Map<Core, Boolean> saidOnItsArms = new IdentityHashMap<>();
+            private final Map<WhatDecides, Boolean> saidOnItsArms = new HashMap<>();
 
             /** What {@code by} says, after what each candidate it absorbed does; one absorbed by
              *  several says it once. */
@@ -4366,7 +4375,8 @@ final class Pullback {
                 every.boundAs(),
                 held -> theRule.landsInAMonth(Core.withoutStanding(held)),
                 held -> theRule.saidOnItsWays(Core.withoutStanding(held)),
-                held -> theRule.saidOnItsArms(Core.withoutStanding(held)),
+                held -> theRule.saidOnItsArms(WhatDecides.of(held, read.rules().symbols(),
+                        read.rules().newtypes())),
                 every.monthsWorkedOut());
     }
 
@@ -4660,7 +4670,7 @@ final class Pullback {
      */
     private Derivation.MatchArms armsOf(Optional<UndividedByARelation.Working> decidedBy,
                                         Core.Match match, InputReads reads,
-                                        BiFunction<Core, InputReads, Derivation> states) {
+                                        Function<OneArm, Derivation> states) {
         // Which case a run takes is settled before it takes an arm, as the condition of an if is:
         // read in the layers around the choice, and not in the one for its arms.
         List<Derivation> selections = selectionsOf(match, reads);
@@ -4674,13 +4684,13 @@ final class Pullback {
      * here would make every reading of a {@code match} another.
      */
     private Derivation.MatchArms armsOfAMatch(Core.Match match, InputReads reads,
-                                              BiFunction<Core, InputReads, Derivation> states) {
+                                              Function<OneArm, Derivation> states) {
         return armsOfAMatch(match, reads, selectionsOf(match, reads), states);
     }
 
     private Derivation.MatchArms armsOfAMatch(Core.Match match, InputReads reads,
                                               List<Derivation> selections,
-                                              BiFunction<Core, InputReads, Derivation> states) {
+                                              Function<OneArm, Derivation> states) {
         boolean ofAnEntry = reads.holdsAnEntryLookedUp(match.scrutinee(),
                 read.rules().symbols(), read.rules().newtypes());
         List<Derivation.MatchArms.Arm> arms = new ArrayList<>();
@@ -4688,9 +4698,10 @@ final class Pullback {
             Core.Case arm = match.cases().get(i);
             InputReads inside = reads.choosing(Choice.Decides.ofCase(match, arm),
                     read.rules().symbols(), read.rules().newtypes());
-            Derivation found = onTheElementFound(match, arm, reads, inside, states);
+            Derivation found = onTheElementFound(match, i, reads, inside, states);
             arms.add(new Derivation.MatchArms.Arm(selections.get(i),
-                    found != null ? found : states.apply(arm.body(), inside),
+                    found != null ? found : states.apply(OneArm.of(
+                            new Denotation(match, reads), i, arm.body(), inside, read.rules())),
                     ofAnEntry && arm.binding() instanceof Core.ArmBinding.Payload));
         }
         return new Derivation.MatchArms(arms);
@@ -4702,27 +4713,28 @@ final class Pullback {
      */
     private Derivation.MatchArms armsOf(Optional<UndividedByARelation.Working> decidedBy,
                                         Core.IfConstructed attempt, InputReads reads,
-                                        BiFunction<Core, InputReads, Derivation> states) {
+                                        Function<OneArm, Derivation> states) {
         List<Derivation> taken = attempted(attempt, reads);
         return decidingTheArms(decidedBy, () -> armsOfAnAttempt(attempt, reads, taken, states));
     }
 
     /** The same of an attempt to build a value, with no layer added ({@link #armsOfAMatch}). */
     private Derivation.MatchArms armsOfAnAttempt(Core.IfConstructed attempt, InputReads reads,
-                                                 BiFunction<Core, InputReads, Derivation> states) {
+                                                 Function<OneArm, Derivation> states) {
         return armsOfAnAttempt(attempt, reads, attempted(attempt, reads), states);
     }
 
     private Derivation.MatchArms armsOfAnAttempt(Core.IfConstructed attempt, InputReads reads,
                                                  List<Derivation> taken,
-                                                 BiFunction<Core, InputReads, Derivation> states) {
+                                                 Function<OneArm, Derivation> states) {
         List<Choice.Arm> arms = Choice.of(attempt).arms();
         List<Derivation.MatchArms.Arm> out = new ArrayList<>();
         for (int i = 0; i < arms.size(); i++) {
             InputReads inside = reads.choosing(arms.get(i).decidedBy(), read.rules().symbols(),
                     read.rules().newtypes());
             out.add(new Derivation.MatchArms.Arm(taken.get(i),
-                    states.apply(arms.get(i).answers(), inside)));
+                    states.apply(OneArm.of(new Denotation(attempt, reads), i,
+                            arms.get(i).answers(), inside, read.rules()))));
         }
         return new Derivation.MatchArms(out);
     }
@@ -4741,9 +4753,9 @@ final class Pullback {
      * Over what an operation kept, an element is one of them where it was kept, so the arm taken
      * on it is where it was kept and the closure holds of it, and of none before it were both.
      */
-    private Derivation onTheElementFound(Core.Match match, Core.Case arm, InputReads reads,
-                                         InputReads inside,
-                                         BiFunction<Core, InputReads, Derivation> states) {
+    private Derivation onTheElementFound(Core.Match match, int part, InputReads reads,
+                                         InputReads inside, Function<OneArm, Derivation> states) {
+        Core.Case arm = match.cases().get(part);
         if (!(arm.binding() instanceof Core.ArmBinding.Payload) || arm.binder() == null
                 || !Boolean.TRUE.equals(LawAtACall.presentWhereTaken(arm))) {
             return null;
@@ -4780,8 +4792,9 @@ final class Pullback {
             onEach.add(new Derivation.MatchArms.Arm(
                     whereItIsKept(observe(block.body(), AnswerAspect.TRUTH, made.reads()),
                             made.keptWhere()),
-                    states.apply(arm.body(), inside.holdingOneItMayHold(arm,
-                            new Denotation(handed, made.reads()), read.rules().newtypes()))));
+                    states.apply(OneArm.of(new Denotation(match, reads), part, arm.body(),
+                            inside.holdingOneItMayHold(arm, new Denotation(handed, made.reads()),
+                                    read.rules().newtypes()), read.rules()))));
         }
         return new Derivation.MatchArms(onEach);
     }
@@ -9123,8 +9136,9 @@ final class Pullback {
                                 asTheElement(container, iff.els(), stands.at(), compared)));
                     }
                     case Core.Match match -> {
-                        return madeBy(match, armsOfAMatch(match, stands.at(), (body, inside) ->
-                                asTheElement(container, body, inside, compared)));
+                        return madeBy(match, armsOfAMatch(match, stands.at(), arm ->
+                                asTheElement(container, arm.answers().value(),
+                                        arm.answers().at(), compared)));
                     }
                     default -> { }
                 }
@@ -12739,7 +12753,7 @@ final class Pullback {
                             elementsMet.get().rewind(beforeTheElement);
                             return sumOfKept(total, ways, decided, next,
                                     new Denotation(element.value(),
-                                            application.taking(chosen, arm, arms)),
+                                            arm.on(application, arms, read.rules())),
                                     before, metBefore, at, fixed, again);
                         });
                         if (byArm != null) {
@@ -13926,7 +13940,8 @@ final class Pullback {
 
             @Override
             public ValueStanding.ReadThrough<InputReads> taken(Core node, InputReads at) {
-                return NameAnswers.taken(node, at);
+                return NameAnswers.taken(node, at, read.rules().symbols(),
+                        read.rules().newtypes());
             }
 
             @Override
@@ -14572,17 +14587,6 @@ final class Pullback {
                 .orElse(null);
     }
 
-    /**
-     * Where {@code side}, a choice, stands, with {@code arm}, one of the cases it chooses by, taken
-     * for it — as a comparison read through the choice reads that case ({@link #goingIn}); null
-     * where {@code side} is no choice of the language's arms.
-     */
-    private InputReads takenAs(Denotation side, Denotation arm) {
-        Inside.AChoice chosen = aChoiceAt(side);
-        return chosen == null ? null : side.at().taking(chosen.value(), arm,
-                chosen.node().choice().arms().size());
-    }
-
     /** {@code reading}, of the arms of choices {@code stated} is read through. */
     private <T> T onTheArmsOf(StatedComparison stated, Supplier<T> reading) {
         try (Restore _ = armsOfAComparison.pushing(stated)) {
@@ -14598,26 +14602,19 @@ final class Pullback {
      * as written, with the choice standing as the arm, by the rule that read it — the one this
      * arm concluded, or the one it is read under. Worked out only when asked.
      *
-     * <p>Whether what the comparison works out on the arm was kept so is told of {@code choice},
-     * the choice the arm is one of ({@link Trial#saysOnItsArms}): kept where the reading holds a
+     * <p>What a run taking the arm works out evaluating its answer is worked out before the
+     * comparison it is made of, and a reading that stops at the choice (as an argument of an
+     * operation) does not tell it, so that is kept beside it, asked of the runs that enter the arm
+     * ({@link WorkedOutToReachIt#onTheArm}).
+     *
+     * <p>Whether what the comparison works out on the arm was kept so is told of the choice the arm
+     * is one of ({@link Trial#saysOnItsArms}): kept where the reading holds a
      * relation or a comparison read as cutting nothing to keep it by, which is where a reader of
      * where a run stops finds it.
      */
-    private Derivation readOnAnArm(Derivation read, InputReads there, Core choice) {
-        return readOnAnArm(read, there, null, choice, null, null);
-    }
-
-    /**
-     * The same, where the arm is the answer {@code answered} of a choice, {@code fork} read at
-     * {@code forkAt}: what a run taking it works out evaluating that answer is worked out before
-     * the comparison it is made of, and a reading that stops at the choice (as an argument of an
-     * operation) does not tell it. It is asked of the runs that enter the arm
-     * ({@link #onTheArmItAnswers}).
-     */
-    private Derivation readOnAnArm(Derivation read, InputReads there, Denotation answered,
-                                   Core choice, Core fork, InputReads forkAt) {
-        if (read == null || there == null || armsOfAComparison.isEmpty()) {
-            trial().saysOnItsArms(choice, false);
+    private Derivation readOnAnArm(Derivation read, InputReads there, OneArm taken) {
+        if (read == null || armsOfAComparison.isEmpty()) {
+            trial().saysOnItsArms(taken.decidedBy(this.read.rules()), false);
             return read;
         }
         StatedComparison stated = armsOfAComparison.newest();
@@ -14629,16 +14626,14 @@ final class Pullback {
         // ({@link ComparisonReadings.Reading#quotients}), which asks only what every run works
         // out, and nothing on an arm.
         OnThisArm arm = new OnThisArm(asReadOnAnArm(theRule, stated, there, this.read),
-                whatTheAnswerWorksOut(theRule, answered, fork, forkAt, this.read),
+                whatTheAnswerWorksOut(theRule, taken, this.read),
                 restatingAQuotient.get() ? List.of() : whatDecidedTheArm());
         List<ArmRead> keptBy = ArmRead.in(read);
         for (ArmRead each : keptBy) {
             trial().readOnAnArm(each, arm);
         }
-        trial().saysOnItsArms(choice, !keptBy.isEmpty());
-        if (answered != null) {
-            trial().readOnAnArm(new ArmRead.OfTheAnswerOfAnArm(read), arm);
-        }
+        trial().saysOnItsArms(taken.decidedBy(this.read.rules()), !keptBy.isEmpty());
+        trial().readOnAnArm(new ArmRead.OfTheAnswerOfAnArm(read), arm);
         return read;
     }
 
@@ -14654,39 +14649,12 @@ final class Pullback {
         });
     }
 
-    /** What a run taking the arm of {@code fork} that answers {@code answered} works out evaluating
-     *  that answer, where the arm answers one. */
-    private static Once<StopEvidence> whatTheAnswerWorksOut(
-            Trial theRule, Denotation answered, Core fork, InputReads forkAt, InputReading read) {
-        return new Once<>(() -> answered == null
-                ? StopEvidence.ofWhatIsToldOf(UndividedByARelation.Working.AS_THE_FORM)
-                : AffineReading.stopsOfEvaluating(answered.value(), answered.at(), read,
-                        answersOf(theRule, read),
-                        onTheArmItAnswers(answered, fork, forkAt, read)));
-    }
-
-    /**
-     * What a run works out, asked of the runs entering the arm of {@code fork}, read at
-     * {@code forkAt}, that answers {@code answered}: the arm whose answer is written as that node,
-     * and none where no arm is, or more than one is, which says nothing of which was entered.
-     */
-    private static WorkedOutToReachIt onTheArmItAnswers(Denotation answered, Core fork,
-                                                        InputReads forkAt, InputReading read) {
-        WorkedOutToReachIt reached = WorkedOutToReachIt.of(read);
-        Choice choice = fork == null ? null : Choice.of(Core.withoutStanding(fork));
-        if (choice == null) {
-            return reached;
-        }
-        int part = -1;
-        for (int each = 0; each < choice.arms().size(); each++) {
-            if (choice.arms().get(each).answers() == answered.value()) {
-                if (part >= 0) {
-                    return reached;
-                }
-                part = each;
-            }
-        }
-        return part < 0 ? reached : reached.onTheArm(fork, part, forkAt);
+    /** What a run taking {@code arm} works out evaluating what it answers. */
+    private static Once<StopEvidence> whatTheAnswerWorksOut(Trial theRule, OneArm arm,
+                                                            InputReading read) {
+        return new Once<>(() -> AffineReading.stopsOfEvaluating(arm.answers().value(),
+                arm.answers().at(), read, answersOf(theRule, read),
+                WorkedOutToReachIt.of(read).onTheArm(arm.node(), arm.part(), arm.choice().at())));
     }
 
     /** A value the arithmetic of a number stopped at, that a reading can go into. */
@@ -14796,9 +14764,8 @@ final class Pullback {
                         Optional.of(AffineReading.workingOfWhatDecides(iff, choiceAt.at(), read,
                                 answersOf(trial(), read))),
                         iff, choiceAt.at(), condition, left,
-                        arm -> readOnAnArm(again.apply(on -> on.taking(choiceAt, arm, 1)),
-                                reads.taking(choiceAt, arm, 1), arm, choiceAt.value(), iff,
-                                choiceAt.at()))));
+                        arm -> readOnAnArm(again.apply(on -> arm.on(on, 1, read.rules())),
+                                arm.on(reads, 1, read.rules()), arm))));
             }
             case Inside.AChoice aChoice -> {
                 Denotation chosen = aChoice.value();
@@ -14807,14 +14774,12 @@ final class Pullback {
                 if (past != null) {
                     yield partOf(at, new Derivation.Stopped(past, fixed));
                 }
-                Core choice = chosen.value();
                 yield new Derivation.AComparisonOfAChoice(byItsCases(aChoice, at,
                         Optional.of(AffineReading.workingOfWhatDecides(
                                 Core.withoutStanding(chosen.value()), chosen.at(), read,
                                 answersOf(trial(), read))),
-                        arm -> readOnAnArm(again.apply(on -> on.taking(chosen, arm, arms)),
-                                reads.taking(chosen, arm, arms), arm, choice, choice,
-                                chosen.at())));
+                        arm -> readOnAnArm(again.apply(on -> arm.on(on, arms, read.rules())),
+                                arm.on(reads, arms, read.rules()), arm)));
             }
             // The walk ends with the value of the last application whose condition holds, or with
             // the seed where none does. Read from the seed out: what the walk ends with after an
@@ -14842,9 +14807,11 @@ final class Pullback {
                     ArmsLeft left = armsLeftBy(condition);
                     Derivation chosen = madeBy(step, armsOf(Optional.empty(), step, application,
                             condition, left,
-                            arm -> Core.withoutStanding(arm.value()) instanceof Core.Read name
-                                    && name.binding().equals(carried) ? before
-                                    : again.apply(on -> on.taking(walk, arm, candidates))));
+                            arm -> (Core.withoutStanding(arm.answers().value())
+                                    instanceof Core.Read name && name.binding().equals(carried))
+                                    ? before
+                                    : again.apply(on -> arm.on(on.taking(walk, arm.answers(),
+                                            candidates), 1, read.rules()))));
                     ending = applying == null ? chosen
                             : new Derivation.AnApplication(applying, ordinal, chosen);
                 }
@@ -17528,35 +17495,9 @@ final class Pullback {
      * inside a written side is ({@link #aWayIn}).
      */
     private Derivation comparedCase(ASide left, ASide right, Rel states, Denotation at) {
-        // An if on either side is gone into as any choice a comparison is read through is
-        // ({@link #goingIn}): the value its condition stops at first, and only the arms a run
-        // takes, each counted where it is read.
-        for (ASide side : List.of(left, right)) {
-            if (side.whole() instanceof Denotation one
-                    && aChoiceAt(one) instanceof Inside.AChoice chosen
-                    && Core.withoutStanding(chosen.node().value()) instanceof Core.If) {
-                return goingIn(chosen, one.at(), at, false,
-                        taking -> comparedCase(left.in(taking.apply(left.at())),
-                                right.in(taking.apply(right.at())), states, at));
-            }
-        }
         Derivation asAnEnd = comparedAsAnEnd(left, right, states, at);
         if (asAnEnd != null) {
             return asAnEnd;
-        }
-        Derivation byLeft = left.whole() == null ? null : byItsCases(left.whole(), at,
-                Optional.empty(),
-                side -> readOnAnArm(comparedCase(ASide.of(side), right, states, at),
-                        takenAs(left.whole(), side), left.whole().value()));
-        if (byLeft != null) {
-            return byLeft;
-        }
-        Derivation byRight = right.whole() == null ? null : byItsCases(right.whole(), at,
-                Optional.empty(),
-                side -> readOnAnArm(comparedCase(left, ASide.of(side), states, at),
-                        takenAs(right.whole(), side), right.whole().value()));
-        if (byRight != null) {
-            return byRight;
         }
         // A choice inside a side rather than the whole of it is split on as well, and a call of a
         // behavior entered, both sides read there ({@link #throughWhatItStopsAt}).
@@ -17827,13 +17768,16 @@ final class Pullback {
      */
     private Derivation armsOf(Optional<UndividedByARelation.Working> decidedBy, Core.If iff,
                               InputReads where, Derivation condition, ArmsLeft left,
-                              Function<Denotation, Derivation> compared) {
+                              Function<OneArm, Derivation> compared) {
+        Denotation choice = new Denotation(iff, where);
         return decidingTheArms(decidedBy, () -> new Derivation.IfThenElse(condition,
                 left.thenTaken() ? along(left.then(),
-                        () -> compared.apply(new Denotation(iff.then(), where)))
+                        () -> compared.apply(OneArm.of(choice, 0, iff.then(), where,
+                                read.rules())))
                         : new Derivation.NoRunTakesIt(),
                 left.otherwiseTaken() ? along(left.otherwise(),
-                        () -> compared.apply(new Denotation(iff.els(), where)))
+                        () -> compared.apply(OneArm.of(choice, 1, iff.els(), where,
+                                read.rules())))
                         : new Derivation.NoRunTakesIt()));
     }
 
@@ -17846,8 +17790,7 @@ final class Pullback {
     }
 
     /**
-     * The choice {@code side} is, with {@code compared} read of what each case answers — or null
-     * where {@code side} is chosen by no cases.
+     * The choice {@code chosen}, with {@code compared} read of each of its arms.
      *
      * @param at the comparison the choice is a side of, where it is a part of a larger condition:
      *           how the arguments of an operation stand is a part read off it
@@ -17855,17 +17798,9 @@ final class Pullback {
      *           as a fork — and none where nothing of what decides its arms is told
      *           ({@link #whatDecidedTheArm})
      */
-    private Derivation byItsCases(Denotation side, Denotation at,
-                                  Optional<UndividedByARelation.Working> decidedBy,
-                                  Function<Denotation, Derivation> compared) {
-        Inside.AChoice chosen = aChoiceAt(side);
-        return chosen == null ? null : byItsCases(chosen, at, decidedBy, compared);
-    }
-
-    /** The same, of the choice {@code chosen} found where a side stands. */
     private Derivation byItsCases(Inside.AChoice chosen, Denotation at,
                                   Optional<UndividedByARelation.Working> decidedBy,
-                                  Function<Denotation, Derivation> compared) {
+                                  Function<OneArm, Derivation> compared) {
         InputReads where = chosen.at();
         Core node = Core.withoutStanding(chosen.node().value());
         Derivation choice = switch (node) {
@@ -17873,10 +17808,9 @@ final class Pullback {
                 Derivation condition = observe(iff.cond(), AnswerAspect.TRUTH, where);
                 yield armsOf(decidedBy, iff, where, condition, armsLeftBy(condition), compared);
             }
-            case Core.Match match -> armsOf(decidedBy, match, where,
-                    (body, inside) -> compared.apply(new Denotation(body, inside)));
+            case Core.Match match -> armsOf(decidedBy, match, where, compared);
             case Core.IfConstructed attempt -> armsOf(decidedBy, attempt, where,
-                    (body, inside) -> compared.apply(new Denotation(body, inside)));
+                    compared);
             case Core e -> decidingTheArms(decidedBy,
                     () -> ofAnOperationsCases(e, chosen.node().choice(), where, at, compared));
         };
@@ -17934,15 +17868,17 @@ final class Pullback {
      */
     private Derivation ofAnOperationsCases(Core call, Choice choice, InputReads where,
                                            Denotation at,
-                                           Function<Denotation, Derivation> compared) {
+                                           Function<OneArm, Derivation> compared) {
         if (!(AnOperationApplied.of(call) instanceof AnOperationApplied applied
                 && applied.operation() instanceof ValueName.Stdlib operation)) {
             return null;
         }
         List<Derivation.MatchArms.Arm> cases = new ArrayList<>();
-        for (Choice.Arm arm : choice.arms()) {
+        for (int part = 0; part < choice.arms().size(); part++) {
+            Choice.Arm arm = choice.arms().get(part);
             cases.add(new Derivation.MatchArms.Arm(howTheArgumentsStand(arm, where, at),
-                    compared.apply(new Denotation(arm.answers(), where))));
+                    compared.apply(OneArm.of(new Denotation(call, where), part, arm.answers(),
+                            where, read.rules()))));
         }
         return new Derivation.AnOperationsCases(operation, cases);
     }

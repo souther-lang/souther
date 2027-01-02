@@ -51,6 +51,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 
 /**
@@ -880,6 +881,19 @@ public final class InputReads {
     }
 
     /**
+     * This reading on the arm {@code part} of {@code choice}: what decides the choice has the
+     * answer of that arm on every run this is a reading of, and so has it wherever else a choice
+     * turns on it ({@link #taken(Core, Symbols, DeclarationNewtypes)}). The same readings as this
+     * one is, since an arm is entered by the runs that enter it and not by a reading of each.
+     */
+    public InputReads onTheArm(Denotation choice, int part, Symbols symbols,
+                               DeclarationNewtypes newtypes) {
+        WhatDecides by = WhatDecides.of(choice, symbols, newtypes);
+        return by == null ? this
+                : on(choices.taking(by, new ChoicesTaken.TakenAs.AnArm(part), 1));
+    }
+
+    /**
      * The same reading, with no value taken as another: each choice on the way down stands for
      * itself again, and is read by its cases wherever it is reached. What holds of the arms a run
      * entered, asked here, holds on every arm of the choices before it, so it is one question for
@@ -892,8 +906,11 @@ public final class InputReads {
     /**
      * What {@code e} is taken as on the reading here ({@link #taking}), where that is another
      * value — or null where it is not taken, or taken as a form of its arguments.
+     *
+     * <p>For a reader with no symbols to enter an arm under. One that has them asks {@link
+     * #taken(Core, Symbols, DeclarationNewtypes)}, which answers of every choice settled here.
      */
-    public Denotation taken(Core e) {
+    Denotation taken(Core e) {
         // A build of a value is the value it is defined as on every reading, wherever it stands —
         // under a name or not ({@link #denoting}).
         Denotation defined = definedAs(e, this);
@@ -902,6 +919,32 @@ public final class InputReads {
         }
         return choices.of(e, names) instanceof ChoicesTaken.TakenAs.AValue(var as) ? readHere(as)
                 : null;
+    }
+
+    /**
+     * What {@code e} is taken as on the reading here, where that is another value, or null where it
+     * is not. A choice is what the arm answers that what decides it comes out to ({@link
+     * #onTheArm}), whichever writing of a choice by that value settled it: one value has one answer
+     * on a run, so a reader following values meets no choice the way here has settled.
+     */
+    public Denotation taken(Core e, Symbols symbols, DeclarationNewtypes newtypes) {
+        Denotation itself = taken(e);
+        OptionalInt part = itself != null ? OptionalInt.empty() : armTaken(e, symbols, newtypes);
+        if (part.isEmpty()) {
+            return itself;
+        }
+        Choice.Arm arm = Choice.of(Core.withoutStanding(e)).arms().get(part.getAsInt());
+        return new Denotation(arm.answers(), choosing(arm.decidedBy(), symbols, newtypes));
+    }
+
+    /** Which arm every run here takes of the choice {@code e}, as {@link Choice} numbers them
+     *  ({@link #onTheArm}); empty where {@code e} is no choice or the way here settled none of its
+     *  arms. */
+    public OptionalInt armTaken(Core e, Symbols symbols, DeclarationNewtypes newtypes) {
+        WhatDecides by = choices.decidesAny()
+                ? WhatDecides.of(new Denotation(e, this), symbols, newtypes) : null;
+        Integer part = by == null ? null : choices.armOf(by);
+        return part == null ? OptionalInt.empty() : OptionalInt.of(part);
     }
 
     /**
@@ -946,11 +989,12 @@ public final class InputReads {
     }
 
     /** What the build {@code value} written where {@code writtenAt} reads is defined as, read where
-     *  a definition is — or null where it is no build. */
+     *  a definition is, with the choices taken here — or null where it is no build. */
     private static Denotation definedAs(Core value, InputReads writtenAt) {
         ValueDefinitions values = writtenAt.names.values();
         Core definition = values.definitionOf(value);
-        return definition == null ? null : new Denotation(definition, values.reading());
+        return definition == null ? null
+                : writtenAt.readHere(new Denotation(definition, values.reading()));
     }
 
     /**
@@ -4721,7 +4765,7 @@ public final class InputReads {
         // is on, a call the body it entered.
         @Override
         public ValueStanding.ReadThrough<InputReads> taken(Core node, InputReads at) {
-            Denotation as = at.taken(node);
+            Denotation as = at.taken(node, symbols, newtypes);
             return as == null ? null : new ValueStanding.ReadThrough<>(as.value(), as.at());
         }
 

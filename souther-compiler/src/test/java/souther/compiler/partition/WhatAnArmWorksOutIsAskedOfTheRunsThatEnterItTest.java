@@ -31,10 +31,16 @@ class WhatAnArmWorksOutIsAskedOfTheRunsThatEnterItTest {
     private record Asked(boolean endsNoRun, long comparisonsRead) {}
 
     private static Asked askedOfTheLeftSide(String body) {
+        return askedOfTheLeftSide(body, new WorkedOutToReachIt[1]);
+    }
+
+    /** The same, with what was asked left in {@code asked}. */
+    private static Asked askedOfTheLeftSide(String body, WorkedOutToReachIt[] asked) {
         ReadComparisons read = ReadComparisons.ofTheAnalysis("""
                 module w1
-                behavior m : (n: Int, k: Int) -> Bool
-                let m (n, k) = %s
+                data T = { p1: Bool, p2: Bool, p3: Bool, p4: Bool, p5: Bool, p6: Bool }
+                behavior m : (n: Int, k: Int, t: T) -> Bool
+                let m (n, k, t) = %s
                 """.formatted(body), "m");
         List<ComparisonReadings.Reading> againstK = read.comparisons().stream()
                 .filter(each -> each.statement()
@@ -47,10 +53,11 @@ class WhatAnArmWorksOutIsAskedOfTheRunsThatEnterItTest {
         StatedComparison stated =
                 ((ComparisonReadings.Stated.AComparison) only.statement()).comparison();
         InputReading fresh = read.inputs().reading(read.rules());
+        asked[0] = WorkedOutToReachIt.of(fresh);
         long[] comparisons = {0};
         Pullback.COMPARISONS_READ = comparisons;
         try {
-            boolean endsNoRun = WorkedOutToReachIt.of(fresh)
+            boolean endsNoRun = asked[0]
                     .endsNoRunWhereItWasPassedOver(new Denotation(stated.left(), only.reads()));
             return new Asked(endsNoRun, comparisons[0]);
         } finally {
@@ -100,5 +107,29 @@ class WhatAnArmWorksOutIsAskedOfTheRunsThatEnterItTest {
     void anArmPastArmsNoRunEntersTogetherHasItsConditionUnread() {
         assertEquals(new Asked(true, 2), askedOfTheLeftSide("(if n > 5 then (if n < 3 then"
                 + " (if n > 10 then n + 1 else 0) else 0) else 0) >= k"));
+    }
+
+    /** An arm a truth decides leaves every number where it was, so what a name comes to past such
+     *  arms is one answer, whichever of them a run entered: as many more for the same number of
+     *  names, and not for each way through the arms. */
+    @Test
+    void whatANameComesToIsKeptByWhatTheArmsLeaveOfTheInput() {
+        long two = answersKept(2);
+        long four = answersKept(4);
+        assertTrue(four > two, "what each name comes to is kept");
+        assertEquals(four - two, answersKept(6) - four);
+    }
+
+    /** How many answers of what a value comes to are kept, asking the last of a chain of
+     *  {@code names}, each the one before it on both arms of a choice by a truth of its own. */
+    private static long answersKept(int names) {
+        StringBuilder body = new StringBuilder("{ let a0 = 0 \n ");
+        for (int i = 1; i <= names; i++) {
+            body.append("let a%d = if t.p%d then a%d + 1 else a%d \n "
+                    .formatted(i, i, i - 1, i - 1));
+        }
+        WorkedOutToReachIt[] asked = {null};
+        assertTrue(askedOfTheLeftSide(body + "a" + names + " >= k }", asked).endsNoRun());
+        return WhatAnswersHold.heldBy(asked[0]).places(WhereAValueComesFrom.class);
     }
 }

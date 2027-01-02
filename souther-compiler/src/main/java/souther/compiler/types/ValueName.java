@@ -37,6 +37,28 @@ public sealed interface ValueName extends SettledAnswer {
     }
 
     /**
+     * Whether a call to this answers one value wherever it is written with the same arguments.
+     *
+     * <p>Asked of what the name was resolved to and of nothing else. A module's own helper is pure
+     * and total, a value definition's body obeys a helper's rules, and the language's own
+     * operations are what the language says they are. Whether a reading expanded that helper into
+     * the body is a fact about the reading and not about the value: a helper that recurses is left
+     * standing and a helper that does not is expanded, and the two answer the same question about
+     * the same call.
+     *
+     * <p>A behavior does not (spec §invariant-discharge-terms). An injected one could not: its
+     * implementation is outside the language and may read the outside world, so two asks are two
+     * answers. What is applied through a binding is the same — the binding may hold an injected
+     * behavior, and what it holds is not a question about the name.
+     */
+    default boolean answersAlikeWhereverAsked() {
+        return switch (this) {
+            case Behavior _, Local _ -> false;
+            case Helper _, Stdlib _, Builtin _, OfType _ -> true;
+        };
+    }
+
+    /**
      * A name a module of some compilation declares.
      *
      * <p>The two of them, said as a type. What is reached under a module's own name is exactly what

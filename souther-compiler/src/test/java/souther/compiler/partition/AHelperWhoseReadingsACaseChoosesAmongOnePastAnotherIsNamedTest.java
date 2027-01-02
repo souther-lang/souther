@@ -81,7 +81,7 @@ class AHelperWhoseReadingsACaseChoosesAmongOnePastAnotherIsNamedTest {
             behavior g : (x: Int, y: Int) -> Bool
             let g (x, y) =
                 Option.withDefault(0, List.find(t -> x > t && y > t && x + y > t,
-                    [1, 2, 3, 4, 5])) > (if h(y) || h(x) then 3 else 4)
+                    [1, 2, 3, 4, 5])) > (if h(y) || h(x) then 1 else 2)
             """;
 
     /**

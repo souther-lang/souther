@@ -1177,10 +1177,16 @@ public sealed interface Derivation {
                 };
             }
 
+            /** Whether {@code read} states nothing a law could be held against: nothing was read
+             *  there, or no run arrives there to have anything stated of it. */
+            private static boolean statesNothing(Derivation read) {
+                return read instanceof Stopped || read instanceof NoRunTakesIt;
+            }
+
             // Each of these asks which rule made the step, past the names it was read through.
             boolean reads(LawProposition<DeclaredArgument> law, Derivation step) {
                 Derivation read = readOff(step);
-                if (read instanceof Stopped) {
+                if (statesNothing(read)) {
                     return true;
                 }
                 // What the operations that kept the element state of it is no part of the law.
@@ -1263,8 +1269,7 @@ public sealed interface Derivation {
             private boolean meets(LawProposition.SomeElement<DeclaredArgument> some,
                                   Derivation step) {
                 Derivation read = readOff(step);
-                return switch (read) {
-                    case Stopped _ -> true;
+                return statesNothing(read) || switch (read) {
                     // What a row is asked is what the law says; the lines drawn on the elements
                     // are no part of it.
                     case LinesWithoutRows(var _, Derivation asked) -> meets(some, asked);
@@ -1335,8 +1340,7 @@ public sealed interface Derivation {
             private boolean isTheSame(LawProposition.Same<DeclaredArgument> law,
                                       Derivation step) {
                 Derivation read = readOff(step);
-                return switch (read) {
-                    case Stopped _ -> true;
+                return statesNothing(read) || switch (read) {
                     case TheSameValue(var part, var one, var other) -> part.equals(law)
                             && stands(law.one(), one) && stands(law.other(), other);
                     case TheSameAsAWrittenComparison written ->
@@ -1363,7 +1367,7 @@ public sealed interface Derivation {
             private boolean compares(LawProposition.Compared<DeclaredArgument> law,
                                      Derivation step) {
                 Derivation read = readOff(step);
-                if (read instanceof Stopped) {
+                if (statesNothing(read)) {
                     return true;
                 }
                 // The same statement of what the operation that made the string was handed, read

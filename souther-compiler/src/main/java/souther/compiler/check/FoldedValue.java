@@ -182,13 +182,16 @@ public final class FoldedValue<E, N extends ValueStanding.Names<E, N>> {
 
     private Optional<Object> binary(Core.Binary b, E at) {
         Optional<Object> left = eval(b.left(), at);
-        Optional<Object> settled = left.isEmpty() ? Optional.empty()
-                : ConstantAlgebra.settledByTheLeft(b.op(), left.get());
+        // Whatever the right comes to, there is no constant where the left is none.
+        if (left.isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<Object> settled = ConstantAlgebra.settledByTheLeft(b.op(), left.get());
         if (settled.isPresent()) {
             return settled;
         }
         Optional<Object> right = eval(b.right(), at);
-        if (left.isEmpty() || right.isEmpty()) {
+        if (right.isEmpty()) {
             return Optional.empty();
         }
         return ConstantAlgebra.binary(b.op(), left.get(), right.get());

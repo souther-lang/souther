@@ -23,7 +23,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * expression is read in ({@link Denotation}) is more than the value: a name bound beside the ones
  * it reads makes no other value of it. So the values it is made of are held and no more: of an
  * expression, each name it reads; of a name, what it was given, and where it is an element and no
- * one value, the containers it is one of.
+ * one value, the containers it is one of. What decides a choice is told one step further, by how it
+ * is worked out of which values, and not by the node that is written ({@link #workedOut}).
  *
  * <p><b>Two are equal where they are one value, and there is no other way two values are told
  * apart.</b> An expression works out its answer and nothing else, so two written alike, reading the
@@ -38,9 +39,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * value and what it is made of is a model's to say, so neither making one nor comparing two goes
  * down a call for each.
  */
-final class ValueRead {
+final class ValueRead implements ChoicesTaken.Settled {
 
-    /** What an expression or a name is of the tree ({@link #placeOf}). */
+    /** What an expression or a name is of the tree ({@link #placeOf}), or what works the value out
+     *  ({@link #workedOut}). */
     private final Object place;
     /** Of a name, what is said of it apart from the values it is made of. */
     private final List<Object> said;
@@ -58,6 +60,12 @@ final class ValueRead {
             h = 31 * h + each.hash;
         }
         this.hash = h;
+    }
+
+    /** The value {@code how} works out of {@code parts}, wherever it is written: {@code how} says
+     *  nothing of where, and works out one answer of the same values. */
+    static ValueRead workedOut(Object how, List<ValueRead> parts) {
+        return new ValueRead(how, List.of(), parts);
     }
 
     /** What {@code e} is of the tree, whatever type it stands as: the node, or for a name what binds
@@ -79,15 +87,15 @@ final class ValueRead {
         private final Map<Object, ValueRead> nodes =
                 Collections.synchronizedMap(new IdentityHashMap<>());
 
-        private ValueRead at(Object place) {
+        ValueRead at(Object place) {
             return place instanceof BindingId name ? names.get(name) : nodes.get(place);
         }
 
-        private void keep(ValueRead made) {
-            if (made.place instanceof BindingId name) {
+        void keep(Object place, ValueRead made) {
+            if (place instanceof BindingId name) {
                 names.put(name, made);
             } else {
-                nodes.put(made.place, made);
+                nodes.put(place, made);
             }
         }
     }
@@ -179,7 +187,7 @@ final class ValueRead {
                 continue;
             }
             ValueRead made = new ValueRead(last.of.place(), last.said, last.made);
-            last.of.here().valuesRead().keep(made);
+            last.of.here().valuesRead().keep(last.of.place(), made);
             open.pop();
             if (open.isEmpty()) {
                 return made;

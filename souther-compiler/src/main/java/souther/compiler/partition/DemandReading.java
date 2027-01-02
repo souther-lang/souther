@@ -1092,7 +1092,7 @@ final class DemandReading {
      *  least and greatest value over the runs the region holds its numbers to, which is what an
      *  operator over {@code Date.year} of two dates answers wherever it cannot pass the ends of
      *  an {@code Int}. */
-    private static boolean heldOver(TakenConstraint constraint, SearchRegion region) {
+    static boolean heldOver(TakenConstraint constraint, SearchRegion region) {
         return constraint instanceof TakenConstraint.Affine(
                         LinearForm<NumericTerm> form, Rel rel, var _)
                 && TakenConstraint.holdsOverTheRunsOf(form, rel, region);

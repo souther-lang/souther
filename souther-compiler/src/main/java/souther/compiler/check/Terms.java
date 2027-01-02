@@ -2030,8 +2030,12 @@ final class Terms {
             case Choice.Decides.ACase(Core.Case arm, Core scrutinee) ->
                     new Chose(opening(arm, scrutinee, at), openedByArm(arm));
             case Choice.Decides.ItWasBuilt(Core.IfConstructed ic) -> {
+                // What was built is one value of what it was built from, so two attempts at one
+                // value name one value, as two arms opening one optional do.
                 Core.Read root = read(ic.binder(), ic.construct().type(), ic.pos());
-                yield new Chose(entering(root, at), root);
+                FactSubject built = heldBy(subjectOf(ic.construct(), at));
+                yield new Chose(built == null ? entering(root, at)
+                        : at.location(root.binding(), built, placeTerm(root.binding())), root);
             }
             // An operation defined by cases answers a value the call was already given, written
             // where the call is. It introduces no name, so there is nothing to enter.
@@ -4655,31 +4659,13 @@ final class Terms {
         };
     }
 
-    /**
-     * Whether {@code callee} answers a value two writings of a call to it share.
-     *
-     * <p>Asked of what the name was resolved to and of nothing else. A module's own helper is pure
-     * and total, a value definition's body obeys a helper's rules, and the language's own operations
-     * are what the language says they are — so a call to any of them answers one value wherever it is
-     * written with the same arguments. Whether the reading this check is given expanded that helper
-     * into the body is a fact about the reading and not about the value, which is why it is not asked
-     * here: a helper that recurses is left standing and a helper that does not is expanded, and the
-     * two answer the same question about the same call.
-     *
-     * <p>What a behavior answered is named by nothing (spec §invariant-discharge-terms). An injected
-     * one could not be: its implementation is outside the language and may read the outside world, so
-     * two asks are two answers. What is applied through a binding is the same — the binding may hold
-     * an injected behavior, and what it holds is not a question about the name.
-     */
-    private Naming.OfAName answersOf(ValueName callee) {
-        return switch (callee) {
-            case ValueName.Behavior _ ->
-                    new Naming.OfAName.AnswersNothing(Naming.Reason.A_BEHAVIOR_ANSWERED);
-            case ValueName.Local _ ->
-                    new Naming.OfAName.AnswersNothing(Naming.Reason.A_FUNCTION_VALUE_WAS_APPLIED);
-            case ValueName.Helper _, ValueName.Stdlib _, ValueName.Builtin _, ValueName.OfType _ ->
-                    new Naming.OfAName.Answers();
-        };
+    /** Whether {@code callee} answers a value two writings of a call to it share
+     *  ({@link ValueName#answersAlikeWhereverAsked}), and why it does not where it does not. */
+    private static Naming.OfAName answersOf(ValueName callee) {
+        return callee.answersAlikeWhereverAsked() ? new Naming.OfAName.Answers()
+                : new Naming.OfAName.AnswersNothing(callee instanceof ValueName.Behavior
+                        ? Naming.Reason.A_BEHAVIOR_ANSWERED
+                        : Naming.Reason.A_FUNCTION_VALUE_WAS_APPLIED);
     }
 
     /** A shape this has no term for, recorded where a test can read that it happened. */
