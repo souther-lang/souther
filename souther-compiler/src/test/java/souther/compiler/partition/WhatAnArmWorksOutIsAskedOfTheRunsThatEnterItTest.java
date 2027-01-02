@@ -38,7 +38,8 @@ class WhatAnArmWorksOutIsAskedOfTheRunsThatEnterItTest {
     private static Asked askedOfTheLeftSide(String body, WorkedOutToReachIt[] asked) {
         ReadComparisons read = ReadComparisons.ofTheAnalysis("""
                 module w1
-                data T = { p1: Bool, p2: Bool, p3: Bool, p4: Bool, p5: Bool, p6: Bool }
+                data T = { p1: Bool, p2: Bool, p3: Bool, p4: Bool, p5: Bool, p6: Bool,
+                    q1: Int, q2: Int, q3: Int, q4: Int, q5: Int, q6: Int }
                 behavior m : (n: Int, k: Int, t: T) -> Bool
                 let m (n, k, t) = %s
                 """.formatted(body), "m");
@@ -114,19 +115,41 @@ class WhatAnArmWorksOutIsAskedOfTheRunsThatEnterItTest {
      *  names, and not for each way through the arms. */
     @Test
     void whatANameComesToIsKeptByWhatTheArmsLeaveOfTheInput() {
-        long two = answersKept(2);
-        long four = answersKept(4);
+        asManyMoreAreKeptForAsManyMoreNames("t.p%d");
+    }
+
+    /** An arm of a condition on a number the name is not worked out of leaves the name what it
+     *  was, however it narrows that number. */
+    @Test
+    void whatANameComesToIsNotAskedAgainPastArmsOfNumbersItDoesNotRead() {
+        asManyMoreAreKeptForAsManyMoreNames("t.q%d > 0");
+    }
+
+    private static void asManyMoreAreKeptForAsManyMoreNames(String condition) {
+        long two = answersKept(2, condition);
+        long four = answersKept(4, condition);
         assertTrue(four > two, "what each name comes to is kept");
-        assertEquals(four - two, answersKept(6) - four);
+        assertEquals(four - two, answersKept(6, condition) - four);
+    }
+
+    /** {@code t.q1 < 10} says nothing of {@code n} by itself: it bounds {@code n} by the arm
+     *  before it, so a name worked out of {@code n} alone is asked past both. */
+    @Test
+    void anArmOfANumberRelatedToWhatANameReadsIsAskedPast() {
+        String past = "{ let b = if t.p1 then n else 0 \n (if n < t.q1 then"
+                + " (if %s then b + 9223372036854775797 else 0) else 0) >= k }";
+        assertTrue(askedOfTheLeftSide(past.formatted("t.q1 < 10")).endsNoRun());
+        assertFalse(askedOfTheLeftSide(past.formatted("t.q2 < 10")).endsNoRun());
     }
 
     /** How many answers of what a value comes to are kept, asking the last of a chain of
-     *  {@code names}, each the one before it on both arms of a choice by a truth of its own. */
-    private static long answersKept(int names) {
+     *  {@code names}, each the one before it on both arms of a choice by a {@code condition} of
+     *  its own. */
+    private static long answersKept(int names, String condition) {
         StringBuilder body = new StringBuilder("{ let a0 = 0 \n ");
         for (int i = 1; i <= names; i++) {
-            body.append("let a%d = if t.p%d then a%d + 1 else a%d \n "
-                    .formatted(i, i, i - 1, i - 1));
+            body.append("let a%d = if %s then a%d + 1 else a%d \n "
+                    .formatted(i, condition.formatted(i), i - 1, i - 1));
         }
         WorkedOutToReachIt[] asked = {null};
         assertTrue(askedOfTheLeftSide(body + "a" + names + " >= k }", asked).endsNoRun());

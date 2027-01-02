@@ -17506,7 +17506,8 @@ final class Pullback {
         Inside inside = aWayIn(numbers, Pullback::nothingElse, () -> false);
         if (inside != null) {
             return goingIn(inside, left.at(), at, false, taking -> comparedCase(
-                    left.in(taking.apply(left.at())), right.in(taking.apply(right.at())),
+                    sideIn(left, taking.apply(left.at())),
+                    sideIn(right, taking.apply(right.at())),
                     states, at));
         }
         // And how many an operation answers, where which number that is turns on how its
@@ -17519,6 +17520,22 @@ final class Pullback {
             return inEachCaseOf(sized, at, () -> comparedCase(left, right, states, at));
         }
         return partOf(at, overQuantities(left, right, states));
+    }
+
+    /** {@code side} read in {@code where}: a side that stands for a choice the way there settled is
+     *  the answer of the arm it comes out to, as the choice is wherever it is read. */
+    private ASide sideIn(ASide side, InputReads where) {
+        ASide there = side.in(where);
+        while (there.whole() != null && aChoiceAt(side.whole()) instanceof Inside.AChoice chosen) {
+            Denotation arm = where.takingTheSame(chosen.at()).taken(chosen.value().value(),
+                    read.rules().symbols(), read.rules().newtypes());
+            if (arm == null) {
+                break;
+            }
+            side = ASide.of(arm);
+            there = side;
+        }
+        return there;
     }
 
     /**

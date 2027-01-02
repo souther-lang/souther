@@ -196,7 +196,7 @@ public final class InputReads {
     }
 
     /** {@code there}, with the choices taken here. */
-    private InputReads takingTheSame(InputReads there) {
+    public InputReads takingTheSame(InputReads there) {
         return there.on(choices);
     }
 

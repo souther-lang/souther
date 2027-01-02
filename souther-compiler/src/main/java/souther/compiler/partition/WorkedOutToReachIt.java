@@ -33,6 +33,7 @@ import souther.compiler.inputs.ReadMeaning;
 import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.inputs.RepresentationBounds;
 import souther.compiler.inputs.SearchRegion;
+import souther.compiler.inputs.TermOrders;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.inputs.ValuesAt;
 import souther.compiler.inputs.ValuesHeld;
@@ -60,6 +61,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -350,6 +352,13 @@ final class WorkedOutToReachIt {
             return new ArmsTaken(null, null, new RegionLeft(region));
         }
 
+        /** These as far as they bear on {@code numbers} ({@link RegionLeft#bearingOn}). */
+        ArmsTaken bearingOn(Set<TermPath> numbers, InputReading read) {
+            RegionLeft all = left(read);
+            RegionLeft bearing = all.bearingOn(numbers, read);
+            return bearing == all ? this : new ArmsTaken(null, null, bearing);
+        }
+
         /** Whether no arm is entered and the way leaves what the declarations do. */
         boolean isEmpty() {
             return last == null && root == null;
@@ -445,10 +454,17 @@ final class WorkedOutToReachIt {
     private static final class RegionLeft {
 
         private final SearchRegion region;
+        /** What took something from {@code before} to leave this; null where nothing did. */
+        private final Taking by;
         private volatile Boolean holdsNoRow;
 
         RegionLeft(SearchRegion region) {
+            this(region, null);
+        }
+
+        private RegionLeft(SearchRegion region, Taking by) {
             this.region = region;
+            this.by = by;
         }
 
         SearchRegion region() {
@@ -472,6 +488,7 @@ final class WorkedOutToReachIt {
 
         private RegionLeft enteringToo(ArmTaken arm, InputReading read) {
             SearchRegion narrowed = region;
+            Set<NumericTerm> of = new LinkedHashSet<>();
             // What entering the arm states is the arm's own condition, whichever arm of an earlier
             // choice the reading that reached it was on: asked untaken, it is one reading of it.
             Proposition stated = Pullback.ofTheArm(arm.fork(), arm.part(), arm.at().untaken(), read)
@@ -481,10 +498,38 @@ final class WorkedOutToReachIt {
                         .narrowing()) {
                     if (!DemandReading.heldOver(taken, narrowed)) {
                         narrowed = taken.narrowing(narrowed);
+                        of.addAll(taken.terms());
                     }
                 }
             }
-            return narrowed == region ? this : new RegionLeft(narrowed);
+            return narrowed == region ? this
+                    : new RegionLeft(narrowed, new Taking(this, arm, of));
+        }
+
+        /**
+         * What the arms that bear on {@code numbers} leave, of those that left this: an arm whose
+         * condition is of a number read off a place one of them is, or is related to one of them
+         * by what this holds. The others leave those numbers where they were, so what is worked
+         * out of those numbers alone is one answer past either.
+         */
+        RegionLeft bearingOn(Set<TermPath> numbers, InputReading read) {
+            Set<NumericTerm> asked = new LinkedHashSet<>();
+            numbers.forEach(each -> asked.add(new NumericTerm.ValueOf(each)));
+            Deque<ArmTaken> bearing = new ArrayDeque<>();
+            RegionLeft first = this;
+            while (first.by != null) {
+                Set<NumericTerm> of = first.by.of();
+                if (of.stream().anyMatch(each -> numbers.stream()
+                        .anyMatch(each::isReadOffAPlaceBearingOn)) || region.relates(of, asked)) {
+                    bearing.push(first.by.arm());
+                }
+                first = first.by.before();
+            }
+            RegionLeft left = first;
+            for (ArmTaken each : bearing) {
+                left = left.past(each, read);
+            }
+            return left;
         }
 
         boolean holdsNoRow() {
@@ -496,6 +541,10 @@ final class WorkedOutToReachIt {
             return known;
         }
     }
+
+    /** That entering {@code arm} took something from what {@code before} leaves, by what it states
+     *  of the numbers {@code of}. */
+    private record Taking(RegionLeft before, ArmTaken arm, Set<NumericTerm> of) {}
 
     /** What a run that has entered no arm leaves. */
     private record WithNoArm() {
@@ -1753,15 +1802,17 @@ final class WorkedOutToReachIt {
 
     /**
      * What this, and every owner made from it, has worked out of the values it was asked about:
-     * where each expression's numbers come from ({@link #originOf}), and what each name folds to
-     * where it was read ({@link FoldedValue.Kept}).
+     * where each expression's numbers come from ({@link #originOf}), which numbers of the input it
+     * is worked out of ({@link #numbersRead}), and what each name folds to where it was read
+     * ({@link FoldedValue.Kept}).
      */
     private record AskedOfTheValues(
             Map<Core, Map<AskedWithin, Optional<WhereAValueComesFrom>>> origins,
+            Map<Core, Map<InputReads, Optional<Set<TermPath>>>> reads,
             FoldedValue.Kept folds) {
 
         AskedOfTheValues() {
-            this(new IdentityHashMap<>(), new FoldedValue.Kept());
+            this(new IdentityHashMap<>(), new IdentityHashMap<>(), new FoldedValue.Kept());
         }
     }
 
@@ -1795,6 +1846,84 @@ final class WorkedOutToReachIt {
         return origin;
     }
 
+    /** {@code arms} as far as they bear on what {@code value} is worked out of, and all of them
+     *  where that is not known. */
+    private ArmsTaken bearingOn(Denotation value, ArmsTaken arms) {
+        if (arms.leaveWhatTheDeclarationsDo(read)) {
+            return arms;
+        }
+        Set<TermPath> numbers = numbersRead(value);
+        return numbers == null ? arms : arms.bearingOn(numbers, read);
+    }
+
+    /**
+     * The places of the input {@code value} is worked out of, the ones its choices ask among them,
+     * where each is a number or a truth, of which a region says no more than the one number there;
+     * null where it may read any other, or that is not known. Asked once of each expression.
+     */
+    private Set<TermPath> numbersRead(Denotation value) {
+        Core written = Core.withoutStanding(value.value());
+        Map<InputReads, Optional<Set<TermPath>>> where =
+                numbersAsked.reads().computeIfAbsent(written, _ -> new HashMap<>());
+        Optional<Set<TermPath>> known = where.get(value.at());
+        if (known == null) {
+            where.put(value.at(), Optional.empty());
+            known = Optional.ofNullable(numbersReadNotYetAsked(value));
+            where.put(value.at(), known);
+        }
+        return known.orElse(null);
+    }
+
+    private Set<TermPath> numbersReadNotYetAsked(Denotation value) {
+        Core written = Core.withoutStanding(value.value());
+        if (inTheBodyOfALet(value) instanceof Denotation body) {
+            return numbersRead(body);
+        }
+        if (value.at().pathOf(written, read.rules().newtypes()) instanceof ValuesAt.At(var at)) {
+            TermOrders orders = read.quantities().ordersOf(new NumericTerm.ValueOf(at));
+            return (written.type() == Type.BOOL || (orders != null && orders.answered() != null
+                    && orders.answered().canBeWeighed())) ? Set.of(at) : null;
+        }
+        List<Denotation> of = new ArrayList<>();
+        switch (written) {
+            case Core.Read _ -> {
+                of.addAll(boundTo(value));
+                if (of.isEmpty()) {
+                    return null;
+                }
+            }
+            case Core.If _, Core.Match _ -> {
+                List<Choice.Arm> arms = Choice.of(written).arms();
+                for (Part each : partsOf(value)) {
+                    of.add(each instanceof Part.AnArm(int index, Denotation answers)
+                            ? new Denotation(answers.value(), value.at().choosing(
+                                    arms.get(index).decidedBy(), read.rules().symbols(),
+                                    read.rules().newtypes()))
+                            : each.value());
+                }
+            }
+            case Core.Int _, Core.Decimal _, Core.Bool _, Core.Str _, Core.Temporal _,
+                 Core.UnitValue _, Core.Binary _, Core.Neg _, Core.PreservedCall _,
+                 Core.FieldAccess _, Core.Construct _, Core.ListLit _, Core.OptionSome _,
+                 Core.OptionNone _, Core.Tuple _, Core.TupleGet _ ->
+                    partsOf(value).forEach(each -> of.add(each.value()));
+            // What is applied to what the input hands it, and what a run defines elsewhere, reads
+            // what is not among its parts.
+            default -> {
+                return null;
+            }
+        }
+        Set<TermPath> out = new LinkedHashSet<>();
+        for (Denotation each : of) {
+            Set<TermPath> read = numbersRead(each);
+            if (read == null) {
+                return null;
+            }
+            out.addAll(read);
+        }
+        return Collections.unmodifiableSet(out);
+    }
+
     private WhereAValueComesFrom originNotYetAsked(Denotation value, ArmsTaken arms) {
         Core written = Core.withoutStanding(value.value());
         if (inTheBodyOfALet(value) instanceof Denotation body) {
@@ -1816,7 +1945,7 @@ final class WorkedOutToReachIt {
                 }
                 List<WhereAValueComesFrom> candidates = new ArrayList<>();
                 for (Denotation each : given) {
-                    WhereAValueComesFrom one = originOf(each, arms);
+                    WhereAValueComesFrom one = originOf(each, bearingOn(each, arms));
                     if (one == null) {
                         yield null;
                     }
