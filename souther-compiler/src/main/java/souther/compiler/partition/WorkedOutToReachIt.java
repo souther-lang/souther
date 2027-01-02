@@ -29,10 +29,12 @@ import souther.compiler.inputs.InputNumber;
 import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.NumericTerm;
+import souther.compiler.inputs.OneArm;
 import souther.compiler.inputs.ReadMeaning;
 import souther.compiler.inputs.ReadingQuestion;
 import souther.compiler.inputs.RepresentationBounds;
 import souther.compiler.inputs.SearchRegion;
+import souther.compiler.inputs.TermOrders;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.inputs.ValuesAt;
 import souther.compiler.inputs.ValuesHeld;
@@ -60,6 +62,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -204,13 +207,12 @@ final class WorkedOutToReachIt {
                             new IdentityHashMap<>(), folds, asked);
         }
 
-        /** The same question of arm {@code part} of {@code fork}, read where it is ({@code at}):
-         *  of what only the runs entering it work out, which have entered every arm this one
-         *  had. */
-        Question enteringArm(Core fork, int part, InputReads at) {
+        /** The same question of {@code arm}: of what only the runs entering it work out, which
+         *  have entered every arm this one had. */
+        Question enteringArm(OneArm arm) {
             Question past = notOnEveryRun();
             return new Question(byTheNumbers, heldWhereApplied, null, null,
-                    arms.entering(fork, part, at), past.answered, past.folds, asked);
+                    arms.entering(arm), past.answered, past.folds, asked);
         }
 
         /** Holds the name {@code binder} gives as asked, and says whether it was not already: whoever
@@ -275,20 +277,27 @@ final class WorkedOutToReachIt {
      *  answer of it is kept by. */
     private record ReadAt(InputReads at, ArmsTaken arms) {}
 
-    /** One arm a run entered: arm {@code part} of {@code fork}, as {@link Choice} numbers them,
-     *  read where it is ({@code at}). The fork is the node written, told apart from another
-     *  written alike. */
-    private record ArmTaken(Core fork, int part, InputReads at) {
+    /** Where an expression was read ({@code at}), on the runs {@code left} leaves: what the numbers
+     *  it comes to are kept by. Of the regions there are, and not by what each holds. */
+    private record AskedWithin(InputReads at, RegionLeft left) {}
+
+    /** One arm a run entered. Told by which arm of the choice it is and where that is read, the
+     *  choice being the node written, told apart from another written alike. */
+    private record ArmTaken(OneArm arm) {
+
+        private InputReads at() {
+            return arm.choice().at();
+        }
 
         @Override
         public boolean equals(Object other) {
-            return other instanceof ArmTaken that && fork == that.fork && part == that.part
-                    && at.equals(that.at);
+            return other instanceof ArmTaken that && arm.node() == that.arm.node()
+                    && arm.part() == that.arm.part() && at().equals(that.at());
         }
 
         @Override
         public int hashCode() {
-            return (System.identityHashCode(fork) * 31 + part) * 31 + at.hashCode();
+            return (System.identityHashCode(arm.node()) * 31 + arm.part()) * 31 + at().hashCode();
         }
     }
 
@@ -322,6 +331,10 @@ final class WorkedOutToReachIt {
         private final ArmTaken last;
         /** These without the last arm, or null where there are none. */
         private final ArmsTaken past;
+        /** The name the last arm to give one gives what decided its choice, or null where none
+         *  does, and the arms past which it is entered. */
+        private final BindingId named;
+        private final ArmsTaken beforeIt;
         /** What the way to the expression leaves before any arm is entered, or null where that
          *  is what the declarations leave. Held only by the first, which has no arm. */
         private final RegionLeft root;
@@ -335,6 +348,10 @@ final class WorkedOutToReachIt {
             this.last = last;
             this.past = past;
             this.root = root;
+            Core.Binder gives = last == null ? null : last.arm().decidedBy().binds();
+            boolean one = gives != null && gives.binding() != null;
+            this.named = one ? gives.binding() : past == null ? null : past.named;
+            this.beforeIt = one ? past : past == null ? null : past.beforeIt;
             this.depth = past == null ? 0 : past.depth + 1;
             this.hash = past == null ? System.identityHashCode(root)
                     : past.hash * 31 + last.hashCode();
@@ -345,20 +362,45 @@ final class WorkedOutToReachIt {
             return new ArmsTaken(null, null, new RegionLeft(region));
         }
 
+        /** These as far as they bear on {@code numbers} ({@link RegionLeft#bearingOn}). */
+        ArmsTaken bearingOn(Set<TermPath> numbers, InputReading read) {
+            RegionLeft all = left(read);
+            RegionLeft bearing = all.bearingOn(numbers, read);
+            return bearing == all ? this : new ArmsTaken(null, null, bearing);
+        }
+
         /** Whether no arm is entered and the way leaves what the declarations do. */
         boolean isEmpty() {
             return last == null && root == null;
         }
 
-        /** These, and arm {@code part} of {@code fork} read at {@code at} past them. */
-        ArmsTaken entering(Core fork, int part, InputReads at) {
-            return new ArmsTaken(new ArmTaken(fork, part, at), this, null);
+        /** These, and {@code arm} past them. */
+        ArmsTaken entering(OneArm arm) {
+            return new ArmsTaken(new ArmTaken(arm), this, null);
+        }
+
+        /** Whether {@code name} is what one of these calls the value that decided its choice: what
+         *  that works out is the choice's to answer for, and a run past the arm has worked it out. */
+        boolean name(BindingId name) {
+            for (ArmsTaken each = this; each != null && each.named != null; each = each.beforeIt) {
+                if (each.named.equals(name)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /** The region of the input every run that entered these leaves, under {@code read}: what
          *  the declarations leave where there are none. */
         SearchRegion region(InputReading read) {
             return left(read).region();
+        }
+
+        /** Whether no arm here, and nothing on the way, takes anything from what the declarations
+         *  leave under {@code read}: asked of the region, as what is answered past these is kept
+         *  by it. */
+        boolean leaveWhatTheDeclarationsDo(InputReading read) {
+            return left(read) == read.settled(WithNoArm.ASKED, new WithNoArm());
         }
 
         /** Whether the region these leave is shown to hold no row, under {@code read}: no run
@@ -376,8 +418,9 @@ final class WorkedOutToReachIt {
 
         /** What these leave under {@code read}: the one the reading keeps for no arm, or the one it
          *  keeps for the last arm past the one before ({@link PastAnArm}). Kept with these, but
-         *  for no arm, which stands for every reading. First asked under as many arms as there are, so the arms not yet asked
-         *  are gathered and read outermost first, and not each from inside the next. */
+         *  for no arm, which stands for every reading. First asked under as many arms as there are,
+         *  so the arms not yet asked are gathered and read outermost first, and not each from
+         *  inside the next. */
         private RegionLeft left(InputReading read) {
             Deque<ArmsTaken> notYetAsked = new ArrayDeque<>();
             ArmsTaken known = this;
@@ -432,10 +475,17 @@ final class WorkedOutToReachIt {
     private static final class RegionLeft {
 
         private final SearchRegion region;
+        /** What took something from {@code before} to leave this; null where nothing did. */
+        private final Taking by;
         private volatile Boolean holdsNoRow;
 
         RegionLeft(SearchRegion region) {
+            this(region, null);
+        }
+
+        private RegionLeft(SearchRegion region, Taking by) {
             this.region = region;
+            this.by = by;
         }
 
         SearchRegion region() {
@@ -444,7 +494,8 @@ final class WorkedOutToReachIt {
 
         /**
          * What a run that also entered {@code arm} leaves: this region narrowed by what entering
-         * it states, as far as the region carries it, and where the region can be asked it.
+         * it states, as far as the region carries it, and where the region can be asked it. An arm
+         * that states nothing of a number, or nothing this does not hold already, leaves this.
          *
          * <p>Where this holds no row it is what is left past any arm, and the condition of the arm
          * is not read: narrowing takes rows away and adds none.
@@ -458,17 +509,48 @@ final class WorkedOutToReachIt {
 
         private RegionLeft enteringToo(ArmTaken arm, InputReading read) {
             SearchRegion narrowed = region;
+            Set<NumericTerm> of = new LinkedHashSet<>();
             // What entering the arm states is the arm's own condition, whichever arm of an earlier
             // choice the reading that reached it was on: asked untaken, it is one reading of it.
-            Proposition stated = Pullback.ofTheArm(arm.fork(), arm.part(), arm.at().untaken(), read)
-                    .proposition();
+            Proposition stated = Pullback.ofTheArm(arm.arm().node(), arm.arm().part(),
+                    arm.at().untaken(), read).proposition();
             if (DemandReading.placedInTheRegion(stated, read)) {
                 for (TakenConstraint taken : DemandReading.regionAnswered(stated, read)
                         .narrowing()) {
-                    narrowed = taken.narrowing(narrowed);
+                    if (!DemandReading.heldOver(taken, narrowed)) {
+                        narrowed = taken.narrowing(narrowed);
+                        of.addAll(taken.terms());
+                    }
                 }
             }
-            return new RegionLeft(narrowed);
+            return narrowed == region ? this
+                    : new RegionLeft(narrowed, new Taking(this, arm, of));
+        }
+
+        /**
+         * What the arms that bear on {@code numbers} leave, of those that left this: an arm whose
+         * condition is of a number read off a place one of them is, or is related to one of them
+         * by what this holds. The others leave those numbers where they were, so what is worked
+         * out of those numbers alone is one answer past either.
+         */
+        RegionLeft bearingOn(Set<TermPath> numbers, InputReading read) {
+            Set<NumericTerm> asked = new LinkedHashSet<>();
+            numbers.forEach(each -> asked.add(new NumericTerm.ValueOf(each)));
+            Deque<ArmTaken> bearing = new ArrayDeque<>();
+            RegionLeft first = this;
+            while (first.by != null) {
+                Set<NumericTerm> of = first.by.of();
+                if (of.stream().anyMatch(each -> numbers.stream()
+                        .anyMatch(each::isReadOffAPlaceBearingOn)) || region.relates(of, asked)) {
+                    bearing.push(first.by.arm());
+                }
+                first = first.by.before();
+            }
+            RegionLeft left = first;
+            for (ArmTaken each : bearing) {
+                left = left.past(each, read);
+            }
+            return left;
         }
 
         boolean holdsNoRow() {
@@ -480,6 +562,10 @@ final class WorkedOutToReachIt {
             return known;
         }
     }
+
+    /** That entering {@code arm} took something from what {@code before} leaves, by what it states
+     *  of the numbers {@code of}. */
+    private record Taking(RegionLeft before, ArmTaken arm, Set<NumericTerm> of) {}
 
     /** What a run that has entered no arm leaves. */
     private record WithNoArm() {
@@ -547,14 +633,12 @@ final class WorkedOutToReachIt {
     }
 
     /**
-     * The same, of what only the runs entering arm {@code part} of {@code fork}, read where it is
-     * ({@code at}), work out: what entering it states narrows the numbers they hold
-     * ({@link ArmsTaken}).
+     * The same, of what only the runs entering {@code arm} work out: what entering it states
+     * narrows the numbers they hold ({@link ArmsTaken}).
      */
-    WorkedOutToReachIt onTheArm(Core fork, int part, InputReads at) {
+    WorkedOutToReachIt onTheArm(OneArm arm) {
         return new WorkedOutToReachIt(read, beyond, closuresApart, toldElsewhere,
-                ownStopsSaidOnTheirWays, onTheWay.entering(Core.withoutStanding(fork), part, at),
-                numbersAsked);
+                ownStopsSaidOnTheirWays, onTheWay.entering(arm), numbersAsked);
     }
 
     /**
@@ -567,10 +651,10 @@ final class WorkedOutToReachIt {
                 ownStopsSaidOnTheirWays, ArmsTaken.within(region), numbersAsked);
     }
 
-    /** The same, of {@code part} of {@code written} read at {@code at}: on its arm where it is
-     *  one ({@link #onTheArm}), and as this where it is not. */
-    WorkedOutToReachIt onThe(Core written, Part part, InputReads at) {
-        return part instanceof Part.AnArm(int index, _) ? onTheArm(written, index, at) : this;
+    /** The same, of {@code part}: on the arm where it is one ({@link #onTheArm}), and as this
+     *  where it is not. */
+    WorkedOutToReachIt onThe(Part part) {
+        return part instanceof Part.AnArm(OneArm arm) ? onTheArm(arm) : this;
     }
 
     /**
@@ -800,7 +884,8 @@ final class WorkedOutToReachIt {
         }
         // A reference to a value is run as the value is defined, which no part of this node says.
         if (written instanceof Core.MaterialisedValue) {
-            Denotation defined = value.at().taken(written);
+            Denotation defined = value.at().taken(written, read.rules().symbols(),
+                    read.rules().newtypes());
             return defined == null ? new WhereItMayEnd(value)
                     : whereItMayEnd(defined, question.outsideTheWalk());
         }
@@ -1090,7 +1175,7 @@ final class WorkedOutToReachIt {
             return null;
         }
         FormRange held = FormRange.held(LinearForm.atom(at), read, Map.of());
-        if (held == null || arms.isEmpty()) {
+        if (held == null || arms.leaveWhatTheDeclarationsDo(read)) {
             return held;
         }
         // Where the arms leave no row, no run gets here and nothing is known of it.
@@ -1338,11 +1423,12 @@ final class WorkedOutToReachIt {
                 yield given.isEmpty() ? null : allOf(given.stream().map(this::valuesItMayBe)
                         .toList());
             }
-            case Core.If fork -> {
-                // An arm whose values are not known is null, and then so is the answer for both.
+            case Core.If _ -> {
+                // An arm whose values are not known is null, and then so is the answer for all.
                 List<List<Denotation>> parts = new ArrayList<>();
-                parts.add(valuesItMayBe(new Denotation(fork.then(), value.at())));
-                parts.add(valuesItMayBe(new Denotation(fork.els(), value.at())));
+                for (Part.AnArm arm : armsARunMayTake(value)) {
+                    parts.add(valuesItMayBe(arm.value()));
+                }
                 yield allOf(parts);
             }
             case Core.PreservedCall _ -> {
@@ -1726,23 +1812,26 @@ final class WorkedOutToReachIt {
     /** What {@link #originOf} answered of each expression, wherever it was read, for as long as
      *  this is asked: a chain of names is followed once however many expressions read it. The
      *  expression is the node written, and where it was read is told apart by what each name in
-     *  it stands for and by the arms the runs it is asked of entered. None where the numbers are
-     *  not known or are still being asked. The numbers and where they come from are one answer,
-     *  asked once. Beside them, what each name an expression asked about folds to, which every
-     *  expression of the chain asks of the names under it. */
+     *  it stands for and by what the arms the runs it is asked of entered leave of the input: the
+     *  arms say nothing else of a number, so arms that leave the same are one question. None where
+     *  the numbers are not known or are still being asked. The numbers and where they come from are
+     *  one answer, asked once. Beside them, what each name an expression asked about folds to,
+     *  which every expression of the chain asks of the names under it. */
     private final AskedOfTheValues numbersAsked;
 
     /**
      * What this, and every owner made from it, has worked out of the values it was asked about:
-     * where each expression's numbers come from ({@link #originOf}), and what each name folds to
-     * where it was read ({@link FoldedValue.Kept}).
+     * where each expression's numbers come from ({@link #originOf}), which numbers of the input it
+     * is worked out of ({@link #numbersRead}), and what each name folds to where it was read
+     * ({@link FoldedValue.Kept}).
      */
     private record AskedOfTheValues(
-            Map<Core, Map<ReadAt, Optional<WhereAValueComesFrom>>> origins,
+            Map<Core, Map<AskedWithin, Optional<WhereAValueComesFrom>>> origins,
+            Map<Core, Map<InputReads, Optional<Set<TermPath>>>> reads,
             FoldedValue.Kept folds) {
 
         AskedOfTheValues() {
-            this(new IdentityHashMap<>(), new FoldedValue.Kept());
+            this(new IdentityHashMap<>(), new IdentityHashMap<>(), new FoldedValue.Kept());
         }
     }
 
@@ -1763,9 +1852,9 @@ final class WorkedOutToReachIt {
 
     private WhereAValueComesFrom originOf(Denotation value, ArmsTaken arms) {
         Core written = Core.withoutStanding(value.value());
-        Map<ReadAt, Optional<WhereAValueComesFrom>> where =
+        Map<AskedWithin, Optional<WhereAValueComesFrom>> where =
                 numbersAsked.origins().computeIfAbsent(written, _ -> new HashMap<>());
-        ReadAt at = new ReadAt(value.at(), arms);
+        AskedWithin at = new AskedWithin(value.at(), arms.left(read));
         Optional<WhereAValueComesFrom> known = where.get(at);
         if (known != null) {
             return known.orElse(null);
@@ -1776,12 +1865,79 @@ final class WorkedOutToReachIt {
         return origin;
     }
 
+    /** {@code arms} as far as they bear on what {@code value} is worked out of, and all of them
+     *  where that is not known. */
+    private ArmsTaken bearingOn(Denotation value, ArmsTaken arms) {
+        if (arms.leaveWhatTheDeclarationsDo(read)) {
+            return arms;
+        }
+        Set<TermPath> numbers = numbersRead(value);
+        return numbers == null ? arms : arms.bearingOn(numbers, read);
+    }
+
+    /**
+     * The places of the input {@code value} is worked out of, the ones its choices ask among them,
+     * where each is a number or a truth, of which a region says no more than the one number there;
+     * null where it may read any other, or that is not known. Asked once of each expression.
+     */
+    private Set<TermPath> numbersRead(Denotation value) {
+        Core written = Core.withoutStanding(value.value());
+        Map<InputReads, Optional<Set<TermPath>>> where =
+                numbersAsked.reads().computeIfAbsent(written, _ -> new HashMap<>());
+        Optional<Set<TermPath>> known = where.get(value.at());
+        if (known == null) {
+            where.put(value.at(), Optional.empty());
+            known = Optional.ofNullable(numbersReadNotYetAsked(value));
+            where.put(value.at(), known);
+        }
+        return known.orElse(null);
+    }
+
+    private Set<TermPath> numbersReadNotYetAsked(Denotation value) {
+        Core written = Core.withoutStanding(value.value());
+        if (inTheBodyOfALet(value) instanceof Denotation body) {
+            return numbersRead(body);
+        }
+        if (value.at().pathOf(written, read.rules().newtypes()) instanceof ValuesAt.At(var at)) {
+            TermOrders orders = read.quantities().ordersOf(new NumericTerm.ValueOf(at));
+            return (written.type() == Type.BOOL || (orders != null && orders.answered() != null
+                    && orders.answered().canBeWeighed())) ? Set.of(at) : null;
+        }
+        List<Denotation> of = new ArrayList<>();
+        switch (written) {
+            case Core.Read _ -> {
+                of.addAll(boundTo(value));
+                if (of.isEmpty()) {
+                    return null;
+                }
+            }
+            case Core.If _, Core.Match _, Core.Int _, Core.Decimal _, Core.Bool _,
+                 Core.Str _, Core.Temporal _, Core.UnitValue _, Core.Binary _, Core.Neg _,
+                 Core.PreservedCall _, Core.FieldAccess _, Core.Construct _, Core.ListLit _,
+                 Core.OptionSome _, Core.OptionNone _, Core.Tuple _, Core.TupleGet _ ->
+                    partsOf(value).forEach(each -> of.add(each.value()));
+            // What is applied to what the input hands it, and what a run defines elsewhere, reads
+            // what is not among its parts.
+            default -> {
+                return null;
+            }
+        }
+        Set<TermPath> out = new LinkedHashSet<>();
+        for (Denotation each : of) {
+            Set<TermPath> read = numbersRead(each);
+            if (read == null) {
+                return null;
+            }
+            out.addAll(read);
+        }
+        return Collections.unmodifiableSet(out);
+    }
+
     private WhereAValueComesFrom originNotYetAsked(Denotation value, ArmsTaken arms) {
         Core written = Core.withoutStanding(value.value());
         if (inTheBodyOfALet(value) instanceof Denotation body) {
             return originOf(body, arms);
         }
-        Symbols symbols = read.rules().symbols();
         DeclarationNewtypes newtypes = read.rules().newtypes();
         if (folded(written, value.at()).orElse(null) instanceof Long number) {
             return new WhereAValueComesFrom.Fixed(new FormRange(ExactRatio.of(number),
@@ -1797,7 +1953,7 @@ final class WorkedOutToReachIt {
                 }
                 List<WhereAValueComesFrom> candidates = new ArrayList<>();
                 for (Denotation each : given) {
-                    WhereAValueComesFrom one = originOf(each, arms);
+                    WhereAValueComesFrom one = originOf(each, bearingOn(each, arms));
                     if (one == null) {
                         yield null;
                     }
@@ -1877,16 +2033,12 @@ final class WorkedOutToReachIt {
             // Any arm a run enters, read with the names it binds: one no run enters adds nothing.
             case Core.If _, Core.Match _ -> {
                 List<WhereAValueComesFrom> candidates = new ArrayList<>();
-                List<Choice.Arm> choices = Choice.of(written).arms();
-                for (int arm = 0; arm < choices.size(); arm++) {
-                    ArmsTaken entered = arms.entering(written, arm, value.at());
+                for (Part.AnArm each : armsARunMayTake(value)) {
+                    ArmsTaken entered = arms.entering(each.arm());
                     if (entered.leaveNoRun(read)) {
                         continue;
                     }
-                    InputReads inside = value.at().choosing(choices.get(arm).decidedBy(), symbols,
-                            newtypes);
-                    WhereAValueComesFrom one = originOf(new Denotation(choices.get(arm).answers(), inside),
-                            entered);
+                    WhereAValueComesFrom one = originOf(each.value(), entered);
                     if (one == null) {
                         yield null;
                     }
@@ -2120,24 +2272,19 @@ final class WorkedOutToReachIt {
      *  them asked may end one. */
     private WhereItMayEnd whereThePartsAndNamesMayEnd(Denotation value, Question question) {
         Core written = Core.withoutStanding(value.value());
-        for (Part part : partsOf(written)) {
+        for (Part part : partsOf(value)) {
             Question asked = switch (part) {
-                case Part.AStep(Evaluated.Step.Always _) -> question;
-                case Part.AStep(Evaluated.Step.OnlyWhere _) -> question.notOnEveryRun();
-                case Part.AnArm(int index, _) -> question.enteringArm(written, index, value.at());
+                case Part.AStep(Evaluated.Step.Always _, _) -> question;
+                case Part.AStep(Evaluated.Step.OnlyWhere _, _) -> question.notOnEveryRun();
+                case Part.AnArm(OneArm arm) -> question.enteringArm(arm);
             };
-            // The fields an attempt builds of come before its arms, and only an arm reads the name.
-            Core.Binder built = (part instanceof Part.AnArm
-                    && written instanceof Core.IfConstructed attempt) ? attempt.binder() : null;
-            boolean entered = question.inTo(built);
-            WhereItMayEnd there = whereItMayEnd(new Denotation(part.expression(), value.at()),
-                    asked);
-            question.outOf(built, entered);
+            WhereItMayEnd there = whereItMayEnd(part.value(), asked);
             if (!there.endsNone() || question.arms.areReadToLeaveNoRun(read)) {
                 return there;
             }
         }
-        if (written instanceof Core.Read name && question.asked.contains(name.binding())) {
+        if (written instanceof Core.Read name && (question.asked.contains(name.binding())
+                || question.arms.name(name.binding()))) {
             return WhereItMayEnd.NOWHERE;
         }
         for (Denotation bound : boundTo(value)) {
@@ -2159,45 +2306,52 @@ final class WorkedOutToReachIt {
      *  out, as the owner of that says it. */
     sealed interface Part {
 
-        Core expression();
+        /** The part, read where it is. */
+        Denotation value();
 
         /** What is evaluated in reaching the value. */
-        record AStep(Evaluated.Step step) implements Part {
+        record AStep(Evaluated.Step step, Denotation value) implements Part {}
+
+        /** An arm of the value. */
+        record AnArm(OneArm arm) implements Part {
 
             @Override
-            public Core expression() {
-                return step.expression();
+            public Denotation value() {
+                return arm.answers();
             }
         }
-
-        /** An arm of the value, which {@link Choice} numbers {@code index}. */
-        record AnArm(int index, Core expression) implements Part {}
     }
 
     /**
-     * The parts of {@code written} whose ending a run is the ending of a run of it: what
+     * The parts of {@code value} whose ending a run is the ending of a run of it: what
      * {@link Evaluated#inOrder} says is evaluated, and every branch and arm, which are not
-     * evaluated by reaching the node but one of which is, so that all of them are asked.
+     * evaluated by reaching the node but one of which is, so that all of them are asked. Of a
+     * choice, the arms some run may take ({@link #armsARunMayTake}).
      *
      * <p>A function value is made and not run where it is written, so its body is not a part. The
      * construction an {@code if} tests for is a part by its fields alone: a refusal of its
      * invariant is the branch the {@code if} takes and ends nothing.
      */
-    static List<Part> partsOf(Core written) {
+    List<Part> partsOf(Denotation value) {
         List<Part> parts = new ArrayList<>();
-        Core fork = Core.withoutStanding(written);
+        Core fork = Core.withoutStanding(value.value());
         // Of an attempt, what the construction is built of: the building is the attempt's
         // deciding, and no step of it ({@link Evaluated#inOrder}).
-        for (Evaluated.Step step : Evaluated.inOrder(written)) {
-            parts.add(new Part.AStep(step));
+        for (Evaluated.Step step : Evaluated.inOrder(fork)) {
+            parts.add(new Part.AStep(step, new Denotation(step.expression(), value.at())));
         }
         if (fork instanceof Core.If || fork instanceof Core.Match
                 || fork instanceof Core.IfConstructed) {
-            List<Choice.Arm> arms = Choice.of(fork).arms();
-            for (int arm = 0; arm < arms.size(); arm++) {
-                parts.add(new Part.AnArm(arm, arms.get(arm).answers()));
-            }
+            parts.addAll(armsARunMayTake(value));
         }
         return parts;
+    }
+
+    /** The arms of the choice {@code value} is that some run reading it may take, each entered
+     *  ({@link InputReads#armsARunMayTake}). */
+    private List<Part.AnArm> armsARunMayTake(Denotation value) {
+        return value.at().armsARunMayTake(value.value(), read.rules().symbols(),
+                read.rules().newtypes()).stream()
+                .map(Part.AnArm::new).toList();
     }
 }

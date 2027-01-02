@@ -85,7 +85,18 @@ final class BindingEnvironment {
     /** The readings here that take some choice ({@link #reading(ChoicesTaken)}). */
     private volatile Map<ChoicesTaken, InputReads> readings;
     /** {@link #valuesRead}, once one was. */
-    private volatile ValueRead.Known values;
+    private volatile ValueRead.Known<ValueRead> values;
+    /** {@link #valuesAsWorkedOut}, once one was. */
+    private volatile ValueRead.Known<ValueRead> workedOut;
+    /** {@link #armsTaken}, once it was asked. */
+    private volatile ValueRead.Known<RunsWhere.OfEachArm> armsTaken;
+    /** {@link #turningOn}, once it was asked. */
+    private volatile ValueRead.Known<WhatAValueTurnsOn.On> turningOn;
+
+    /** The environments one name further in ({@link #binding}), by the name and what it is. */
+    private volatile Map<Bound, BindingEnvironment> inside;
+
+    private record Bound(BindingId name, WhatANameIs held) {}
 
     /** One entering of a body, told from every other and from nothing else. */
     private static final class Entered {}
@@ -322,11 +333,44 @@ final class BindingEnvironment {
     }
 
     /** The values read here that were asked after: no part of what this is. */
-    ValueRead.Known valuesRead() {
-        ValueRead.Known known = values;
+    ValueRead.Known<ValueRead> valuesRead() {
+        ValueRead.Known<ValueRead> known = values;
         if (known == null) {
-            known = new ValueRead.Known();
+            known = new ValueRead.Known<>();
             values = known;
+        }
+        return known;
+    }
+
+    /** The values read here by what works them out ({@link ValueAsMade}) that were asked after: no
+     *  part of what this is. */
+    ValueRead.Known<ValueRead> valuesAsWorkedOut() {
+        ValueRead.Known<ValueRead> known = workedOut;
+        if (known == null) {
+            known = new ValueRead.Known<>();
+            workedOut = known;
+        }
+        return known;
+    }
+
+    /** The runs that take each arm of the choices read here ({@link RunsWhere#takingEach}), of
+     *  those asked after: no part of what this is. */
+    ValueRead.Known<RunsWhere.OfEachArm> armsTaken() {
+        ValueRead.Known<RunsWhere.OfEachArm> known = armsTaken;
+        if (known == null) {
+            known = new ValueRead.Known<>();
+            armsTaken = known;
+        }
+        return known;
+    }
+
+    /** What the values read here turn on ({@link WhatAValueTurnsOn}), of those asked after: no
+     *  part of what this is. */
+    ValueRead.Known<WhatAValueTurnsOn.On> turningOn() {
+        ValueRead.Known<WhatAValueTurnsOn.On> known = turningOn;
+        if (known == null) {
+            known = new ValueRead.Known<>();
+            turningOn = known;
         }
         return known;
     }
@@ -371,6 +415,8 @@ final class BindingEnvironment {
         return switch (held.given().get().how()) {
             case GIVEN_BY_THE_BODY, BUILT_BY_AN_ATTEMPT -> new BindingRole.Alias(value);
             case HANDED_OVER -> new BindingRole.HandedOver(value);
+            // What the option holds is given by no expression.
+            case OPENED_BY_AN_ARM -> new BindingRole.Unknown();
         };
     }
 
@@ -485,8 +531,26 @@ final class BindingEnvironment {
      * ({@link #handing}). What the name is given is held as it was written: a build of a value is
      * read as its definition, in the reading a definition is read in, by the one place that says
      * what a name stands for ({@link InputReads#meaningOf}).
+     *
+     * <p>One for each name and what it is, as a reading is one for each environment and what is
+     * taken ({@link #reading(ChoicesTaken)}): a {@code let} is gone into by every walk that comes
+     * to it, and what was answered inside it is kept by the environment it was answered in. A value
+     * handed over is an entering of its own each time.
      */
     BindingEnvironment binding(BindingId binding, WhatANameIs held) {
+        if (held.handedOver() != null) {
+            return bindingAnew(binding, held);
+        }
+        Map<Bound, BindingEnvironment> made = inside;
+        if (made == null) {
+            made = new ConcurrentHashMap<>();
+            inside = made;
+        }
+        return made.computeIfAbsent(new Bound(binding, held),
+                _ -> bindingAnew(binding, held));
+    }
+
+    private BindingEnvironment bindingAnew(BindingId binding, WhatANameIs held) {
         boolean over = held.handedOver() != null;
         Handed left = handed.without(binding);
         return new BindingEnvironment(body, bound.with(binding, held), left,

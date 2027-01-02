@@ -62,8 +62,9 @@ final class NameAnswers {
 
     /** What the reading {@code at} takes {@code node} as, or null where it takes it as nothing
      *  else ({@link InputReads#taken}). */
-    static ValueStanding.ReadThrough<InputReads> taken(Core node, InputReads at) {
-        Denotation as = at.taken(node);
+    static ValueStanding.ReadThrough<InputReads> taken(Core node, InputReads at, Symbols symbols,
+                                                       DeclarationNewtypes newtypes) {
+        Denotation as = at.taken(node, symbols, newtypes);
         return as == null ? null : asked(as);
     }
 
@@ -87,10 +88,11 @@ final class NameAnswers {
                         WrittenOutElements.reading(symbols, newtypes)) == null) {
             return null;
         }
-        for (Core.Case arm : match.cases()) {
+        for (int part = 0; part < match.cases().size(); part++) {
+            Core.Case arm = match.cases().get(part);
             if (arm.pattern() != null && arm.pattern().takes(TypeSymbol.SOME)) {
                 return new ValueStanding.ReadThrough<>(arm.body(), at.choosing(
-                        new Choice.Decides.ACase(arm, match.scrutinee()), symbols, newtypes));
+                        Choice.Decides.ofCase(match, part), symbols, newtypes));
             }
         }
         return null;

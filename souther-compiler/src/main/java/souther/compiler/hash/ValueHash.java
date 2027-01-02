@@ -1,5 +1,7 @@
 package souther.compiler.hash;
 
+import java.util.Map;
+
 /**
  * How a value is hashed from what it holds.
  *
@@ -132,6 +134,19 @@ public final class ValueHash {
      */
     public static int ofWhatItHolds(Class<?> kind, int summed, int size) {
         return finished(GATHER * (GATHER * seed(kind) + summed) + size);
+    }
+
+    /**
+     * A value of {@code kind} that is {@code entries}, in no order: as many pairs, each of a key
+     * and what it is filed with. A map's own number adds the key of each to the value of each, so
+     * which value is filed under which key is gone from it.
+     */
+    public static int ofItsEntries(Class<?> kind, Map<?, ?> entries) {
+        int summed = 0;
+        for (Map.Entry<?, ?> each : entries.entrySet()) {
+            summed += ofItsParts(kind, each.getKey().hashCode(), each.getValue().hashCode());
+        }
+        return ofWhatItHolds(kind, summed, entries.size());
     }
 
     /**

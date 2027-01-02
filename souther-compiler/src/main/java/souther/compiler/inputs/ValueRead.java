@@ -2,13 +2,14 @@ package souther.compiler.inputs;
 
 import souther.compiler.core.Core;
 import souther.compiler.core.WhatABodyReads;
+import souther.compiler.hash.ValueHash;
+import souther.compiler.identity.MadeOfParts;
 import souther.compiler.types.BindingId;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,7 +24,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * expression is read in ({@link Denotation}) is more than the value: a name bound beside the ones
  * it reads makes no other value of it. So the values it is made of are held and no more: of an
  * expression, each name it reads; of a name, what it was given, and where it is an element and no
- * one value, the containers it is one of.
+ * one value, the containers it is one of. What decides a choice is told one step further, by how it
+ * is worked out of which values, and not by the node that is written ({@link #workedOut}).
  *
  * <p><b>Two are equal where they are one value, and there is no other way two values are told
  * apart.</b> An expression works out its answer and nothing else, so two written alike, reading the
@@ -38,26 +40,45 @@ import java.util.concurrent.ConcurrentHashMap;
  * value and what it is made of is a model's to say, so neither making one nor comparing two goes
  * down a call for each.
  */
-final class ValueRead {
+final class ValueRead implements ChoicesTaken.Settled {
 
-    /** What an expression or a name is of the tree ({@link #placeOf}). */
+    /** What an expression or a name is of the tree ({@link #placeOf}), or what works the value out
+     *  ({@link #workedOut}). */
     private final Object place;
     /** Of a name, what is said of it apart from the values it is made of. */
     private final List<Object> said;
     private final List<ValueRead> parts;
+    /** Whether which of the two parts is which says nothing of the value. */
+    private final boolean aPair;
     private final int hash;
     private final KnownAlike equalTo = new KnownAlike();
 
     private ValueRead(Object place, List<Object> said, List<ValueRead> parts) {
+        this(place, said, parts, false);
+    }
+
+    private ValueRead(Object place, List<Object> said, List<ValueRead> parts, boolean aPair) {
         this.place = place;
         this.said = said;
         this.parts = List.copyOf(parts);
-        int h = 31 * (place instanceof Core node ? Core.hashWithoutWalking(node) : place.hashCode())
-                + said.hashCode();
-        for (ValueRead each : parts) {
-            h = 31 * h + each.hash;
-        }
-        this.hash = h;
+        this.aPair = aPair;
+        int own = ValueHash.ofItsParts(ValueRead.class, place instanceof Core node
+                ? Core.hashWithoutWalking(node) : place.hashCode(), said.hashCode());
+        this.hash = ValueHash.ofItsParts(ValueRead.class, own, aPair
+                ? ValueHash.ofAnUnorderedPair(ValueRead.class, parts.getFirst().hash,
+                        parts.getLast().hash)
+                : parts.hashCode());
+    }
+
+    /** The value {@code how} works out of {@code parts}, wherever it is written: {@code how} says
+     *  nothing of where, and works out one answer of the same values. */
+    static ValueRead workedOut(Object how, List<ValueRead> parts) {
+        return new ValueRead(how, List.of(), parts);
+    }
+
+    /** The same, of two values {@code how} says one thing of whichever way round they are. */
+    static ValueRead workedOutOfAPair(Object how, ValueRead one, ValueRead other) {
+        return new ValueRead(how, List.of(), List.of(one, other), true);
     }
 
     /** What {@code e} is of the tree, whatever type it stands as: the node, or for a name what binds
@@ -72,190 +93,176 @@ final class ValueRead {
         return this.place.equals(place);
     }
 
-    /** The values worked out in one environment. */
-    static final class Known {
+    /** What was answered of the values of one environment. */
+    static final class Known<A> {
 
-        private final Map<BindingId, ValueRead> names = new ConcurrentHashMap<>();
-        private final Map<Object, ValueRead> nodes =
+        private final Map<BindingId, A> names = new ConcurrentHashMap<>();
+        private final Map<Object, A> nodes =
                 Collections.synchronizedMap(new IdentityHashMap<>());
 
-        private ValueRead at(Object place) {
+        A at(Object place) {
             return place instanceof BindingId name ? names.get(name) : nodes.get(place);
         }
 
-        private void keep(ValueRead made) {
-            if (made.place instanceof BindingId name) {
+        void keep(Object place, A made) {
+            if (place instanceof BindingId name) {
                 names.put(name, made);
             } else {
-                nodes.put(made.place, made);
+                nodes.put(place, made);
             }
         }
     }
 
     /** What is at a place, read in an environment. */
-    private record Asked(Object place, BindingEnvironment here) {
+    record Asked(Object place, BindingEnvironment here) {
 
         ValueRead known() {
             return here.valuesRead().at(place);
         }
-    }
 
-    /** A value being made, and as many of the values it is made of as were made so far. */
-    private static final class Making {
-
-        private final Asked of;
-        private final List<Object> said;
-        private final List<Asked> parts = new ArrayList<>();
-        private final List<ValueRead> made = new ArrayList<>();
-
-        Making(Asked of) {
-            this.of = of;
-            if (of.place() instanceof BindingId name) {
-                this.said = saidOf(name, of.here());
-            } else {
-                this.said = List.of();
-                for (BindingId name : WhatABodyReads.freeIn((Core) of.place())) {
-                    parts.add(new Asked(name, of.here()));
-                }
-            }
-        }
-
-        /**
-         * What is said of {@code name}, the values it is made of left to {@link #parts}.
-         *
-         * <p>The value an application handed it is one of them, and so is each container it is an
-         * element of where nothing says which element it is. Where nothing on the way here bound
-         * it, what the body binds it to beside the way is what its elements are read from
-         * ({@link BindingEnvironment#boundAnywhereInTheBody}).
-         */
-        private List<Object> saidOf(BindingId name, BindingEnvironment here) {
-            WhatANameIs held = here.holdingOf(name);
-            List<Object> itself = held.saidWith(given -> {
-                parts.add(new Asked(placeOf(given.value()), given.at().names()));
-                return "a value";
-            });
-            int given = parts.size();
-            Core handed = here.handedTo(name);
-            if (handed != null) {
-                parts.add(new Asked(placeOf(handed), here));
-            } else if (held.at().isEmpty()) {
-                here.handedFrom(name).forEach(each ->
-                        parts.add(new Asked(placeOf(each.container()), here)));
-                if (parts.isEmpty() && here.boundAnywhereInTheBody(name) instanceof Core beside) {
-                    parts.add(new Asked(placeOf(beside), here));
-                }
-            }
-            return List.of(itself, given, handed != null);
+        /** The name this is, as it is met there; null where it is none. */
+        NameMet nameMet() {
+            return place instanceof BindingId name ? new NameMet(name, here) : null;
         }
     }
+
+    /** Which value what is at a place is, by what is there and which value each name it reads is. */
+    private static final OfEachValue<Asked, ValueRead> BY_WHERE_IT_STANDS = new OfEachValue<>() {
+
+        @Override
+        public ValueRead known(Asked value) {
+            return value.known();
+        }
+
+        @Override
+        public void keep(Asked value, ValueRead made) {
+            value.here().valuesRead().keep(value.place(), made);
+        }
+
+        @Override
+        public NameMet nameMet(Asked value) {
+            return value.nameMet();
+        }
+
+        @Override
+        public Step<Asked, ValueRead> step(Asked value) {
+            if (value.place() instanceof BindingId name) {
+                MadeOf of = madeOf(name, value.here());
+                return new Step<>(of.values(), made -> new ValueRead(name, of.said(), made));
+            }
+            return new Step<>(WhatABodyReads.freeIn((Core) value.place()).stream()
+                    .map(name -> new Asked(name, value.here())).toList(),
+                    made -> new ValueRead(value.place(), List.of(), made));
+        }
+    };
+
+    /** What is said of a name apart from the values it is made of, and those values. */
+    record MadeOf(List<Object> said, List<Asked> values) {}
 
     /**
-     * The value what is at {@code place} ({@link #placeOf}) is in {@code here}.
+     * What the name {@code name} is made of.
      *
-     * <p>A value given is read in names bound before it, a container is written outside the closure
-     * handed its elements, and what the body binds beside the way does not read the name it binds,
-     * so this comes to an end. A name made of itself is a graph nothing here builds, and is raised
-     * as one ({@link BindingTrail}).
+     * <p>The value an application handed it is one of the values, and so is each container it is an
+     * element of where nothing says which element it is. Where nothing on the way here bound it,
+     * what the body binds it to beside the way is what its elements are read from
+     * ({@link BindingEnvironment#boundAnywhereInTheBody}).
      */
+    static MadeOf madeOf(BindingId name, BindingEnvironment here) {
+        List<Asked> parts = new ArrayList<>();
+        WhatANameIs held = here.holdingOf(name);
+        List<Object> itself = held.saidWith(given -> {
+            parts.add(new Asked(placeOf(given.value()), given.at().names()));
+            return "a value";
+        });
+        int given = parts.size();
+        Core handed = here.handedTo(name);
+        if (handed != null) {
+            parts.add(new Asked(placeOf(handed), here));
+        } else if (held.at().isEmpty()) {
+            here.handedFrom(name).forEach(each ->
+                    parts.add(new Asked(placeOf(each.container()), here)));
+            if (parts.isEmpty() && here.boundAnywhereInTheBody(name) instanceof Core beside) {
+                parts.add(new Asked(placeOf(beside), here));
+            }
+        }
+        return new MadeOf(List.of(itself, given, handed != null), parts);
+    }
+
+    /** The value what is at {@code place} ({@link #placeOf}) is in {@code here}. */
     static ValueRead of(Object place, BindingEnvironment here) {
-        Asked asked = new Asked(place, here);
-        ValueRead known = asked.known();
-        if (known != null) {
-            return known;
-        }
-        Deque<Making> open = new ArrayDeque<>();
-        Set<NameMet> met = new HashSet<>();
-        open.push(begun(asked, met));
-        while (true) {
-            Making last = open.peek();
-            if (last.made.size() < last.parts.size()) {
-                Asked next = last.parts.get(last.made.size());
-                ValueRead part = next.known();
-                if (part == null) {
-                    open.push(begun(next, met));
-                } else {
-                    last.made.add(part);
-                }
-                continue;
-            }
-            ValueRead made = new ValueRead(last.of.place(), last.said, last.made);
-            last.of.here().valuesRead().keep(made);
-            open.pop();
-            if (open.isEmpty()) {
-                return made;
-            }
-            open.peek().made.add(made);
-            if (last.of.place() instanceof BindingId name) {
-                met.remove(new NameMet(name, last.of.here()));
-            }
-        }
+        return BY_WHERE_IT_STANDS.of(new Asked(place, here));
     }
 
-    private static Making begun(Asked asked, Set<NameMet> met) {
-        if (asked.place() instanceof BindingId name) {
-            NameMet here = new NameMet(name, asked.here());
-            if (!met.add(here)) {
-                throw new BindingTrail.ReadThroughItself(here);
-            }
-        }
-        return new Making(asked);
-    }
-
-    /** Two values held against each other, and how many of the values they are made of were found
-     *  alike so far. */
-    private static final class Comparing {
-
-        private final ValueRead one;
-        private final ValueRead other;
-        private int alike;
-
-        Comparing(ValueRead one, ValueRead other) {
-            this.one = one;
-            this.other = other;
-        }
+    /** What works this value out, where it is a {@code kind}; null where it is anything else. */
+    <T> T of(Class<T> kind) {
+        return kind.isInstance(place) ? kind.cast(place) : null;
     }
 
     @Override
-    public boolean equals(Object other) {
-        if (this == other) {
-            return true;
-        }
-        if (!(other instanceof ValueRead that)) {
-            return false;
-        }
-        if (equalTo.to(that.equalTo)) {
-            return true;
-        }
-        if (!isAlikeButForItsParts(that)) {
-            return false;
-        }
-        Deque<Comparing> open = new ArrayDeque<>();
-        open.push(new Comparing(this, that));
+    public ValueRead value() {
+        return this;
+    }
+
+    /** Whether this is made, however far down, of what one of {@code names} is. */
+    boolean reads(Set<BindingId> names) {
+        Set<ValueRead> met = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<ValueRead> open = new ArrayDeque<>();
+        open.push(this);
         while (!open.isEmpty()) {
-            Comparing last = open.peek();
-            if (last.alike == last.one.parts.size()) {
-                last.one.equalTo.foundTo(last.other.equalTo);
-                open.pop();
-                if (!open.isEmpty()) {
-                    open.peek().alike++;
-                }
-                continue;
+            ValueRead each = open.pop();
+            if (each.place instanceof BindingId name && names.contains(name)) {
+                return true;
             }
-            ValueRead mine = last.one.parts.get(last.alike);
-            ValueRead theirs = last.other.parts.get(last.alike);
-            if (mine == theirs || mine.equalTo.to(theirs.equalTo)) {
-                last.alike++;
-            } else if (mine.isAlikeButForItsParts(theirs)) {
-                open.push(new Comparing(mine, theirs));
-            } else {
-                return false;
+            if (met.add(each)) {
+                each.parts.forEach(open::push);
             }
         }
-        return true;
+        return false;
+    }
+
+    /** The values this is made of. */
+    List<ValueRead> parts() {
+        return parts;
+    }
+
+    /** What two values are one by. Two found alike stay so and are told for good, and two found
+     *  unlike are told for the question they were met in. */
+    private static final MadeOfParts<ValueRead> BY_PARTS = new MadeOfParts<>() {
+
+        @Override
+        public List<ValueRead> parts(ValueRead of) {
+            return of.parts;
+        }
+
+        @Override
+        public boolean isAPair(ValueRead of) {
+            return of.aPair;
+        }
+
+        @Override
+        public boolean alikeButForTheirParts(ValueRead one, ValueRead other) {
+            return one.isAlikeButForItsParts(other);
+        }
+
+        @Override
+        public boolean knownAlike(ValueRead one, ValueRead other) {
+            return one == other || one.equalTo.to(other.equalTo);
+        }
+
+        @Override
+        public void foundAlike(ValueRead one, ValueRead other) {
+            one.equalTo.foundTo(other.equalTo);
+        }
+    };
+
+    @Override
+    public boolean equals(Object other) {
+        return this == other || (other instanceof ValueRead that && BY_PARTS.alike(this, that));
     }
 
     private boolean isAlikeButForItsParts(ValueRead that) {
-        return hash == that.hash && parts.size() == that.parts.size() && said.equals(that.said)
+        return hash == that.hash && parts.size() == that.parts.size()
+                && aPair == that.aPair && said.equals(that.said)
                 && place.equals(that.place);
     }
 

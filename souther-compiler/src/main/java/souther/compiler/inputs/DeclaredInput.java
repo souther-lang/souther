@@ -1,5 +1,6 @@
 package souther.compiler.inputs;
 
+import souther.compiler.check.DeclarationNewtypes;
 import souther.compiler.check.AtomSpace;
 import souther.compiler.check.DeclaredSig;
 import souther.compiler.check.ReadableFields;
@@ -62,6 +63,11 @@ public final class DeclaredInput {
      */
     Symbols symbols() {
         return source == null ? null : source.symbols();
+    }
+
+    /** The newtypes of those declarations, or null where there are none. */
+    DeclarationNewtypes newtypes() {
+        return source == null ? null : source.newtypes();
     }
 
     /** The parameters {@code declared} takes, read under {@code source}. */

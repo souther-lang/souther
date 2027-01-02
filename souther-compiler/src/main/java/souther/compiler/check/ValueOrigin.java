@@ -764,16 +764,17 @@ public sealed interface ValueOrigin<K> {
     private static List<Core> decidedBy(Choice.Decides decidedBy) {
         return switch (decidedBy) {
             case Choice.Decides.ACondition(Core.If fork, boolean _) -> List.of(fork.cond());
-            case Choice.Decides.ACase(Core.Case _, Core scrutinee) -> List.of(scrutinee);
+            case Choice.Decides.ACase matched -> List.of(matched.scrutinee());
             // What the attempt tried to build is what its invariant was tested on, whichever way
             // the test went.
             case Choice.Decides.ItWasBuilt(Core.IfConstructed attempt) ->
                     List.of(attempt.construct());
-            case Choice.Decides.ItDeparted(Core.IfConstructed attempt, Core.ElseArm _) ->
+            case Choice.Decides.ItDeparted(Core.IfConstructed attempt, int _) ->
                     List.of(attempt.construct());
             // The values the arguments stand between, which is what the library's own definition
             // reads to say which case it answers in.
-            case Choice.Decides.ByArgumentRelations(List<Choice.ArgumentRelation> relations) -> {
+            case Choice.Decides.ByArgumentRelations(int _,
+                    List<Choice.ArgumentRelation> relations) -> {
                 List<Core> out = new ArrayList<>(relations.size() * 2);
                 for (Choice.ArgumentRelation each : relations) {
                     out.add(each.left());

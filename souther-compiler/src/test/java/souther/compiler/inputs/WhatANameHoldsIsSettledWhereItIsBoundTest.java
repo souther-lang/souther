@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -81,6 +82,19 @@ class WhatANameHoldsIsSettledWhereItIsBoundTest {
                 reads.meaningOf(read(binding), SYMBOLS, NEWTYPES)).denotes();
     }
 
+    /** What is answered inside a {@code let} is kept by the reading it is answered in, so every
+     *  walk that goes into it from one reading is in one reading there. */
+    @Test
+    void aLetGoneIntoAgainFromOneReadingIsReadInOneReading() {
+        InputReads at = top();
+        Core given = sum(read(N), read(K));
+
+        InputReads inside = at.and(binder(X), given);
+
+        assertSame(inside, at.and(binder(X), given));
+        assertNotEquals(inside, at.and(binder(X), read(N)));
+    }
+
     @Test
     void aNameBoundAgainIsNotWhatANameBoundBeforeItReads() {
         InputReads reads = top().and(binder(X), read(N)).and(binder(Y), read(X))
@@ -107,7 +121,7 @@ class WhatANameHoldsIsSettledWhereItIsBoundTest {
 
         assertEquals(new ValuesAt.NotAPosition(), standsAt(X, reads));
         assertEquals(AT_K, standsAt(X, reads.taking(new Denotation(choice, reads),
-                new Denotation(read(K), top()), 2)));
+                new Denotation(read(K), top()))));
     }
 
     /** One node read of a name that is one value and then another, as a closure's body is on two
@@ -119,7 +133,7 @@ class WhatANameHoldsIsSettledWhereItIsBoundTest {
                 top().handing(X, new Denotation(integer(3), top()), NEWTYPES));
         Denotation second = new Denotation(choice,
                 top().handing(X, new Denotation(integer(7), top()), NEWTYPES));
-        InputReads taken = top().taking(first, new Denotation(read(K), top()), 2);
+        InputReads taken = top().taking(first, new Denotation(read(K), top()));
 
         assertTrue(taken.takes(first));
         assertFalse(taken.takes(second));
@@ -135,7 +149,7 @@ class WhatANameHoldsIsSettledWhereItIsBoundTest {
         Denotation wide = new Denotation(choice,
                 top().and(binder(SPARE), read(K)).and(binder(X), given));
 
-        assertTrue(top().taking(narrow, new Denotation(read(K), top()), 2).takes(wide));
+        assertTrue(top().taking(narrow, new Denotation(read(K), top())).takes(wide));
     }
 
     /** A name read as one of what it may be, and then bound again: what was given it before is that
@@ -182,7 +196,7 @@ class WhatANameHoldsIsSettledWhereItIsBoundTest {
         Core choice = sum(read(N), read(K));
         Core value = sum(read(N), read(N));
         InputReads bound = top().and(binder(X), value)
-                .taking(new Denotation(choice, top()), new Denotation(read(K), top()), 2);
+                .taking(new Denotation(choice, top()), new Denotation(read(K), top()));
 
         assertEquals(held(X, bound.and(binder(Y), read(N))).at(),
                 held(X, bound.and(binder(SPARE), read(K))).at());

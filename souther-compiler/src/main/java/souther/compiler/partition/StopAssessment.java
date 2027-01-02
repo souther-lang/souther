@@ -208,7 +208,7 @@ final class StopAssessment {
     static boolean dividesByAFormOfThePlaces(Core.Binary quotient, InputReads reads,
                                              InputReading read) {
         LinearForm<NumericTerm> form = AffineReading.formOf(quotient.right(), reads, read,
-                new ElementsMet(), AffineReading.Unkept.EVERY_NAME_AFRESH);
+                new ElementsMet());
         return form != null && ofThePlaces(form);
     }
 

@@ -36,7 +36,7 @@ public record Denotation(Core value, InputReads at) {
     }
 
     /** The same value, read in what {@code where} makes of what it is read in. */
-    Denotation in(UnaryOperator<InputReads> where) {
+    public Denotation in(UnaryOperator<InputReads> where) {
         InputReads there = where.apply(at);
         return there == at ? this : new Denotation(value, there);
     }

@@ -1101,7 +1101,7 @@ record Cutting(BorderQuantity of, Level at, ComparisonClaim claim,
      *
      * <p>Counted here and not along the readings that drew them. The readings of a value no
      * application is handed are shared by all the applications
-     * ({@link souther.compiler.inputs.InputReads#readingsASplitIsOneOf}), so how many readings
+     * ({@link souther.compiler.inputs.InputReads#applicationsThatRead}), so how many readings
      * there are says nothing of how many lines come of them, and the work of saying where each
      * decides grows faster than the lines on one quantity do. Past the figure it is not done,
      * which is what the readings were held to before they were shared.

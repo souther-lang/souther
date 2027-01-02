@@ -2,12 +2,12 @@ package souther.compiler.partition;
 
 import souther.compiler.check.AnOperationApplied;
 import souther.compiler.check.BoundOperationFacts;
-import souther.compiler.check.Choice;
 import souther.compiler.check.DeclarationNewtypes;
 import souther.compiler.check.DefaultBoundOperationFacts;
 import souther.compiler.core.Core;
 import souther.compiler.inputs.Denotation;
 import souther.compiler.inputs.InputReading;
+import souther.compiler.inputs.OneArm;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.inputs.ValuesAt;
 import souther.compiler.meaning.Proposition;
@@ -85,20 +85,14 @@ record ElementsHeldFrom(TermPath position, TermPath elements, Proposition where)
             return listed;
         }
         Core fork = Core.withoutStanding(whole.value());
-        Choice choice = Choice.of(fork);
-        if (choice == null) {
-            return Optional.empty();
-        }
         ElementsHeldFrom arrived = null;
         List<Proposition> taken = new ArrayList<>();
-        for (int part = 0; part < choice.arms().size(); part++) {
-            Choice.Arm arm = choice.arms().get(part);
-            if (Core.withoutStanding(arm.answers()) instanceof Core.ListLit written
+        for (OneArm arm : whole.at().armsARunMayTake(fork, read.symbols(), newtypes)) {
+            if (Core.withoutStanding(arm.answers().value()) instanceof Core.ListLit written
                     && written.elements().isEmpty()) {
                 continue;
             }
-            Optional<ElementsHeldFrom> inTheArm = of(new Denotation(arm.answers(),
-                    whole.at().choosing(arm.decidedBy(), read.symbols(), newtypes)), read);
+            Optional<ElementsHeldFrom> inTheArm = of(arm.answers(), read);
             if (inTheArm.isEmpty() || (arrived != null
                     && !(arrived.position().equals(inTheArm.get().position())
                             && arrived.elements().equals(inTheArm.get().elements())))) {
@@ -106,7 +100,7 @@ record ElementsHeldFrom(TermPath position, TermPath elements, Proposition where)
             }
             arrived = inTheArm.get();
             taken.add(WhereAnApplicationIsMade.past(
-                    Pullback.ofTheArm(fork, part, whole.at(), read)
+                    Pullback.ofTheArm(fork, arm.part(), whole.at(), read)
                             .proposition(), inTheArm.get().where()));
         }
         return arrived == null ? Optional.empty()

@@ -42,8 +42,8 @@ class AValueTakenOnTheWayStaysTakenInWhatItWasTakenAsTest {
         Core second = node(2);
         Denotation firstArm = new Denotation(node(10), top());
         Denotation secondArm = new Denotation(node(20), top());
-        InputReads reads = top().taking(new Denotation(first, top()), firstArm, 2)
-                .taking(new Denotation(second, top()), secondArm, 2);
+        InputReads reads = top().taking(new Denotation(first, top()), firstArm)
+                .taking(new Denotation(second, top()), secondArm);
 
         Denotation inTheSecond = reads.taken(second);
         assertNotNull(inTheSecond);
@@ -64,11 +64,11 @@ class AValueTakenOnTheWayStaysTakenInWhatItWasTakenAsTest {
         Core second = node(2);
         InputReads top = top();
         InputReads onTheFirst = top.taking(new Denotation(value, top),
-                new Denotation(node(10), top), 2);
+                new Denotation(node(10), top));
 
         for (Core as : List.of(writtenAgain, value)) {
             InputReads reads = onTheFirst.taking(new Denotation(second, top),
-                    new Denotation(as, top), 2);
+                    new Denotation(as, top));
 
             assertTrue(reads.takes(reads.taken(second)));
             assertTrue(new Denotation(value, reads).isReadAs(new Denotation(as, reads)));
@@ -87,9 +87,9 @@ class AValueTakenOnTheWayStaysTakenInWhatItWasTakenAsTest {
         Core first = node(1);
         Core second = node(2);
         InputReads onTheFirst = top().taking(new Denotation(first, top()),
-                new Denotation(node(10), top()), 2);
+                new Denotation(node(10), top()));
         Denotation secondArm = new Denotation(node(20), onTheFirst);
-        InputReads reads = onTheFirst.taking(new Denotation(second, onTheFirst), secondArm, 2);
+        InputReads reads = onTheFirst.taking(new Denotation(second, onTheFirst), secondArm);
 
         InputReads once = reads.taken(second).at();
         InputReads twice = once.taken(second).at();

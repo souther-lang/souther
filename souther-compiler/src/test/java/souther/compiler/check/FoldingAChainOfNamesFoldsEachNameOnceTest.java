@@ -17,6 +17,7 @@ import souther.test.Growth;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.SequencedMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -59,6 +60,28 @@ class FoldingAChainOfNamesFoldsEachNameOnceTest {
             folded.put(links, foldedInTheTree(links));
         }
         Growth.eachAtMost(folded, 3, 1);
+    }
+
+    /** An operator with no constant on its left has none, whatever its right comes to, and the
+     *  names on the right are not read. */
+    @Test
+    void nothingIsFoldedBesideALeftThatIsNoConstant() {
+        BindingId held = new BindingId(OWNER, 0);
+        BindingId open = new BindingId(OWNER, 1);
+        Core sum = new Core.Binary(BinOp.ADD, new Core.Read("n", open, Type.INT, NOWHERE),
+                new Core.Read("a", held, Type.INT, NOWHERE), Core.BinaryReading.AS_THEY_STAND,
+                ConstructOccurrence.unwritten(), Type.INT, NOWHERE);
+        Core body = new Core.LetIn(new Core.Binder("a", held), Type.INT,
+                new Core.Int(0, Type.INT, NOWHERE), sum, Type.INT, NOWHERE);
+        long[] counting = {0};
+        FoldedValue.FOLDED = counting;
+        try {
+            assertEquals(Optional.empty(), CoreConstantEval.against(
+                    Symbols.none(DefaultStdlib.get()), Denotations.none()).eval(body));
+        } finally {
+            FoldedValue.FOLDED = null;
+        }
+        assertEquals(0, counting[0]);
     }
 
     /** The same chain as {@link #foldedOver}, bound by {@code let}s around a read of its last

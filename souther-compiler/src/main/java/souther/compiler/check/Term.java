@@ -3,6 +3,7 @@ package souther.compiler.check;
 import net.unit8.notation199x.pattern.CodePoints;
 import souther.compiler.cst.CstLexer;
 import souther.compiler.hash.SaysWhatStandsForIt;
+import souther.compiler.identity.MadeOfParts;
 import souther.compiler.numeric.ExactAnswer;
 import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.LinearForm;
@@ -1022,7 +1023,7 @@ final class Term {
     /**
      * Structural, as the type says. Two terms built by two interners are two graphs, and a part read
      * twice in one is read twice in the other, so each pair of parts is compared once for the whole
-     * question and a pair found equal is not asked again.
+     * question ({@link MadeOfParts}).
      */
     @Override
     public boolean equals(Object other) {
@@ -1040,7 +1041,7 @@ final class Term {
         }
         // Terms one interner made out of the same parts hold those parts as the same instances, so
         // there is nothing for a table of pairs to remember. A term with no parts is the commonest.
-        return hasTheSamePartsAs(term) || same(this, term, new IdentityHashMap<>());
+        return hasTheSamePartsAs(term) || BY_PARTS.alike(this, term);
     }
 
     /** Whether each part of this is the very instance at its place in {@code other}. */
@@ -1060,34 +1061,30 @@ final class Term {
                 || other.parts.size() != one.parts.size();
     }
 
-    private static boolean same(Term one, Term other, Map<Term, Map<Term, Boolean>> met) {
-        if (one == other) {
-            return true;
+    /** What two terms are one by. */
+    private static final MadeOfParts<Term> BY_PARTS = new MadeOfParts<>() {
+
+        @Override
+        public List<Term> parts(Term of) {
+            return of.parts;
         }
-        if (differsOnItsFace(one, other)) {
-            return false;
+
+        /** An equality is between two values and not from one to the other. */
+        @Override
+        public boolean isAPair(Term of) {
+            return of.shape == Shape.EQ;
         }
-        Map<Term, Boolean> against = met.computeIfAbsent(one, _ -> new IdentityHashMap<>());
-        Boolean known = against.get(other);
-        if (known != null) {
-            return known;
+
+        @Override
+        public boolean alikeButForTheirParts(Term one, Term other) {
+            return !differsOnItsFace(one, other);
         }
-        counted();
-        boolean answer;
-        if (one.shape == Shape.EQ) {
-            List<Term> a = one.parts;
-            List<Term> b = other.parts;
-            answer = (same(a.get(0), b.get(0), met) && same(a.get(1), b.get(1), met))
-                    || (same(a.get(0), b.get(1), met) && same(a.get(1), b.get(0), met));
-        } else {
-            answer = true;
-            for (int at = 0; at < one.parts.size() && answer; at++) {
-                answer = same(one.parts.get(at), other.parts.get(at), met);
-            }
+
+        @Override
+        public void goneInto() {
+            counted();
         }
-        against.put(other, answer);
-        return answer;
-    }
+    };
 
     /**
      * Whether this stands on one evaluation and nothing else this check can read — the atom itself,
@@ -1459,7 +1456,8 @@ final class Term {
         }
 
         Term list(List<Term> elements) {
-            return of(Shape.LIST, null, elements);
+            return elements.isEmpty() ? emptyList(Type.EMPTY_LIST)
+                    : of(Shape.LIST, null, elements);
         }
 
         /** A list written with no elements, held at its type as {@link #none} is: an empty list

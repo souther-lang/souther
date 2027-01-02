@@ -467,7 +467,7 @@ final class PathEngine {
     /**
      * The arm's binding entered as the value it opens, and seeded.
      *
-     * <p>What the binding denotes is {@link Terms#choosing}'s answer and not this walk's, for the
+     * <p>What the binding denotes is {@link Terms#opening}'s answer and not this walk's, for the
      * reason {@link #bindLet} gives about a {@code let}: a reader that decides for itself what a
      * binder denotes is a second account of it, and the second account is weaker than the first
      * wherever it was written for a narrower purpose. This walk was that reader until #973, and the
@@ -479,7 +479,7 @@ final class PathEngine {
      */
     private Entered opening(Core.Case arm, Core scrutinee, Known k, Denotations at) {
         Core.Read root = Terms.read(arm.binder(), arm.bindType(), arm.pos());
-        Denotations next = terms.choosing(new Choice.Decides.ACase(arm, scrutinee), at);
+        Denotations next = terms.opening(arm, scrutinee, at);
         return new Entered(seedAt(root, k, next), next);
     }
 

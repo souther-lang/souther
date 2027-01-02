@@ -22,10 +22,10 @@ package souther.compiler.check;
  * statement about two of them is written as. So the values are the reader's, and so is what comes
  * back.
  */
-final class CanonicalComparison<A> {
+public final class CanonicalComparison<A> {
 
     /** How a reader writes the two statements, and a denial, in its own representation. */
-    interface Expression<A, T> {
+    public interface Expression<A, T> {
 
         /** The two sides are the same value. */
         T theSameValue(A left, A right);
@@ -59,7 +59,7 @@ final class CanonicalComparison<A> {
     }
 
     /** This statement, written by {@code expression} in the reader's own representation. */
-    <T> T expressedAs(Expression<A, T> expression) {
+    public <T> T expressedAs(Expression<A, T> expression) {
         return statement.expressedAs(expression);
     }
 

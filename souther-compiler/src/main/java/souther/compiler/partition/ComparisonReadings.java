@@ -1999,7 +1999,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
                         numbering);
                 for (int part = 0; part < match.cases().size(); part++) {
                     Core.Case arm = match.cases().get(part);
-                    Choice.Decides taken = Choice.Decides.ofCase(match, arm);
+                    Choice.Decides taken = Choice.Decides.ofCase(match, part);
                     int which = part;
                     boolean readsNothing = in.metOnly().isPresent();
                     walk(arm.body(), in, reads.choosing(taken, symbols, in.newtypes()),

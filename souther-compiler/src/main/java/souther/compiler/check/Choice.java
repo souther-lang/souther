@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 /**
  * A value that is one of several: which several, and what decides each one.
@@ -115,6 +116,9 @@ public record Choice(Kind kind, List<Arm> arms) {
      */
     public sealed interface Decides {
 
+        /** Which arm of its choice this decides, in the order {@link Choice#arms} holds them. */
+        int part();
+
         /** The condition of {@code fork} held, or it did not. The fork travels with it: the arm it
          *  decides is the fork's, and an arm is where a run through the condition is seen. */
         record ACondition(Core.If fork, boolean holding) implements Decides {
@@ -123,19 +127,48 @@ public record Choice(Kind kind, List<Arm> arms) {
             public Core cond() {
                 return fork.cond();
             }
+
+            @Override
+            public int part() {
+                return holding ? 0 : 1;
+            }
         }
 
-        /** The scrutinee is one of the cases this arm names. The scrutinee travels with it: what an
-         * arm binds is the value already there, refined to the case. */
-        record ACase(Core.Case arm, Core scrutinee) implements Decides {}
+        /** The value {@code match} matches is one of the cases its arm {@code part} names, and of
+         * none an arm before it does. The match travels with it: what an arm binds is the value
+         * already there, refined to the case, and which cases are left to an arm is said by the
+         * ones before. */
+        record ACase(Core.Match match, int part) implements Decides {
+
+            /** The arm taken. */
+            public Core.Case arm() {
+                return match.cases().get(part);
+            }
+
+            /** The value matched. */
+            public Core scrutinee() {
+                return match.scrutinee();
+            }
+        }
 
         /** The attempt's invariant held, so the value was built and its {@code as} name stands for
          * it. */
-        record ItWasBuilt(Core.IfConstructed attempt) implements Decides {}
+        record ItWasBuilt(Core.IfConstructed attempt) implements Decides {
+
+            @Override
+            public int part() {
+                return 0;
+            }
+        }
 
         /** The attempt's invariant did not hold, so this departure was taken and nothing was
          * built. */
-        record ItDeparted(Core.IfConstructed attempt, Core.ElseArm on) implements Decides {
+        record ItDeparted(Core.IfConstructed attempt, int part) implements Decides {
+
+            /** The departure taken: the arm where the value was built is before every one. */
+            public Core.ElseArm on() {
+                return attempt.els().get(part - 1);
+            }
 
             /**
              * Whether this departure is the one taken where {@code clause} is the first clause not
@@ -143,7 +176,7 @@ public record Choice(Kind kind, List<Arm> arms) {
              * every clause no other departure of the attempt names.
              */
             public boolean answers(Clause.Ref clause) {
-                Optional<ClauseName> naming = on.clause().map(ClauseName::new);
+                Optional<ClauseName> naming = on().clause().map(ClauseName::new);
                 if (naming.isPresent()) {
                     return clause.name().equals(naming);
                 }
@@ -162,11 +195,27 @@ public record Choice(Kind kind, List<Arm> arms) {
          * ({@link DischargeRules#chosenBy}), and a reader given the call and the row would be asking
          * it a second time — one table with two readers, which is what putting the arms here is for.
          */
-        record ByArgumentRelations(List<ArgumentRelation> relations) implements Decides {
+        record ByArgumentRelations(int part, List<ArgumentRelation> relations)
+                implements Decides {
 
             public ByArgumentRelations {
                 relations = List.copyOf(relations);
             }
+        }
+
+        /**
+         * What the arm this decides calls the value the choice was decided by, or null where it
+         * names none: what an attempt built, or what a {@code match} was given. Worked out in
+         * deciding the choice, so nothing of it is worked out in the arm.
+         */
+        default Core.Binder binds() {
+            return switch (this) {
+                case ItWasBuilt(Core.IfConstructed attempt) -> attempt.binder();
+                case ACase matched -> matched.arm().binder();
+                case ACondition _ -> null;
+                case ItDeparted _ -> null;
+                case ByArgumentRelations _ -> null;
+            };
         }
 
         // One place makes each of these, and it is here. An arm is decided by the node it is
@@ -180,11 +229,11 @@ public record Choice(Kind kind, List<Arm> arms) {
             return new ACondition(iff, holding);
         }
 
-        /** What decides {@code arm} of {@code match}. Asked of the {@code match} and not of its
-         *  scrutinee, so that an arm is never paired with a node other than the one it stands
+        /** What decides arm {@code part} of {@code match}. Asked of the {@code match} and not of
+         *  its scrutinee, so that an arm is never paired with a node other than the one it stands
          *  in. */
-        static ACase ofCase(Core.Match match, Core.Case arm) {
-            return new ACase(arm, match.scrutinee());
+        static ACase ofCase(Core.Match match, int part) {
+            return new ACase(match, part);
         }
 
         /** What decides the success arm of {@code attempt}. */
@@ -192,9 +241,9 @@ public record Choice(Kind kind, List<Arm> arms) {
             return new ItWasBuilt(attempt);
         }
 
-        /** What decides {@code departure} of {@code attempt}. */
-        static ItDeparted ofDeparture(Core.IfConstructed attempt, Core.ElseArm departure) {
-            return new ItDeparted(attempt, departure);
+        /** What decides the departure of {@code attempt} written {@code which}th, from nought. */
+        static ItDeparted ofDeparture(Core.IfConstructed attempt, int which) {
+            return new ItDeparted(attempt, 1 + which);
         }
     }
 
@@ -269,8 +318,8 @@ public record Choice(Kind kind, List<Arm> arms) {
             case Core.If iff -> new Choice(Kind.A_CONDITION, List.of(
                     new Arm(iff.then(), Decides.ofCondition(iff, true)),
                     new Arm(iff.els(), Decides.ofCondition(iff, false))));
-            case Core.Match m -> new Choice(Kind.A_CASE, m.cases().stream()
-                    .map(c -> new Arm(c.body(), Decides.ofCase(m, c)))
+            case Core.Match m -> new Choice(Kind.A_CASE, IntStream.range(0, m.cases().size())
+                    .mapToObj(part -> new Arm(m.cases().get(part).body(), Decides.ofCase(m, part)))
                     .toList());
             case Core.IfConstructed ic -> new Choice(Kind.AN_ATTEMPT, attempted(ic));
             case Core.PreservedCall call -> defined(call);
@@ -304,7 +353,9 @@ public record Choice(Kind kind, List<Arm> arms) {
     private static List<Arm> attempted(Core.IfConstructed ic) {
         List<Arm> out = new ArrayList<>();
         out.add(new Arm(ic.then(), Decides.ofBuilt(ic)));
-        ic.els().forEach(arm -> out.add(new Arm(arm.body(), Decides.ofDeparture(ic, arm))));
+        for (int which = 0; which < ic.els().size(); which++) {
+            out.add(new Arm(ic.els().get(which).body(), Decides.ofDeparture(ic, which)));
+        }
         return out;
     }
 
@@ -379,7 +430,7 @@ public record Choice(Kind kind, List<Arm> arms) {
                         CallArguments.of(ArgumentsStand.theArgument(stands.right()), call)));
             }
             arms.add(new Arm(CallArguments.of(ArgumentsStand.theArgument(one.answers()), call),
-                    new Decides.ByArgumentRelations(relations)));
+                    new Decides.ByArgumentRelations(arms.size(), relations)));
         }
         return new Choice(Kind.THE_ARGUMENTS, arms);
     }

@@ -259,7 +259,7 @@ record DecisionSubjects(InputDomain inputs, Symbols symbols, DeclarationAccess d
         if (subject != null) {
             return subject.spelled();
         }
-        Denotation taken = at.taken(e);
+        Denotation taken = at.taken(e, symbols, newtypes);
         if (taken != null) {
             return workedOut(taken.value(), taken.at(), met);
         }
@@ -355,7 +355,7 @@ record DecisionSubjects(InputDomain inputs, Symbols symbols, DeclarationAccess d
 
             @Override
             public ValueStanding.ReadThrough<InputReads> taken(Core node, InputReads at) {
-                return NameAnswers.taken(node, at);
+                return NameAnswers.taken(node, at, symbols, newtypes);
             }
 
             @Override

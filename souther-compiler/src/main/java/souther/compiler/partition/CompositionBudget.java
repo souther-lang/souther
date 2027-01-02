@@ -437,6 +437,8 @@ public enum CompositionBudget {
      * every application of every closure it is in and for every case of each side it compares, so
      * what multiplies is the nesting and what is counted is the product along one way down — and
      * so what one condition comes to does not turn on how many others beside it were read first.
+     * Choices asking one value one question are no nesting: they come to as many readings as there
+     * are ways for them all to come out on one run.
      *
      * <p>What does not turn on an application is split once for all of them. A total over the
      * elements a filter keeps, where nothing the filter or the elements read was handed to the

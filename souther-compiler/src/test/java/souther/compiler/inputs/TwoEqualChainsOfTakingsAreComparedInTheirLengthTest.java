@@ -39,7 +39,7 @@ class TwoEqualChainsOfTakingsAreComparedInTheirLengthTest {
     private static InputReads afterTakings(InputReads from, Core node) {
         InputReads at = from;
         for (int i = 0; i < TAKINGS; i++) {
-            at = at.taking(new Denotation(node, at), new Denotation(node, at), 1);
+            at = at.taking(new Denotation(node, at), new Denotation(node, at));
         }
         return at;
     }

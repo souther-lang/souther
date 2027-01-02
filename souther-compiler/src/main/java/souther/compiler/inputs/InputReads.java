@@ -39,8 +39,10 @@ import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
+import java.util.stream.IntStream;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -189,14 +191,21 @@ public final class InputReads {
         return choices.equals(this.choices) ? this : names.reading(choices);
     }
 
-    /** {@code held}, a value something here holds, read with the choices taken here. */
-    private Denotation readHere(Denotation held) {
-        return held.in(this::takingTheSame);
-    }
-
-    /** {@code there}, with the choices taken here. */
-    private InputReads takingTheSame(InputReads there) {
-        return there.on(choices);
+    /**
+     * {@code held}, a value something here holds, read with what is settled here of what it turns
+     * on ({@link WhatAValueTurnsOn}).
+     *
+     * <p>The one way from a name to a value, so a value is read no differently for being reached
+     * past arms that say nothing of it: the reading it is come to in is the same one.
+     */
+    public Denotation readHere(Denotation held) {
+        if (choices.settlesNothing() || names.declared().symbols() == null) {
+            return held.on(choices);
+        }
+        WhatAValueTurnsOn asked = new WhatAValueTurnsOn(names.declared().symbols(),
+                names.declared().newtypes());
+        return held.on(choices.bearingOn(held, each -> asked.of(new ValueRead.Asked(
+                ValueRead.placeOf(each.value()), each.at().names()))));
     }
 
     /** What the names are here, which is all of this but for the choices taken. */
@@ -630,6 +639,44 @@ public final class InputReads {
         return names.usesOf(param);
     }
 
+    /** The one application an operation makes of a closure, and where the call making it is
+     *  read. */
+    public record AppliedBy(ClosureUses.Application application, InputReads reads) {
+
+        public AppliedBy {
+            Objects.requireNonNull(application, "a closure is applied by some call");
+            Objects.requireNonNull(reads, "the call is read in some names");
+        }
+
+        public Denotation call() {
+            return new Denotation(application.call(), reads);
+        }
+    }
+
+    /**
+     * What alone applies the closure {@code param} is a parameter of, asked from inside the closure
+     * — or null where no one operation does.
+     *
+     * <p>The call is read with what is settled here of everything but what reads a parameter of the
+     * closure. It applies the closure to each element, and what the closure came to at the others
+     * is worked out on applications of their own: that this one is on an arm says nothing of which
+     * arm any of those took.
+     */
+    public AppliedBy theApplicationHanding(BindingId param) {
+        ClosureUses uses = names.usesOf(param);
+        if (uses == null || uses.theOnlyApplication().isEmpty()) {
+            return null;
+        }
+        ClosureUses.Application only = uses.theOnlyApplication().get();
+        Set<BindingId> handed = new HashSet<>();
+        for (Core.Binder each : only.step().params()) {
+            if (each != null && each.binding() != null) {
+                handed.add(each.binding());
+            }
+        }
+        return new AppliedBy(only, on(choices.apartFrom(handed)));
+    }
+
     /**
      * A container a closure is applied over, and whether it is an option whose value it is handed:
      * then what the closure is applied to is that one value, and it is applied where the option
@@ -682,12 +729,12 @@ public final class InputReads {
      * and the closure is applied to nothing ({@link Applications.NoneMade}).
      */
     public Applications applicationsOf(Core.Block block, Symbols symbols,
-                                       DeclarationNewtypes newtypes, int most,
+                                       DeclarationNewtypes newtypes, long most,
                                        ReadMeaning.WhereKept kept) {
         List<Core.Binder> handed = new ArrayList<>();
         List<List<ReadMeaning.Occurrence>> occurrencesOf = new ArrayList<>();
         HowAClosureIsApplied how = HowAClosureIsApplied.TO_EVERY_ELEMENT;
-        long readings = choices.readings();
+        long readings = choices.applications();
         for (int at = 0; at < block.params().size(); at++) {
             Core.Binder param = block.params().get(at);
             if (param == null || param.binding() == null) {
@@ -745,7 +792,7 @@ public final class InputReads {
         for (int at = 0; at < handed.size(); at++) {
             through.put(handed.get(at).binding(), (long) occurrencesOf.get(at).size());
         }
-        ChoicesTaken onEach = choices.onEachApplication(readings, through);
+        ChoicesTaken onEach = choices.onEachApplication(through);
         List<Optional<AnApplicationOfACall>> which = handed.size() == 1
                 && how == HowAClosureIsApplied.TO_EVERY_ELEMENT
                 ? counted(block, occurrencesOf.getFirst()) : null;
@@ -828,9 +875,8 @@ public final class InputReads {
     }
 
     /**
-     * How many readings of one condition a split of {@code values} is one of, when this is the
-     * reading being split: the readings this one is, less the applications of closures through
-     * parameters no value split reads.
+     * On how many applications of the closures on the way here the values {@code values} are others
+     * than on this one.
      *
      * <p>A value that reads nothing a parameter was handed is the same value on each application
      * through it, so the cases it is split into are the same cases, and are split once for all of
@@ -842,23 +888,22 @@ public final class InputReads {
      * <p>The one place this is decided, so that a split cannot be counted the one way here and the
      * other where a sibling is: every split names the values it splits.
      *
-     * @param values the values the split is of, each as it stands where it is read
+     * @param values each as it stands where it is read
      */
-    public long readingsASplitIsOneOf(List<Denotation> values) {
+    public long applicationsThatRead(List<Denotation> values) {
         Set<BindingId> turnedOn = new HashSet<>();
         for (Denotation each : values) {
             each.at().applicationsRead(each.value(), new HashSet<>(), turnedOn);
         }
-        return choices.readings() / choices.applicationsNotThrough(turnedOn);
+        return choices.applicationsThrough(turnedOn);
     }
 
     /**
-     * The same, taking {@code value} as {@code as}, as one of {@code readings} readings for each
-     * this one is.
+     * The same, taking {@code value} as {@code as}.
      *
      * <p>What is taken as another value is a choice whose arm a reading is on: where a value chosen
      * by cases stands inside what is being read, what is read is read once for each arm, with the
-     * choice standing for what that arm answers, and the readings are as many as the arms. Which
+     * choice standing for what that arm answers. Which
      * arm a run takes is said beside each reading by whoever split it; what is here is only that on
      * this reading the value is that one, wherever it is reached from — through a name, under an
      * access, as an argument.
@@ -866,17 +911,22 @@ public final class InputReads {
      * @param value the choice, read where it stands, which need not be here: written in a closure's
      *              body it is another choice on each application ({@link ValueRead})
      */
-    public InputReads taking(Denotation value, Denotation as, int readings) {
-        return on(choices.taking(value.what(), new ChoicesTaken.TakenAs.AValue(as), readings));
+    public InputReads taking(Denotation value, Denotation as) {
+        return on(choices.taking(value.what(), new ChoicesTaken.TakenAs.AValue(as)));
     }
 
     /**
      * The same, taking the call {@code value} as {@code form} of the values it was given: a case of
      * the definition an operation is written in, answering arithmetic over them.
      */
-    public InputReads takingAForm(Denotation value, LinearForm<Core> form, int readings) {
+    public InputReads takingAForm(Denotation value, LinearForm<Core> form) {
         return on(choices.taking(value.what(),
-                new ChoicesTaken.TakenAs.AFormOfItsArguments(form), readings));
+                new ChoicesTaken.TakenAs.AFormOfItsArguments(form)));
+    }
+
+    /** This reading, on the runs here that are among {@code runs}. */
+    InputReads knowing(RunsWhere runs) {
+        return on(choices.knowing(runs));
     }
 
     /**
@@ -892,8 +942,11 @@ public final class InputReads {
     /**
      * What {@code e} is taken as on the reading here ({@link #taking}), where that is another
      * value — or null where it is not taken, or taken as a form of its arguments.
+     *
+     * <p>For a reader with no symbols to enter an arm under. One that has them asks {@link
+     * #taken(Core, Symbols, DeclarationNewtypes)}, which answers of every choice settled here.
      */
-    public Denotation taken(Core e) {
+    Denotation taken(Core e) {
         // A build of a value is the value it is defined as on every reading, wherever it stands —
         // under a name or not ({@link #denoting}).
         Denotation defined = definedAs(e, this);
@@ -902,6 +955,89 @@ public final class InputReads {
         }
         return choices.of(e, names) instanceof ChoicesTaken.TakenAs.AValue(var as) ? readHere(as)
                 : null;
+    }
+
+    /**
+     * What {@code e} is taken as on the reading here, where that is another value, or null where it
+     * is not. A choice one arm of which a run here may take is what that arm answers
+     * ({@link #armsARunMayTake}), so a reader following values meets no choice the way here has
+     * settled.
+     */
+    public Denotation taken(Core e, Symbols symbols, DeclarationNewtypes newtypes) {
+        Denotation itself = taken(e);
+        if (itself != null || !choices.decidesAny()) {
+            return itself;
+        }
+        RunsWhere.OfEachArm arms = RunsWhere.takingEach(e, this, symbols, newtypes);
+        if (arms == null || arms.each().size() < 2) {
+            return null;
+        }
+        BitSet left = partsARunMayTake(arms);
+        return left.cardinality() > 1 ? null
+                : entered(e, arms, left.nextSetBit(0), symbols, newtypes).answers();
+    }
+
+    /**
+     * The arms of the choice {@code e} in the order {@link Choice} numbers them, each entered
+     * ({@link OneArm}) where some run here may take it, and empty where none does. None where
+     * {@code e} is no choice.
+     */
+    public List<Optional<OneArm>> armsOf(Core e, Symbols symbols, DeclarationNewtypes newtypes) {
+        RunsWhere.OfEachArm arms = RunsWhere.takingEach(e, this, symbols, newtypes);
+        if (arms == null) {
+            return List.of();
+        }
+        BitSet left = partsARunMayTake(arms);
+        return IntStream.range(0, arms.each().size()).mapToObj(part -> left.get(part)
+                ? Optional.of(entered(e, arms, part, symbols, newtypes))
+                : Optional.<OneArm>empty()).toList();
+    }
+
+    /** The arms of the choice {@code e} some run here may take ({@link #armsOf}). */
+    public List<OneArm> armsARunMayTake(Core e, Symbols symbols, DeclarationNewtypes newtypes) {
+        return armsOf(e, symbols, newtypes).stream().flatMap(Optional::stream).toList();
+    }
+
+    /** How many arms of the choice {@code e} some run here may take ({@link #armsARunMayTake}). */
+    public int howManyArmsARunMayTake(Core e, Symbols symbols, DeclarationNewtypes newtypes) {
+        return partsARunMayTake(RunsWhere.takingEach(e, this, symbols, newtypes)).cardinality();
+    }
+
+    /** What each arm of the choice {@code e} some run here may take answers, read inside it; read
+     *  here where the declarations of this input carry no symbols to enter an arm under. */
+    List<Denotation> answersOfTheArms(Core e, DeclarationNewtypes newtypes) {
+        Symbols symbols = declared().symbols();
+        return symbols == null
+                ? Choice.of(Core.withoutStanding(e)).arms().stream()
+                        .map(arm -> new Denotation(arm.answers(), this)).toList()
+                : armsARunMayTake(e, symbols, newtypes).stream().map(OneArm::answers).toList();
+    }
+
+    private OneArm entered(Core e, RunsWhere.OfEachArm arms, int part, Symbols symbols,
+                           DeclarationNewtypes newtypes) {
+        Choice.Arm arm = arms.choice().arms().get(part);
+        RunsWhere takenOn = arms.each().get(part);
+        return new OneArm(new Denotation(e, this), arm, takenOn, new Denotation(arm.answers(),
+                withWhatItBinds(arm.decidedBy(), symbols, newtypes).knowing(takenOn)));
+    }
+
+    /** Which of {@code arms} some run here may take: asked before any is entered. */
+    private BitSet partsARunMayTake(RunsWhere.OfEachArm arms) {
+        BitSet left = choices.decidesAny() ? choices.met(arms) : new BitSet();
+        if (left.isEmpty()) {
+            // Where nothing is settled any may be taken, and where what is settled leaves none, no
+            // run is here and nothing is said of its arms.
+            left.set(0, arms.each().size());
+        }
+        return left;
+    }
+
+    /** What is asked to tell which arm of the choice {@code e} a run takes; nothing where
+     *  {@code e} is no choice. */
+    public Set<WhatDecides<?>> askedToChoose(Core e, Symbols symbols,
+                                             DeclarationNewtypes newtypes) {
+        RunsWhere.OfEachArm arms = RunsWhere.takingEach(e, this, symbols, newtypes);
+        return arms == null ? Set.of() : arms.asked();
     }
 
     /**
@@ -946,11 +1082,12 @@ public final class InputReads {
     }
 
     /** What the build {@code value} written where {@code writtenAt} reads is defined as, read where
-     *  a definition is — or null where it is no build. */
+     *  a definition is, with the choices taken here — or null where it is no build. */
     private static Denotation definedAs(Core value, InputReads writtenAt) {
         ValueDefinitions values = writtenAt.names.values();
         Core definition = values.definitionOf(value);
-        return definition == null ? null : new Denotation(definition, values.reading());
+        return definition == null ? null
+                : writtenAt.readHere(new Denotation(definition, values.reading()));
     }
 
     /**
@@ -1161,7 +1298,8 @@ public final class InputReads {
             if (under instanceof Core.Read name && name.binding() != null
                     && reads.names.holdingOf(name.binding()).inAnAnswer().orElse(null)
                             instanceof AnAnswerAt place) {
-                return place.in(reads::takingTheSame).inside(steps);
+                ChoicesTaken here = reads.choices;
+                return place.in(there -> there.on(here)).inside(steps);
             }
             if (under instanceof Core.Read name
                     && reads.meaningOf(name, symbols, newtypes) instanceof ReadMeaning.Through through) {
@@ -1554,9 +1692,13 @@ public final class InputReads {
         // can be asked, and it cannot be built without knowing which paths the body names. Asking
         // only the first here is what breaks that circle, and the cost of asking it alone is a name
         // that stands for a place no row reaches — which the reading refuses when it is asked.
-        // And the name is the value matched, read as that case: whose element it is, where the
-        // value is one's, is the scrutinee's ({@link BindingEnvironment#givenWhereItStands}).
-        return givenByTheBody(scrutinee).alsoAt(narrowed);
+        // And the name is the value matched, read as that case, or what that value holds where the
+        // arm opens it: whose element it is, where the value is one's, is the scrutinee's either
+        // way ({@link BindingEnvironment#givenWhereItStands}).
+        return (arm.binding() instanceof Core.ArmBinding.Payload
+                ? WhatANameIs.of(new Denotation(Core.withoutStanding(scrutinee), this),
+                        WhatANameIs.How.OPENED_BY_AN_ARM)
+                : givenByTheBody(scrutinee)).alsoAt(narrowed);
     }
 
     /** What a name the body gives {@code value} is, read here. */
@@ -1954,7 +2096,7 @@ public final class InputReads {
         return (Core.withoutStanding(e) instanceof Core.Read read
                 && names.holdingOf(read.binding()).picked().orElse(null)
                         instanceof PickedAtAnIndex picked)
-                ? picked.in(this::takingTheSame) : null;
+                ? picked.in(there -> there.on(choices)) : null;
     }
 
     /**
@@ -2340,7 +2482,7 @@ public final class InputReads {
     public Map<BindingId, EntryLookedUp> entriesLookedUp() {
         Map<BindingId, EntryLookedUp> out = new LinkedHashMap<>();
         names.entriesLookedUp().forEach((name, entry) ->
-                out.put(name, entry.in(this::takingTheSame)));
+                out.put(name, entry.in(there -> there.on(choices))));
         return Collections.unmodifiableMap(out);
     }
 
@@ -2558,7 +2700,21 @@ public final class InputReads {
     }
 
     /**
-     * The reading an arm's answer is read in: this, with what choosing that arm binds entered.
+     * The reading an arm's answer is read in: this, with what the arm binds entered, and with what
+     * taking it settles of what decides the choice ({@link RunsWhere#taking}).
+     *
+     * <p>The one way into an arm. To take an arm is to be where what decides it came out so, and a
+     * reading that entered the names of one without the other would go on to read, of a choice by
+     * the same value further in, an arm no run that got here takes.
+     */
+    public InputReads choosing(Choice.Decides decidedBy, Symbols symbols,
+                               DeclarationNewtypes newtypes) {
+        return withWhatItBinds(decidedBy, symbols, newtypes)
+                .knowing(RunsWhere.taking(decidedBy, this, symbols, newtypes));
+    }
+
+    /**
+     * This with what choosing the arm {@code decidedBy} decides binds.
      *
      * <p>Asked of {@link Choice.Decides} rather than of the node an arm stands in, so that a way of
      * deciding added to the language stops here until somebody says what choosing it binds. Written
@@ -2566,13 +2722,13 @@ public final class InputReads {
      * the inputs is this class's answer throughout, and {@link souther.compiler.check.Terms} gives
      * the same sum the answer its own readers speak.
      */
-    public InputReads choosing(Choice.Decides decidedBy, Symbols symbols,
-                               DeclarationNewtypes newtypes) {
+    private InputReads withWhatItBinds(Choice.Decides decidedBy, Symbols symbols,
+                                       DeclarationNewtypes newtypes) {
         return switch (decidedBy) {
-            // A condition binds nothing. Which way it went is settled where the arm is read.
+            // A condition binds nothing.
             case Choice.Decides.ACondition _ -> this;
-            case Choice.Decides.ACase(Core.Case arm, Core scrutinee) ->
-                    insideArmOn(scrutinee, arm, symbols, newtypes);
+            case Choice.Decides.ACase matched ->
+                    insideArmOn(matched.scrutinee(), matched.arm(), symbols, newtypes);
             // The invariant held, so the name the attempt writes stands for what was built.
             case Choice.Decides.ItWasBuilt(Core.IfConstructed attempt) ->
                     insideWhatWasBuilt(attempt);
@@ -2601,15 +2757,6 @@ public final class InputReads {
                 WhatANameIs.How.BUILT_BY_AN_ATTEMPT));
         return binding(name, WhatANameIs.of(new Denotation(attempt.construct(), built),
                 WhatANameIs.How.BUILT_BY_AN_ATTEMPT));
-    }
-
-    /**
-     * This reading inside the arm {@code decidedBy} took ({@link #choosing}), or this one itself
-     * where the declarations of this input carry no symbols to read an arm under.
-     */
-    InputReads insideArm(Choice.Decides decidedBy, DeclarationNewtypes newtypes) {
-        Symbols symbols = declared().symbols();
-        return symbols == null ? this : choosing(decidedBy, symbols, newtypes);
     }
 
     /**
@@ -2695,7 +2842,7 @@ public final class InputReads {
         if (equals(held.at())) {
             return new Denotation(held.value(), this);
         }
-        if (!choices.equals(held.at().choices)) {
+        if (!readHere(held).equals(held.at().readHere(held))) {
             return null;
         }
         BindingOwner mine = new BindingOwner.Synthesized(within, BindingOwner.Pass.READING, 0);
@@ -3624,9 +3771,8 @@ public final class InputReads {
                     outer, endsIn, out, symbols, newtypes);
             // A condition chooses by no case of the element and binds no name.
             case Core.If iff -> {
-                for (Choice.Arm arm : Choice.of(iff).arms()) {
-                    if (!armsAnswering(arm.answers(),
-                            there.choosing(arm.decidedBy(), symbols, newtypes), held, standing,
+                for (OneArm arm : there.armsARunMayTake(iff, symbols, newtypes)) {
+                    if (!armsAnswering(arm.answers().value(), arm.answers().at(), held, standing,
                             choices.then(null), outer, endsIn, out, symbols, newtypes)) {
                         yield false;
                     }
@@ -3656,9 +3802,9 @@ public final class InputReads {
                                             ChoicesOnTheWay choices, TermPath outer,
                                             ArmsEndIn endsIn, List<AnArmAnswered> out,
                                             Symbols symbols, DeclarationNewtypes newtypes) {
-        for (Core.Case taken : match.cases()) {
-            InputReads inside = there.choosing(Choice.Decides.ofCase(match, taken), symbols,
-                    newtypes);
+        for (OneArm arm : there.armsARunMayTake(match, symbols, newtypes)) {
+            Core.Case taken = match.cases().get(arm.part());
+            InputReads inside = arm.answers().at();
             Map<BindingId, ElementProjection> bound = standing;
             ElementProjection narrowed = null;
             if (taken.binder() != null && taken.binder().binding() != null) {
@@ -4270,7 +4416,8 @@ public final class InputReads {
         List<ReadMeaning.Occurrence> narrowed =
                 names.holdingOf(read.binding()).oneOf().orElse(null);
         if (narrowed != null) {
-            return new ReadMeaning.OneOf(narrowed.stream().map(each -> each.in(this::takingTheSame))
+            return new ReadMeaning.OneOf(narrowed.stream()
+                    .map(each -> each.in(there -> there.on(choices)))
                     .toList());
         }
         return switch (roleOf(read.binding())) {
@@ -4721,7 +4868,7 @@ public final class InputReads {
         // is on, a call the body it entered.
         @Override
         public ValueStanding.ReadThrough<InputReads> taken(Core node, InputReads at) {
-            Denotation as = at.taken(node);
+            Denotation as = at.taken(node, symbols, newtypes);
             return as == null ? null : new ValueStanding.ReadThrough<>(as.value(), as.at());
         }
 

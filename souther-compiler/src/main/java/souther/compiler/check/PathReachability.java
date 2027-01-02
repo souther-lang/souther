@@ -966,7 +966,7 @@ public final class PathReachability {
                             || (!nothingReaches(given.known())
                                     && checked.shut(ic.place().occurrence(), i));
                     ways.add(departing(arms, i + 1, ic, arm.body(), given, shut, at,
-                            reads.choosing(Choice.Decides.ofDeparture(ic, arm), symbols,
+                            reads.choosing(Choice.Decides.ofDeparture(ic, i), symbols,
                                     newtypes)));
                 }
                 // No run gets past the arguments where they leave nothing, and then why is theirs
@@ -997,11 +997,12 @@ public final class PathReachability {
                     cases(match, k, at, reads, here.decided(), false);
                     scrutinee.whyNothingArrives()
                             .ifPresent(why -> noneEnters(plan.armsOf(match), why));
-                    for (Core.Case arm : match.cases()) {
+                    for (int part = 0; part < match.cases().size(); part++) {
+                        Core.Case arm = match.cases().get(part);
                         PathEngine.Entered in =
                                 engine.enteringArm(arm, match.scrutinee(), before, at);
                         walk(arm.body(), scrutinee.enteringAWay(in.known(), scrutinee.decided()),
-                                in.at(), reads.choosing(Choice.Decides.ofCase(match, arm), symbols,
+                                in.at(), reads.choosing(Choice.Decides.ofCase(match, part), symbols,
                                         newtypes));
                     }
                     yield scrutinee;
@@ -1022,7 +1023,8 @@ public final class PathReachability {
                 // is recorded as a decision where taking it settled which cases the value matched
                 // may be, since a fork further in on the same value is read under that.
                 List<Walked> ways = new ArrayList<>();
-                for (Core.Case arm : match.cases()) {
+                for (int part = 0; part < match.cases().size(); part++) {
+                    Core.Case arm = match.cases().get(part);
                     PathEngine.Entered in = engine.enteringArm(arm, match.scrutinee(), before, at);
                     // And the name the arm binds stands for the scrutinee's position narrowed to
                     // the case it selects, which is where a comparison written inside the arm draws
@@ -1031,7 +1033,7 @@ public final class PathReachability {
                                     taking(on, match, arm,
                                             !in.known().cases().equals(before.cases()))),
                             in.at(),
-                            reads.choosing(Choice.Decides.ofCase(match, arm), symbols, newtypes)));
+                            reads.choosing(Choice.Decides.ofCase(match, part), symbols, newtypes)));
                 }
                 yield leaving(scrutinee, ways);
             }

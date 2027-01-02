@@ -81,7 +81,8 @@ final class Conditions {
         switch (decidedBy) {
             case Choice.Decides.ACondition(Core.If fork, boolean holding) ->
                     stating(terms, fork.cond(), at, holding, out);
-            case Choice.Decides.ByArgumentRelations(List<Choice.ArgumentRelation> relations) ->
+            case Choice.Decides.ByArgumentRelations(int _,
+                    List<Choice.ArgumentRelation> relations) ->
                     standing(terms, relations, at, out);
             // A case and an attempt state nothing here. What choosing them settles is what the
             // value's type guarantees of what the arm binds, which is a guarantee about a place

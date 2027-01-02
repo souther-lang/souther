@@ -2027,11 +2027,15 @@ final class Terms {
             case Choice.Decides.ACondition _ -> new Chose(at, null);
             // A departure is taken where nothing was built, so it has nothing to enter.
             case Choice.Decides.ItDeparted _ -> new Chose(at, null);
-            case Choice.Decides.ACase(Core.Case arm, Core scrutinee) ->
-                    new Chose(opening(arm, scrutinee, at), openedByArm(arm));
+            case Choice.Decides.ACase matched -> new Chose(
+                    opening(matched.arm(), matched.scrutinee(), at), openedByArm(matched.arm()));
             case Choice.Decides.ItWasBuilt(Core.IfConstructed ic) -> {
+                // What was built is one value of what it was built from, so two attempts at one
+                // value name one value, as two arms opening one optional do.
                 Core.Read root = read(ic.binder(), ic.construct().type(), ic.pos());
-                yield new Chose(entering(root, at), root);
+                FactSubject built = heldBy(subjectOf(ic.construct(), at));
+                yield new Chose(built == null ? entering(root, at)
+                        : at.location(root.binding(), built, placeTerm(root.binding())), root);
             }
             // An operation defined by cases answers a value the call was already given, written
             // where the call is. It introduces no name, so there is nothing to enter.
@@ -2062,7 +2066,7 @@ final class Terms {
      * every fact about the answer filed under one and every fact the arm added under the other, and
      * the two agreed only for as long as nothing could tell them apart (#824).
      */
-    private Denotations opening(Core.Case arm, Core scrutinee, Denotations at) {
+    Denotations opening(Core.Case arm, Core scrutinee, Denotations at) {
         if (arm.binder() == null) {
             return at;
         }
@@ -4382,14 +4386,6 @@ final class Terms {
         AN_EVALUATION
     }
 
-    /** {@code c}'s arguments, with a size call's container peeled back to the one whose size it is.
-     * Only where an identity is being built: what the symbolic reader keys a size as is its own
-     * question, and answering it here would move a key nothing asked to be moved. */
-    private List<Core> sizedOver(Core.PreservedCall c, Leaf leaf) {
-        Core container = leaf == Leaf.AN_EVALUATION ? DischargeRules.sizeArgOf(c) : null;
-        return container == null ? c.args() : List.of(DischargeRules.sizeSource(container));
-    }
-
     /** The naming to answer with where the grammar runs out, which is nothing or the evaluation
      * itself. */
     private Naming ranOut(Core raw, Denotations at, Leaf leaf, Naming absent) {
@@ -4415,6 +4411,12 @@ final class Terms {
     private Naming naming(Core raw, Denotations at, Map<BindingId, Term> bound, int depth,
                           Leaf leaf) {
         Naming named = namingOf(raw, at, bound, depth, leaf);
+        // A list of no elements has none to say its type, and is one of whatever it stands as
+        // here: a name given one is read at as many types as it is used at.
+        if (named instanceof Naming.Named empty
+                && empty.term().shape() == Term.Shape.EMPTY_LIST) {
+            named = new Naming.Named(interned.emptyList(raw.type()));
+        }
         if (named instanceof Naming.Named it) {
             orderOfTheValue(it.term(), raw.type());
         }
@@ -4476,13 +4478,6 @@ final class Terms {
         if (counting != null) {
             counting[0]++;
         }
-        // A list written with no elements has no element to say its type, and is the empty list of
-        // whatever it stands as — asked before what it stands as is taken off. What the library
-        // works out over none of them, a sum or a product, is a number of that element type, and
-        // two of them are two values.
-        if (Core.withoutStanding(raw) instanceof Core.ListLit l && l.elements().isEmpty()) {
-            return new Naming.Named(interned.emptyList(raw.type()));
-        }
         Core e = asOperator(raw);
         BindingId root = rootBinding(e);
         if (root != null) {
@@ -4503,17 +4498,10 @@ final class Terms {
                     named(naming(built, at, bound, depth, leaf), record -> readOff(record, steps));
             case Core.Read _, Core.FieldAccess _, Core.FieldProjection _ ->
                     Naming.of(pathKey(e, at, leaf), Naming.Reason.A_BINDING_STANDS_FOR_NOTHING);
-            case Core.Int i -> new Naming.Named(interned.written(i.value()));
-            case Core.Decimal d -> new Naming.Named(interned.written(d.value()));
-            case Core.Str str -> new Naming.Named(interned.written(str.value()));
-            case Core.Bool b -> new Naming.Named(interned.written(b.value()));
-            // Named as the construction it is written as, which is the term two writings of one
-            // date already shared when this arrived here as a call. The text alone would be the term
-            // the string of it has, and a `Date` is not the text of one.
-            case Core.Temporal t -> new Naming.Named(interned.called(
-                    ValueName.Stdlib.namespace(t.kind().shown()),
-                    List.of(interned.written(t.text()))));
-            case Core.UnitValue u -> new Naming.Named(interned.unit(u.data()));
+            case Core.Int _, Core.Decimal _, Core.Str _, Core.Bool _, Core.Temporal _,
+                 Core.UnitValue _, Core.Neg _, Core.Binary _, Core.ListLit _, Core.Tuple _,
+                 Core.TupleGet _, Core.OptionSome _, Core.OptionNone _, Core.Construct _ ->
+                    madeOf(HowAValueIsMade.of(raw), at, bound, depth, leaf);
             // A build of a value is named as the value is: what it comes to does not turn on where
             // it is built, so it is named once, from the template, in the environment a template
             // is read in.
@@ -4528,18 +4516,8 @@ final class Terms {
                 }
                 yield known;
             }
-            case Core.Neg n -> over(List.of(n.operand()), at, bound, depth, leaf,
-                    ps -> interned.negated(ps.get(0)));
-            case Core.Binary b -> binary(b, at, bound, depth, leaf);
-            case Core.ListLit l -> over(l.elements(), at, bound, depth, leaf, interned::list);
-            case Core.Tuple t -> over(t.elements(), at, bound, depth, leaf, interned::tuple);
-            case Core.TupleGet g -> over(List.of(g.tuple()), at, bound, depth, leaf,
-                    ps -> interned.part(ps.get(0), g.index()));
             case Core.If iff -> over(List.of(iff.cond(), iff.then(), iff.els()), at, bound, depth, leaf,
                     ps -> interned.choice(ps.get(0), ps.get(1), ps.get(2)));
-            case Core.OptionSome s -> over(List.of(s.value()), at, bound, depth, leaf,
-                    ps -> interned.some(ps.get(0)));
-            case Core.OptionNone none -> new Naming.Named(interned.none(none.type()));
             // A value is the value it is whatever type it stands as.
             case Core.Widen w -> naming(w.value(), at, bound, depth, leaf);
             case Core.Block b -> {
@@ -4580,13 +4558,6 @@ final class Terms {
                 bound.remove(binder);
                 yield result;
             }
-            // A construction is a pure function of its fields, and a closure that builds one is what a
-            // mapping usually is. The fields are held in declaration order, so two sites writing them
-            // in different orders — or one of them through a spread — write one term.
-            case Core.Construct nd -> over(nd.values().stream().map(Core.FieldValue::value).toList(),
-                    at, bound, depth, leaf,
-                    ps -> interned.built(nd.typeName(),
-                            nd.values().stream().map(Core.FieldValue::field).toList(), ps));
             case Core.Match m -> {
                 List<Naming> answers = new ArrayList<>();
                 for (Core.Case arm : m.cases()) {
@@ -4628,20 +4599,18 @@ final class Terms {
             // exactly as many as it was given does not change the number, which the discharge table
             // states as a relation between the two values (`Cardinality.SAME`) rather than as
             // something this check happens to follow — so it is an equality identity may read.
-            case Core.PreservedCall c -> AnOperationApplied.asTheOperationItAgreesWith(c)
-                    instanceof AnOperationApplied joined
-                    ? over(joined.args(), at, bound, depth, leaf,
-                            ps -> interned.called(joined.operation(), ps))
-                    : over(sizedOver(c, leaf), at, bound, depth, leaf,
-                            ps -> calledUnder(c.settled(), c.operation(), ps));
+            case Core.PreservedCall c -> {
+                HowAValueIsMade.Of made = HowAValueIsMade.of(c);
+                Core sized = leaf == Leaf.AN_EVALUATION ? DischargeRules.sizeArgOf(c) : null;
+                yield madeOf(sized == null ? made : new HowAValueIsMade.Of(made.how(),
+                        List.of(DischargeRules.sizeSource(sized))), at, bound, depth, leaf);
+            }
             case Core.Call c -> switch (c.fn()) {
                 case Core.Reached reached -> switch (answersOf(reached.denotes())) {
                     case Naming.OfAName.AnswersNothing none ->
                             ranOut(raw, at, leaf, new Naming.Opaque(none.reason()));
-                    case Naming.OfAName.Answers _ -> over(c.args(), at, bound, depth, leaf,
-                            ps -> calledUnder(c.settlement() instanceof Core.CallSettlement.AtKernel(
-                                    var _, Core.KernelFact fact) ? fact
-                                    : Core.KernelFact.None.INSTANCE, reached.denotes(), ps));
+                    case Naming.OfAName.Answers _ ->
+                            madeOf(HowAValueIsMade.of(c), at, bound, depth, leaf);
                 };
                 // A walk this compiler minted for a shape the backend lowers as a whole. The reading
                 // this check is given keeps no such call, so one arriving is a pass having run over a
@@ -4655,31 +4624,13 @@ final class Terms {
         };
     }
 
-    /**
-     * Whether {@code callee} answers a value two writings of a call to it share.
-     *
-     * <p>Asked of what the name was resolved to and of nothing else. A module's own helper is pure
-     * and total, a value definition's body obeys a helper's rules, and the language's own operations
-     * are what the language says they are — so a call to any of them answers one value wherever it is
-     * written with the same arguments. Whether the reading this check is given expanded that helper
-     * into the body is a fact about the reading and not about the value, which is why it is not asked
-     * here: a helper that recurses is left standing and a helper that does not is expanded, and the
-     * two answer the same question about the same call.
-     *
-     * <p>What a behavior answered is named by nothing (spec §invariant-discharge-terms). An injected
-     * one could not be: its implementation is outside the language and may read the outside world, so
-     * two asks are two answers. What is applied through a binding is the same — the binding may hold
-     * an injected behavior, and what it holds is not a question about the name.
-     */
-    private Naming.OfAName answersOf(ValueName callee) {
-        return switch (callee) {
-            case ValueName.Behavior _ ->
-                    new Naming.OfAName.AnswersNothing(Naming.Reason.A_BEHAVIOR_ANSWERED);
-            case ValueName.Local _ ->
-                    new Naming.OfAName.AnswersNothing(Naming.Reason.A_FUNCTION_VALUE_WAS_APPLIED);
-            case ValueName.Helper _, ValueName.Stdlib _, ValueName.Builtin _, ValueName.OfType _ ->
-                    new Naming.OfAName.Answers();
-        };
+    /** Whether {@code callee} answers a value two writings of a call to it share
+     *  ({@link ValueName#answersAlikeWhereverAsked}), and why it does not where it does not. */
+    private static Naming.OfAName answersOf(ValueName callee) {
+        return callee.answersAlikeWhereverAsked() ? new Naming.OfAName.Answers()
+                : new Naming.OfAName.AnswersNothing(callee instanceof ValueName.Behavior
+                        ? Naming.Reason.A_BEHAVIOR_ANSWERED
+                        : Naming.Reason.A_FUNCTION_VALUE_WAS_APPLIED);
     }
 
     /** A shape this has no term for, recorded where a test can read that it happened. */
@@ -4715,49 +4666,59 @@ final class Terms {
                 : new Naming.Named(made.apply(naming.term()));
     }
 
-    /**
-     * The call of {@code operation} over {@code args}, where the checker settled {@code fact} about
-     * it. One that orders the elements of a list by an enumeration's declaration is handed the
-     * places they take there ({@link Term.Shape#PLACED}), as a comparison on it is of its sides'.
-     */
-    private Term calledUnder(Core.KernelFact fact, ValueName operation, List<Term> args) {
-        TypeSymbol order = fact instanceof Core.KernelFact.OrderingSubject ordered
-                ? Ordering.enumerationOf(ordered.ordering()) : null;
-        if (order == null) {
-            return interned.called(operation, args);
-        }
-        // The list is the last each of them takes, after the key where there is one.
-        List<Term> placed = new ArrayList<>(args);
-        placed.add(interned.placed(order, placed.removeLast()));
-        return interned.called(operation, placed);
+    /** The term {@code made} is: how it says the value is made, of the terms its parts are. */
+    private Naming madeOf(HowAValueIsMade.Of made, Denotations at, Map<BindingId, Term> bound,
+                          int depth, Leaf leaf) {
+        return over(made.parts(), at, bound, depth, leaf, of -> termOf(made.how(), of, leaf));
     }
 
-    /**
-     * What a binary is named by: what the comparison it is states, or the operator over its two
-     * operands.
-     *
-     * <p>Recognised here, where the node is. A comparison of two values is named by what it placed
-     * ({@link ComparisonClaim#canonical}), so the six ways to write one come to what they state and
-     * two clauses comparing the same two values meet as one term. Handed the
-     * operator instead, what a comparison states would be read a second time below the point where
-     * it was already settled. What is left is an operator the interner takes as written.
-     *
-     * <p>One on the order of an enumeration is of the places its sides take there
-     * ({@link Term.Shape#PLACED}), so that what is above what in one is no answer about another.
-     */
-    private Naming binary(Core.Binary b, Denotations at, Map<BindingId, Term> bound, int depth,
-                          Leaf leaf) {
-        List<Core> sides = List.of(b.left(), b.right());
-        ComparisonClaim placed = Comparison.of(b).map(Comparison::claim).orElse(null);
-        if (placed != null) {
-            TypeSymbol order = Ordering.enumerationOf(b.ordering());
-            return over(sides, at, bound, depth, leaf, ps -> comparisonTerm(placed, order == null
-                    ? ps : ps.stream().map(side -> interned.placed(order, side)).toList()));
-        }
-        if (leaf == Leaf.AN_EVALUATION) {
-            return over(sides, at, bound, depth, leaf, ps -> joinedText(b, ps));
-        }
-        return over(sides, at, bound, depth, leaf, ps -> operatorTerm(b, ps));
+    private Term termOf(HowAValueIsMade how, List<Term> of, Leaf leaf) {
+        return switch (how) {
+            case HowAValueIsMade.Written(Long number) -> interned.written(number);
+            case HowAValueIsMade.Written(BigDecimal number) -> interned.written(number);
+            case HowAValueIsMade.Written(String text) -> interned.written(text);
+            case HowAValueIsMade.Written(Boolean truth) -> interned.written(truth);
+            case HowAValueIsMade.Written(Object other) ->
+                    throw new IllegalStateException("no source writes " + other);
+            // Named as the construction it is written as. The text alone would be the term the
+            // string of it has, and a `Date` is not the text of one.
+            case HowAValueIsMade.ADate(Type.Prim kind, String text) -> interned.called(
+                    ValueName.Stdlib.namespace(kind.shown()), List.of(interned.written(text)));
+            case HowAValueIsMade.AUnit(TypeSymbol data) -> interned.unit(data);
+            case HowAValueIsMade.NoValue(Type type) -> interned.none(type);
+            case HowAValueIsMade.Negated _ -> interned.negated(of.getFirst());
+            case HowAValueIsMade.AList _ -> interned.list(of);
+            case HowAValueIsMade.ATuple _ -> interned.tuple(of);
+            case HowAValueIsMade.PartOfATuple(int index) -> interned.part(of.getFirst(), index);
+            case HowAValueIsMade.AnOptionHolding _ -> interned.some(of.getFirst());
+            case HowAValueIsMade.Built(TypeSymbol type, List<String> fields) ->
+                    interned.built(type, fields, of);
+            case HowAValueIsMade.AField(String name) -> throw new IllegalStateException(
+                    "a field is named by the chain it is read along: " + name);
+            // Named by what it placed ({@link ComparisonClaim#canonical}), so the six ways to
+            // write one come to what they state and two clauses comparing the same two values meet
+            // as one term. One on the order of an enumeration is of the places its sides take
+            // there ({@link Term.Shape#PLACED}), so that what is above what in one is no answer
+            // about another.
+            case HowAValueIsMade.Compared(ComparisonClaim claim, TypeSymbol order, var _) -> {
+                List<Term> sides = order == null ? of
+                        : of.stream().map(side -> interned.placed(order, side)).toList();
+                yield interned.comparison(claim.canonical(sides.getFirst(), sides.getLast()));
+            }
+            case HowAValueIsMade.Operated(BinOp op) -> interned.operator(op, of.getFirst(),
+                    of.getLast());
+            case HowAValueIsMade.Joined(ValueName operation) -> leaf == Leaf.AN_EVALUATION
+                    ? joinedText(operation, of) : interned.called(operation, of);
+            // The list is the last each operation ordering one takes, after the key where there
+            // is one, and is handed as the places its elements take in that order.
+            case HowAValueIsMade.Called(ValueName operation, TypeSymbol order, Type _) -> {
+                List<Term> handed = new ArrayList<>(of);
+                if (order != null) {
+                    handed.add(interned.placed(order, handed.removeLast()));
+                }
+                yield interned.called(operation, handed);
+            }
+        };
     }
 
     /**
@@ -4771,30 +4732,14 @@ final class Terms {
      * link at a time and never followed again from its head. What joining comes to is {@link
      * ConstantAlgebra}'s, which the fold asks as well.
      */
-    private Term joinedText(Core.Binary b, List<Term> sides) {
-        String left = sides.get(0).writtenText();
-        String right = sides.get(1).writtenText();
-        if (b.op() == BinOp.CONCAT && left != null && right != null
-                && ConstantAlgebra.binary(b.op(), left, right).orElse(null) instanceof String text) {
+    private Term joinedText(ValueName operation, List<Term> sides) {
+        String left = sides.getFirst().writtenText();
+        String right = sides.getLast().writtenText();
+        if (left != null && right != null && ConstantAlgebra.binary(BinOp.CONCAT, left, right)
+                .orElse(null) instanceof String text) {
             return interned.written(text);
         }
-        return operatorTerm(b, sides);
-    }
-
-    /** The term a comparison is: what the claim says it states, over the terms its two sides are. */
-    private Term comparisonTerm(ComparisonClaim placed, List<Term> sides) {
-        return interned.comparison(placed.canonical(sides.get(0), sides.get(1)));
-    }
-
-    /** The term a binary that placed no comparison is: the operator it was written with, over the
-     * terms its two operands are — except a join, which is the call of the operation it is
-     * ({@link AnOperationApplied}), so that {@code a ++ b} and {@code List.append(a, b)} are one
-     * term and what either is, is said of both. */
-    private Term operatorTerm(Core.Binary b, List<Term> sides) {
-        if (b.op() == BinOp.CONCAT && AnOperationApplied.of(b) instanceof AnOperationApplied joined) {
-            return interned.called(joined.operation(), sides);
-        }
-        return interned.operator(b.op(), sides.get(0), sides.get(1));
+        return interned.called(operation, sides);
     }
 
     /** {@code made} of the terms {@code parts} are, or null where any of them is named by nothing. */

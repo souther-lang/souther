@@ -4,7 +4,6 @@ import souther.compiler.abort.AbortKind;
 import souther.compiler.abort.AbortSites;
 import souther.compiler.abort.GetsPast;
 import souther.compiler.check.ARowsRun;
-import souther.compiler.check.Choice;
 import souther.compiler.check.ClausesInOrder;
 import souther.compiler.check.BoundOperationFacts;
 import souther.compiler.check.DeclaredArgument;
@@ -24,6 +23,7 @@ import souther.compiler.inputs.EveryRunStops;
 import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.NumericTerm;
+import souther.compiler.inputs.OneArm;
 import souther.compiler.inputs.ReadMeaning;
 import souther.compiler.inputs.SearchRegion;
 import souther.compiler.inputs.TermPath;
@@ -898,8 +898,7 @@ final class StopsOfABody {
         if (node instanceof Core.Binary quotient
                 && AbortSites.ofAnOperator(quotient).contains(AbortKind.DIVISION_BY_ZERO)) {
             LinearForm<NumericTerm> divisor = AffineReading.formOf(quotient.right(),
-                    reached.reads(), read, new ElementsMet(),
-                    AffineReading.Unkept.EVERY_NAME_AFRESH);
+                    reached.reads(), read, new ElementsMet());
             if (divisor == null) {
                 // How many a list written out holds: one number, coming on each way of keeping
                 // its elements to how many are kept. Where every way keeps one, nothing stops.
@@ -1041,8 +1040,7 @@ final class StopsOfABody {
             }
         }
         Keeping keeping = keeping(call.args().get(list), at, each -> AffineReading.formOf(
-                each.value(), each.at(), read, new ElementsMet(),
-                AffineReading.Unkept.EVERY_NAME_AFRESH));
+                each.value(), each.at(), read, new ElementsMet()));
         if (keeping == null) {
             return null;
         }
@@ -1419,8 +1417,7 @@ final class StopsOfABody {
      * the value's owner says where it comes from.
      */
     private LinearForm<UndividedByARelation.IntOperand> operand(Core operand, InputReads at) {
-        LinearForm<NumericTerm> form = AffineReading.formOf(operand, at, read, new ElementsMet(),
-                AffineReading.Unkept.EVERY_NAME_AFRESH);
+        LinearForm<NumericTerm> form = AffineReading.formOf(operand, at, read, new ElementsMet());
         if (form != null) {
             return form.over(term -> LinearForm.atom(
                     new UndividedByARelation.IntOperand.OfTheInput(term)));
@@ -1565,7 +1562,7 @@ final class StopsOfABody {
             }
             // A form of the input's numbers is what a row makes it, whatever the row.
             LinearForm<NumericTerm> form = AffineReading.formOf(node, value.at(), read,
-                    new ElementsMet(), AffineReading.Unkept.EVERY_NAME_AFRESH);
+                    new ElementsMet());
             if (form != null) {
                 return Attainments.of(List.of(Attainment.always(form)));
             }
@@ -1578,8 +1575,9 @@ final class StopsOfABody {
                             instanceof LinearForm<NumericTerm> overTheInput) {
                 return Attainments.of(List.of(Attainment.always(overTheInput)));
             }
-            Choice choice = Choice.of(node);
-            if (choice == null) {
+            List<OneArm> arms = value.at().armsARunMayTake(node, read.rules().symbols(),
+                    read.rules().newtypes());
+            if (arms.isEmpty()) {
                 return owner.attainmentsOf(value);
             }
             // Each arm, on the rows that enter it: what entering it states, read with the names
@@ -1587,17 +1585,14 @@ final class StopsOfABody {
             // whose entering or answer is not read leaves the ways short, which is said.
             List<Attainment> ways = new ArrayList<>();
             boolean leftUnmade = false;
-            for (int part = 0; part < choice.arms().size(); part++) {
-                Choice.Arm arm = choice.arms().get(part);
+            for (OneArm arm : arms) {
                 List<List<TakenConstraint.Affine>> entering =
-                        alternativesOf(Pullback.ofTheArm(node, part, value.at(), read)
+                        alternativesOf(Pullback.ofTheArm(node, arm.part(), value.at(), read)
                                 .proposition());
                 if (entering == null) {
-                    entering = wayToAStepMetOnce(arm.answers());
+                    entering = wayToAStepMetOnce(arm.answers().value());
                 }
-                Attainments ofTheArm = attainmentsOf(new Denotation(arm.answers(),
-                        value.at().choosing(arm.decidedBy(), read.rules().symbols(),
-                                read.rules().newtypes())), through);
+                Attainments ofTheArm = attainmentsOf(arm.answers(), through);
                 if (entering == null || ofTheArm.ways().isEmpty()) {
                     leftUnmade = true;
                     continue;

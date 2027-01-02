@@ -407,7 +407,12 @@ final class ReadingState {
     /** The same, compared only for a reading that asked after it ({@link Scoped#get}): what a
      *  reading never asked after is no part of what it comes to. */
     <T> Scoped<T> askedAfter(Compared compared) {
-        Scoped<T> out = setting(compared);
+        return askedAfter(compared, null);
+    }
+
+    /** The same, {@code initial} until it is set. */
+    <T> Scoped<T> askedAfter(Compared compared, T initial) {
+        Scoped<T> out = setting(compared, initial);
         askedFor(out);
         return out;
     }
