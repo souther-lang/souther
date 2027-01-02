@@ -713,6 +713,10 @@ final class Pullback {
      * ({@link #whereEachOperatorAnswers}).
      */
     private final Scoped<Operators> operated = state.guardedByItsMark();
+    /** What the names of the step of a walk around hold, where the walk of what may end a run
+     *  stands now ({@link WhatTheStepsNamesHold}). */
+    private final Scoped<WhatTheStepsNamesHold> stepsNames =
+            state.askedAfter(Compared.BY_VALUE, WhatTheStepsNamesHold.NOTHING);
     /**
      * Whether what is walked is what the relation being read itself works out, whose divisions the
      * reader of the relation reads: a division is told only where it is not.
@@ -2645,7 +2649,7 @@ final class Pullback {
         BiConsumer<Core, ScopeStep> visit = (child, step) -> {
             InputReads within = reads;
             Bound inside = bound;
-            try (Restore _ = operators.withTheStepsNamesFrom(under.apply(child))) {
+            try (Restore _ = stepsNames.set(under.apply(child).apply(stepsNames.get()))) {
                 if (Core.withoutStanding(child) instanceof Core.Block block) {
                     inside = boundInside(e, block, reads, bound);
                 } else if (!(step instanceof ScopeStep.Block)) {
@@ -2991,36 +2995,31 @@ final class Pullback {
      * than what it divides ({@link FormRange#quotientByAWholeNumber}).
      */
     private FormRange exactRangeOf(Core e, InputReads reads) {
-        return exactRangeOf(e, reads, new HashMap<>());
+        return kept(keptByTheInput.ranges, e, reads, () -> exactRangeReadOf(e, reads));
     }
 
-    /**
-     * The same, with {@code known} the numbers the names met on the way to {@code e} come to, each
-     * with the reading it was worked out in. A name bound to a value of names bound to values is
-     * read once for each way it is reached, which doubles at each binding that reads the one
-     * before it twice; the answer is of the name and the reading, so it is worked out once.
-     */
-    private FormRange exactRangeOf(Core e, InputReads reads,
-                                   Map<BindingId, RangeOfAName> known) {
+    /** The same, read afresh. What {@code e} is made of is asked of {@link #exactRangeOf}, and by
+     *  each operation {@code e} is an operand of as well, so each is worked out once. */
+    private FormRange exactRangeReadOf(Core e, InputReads reads) {
         DeclaredBounds.Range leftByTheRules = DeclaredBounds.ofTheValueReadOff(e, read.rules(),
                 read.rules().newtypes(), read.ruleReading());
         FormRange ofTheNewtype = leftByTheRules == null ? null
                 : FormRange.ofWhatTheRulesLeave(leftByTheRules);
         if (AffineForms.outcome(e, reads, quantities())
                 instanceof AffineForms.Outcome.Composed<Quantity, InputReads>(var form)) {
-            FormRange composed = rangeOfAComposedForm(form, reads, known);
+            FormRange composed = rangeOfAComposedForm(form, reads);
             if (composed != null) {
                 return ofTheNewtype == null ? composed : composed.meet(ofTheNewtype);
             }
         }
         RoundedToAWholeNumber.Written rounding = writtenRounding(e, reads);
         if (rounding != null) {
-            FormRange before = exactRangeOf(rounding.value(), reads, known);
+            FormRange before = exactRangeOf(rounding.value(), reads);
             ExactRatio least = before == null ? null : rounding.roundedFrom(before.least());
             ExactRatio greatest = before == null ? null : rounding.roundedFrom(before.greatest());
             return least == null || greatest == null ? null : new FormRange(least, greatest);
         }
-        FormRange ofAForm = exactRangeOfAFormItIsHanded(e, reads, known);
+        FormRange ofAForm = exactRangeOfAFormItIsHanded(e, reads);
         if (ofAForm != null) {
             return ofNewtype(ofAForm, ofTheNewtype);
         }
@@ -3032,20 +3031,20 @@ final class Pullback {
             GetsPast completion = WhatARunMayEndFor.completionApartFromTheClosuresWrittenAtIt(call);
             if (completion instanceof GetsPast.WhereTheProductFits(int operand)) {
                 return operand < call.args().size()
-                        ? productOfWrittenOut(call.args().get(operand), reads, known) : null;
+                        ? productOfWrittenOut(call.args().get(operand), reads) : null;
             }
             if (completion instanceof GetsPast.WhereTheRoundedNumberFits(int operand)) {
                 return operand < call.args().size() ? FormRange.roundedEitherWay(
-                        exactRangeOf(call.args().get(operand), reads, known)) : null;
+                        exactRangeOf(call.args().get(operand), reads)) : null;
             }
             return call.type() == Type.INT
                     ? FormRange.ofTheWholeNumbersIn(whatTheLibraryBounds(call, reads)) : null;
         }
         if (here instanceof Core.Read name) {
-            return exactRangeOfAName(name.binding(), reads, known);
+            return exactRangeOfAName(name.binding(), reads);
         }
         if (here instanceof Core.LetIn li) {
-            return exactRangeOf(li.body(), quantities().inside(li, reads), known);
+            return exactRangeOf(li.body(), quantities().inside(li, reads));
         }
         if (here instanceof Core.FieldAccess || here instanceof Core.FieldProjection) {
             return ofTheNewtype;
@@ -3055,23 +3054,23 @@ final class Pullback {
         // has; whether the attempt itself stops a run is asked of the stops, not of this.
         if (here instanceof Core.If || here instanceof Core.Match
                 || here instanceof Core.IfConstructed) {
-            return exactRangeOfTheArms(new Denotation(here, reads), known);
+            return exactRangeOfTheArms(new Denotation(here, reads));
         }
         if (here instanceof Core.Binary quotient && quotient.op() == BinOp.DIV
                 && quotient.right().type() == Type.INT) {
             return FormRange.quotientByAWholeNumber(
-                    exactRangeOf(quotient.left(), reads, known),
-                    exactRangeOf(quotient.right(), reads, known));
+                    exactRangeOf(quotient.left(), reads),
+                    exactRangeOf(quotient.right(), reads));
         }
         if (!isAnOperator(here)) {
             return null;
         }
         return switch (here) {
             case Core.Neg negated -> FormRange.negated(
-                    exactRangeOf(negated.operand(), reads, known));
+                    exactRangeOf(negated.operand(), reads));
             case Core.Binary binary -> FormRange.combined(binary.op(),
-                    exactRangeOf(binary.left(), reads, known),
-                    exactRangeOf(binary.right(), reads, known));
+                    exactRangeOf(binary.left(), reads),
+                    exactRangeOf(binary.right(), reads));
             default -> null;
         };
     }
@@ -3082,8 +3081,7 @@ final class Pullback {
      * arguments the arithmetic composes as no form, which the composition above does not reach.
      * Null where it is no such call or some argument's numbers are not known.
      */
-    private FormRange exactRangeOfAFormItIsHanded(Core e, InputReads reads,
-                                                  Map<BindingId, RangeOfAName> known) {
+    private FormRange exactRangeOfAFormItIsHanded(Core e, InputReads reads) {
         AnOperationApplied applied = AnOperationApplied.of(Core.withoutStanding(e));
         LinearForm<DeclaredArgument> form = applied == null ? null
                 : DefaultBoundOperationFacts.get().answersAFormOfItsArguments(applied.operation());
@@ -3092,7 +3090,7 @@ final class Pullback {
         }
         return FormRange.of(form, argument -> {
             Core handed = applied.argument(argument);
-            return handed == null ? null : exactRangeOf(handed, reads, known);
+            return handed == null ? null : exactRangeOf(handed, reads);
         });
     }
 
@@ -3106,15 +3104,11 @@ final class Pullback {
      * the declarations say of it where it is a form of numbers of the input
      * ({@link FormRange#heldWhereItIsOfTheInput}). Null where some atom's numbers are not known.
      */
-    private FormRange rangeOfAComposedForm(LinearForm<Quantity> form, InputReads reads,
-                                           Map<BindingId, RangeOfAName> known) {
+    private FormRange rangeOfAComposedForm(LinearForm<Quantity> form, InputReads reads) {
         FormRange composed = FormRange.ofNumbers(form, read,
-                name -> exactRangeOfAName(name, reads, known));
+                name -> exactRangeOfAName(name, reads));
         return composed == null ? null : composed.heldWhereItIsOfTheInput(form, read);
     }
-
-    /** What a name comes to, worked out in {@code at}, which is the reading it holds in. */
-    private record RangeOfAName(InputReads at, FormRange range) {}
 
     /**
      * The numbers a name bound to a value comes to, which are those of the value it is given where
@@ -3123,9 +3117,8 @@ final class Pullback {
      * not of what the arithmetic composes the name as: a value that composes as no form has no
      * form to read, and the numbers it lies between are no less known for that.
      */
-    private FormRange exactRangeOfAName(BindingId name, InputReads reads,
-                                        Map<BindingId, RangeOfAName> known) {
-        FormRange ofAStep = operated.get().rangeOfAStepsName(name);
+    private FormRange exactRangeOfAName(BindingId name, InputReads reads) {
+        FormRange ofAStep = stepsNames.get().of(name);
         if (ofAStep != null) {
             return ofAStep;
         }
@@ -3133,15 +3126,7 @@ final class Pullback {
         if (bound == null) {
             return null;
         }
-        // Held to the reading and not to the name alone: a reading that chose an arm may leave the
-        // name a narrower run than the one that did not.
-        RangeOfAName already = known.get(name);
-        if (already != null && already.at() == bound.at()) {
-            return already.range();
-        }
-        FormRange range = exactRangeOf(bound.value(), bound.at(), known);
-        known.put(name, new RangeOfAName(bound.at(), range));
-        return range;
+        return exactRangeOf(bound.value(), bound.at());
     }
 
     /**
@@ -3149,11 +3134,10 @@ final class Pullback {
      * what each arm a run here may take comes to, read where the run is on that arm. Null
      * where any arm's numbers are not known, since the arm may be the one a run takes.
      */
-    private FormRange exactRangeOfTheArms(Denotation choice,
-                                          Map<BindingId, RangeOfAName> known) {
+    private FormRange exactRangeOfTheArms(Denotation choice) {
         FormRange joined = null;
         for (OneArm arm : mayTake(choice)) {
-            FormRange of = exactRangeOf(arm.answers().value(), arm.answers().at(), known);
+            FormRange of = exactRangeOf(arm.answers().value(), arm.answers().at());
             if (of == null) {
                 return null;
             }
@@ -3169,8 +3153,7 @@ final class Pullback {
      * of the ends does. An element there on some rows and not on others multiplies by one where it
      * is not. Null where the list is not written out, or some element's numbers are not known.
      */
-    private FormRange productOfWrittenOut(Core list, InputReads reads,
-                                          Map<BindingId, RangeOfAName> known) {
+    private FormRange productOfWrittenOut(Core list, InputReads reads) {
         Denotation container = reads.standing(list, read.rules().symbols(),
                 read.rules().newtypes());
         if (!(WrittenOutElements.of(container, read.rules().symbols(), read.rules().newtypes())
@@ -3180,7 +3163,7 @@ final class Pullback {
         FormRange one = new FormRange(ExactRatio.ONE, ExactRatio.ONE);
         FormRange product = one;
         for (ReadMeaning.Occurrence element : each.asWritten()) {
-            FormRange factor = exactRangeOf(element.value().value(), element.value().at(), known);
+            FormRange factor = exactRangeOf(element.value().value(), element.value().at());
             if (factor == null) {
                 return null;
             }
@@ -3208,7 +3191,8 @@ final class Pullback {
         if (call instanceof Core.Call || call instanceof Core.PreservedCall
                 || call instanceof Core.Apply) {
             Operators others = new Operators();
-            try (Restore _ = operated.set(others)) {
+            try (Restore _ = operated.set(others);
+                 Restore _ = stepsNames.set(WhatTheStepsNamesHold.NOTHING)) {
                 Core.forEachChild(applied, part -> {
                     if (!(Core.withoutStanding(part) instanceof Core.Block)) {
                         leaveUnsaidOverWhatItReads(part, reads, outer);
@@ -10372,6 +10356,7 @@ final class Pullback {
              Restore _ = alike.set(null);
              Restore _ = answering.set(new Ledger.OfEntries<>());
              Restore _ = operated.set(tellingOfOperators ? new Operators() : null);
+             Restore _ = stepsNames.set(WhatTheStepsNamesHold.NOTHING);
              Restore _ = elementsMet.set(new ElementsMet());
              Restore _ = sideAsWritten.set(null)) {
             return reading.get();
@@ -12952,8 +12937,9 @@ final class Pullback {
 
     /**
      * What each reader of one input kept to be taken again ({@link #kept}): the remainders read,
-     * at each node and the reading it was read at ({@link #remainderKept}), and why a node is no
-     * number of the input, at each reading it was asked at ({@link #noRuleFor}).
+     * at each node and the reading it was read at ({@link #remainderKept}), why a node is no
+     * number of the input, at each reading it was asked at ({@link #noRuleFor}), and the numbers a
+     * node comes to ({@link #exactRangeOf}).
      *
      * <p>One for the input and not one for each reader. A reader is made for each truth the
      * body states, and each of them reads the chain of names under its own: kept for itself, each
@@ -12971,6 +12957,9 @@ final class Pullback {
                 new IdentityHashMap<>();
 
         private final Map<Core, List<ReadingTaken<WhyUnread>>> reasons =
+                new IdentityHashMap<>();
+
+        private final Map<Core, List<ReadingTaken<FormRange>>> ranges =
                 new IdentityHashMap<>();
 
         /**
@@ -13014,8 +13003,8 @@ final class Pullback {
     @NoPartOfAReading(Why.MEMO)
     private final KeptByTheInput keptByTheInput;
 
-    /** Where a test counts the remainders and reasons read afresh rather than taken ({@link
-     *  #kept}), and null everywhere else. What a chain costs is not something an answer says. */
+    /** Where a test counts the remainders, reasons and ranges read afresh rather than taken
+     *  ({@link #kept}), and null everywhere else. What a chain costs is not something an answer says. */
     static long[] READINGS_MADE;
 
     /** Where a test counts how many times the rules for a comparison are gone through ({@link

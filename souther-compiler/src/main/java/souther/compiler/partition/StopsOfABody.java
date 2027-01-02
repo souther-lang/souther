@@ -736,7 +736,7 @@ final class StopsOfABody {
                             instanceof Reachability.Reaching reaching)) {
                 continue;
             }
-            List<StopAssessment.Site> sites = sitesOf(step, each);
+            List<StopAssessment.Site> sites = sitesOf(step, each.reads());
             if (sites == null) {
                 continue;
             }
@@ -782,7 +782,7 @@ final class StopsOfABody {
      * quotient, which no bound on the input keeps from nought, or the ways are not every way.
      */
     private StopEvidence ownWorking(Core step, Reached reached) {
-        List<StopAssessment.Site> sites = sitesOf(step, reached);
+        List<StopAssessment.Site> sites = sitesOf(step, reached.reads());
         if (sites == null) {
             return null;
         }
@@ -822,7 +822,7 @@ final class StopsOfABody {
             return List.of(new StopAssessment.Judgement.Safe(null,
                     StopAssessment.WhyNone.WITHIN_ITS_ENDS));
         }
-        List<StopAssessment.Site> sites = sitesOf(step, reached);
+        List<StopAssessment.Site> sites = sitesOf(step, reached.reads());
         if (sites == null) {
             return List.of(new StopAssessment.Judgement.Unresolved(null,
                     WhyAStopIsNotShown.NO_OPERATION_TOLD, Optional.of(StopOrigin.of(step,
@@ -845,7 +845,21 @@ final class StopsOfABody {
      * nought; none where the reading tells none and says every stop there is. Null where it tells
      * none and leaves a stop untold or to another owner, or what a divisor is over is not read.
      */
-    private List<StopAssessment.Site> sitesOf(Core step, Reached reached) {
+    private List<StopAssessment.Site> sitesOf(Core step, InputReads at) {
+        NodeRead asked = new NodeRead(Core.withoutStanding(step), at);
+        Optional<List<StopAssessment.Site>> known = sitesAt.get(asked);
+        if (known == null) {
+            known = Optional.ofNullable(sitesReadOf(step, at));
+            sitesAt.put(asked, known);
+        }
+        return known.orElse(null);
+    }
+
+    /** What {@link #sitesOf} came to, empty where it is not read: every step a step is worked out
+     *  of is asked it by each of those above, and it is of the step and the names alone. */
+    private final Map<NodeRead, Optional<List<StopAssessment.Site>>> sitesAt = new HashMap<>();
+
+    private List<StopAssessment.Site> sitesReadOf(Core step, InputReads at) {
         Core node = Core.withoutStanding(step);
         List<StopAssessment.Site> out = new ArrayList<>();
         // Where the reading of what a run works out tells this node's own operation over numbers
@@ -855,7 +869,7 @@ final class StopsOfABody {
         // A number it held aside is the expression it stands for, read here as an operand is.
         List<StopAssessment.Site> told = new ArrayList<>();
         AffineReading.WhatIsWorkedOutBesideWhatIsHeldAside beside =
-                evaluatedBeside(node, reached.reads());
+                evaluatedBeside(node, at);
         for (UndividedByARelation.IntOperation each : beside.stops().operations().operations()) {
             if (each.origin().node() != node) {
                 continue;
@@ -870,24 +884,24 @@ final class StopsOfABody {
         }
         // Told of nothing, a date moved by months stops where the month it lands in is past the
         // calendar, which the reading of the input answers of the node itself.
-        if (readsWith.monthsWorkedOut().apply(node, reached.reads())
+        if (readsWith.monthsWorkedOut().apply(node, at)
                 instanceof UndividedByARelation.IntOperation months) {
             return List.of(new StopAssessment.Site.PastItsEnds(months));
         }
         // An operation of two Ints is its operator over what its operands come to.
-        UndividedByARelation.IntOperation own = ownOperation(node, reached.reads());
+        UndividedByARelation.IntOperation own = ownOperation(node, at);
         if (own == null) {
-            own = ownTotal(node, reached.reads());
+            own = ownTotal(node, at);
         }
         if (own != null) {
             return List.of(new StopAssessment.Site.PastItsEnds(own));
         }
-        StopEvidence evidence = evaluated(node, reached.reads());
+        StopEvidence evidence = evaluated(node, at);
         // Any other: its own operations, and not those of a step it is worked out of, which are
         // judged there: what the reading of it tells beside what the readings of those tell.
         List<UndividedByARelation.IntOperation> ofWhatItIsMadeOf = new ArrayList<>();
         for (Core under : stepsUnder(node)) {
-            ofWhatItIsMadeOf.addAll(evaluated(under, reached.reads()).operations().operations());
+            ofWhatItIsMadeOf.addAll(evaluated(under, at).operations().operations());
         }
         for (UndividedByARelation.IntOperation operation
                 : evidence.operations().operations()) {
@@ -898,11 +912,11 @@ final class StopsOfABody {
         if (node instanceof Core.Binary quotient
                 && AbortSites.ofAnOperator(quotient).contains(AbortKind.DIVISION_BY_ZERO)) {
             LinearForm<NumericTerm> divisor = AffineReading.formOf(quotient.right(),
-                    reached.reads(), read, new ElementsMet());
+                    at, read, new ElementsMet());
             if (divisor == null) {
                 // How many a list written out holds: one number, coming on each way of keeping
                 // its elements to how many are kept. Where every way keeps one, nothing stops.
-                Attainments count = ownCount(quotient.right(), reached.reads());
+                Attainments count = ownCount(quotient.right(), at);
                 if (count == null) {
                     return null;
                 }
@@ -911,7 +925,7 @@ final class StopsOfABody {
                     return Collections.unmodifiableList(out);
                 }
                 NumericTerm held = heldAs(new Denotation(Core.withoutStanding(quotient.right()),
-                        reached.reads()));
+                        at));
                 countsHeld.put(held, count);
                 divisor = LinearForm.atom(held);
             }
@@ -1417,6 +1431,30 @@ final class StopsOfABody {
      * the value's owner says where it comes from.
      */
     private LinearForm<UndividedByARelation.IntOperand> operand(Core operand, InputReads at) {
+        NodeRead asked = new NodeRead(operand, at);
+        Optional<LinearForm<UndividedByARelation.IntOperand>> known = operandsAt.get(asked);
+        if (known == null) {
+            known = Optional.ofNullable(operandReadOf(operand, at));
+            operandsAt.put(asked, known);
+        }
+        return known.orElse(null);
+    }
+
+    /** What {@link #operand} came to, empty where it is not read: an operand is asked by the
+     *  operation over it and by each one that operation is an operand of. */
+    private final Map<NodeRead, Optional<LinearForm<UndividedByARelation.IntOperand>>> operandsAt =
+            new HashMap<>();
+
+    /** Where a test counts the operands read rather than taken ({@link #operand}), and null
+     *  everywhere else. What a chain of operations costs is not something an answer says. */
+    static long[] OPERANDS_READ;
+
+    private LinearForm<UndividedByARelation.IntOperand> operandReadOf(Core operand,
+                                                                      InputReads at) {
+        long[] counting = OPERANDS_READ;
+        if (counting != null) {
+            counting[0]++;
+        }
         LinearForm<NumericTerm> form = AffineReading.formOf(operand, at, read, new ElementsMet());
         if (form != null) {
             return form.over(term -> LinearForm.atom(
@@ -2223,8 +2261,7 @@ final class StopsOfABody {
         if (Core.withoutStanding(step) instanceof Core.Construct) {
             return false;
         }
-        List<StopAssessment.Site> sites = sitesOf(step,
-                new Reached(met.get(), null, names, true, null, null, false));
+        List<StopAssessment.Site> sites = sitesOf(step, names);
         if (sites == null) {
             return false;
         }

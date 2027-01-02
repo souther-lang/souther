@@ -14,7 +14,6 @@ import souther.compiler.partition.Pullback.Answers;
 import souther.compiler.partition.Pullback.Operated;
 import souther.compiler.partition.Pullback.OperatorsAnswer;
 import souther.compiler.partition.Pullback.StopObligation;
-import souther.compiler.partition.Pullback.WhatTheStepsNamesHold;
 import souther.compiler.partition.Pullback.WorkedOutWhere;
 import souther.compiler.partition.ReadingState.Restore;
 import souther.compiler.types.BindingId;
@@ -27,7 +26,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.UnaryOperator;
 
 /**
  * The operators a reading was told of, in the order it was told, each node once for each
@@ -40,9 +38,8 @@ import java.util.function.UnaryOperator;
  * alone would keep only the first.
  *
  * <p>What it holds is held in counted parts ({@link Tallied}), so every change moves the count
- * its mark says ({@link #mark}) whoever makes it. The application being read and what the names
- * of a walk's step hold are set for an extent and put back, and are in the mark as the very values
- * they are.
+ * its mark says ({@link #mark}) whoever makes it. The application being read is set for an extent and
+ * put back, and is in the mark as the very value it is.
  */
 final class Operators implements ReadingState.Marked {
 
@@ -60,10 +57,6 @@ final class Operators implements ReadingState.Marked {
     /** The closures no run applies ({@link InputReads.Applications.NoneMade}), whose bodies
      *  stop no run. */
     private final Tallied.Group<Core> neverApplied = changes.group(Operators::byIdentity);
-    /** What the names of the step of a walk around hold, where the walk of what may end a run
-     *  stands now ({@link WhatTheStepsNamesHold}). */
-    @InTheMark
-    private WhatTheStepsNamesHold stepsNames = WhatTheStepsNamesHold.NOTHING;
     /** The places each operator not said of may stop a run on, a group to an operator; the last
      *  is the group of the operator being read. */
     private final Tallied.Sequence<Tallied.Group<TermPath>> unsaidGroups = changes.sequence();
@@ -92,19 +85,17 @@ final class Operators implements ReadingState.Marked {
 
     /** What these operators have been told, compared by the very operators, the count of changes
      *  and the very values set for the extent being read. */
-    private record Told(Operators by, long changes, WhatTheStepsNamesHold stepsNames,
-                        InputReads.Applications.Made application) {
+    private record Told(Operators by, long changes, InputReads.Applications.Made application) {
 
         @Override
         public boolean equals(Object other) {
             return other instanceof Told that && that.by == by && that.changes == changes
-                    && that.stepsNames == stepsNames && that.application == application;
+                    && that.application == application;
         }
 
         @Override
         public int hashCode() {
-            return ((System.identityHashCode(by) * 31 + Long.hashCode(changes)) * 31
-                    + System.identityHashCode(stepsNames)) * 31
+            return (System.identityHashCode(by) * 31 + Long.hashCode(changes)) * 31
                     + System.identityHashCode(application);
         }
     }
@@ -112,7 +103,7 @@ final class Operators implements ReadingState.Marked {
     /** What has been told so far, which is the same only while nothing more has. */
     @Override
     public Object mark() {
-        return new Told(this, changes.count(), stepsNames, application);
+        return new Told(this, changes.count(), application);
     }
 
     /**
@@ -132,7 +123,6 @@ final class Operators implements ReadingState.Marked {
         });
         out.application = application;
         out.neverApplied.addAll(neverApplied.view());
-        out.stepsNames = stepsNames;
         out.within.set(within.get());
         out.leftOut.set(leftOut.get());
         return out;
@@ -214,20 +204,6 @@ final class Operators implements ReadingState.Marked {
         InputReads.Applications.Made before = application;
         application = one;
         return () -> application = before;
-    }
-
-    /** The numbers {@code name}, a name of the step of a walk around, holds where the walk stands
-     *  now, or null where it is no such name or they are not known. */
-    FormRange rangeOfAStepsName(BindingId name) {
-        return stepsNames.of(name);
-    }
-
-    /** The names of the step of a walk around hold what {@code from} makes of what they hold now,
-     *  until what is returned is closed. */
-    Restore withTheStepsNamesFrom(UnaryOperator<WhatTheStepsNamesHold> from) {
-        WhatTheStepsNamesHold before = stepsNames;
-        stepsNames = from.apply(before);
-        return () -> stepsNames = before;
     }
 
     /** That {@code block}, a closure, is applied on no run. */

@@ -23,9 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * they are told, and stands for them wherever a reading is compared on them.
  *
  * <p>A reading kept under one set of operators is taken again under the same set only while
- * they have been told nothing more, and only where what is set for the extent being read — the
- * application, what the names of a walk's step hold — is what it was: the very object is not
- * enough, since it is changed in place.
+ * they have been told nothing more, and only where the application set for the extent being read
+ * is what it was: the very object is not enough, since it is changed in place.
  */
 class OperatorsSayWhatTheyHaveBeenToldByTheirMarkTest {
 
@@ -60,12 +59,6 @@ class OperatorsSayWhatTheyHaveBeenToldByTheirMarkTest {
         Object before = operators.mark();
 
         try (Restore _ = operators.onTheApplication(anApplication())) {
-            assertNotEquals(before, operators.mark());
-        }
-        assertEquals(before, operators.mark());
-
-        try (Restore _ = operators.withTheStepsNamesFrom(_ -> new Pullback.WhatTheStepsNamesHold(
-                null, null, Map.of()))) {
             assertNotEquals(before, operators.mark());
         }
         assertEquals(before, operators.mark());

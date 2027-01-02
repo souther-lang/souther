@@ -196,7 +196,7 @@ class WhereAnOperatorMayStillBeHeldIsWrittenDownTest {
             new Held("souther.compiler.partition.FormRange.asWorkedOut",
                     "a product of two forms is what its factors come to multiplied, and not the"
                             + " ends of the type it is answered in"),
-            new Held("souther.compiler.partition.Pullback.exactRangeOf",
+            new Held("souther.compiler.partition.Pullback.exactRangeReadOf",
                     "hands the operator a run works out to the arithmetic of the runs of its"
                             + " operands, where no form says what it comes to"),
             new Held("souther.compiler.partition.Pullback.productOfWrittenOut",
