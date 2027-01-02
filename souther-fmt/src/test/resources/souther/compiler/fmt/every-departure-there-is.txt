@@ -19,7 +19,7 @@ let partition (keep: ('a) -> Bool, s: Set<'a>): (Set<'a>, Set<'a>) =
         s
     )
 
-=== 1704 | at no column at all | MEMBERS_TAKE_LINES_OF_THEIR_OWN / APPLY_EXPR / A_BRACKET_TAKES_A_LINE_OF_ITS_OWN at depth 4 and column 12
+=== 1688 | at no column at all | MEMBERS_TAKE_LINES_OF_THEIR_OWN / APPLY_EXPR / A_BRACKET_TAKES_A_LINE_OF_ITS_OWN at depth 4 and column 12
 module souther.map
 
 // The higher-order operations, the only ones taking a step function. `Map` adds no privileged loop:
@@ -39,8 +39,8 @@ module souther.map
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {
@@ -490,7 +490,7 @@ Set.fold(
         s
     )
 
-=== 1708 | at no column at all | a group's own break / APPLY_EXPR / a group's own break at depth 3 and column 8
+=== 1692 | at no column at all | a group's own break / APPLY_EXPR / a group's own break at depth 3 and column 8
 module souther.map
 
 // The higher-order operations, the only ones taking a step function. `Map` adds no privileged loop:
@@ -510,8 +510,8 @@ module souther.map
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {
@@ -734,7 +734,7 @@ acc
         xs
     )
 
-=== 1712 | at no column at all | a group's own break / no place / A_BLANK_LINE_SEPARATES_TOP_LEVEL_ITEMS at depth 2 and column 4
+=== 1696 | at no column at all | a group's own break / no place / A_BLANK_LINE_SEPARATES_TOP_LEVEL_ITEMS at depth 2 and column 4
 module souther.map
 
 // The higher-order operations, the only ones taking a step function. `Map` adds no privileged loop:
@@ -754,8 +754,8 @@ module souther.map
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {
@@ -832,7 +832,7 @@ let partition (keep: ('a) -> Bool, s: Set<'a>): (Set<'a>, Set<'a>) =
         s
     )
 
-=== 1715 | one column back | MEMBERS_TAKE_LINES_OF_THEIR_OWN / APPLY_EXPR / A_BRACKET_TAKES_A_LINE_OF_ITS_OWN at depth 4 and column 12
+=== 1699 | one column back | MEMBERS_TAKE_LINES_OF_THEIR_OWN / APPLY_EXPR / A_BRACKET_TAKES_A_LINE_OF_ITS_OWN at depth 4 and column 12
 module souther.map
 
 // The higher-order operations, the only ones taking a step function. `Map` adds no privileged loop:
@@ -852,8 +852,8 @@ module souther.map
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {
@@ -1303,7 +1303,7 @@ let partition (keep: ('a) -> Bool, s: Set<'a>): (Set<'a>, Set<'a>) =
         s
     )
 
-=== 1715 | one column back | a group's own break / APPLY_EXPR / a group's own break at depth 3 and column 8
+=== 1699 | one column back | a group's own break / APPLY_EXPR / a group's own break at depth 3 and column 8
 module souther.map
 
 // The higher-order operations, the only ones taking a step function. `Map` adds no privileged loop:
@@ -1323,8 +1323,8 @@ module souther.map
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {
@@ -1547,7 +1547,7 @@ let groupBy (key: ('a) -> 'k, xs: List<'a>): Map<'k, List<'a>> =
         xs
     )
 
-=== 1715 | one column back | a group's own break / no place / A_BLANK_LINE_SEPARATES_TOP_LEVEL_ITEMS at depth 2 and column 4
+=== 1699 | one column back | a group's own break / no place / A_BLANK_LINE_SEPARATES_TOP_LEVEL_ITEMS at depth 2 and column 4
 module souther.map
 
 // The higher-order operations, the only ones taking a step function. `Map` adds no privileged loop:
@@ -1567,8 +1567,8 @@ module souther.map
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {
@@ -1678,7 +1678,7 @@ module m exposing ()
 
 import other.mod ()
  
-=== 1717 | one column further in | MEMBERS_TAKE_LINES_OF_THEIR_OWN / APPLY_EXPR / A_BRACKET_TAKES_A_LINE_OF_ITS_OWN at depth 4 and column 12
+=== 1701 | one column further in | MEMBERS_TAKE_LINES_OF_THEIR_OWN / APPLY_EXPR / A_BRACKET_TAKES_A_LINE_OF_ITS_OWN at depth 4 and column 12
 module souther.map
 
 // The higher-order operations, the only ones taking a step function. `Map` adds no privileged loop:
@@ -1698,8 +1698,8 @@ module souther.map
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {
@@ -2229,7 +2229,7 @@ data Q =
 // value that crosses a serialization boundary.
  data RoundingMode = HALF_UP | HALF_EVEN | HALF_DOWN | UP | DOWN | CEILING | FLOOR
 
-=== 1485 | one column further in | NOTHING_SHARES_A_COMMENTS_LINE / FN_DEF / A_BLANK_LINE_SEPARATES_TOP_LEVEL_ITEMS at depth 1 and column 0
+=== 1343 | one column further in | NOTHING_SHARES_A_COMMENTS_LINE / FN_DEF / A_BLANK_LINE_SEPARATES_TOP_LEVEL_ITEMS at depth 1 and column 0
 module souther.option
 
 // Consuming an `Option` (spec §algebraic-types) without leaving the value pipe. `List.get` / `Map.get`
@@ -2239,15 +2239,15 @@ module souther.option
 // `Maybe.map`/`Maybe.withDefault` and F#'s `Option.map`/`Option.defaultValue` do.
 //
 // Argument order follows F#/Elm (spec §pipe): the option — the value being consumed — comes last, so
-// it threads through the pipe. `Option` stays non-surface (spec §algebraic-types): the caller never
-// names `Option<T>` nor builds a `Some`; the optional is inferred and unnamed as it flows here.
+// it threads through the pipe. A caller may name `Option<T>` and write `Some(e)` and `None`
+// (spec §algebraic-types), and need not: the optional is inferred as it flows here.
 //
 // `withDefault` only reads an option (a `match`, no construction), so it is an ordinary helper, expanded
-// inline at its call site like `Map.updateOrInsert`. `map` must build a fresh `Some (f v)`, and `Option` is not
-// surface-writable — a body cannot construct one — so `map` is a compiler built-in (like `List.get` /
-// `List.find`), not a helper here; its signature is `map(f: ('a) -> 'b, opt: Option<'a>) : Option<'b>`.
-// `andThen` is intentionally absent: its step would have to return an `Option`, which no user lambda can
-// build under the non-surface rule (spec §algebraic-types).
+// inline at its call site like `Map.updateOrInsert`. `map` builds a fresh `Some (f v)` and is a
+// compiler built-in (like `List.get` / `List.find`), not a helper here; its signature is
+// `map(f: ('a) -> 'b, opt: Option<'a>) : Option<'b>`.
+// There is no `andThen`: a step that answers an optional is read with a `match`, whose arms
+// write `Some(e)` and `None`.
  let map (f: ('a) -> 'b, opt: Option<'a>): Option<'b> = intrinsic "option.map"
 
 === 304 | one column further in | NOTHING_SHARES_A_COMMENTS_LINE / FN_DEF / A_FILE_ENDS_WITH_ONE_NEWLINE at depth 1 and column 0
@@ -2374,7 +2374,7 @@ let partition (keep: ('a) -> Bool, s: Set<'a>): (Set<'a>, Set<'a>) =
         s
     )
 
-=== 1717 | one column further in | a group's own break / APPLY_EXPR / a group's own break at depth 3 and column 8
+=== 1701 | one column further in | a group's own break / APPLY_EXPR / a group's own break at depth 3 and column 8
 module souther.map
 
 // The higher-order operations, the only ones taking a step function. `Map` adds no privileged loop:
@@ -2394,8 +2394,8 @@ module souther.map
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {
@@ -2618,7 +2618,7 @@ let groupBy (key: ('a) -> 'k, xs: List<'a>): Map<'k, List<'a>> =
         xs
     )
 
-=== 1717 | one column further in | a group's own break / no place / A_BLANK_LINE_SEPARATES_TOP_LEVEL_ITEMS at depth 2 and column 4
+=== 1701 | one column further in | a group's own break / no place / A_BLANK_LINE_SEPARATES_TOP_LEVEL_ITEMS at depth 2 and column 4
 module souther.map
 
 // The higher-order operations, the only ones taking a step function. `Map` adds no privileged loop:
@@ -2638,8 +2638,8 @@ module souther.map
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {
@@ -2766,7 +2766,7 @@ let partition (keep: ('a) -> Bool, s: Set<'a>): (Set<'a>, Set<'a>) =
         s
     )
 
-=== 1708 | run on into the next line | MEMBERS_TAKE_LINES_OF_THEIR_OWN / APPLY_EXPR / A_BRACKET_TAKES_A_LINE_OF_ITS_OWN at depth 4 and column 12
+=== 1692 | run on into the next line | MEMBERS_TAKE_LINES_OF_THEIR_OWN / APPLY_EXPR / A_BRACKET_TAKES_A_LINE_OF_ITS_OWN at depth 4 and column 12
 module souther.map
 
 // The higher-order operations, the only ones taking a step function. `Map` adds no privileged loop:
@@ -2786,8 +2786,8 @@ module souther.map
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {
@@ -3307,7 +3307,7 @@ let partition (keep: ('a) -> Bool, s: Set<'a>): (Set<'a>, Set<'a>) =
         s
     )
 
-=== 1712 | run on into the next line | a group's own break / APPLY_EXPR / a group's own break at depth 3 and column 8
+=== 1696 | run on into the next line | a group's own break / APPLY_EXPR / a group's own break at depth 3 and column 8
 module souther.map
 
 // The higher-order operations, the only ones taking a step function. `Map` adds no privileged loop:
@@ -3327,8 +3327,8 @@ module souther.map
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {
@@ -3629,7 +3629,7 @@ module m exposing ()
 import other.mod ()
 
 
-=== 1717 | with a blank line under it | MEMBERS_TAKE_LINES_OF_THEIR_OWN / APPLY_EXPR / A_BRACKET_TAKES_A_LINE_OF_ITS_OWN at depth 4 and column 12
+=== 1701 | with a blank line under it | MEMBERS_TAKE_LINES_OF_THEIR_OWN / APPLY_EXPR / A_BRACKET_TAKES_A_LINE_OF_ITS_OWN at depth 4 and column 12
 module souther.map
 
 // The higher-order operations, the only ones taking a step function. `Map` adds no privileged loop:
@@ -3649,8 +3649,8 @@ module souther.map
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {
@@ -4161,7 +4161,7 @@ data Q =
 data RoundingMode = HALF_UP | HALF_EVEN | HALF_DOWN | UP | DOWN | CEILING | FLOOR
 
 
-=== 1485 | with a blank line under it | NOTHING_SHARES_A_COMMENTS_LINE / FN_DEF / A_BLANK_LINE_SEPARATES_TOP_LEVEL_ITEMS at depth 1 and column 0
+=== 1343 | with a blank line under it | NOTHING_SHARES_A_COMMENTS_LINE / FN_DEF / A_BLANK_LINE_SEPARATES_TOP_LEVEL_ITEMS at depth 1 and column 0
 module souther.option
 
 // Consuming an `Option` (spec §algebraic-types) without leaving the value pipe. `List.get` / `Map.get`
@@ -4171,15 +4171,15 @@ module souther.option
 // `Maybe.map`/`Maybe.withDefault` and F#'s `Option.map`/`Option.defaultValue` do.
 //
 // Argument order follows F#/Elm (spec §pipe): the option — the value being consumed — comes last, so
-// it threads through the pipe. `Option` stays non-surface (spec §algebraic-types): the caller never
-// names `Option<T>` nor builds a `Some`; the optional is inferred and unnamed as it flows here.
+// it threads through the pipe. A caller may name `Option<T>` and write `Some(e)` and `None`
+// (spec §algebraic-types), and need not: the optional is inferred as it flows here.
 //
 // `withDefault` only reads an option (a `match`, no construction), so it is an ordinary helper, expanded
-// inline at its call site like `Map.updateOrInsert`. `map` must build a fresh `Some (f v)`, and `Option` is not
-// surface-writable — a body cannot construct one — so `map` is a compiler built-in (like `List.get` /
-// `List.find`), not a helper here; its signature is `map(f: ('a) -> 'b, opt: Option<'a>) : Option<'b>`.
-// `andThen` is intentionally absent: its step would have to return an `Option`, which no user lambda can
-// build under the non-surface rule (spec §algebraic-types).
+// inline at its call site like `Map.updateOrInsert`. `map` builds a fresh `Some (f v)` and is a
+// compiler built-in (like `List.get` / `List.find`), not a helper here; its signature is
+// `map(f: ('a) -> 'b, opt: Option<'a>) : Option<'b>`.
+// There is no `andThen`: a step that answers an optional is read with a `match`, whose arms
+// write `Some(e)` and `None`.
 let map (f: ('a) -> 'b, opt: Option<'a>): Option<'b> = intrinsic "option.map"
 
 
@@ -4312,7 +4312,7 @@ let partition (keep: ('a) -> Bool, s: Set<'a>): (Set<'a>, Set<'a>) =
         s
     )
 
-=== 1717 | with a blank line under it | a group's own break / APPLY_EXPR / a group's own break at depth 3 and column 8
+=== 1701 | with a blank line under it | a group's own break / APPLY_EXPR / a group's own break at depth 3 and column 8
 module souther.map
 
 // The higher-order operations, the only ones taking a step function. `Map` adds no privileged loop:
@@ -4332,8 +4332,8 @@ module souther.map
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {
@@ -4559,7 +4559,7 @@ let groupBy (key: ('a) -> 'k, xs: List<'a>): Map<'k, List<'a>> =
         xs
     )
 
-=== 1717 | with a blank line under it | a group's own break / no place / A_BLANK_LINE_SEPARATES_TOP_LEVEL_ITEMS at depth 2 and column 4
+=== 1701 | with a blank line under it | a group's own break / no place / A_BLANK_LINE_SEPARATES_TOP_LEVEL_ITEMS at depth 2 and column 4
 module souther.map
 
 // The higher-order operations, the only ones taking a step function. `Map` adds no privileged loop:
@@ -4579,8 +4579,8 @@ module souther.map
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {
@@ -4727,7 +4727,7 @@ module m exposing ()
 
 import other.mod ()
  
-=== 1717 | with a space at the end of it | MEMBERS_TAKE_LINES_OF_THEIR_OWN / APPLY_EXPR / A_BRACKET_TAKES_A_LINE_OF_ITS_OWN at depth 4 and column 12
+=== 1701 | with a space at the end of it | MEMBERS_TAKE_LINES_OF_THEIR_OWN / APPLY_EXPR / A_BRACKET_TAKES_A_LINE_OF_ITS_OWN at depth 4 and column 12
 module souther.map
 
 // The higher-order operations, the only ones taking a step function. `Map` adds no privileged loop:
@@ -4747,8 +4747,8 @@ module souther.map
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {
@@ -5278,7 +5278,7 @@ data Q =
 // value that crosses a serialization boundary.
 data RoundingMode = HALF_UP | HALF_EVEN | HALF_DOWN | UP | DOWN | CEILING | FLOOR 
 
-=== 1485 | with a space at the end of it | NOTHING_SHARES_A_COMMENTS_LINE / FN_DEF / A_BLANK_LINE_SEPARATES_TOP_LEVEL_ITEMS at depth 1 and column 0
+=== 1343 | with a space at the end of it | NOTHING_SHARES_A_COMMENTS_LINE / FN_DEF / A_BLANK_LINE_SEPARATES_TOP_LEVEL_ITEMS at depth 1 and column 0
 module souther.option
 
 // Consuming an `Option` (spec §algebraic-types) without leaving the value pipe. `List.get` / `Map.get`
@@ -5288,15 +5288,15 @@ module souther.option
 // `Maybe.map`/`Maybe.withDefault` and F#'s `Option.map`/`Option.defaultValue` do.
 //
 // Argument order follows F#/Elm (spec §pipe): the option — the value being consumed — comes last, so
-// it threads through the pipe. `Option` stays non-surface (spec §algebraic-types): the caller never
-// names `Option<T>` nor builds a `Some`; the optional is inferred and unnamed as it flows here.
+// it threads through the pipe. A caller may name `Option<T>` and write `Some(e)` and `None`
+// (spec §algebraic-types), and need not: the optional is inferred as it flows here.
 //
 // `withDefault` only reads an option (a `match`, no construction), so it is an ordinary helper, expanded
-// inline at its call site like `Map.updateOrInsert`. `map` must build a fresh `Some (f v)`, and `Option` is not
-// surface-writable — a body cannot construct one — so `map` is a compiler built-in (like `List.get` /
-// `List.find`), not a helper here; its signature is `map(f: ('a) -> 'b, opt: Option<'a>) : Option<'b>`.
-// `andThen` is intentionally absent: its step would have to return an `Option`, which no user lambda can
-// build under the non-surface rule (spec §algebraic-types).
+// inline at its call site like `Map.updateOrInsert`. `map` builds a fresh `Some (f v)` and is a
+// compiler built-in (like `List.get` / `List.find`), not a helper here; its signature is
+// `map(f: ('a) -> 'b, opt: Option<'a>) : Option<'b>`.
+// There is no `andThen`: a step that answers an optional is read with a `match`, whose arms
+// write `Some(e)` and `None`.
 let map (f: ('a) -> 'b, opt: Option<'a>): Option<'b> = intrinsic "option.map" 
 
 === 304 | with a space at the end of it | NOTHING_SHARES_A_COMMENTS_LINE / FN_DEF / A_FILE_ENDS_WITH_ONE_NEWLINE at depth 1 and column 0
@@ -5423,7 +5423,7 @@ let partition (keep: ('a) -> Bool, s: Set<'a>): (Set<'a>, Set<'a>) =
         s
     )
 
-=== 1717 | with a space at the end of it | a group's own break / APPLY_EXPR / a group's own break at depth 3 and column 8
+=== 1701 | with a space at the end of it | a group's own break / APPLY_EXPR / a group's own break at depth 3 and column 8
 module souther.map
 
 // The higher-order operations, the only ones taking a step function. `Map` adds no privileged loop:
@@ -5443,8 +5443,8 @@ module souther.map
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {
@@ -5667,7 +5667,7 @@ let groupBy (key: ('a) -> 'k, xs: List<'a>): Map<'k, List<'a>> =
         xs
     )
 
-=== 1717 | with a space at the end of it | a group's own break / no place / A_BLANK_LINE_SEPARATES_TOP_LEVEL_ITEMS at depth 2 and column 4
+=== 1701 | with a space at the end of it | a group's own break / no place / A_BLANK_LINE_SEPARATES_TOP_LEVEL_ITEMS at depth 2 and column 4
 module souther.map
 
 // The higher-order operations, the only ones taking a step function. `Map` adds no privileged loop:
@@ -5687,8 +5687,8 @@ module souther.map
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {
@@ -5786,7 +5786,7 @@ module souther.instant
 // this module already has.
 module souther.rational
 
-=== 1717 | with a space doubled in it | MEMBERS_TAKE_LINES_OF_THEIR_OWN / APPLY_EXPR / A_BRACKET_TAKES_A_LINE_OF_ITS_OWN at depth 4 and column 12
+=== 1701 | with a space doubled in it | MEMBERS_TAKE_LINES_OF_THEIR_OWN / APPLY_EXPR / A_BRACKET_TAKES_A_LINE_OF_ITS_OWN at depth 4 and column 12
 module souther.map
 
 // The higher-order operations, the only ones taking a step function. `Map` adds no privileged loop:
@@ -5806,8 +5806,8 @@ module souther.map
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {
@@ -6306,7 +6306,7 @@ data Q =
 // value that crosses a serialization boundary.
 data  RoundingMode = HALF_UP | HALF_EVEN | HALF_DOWN | UP | DOWN | CEILING | FLOOR
 
-=== 1485 | with a space doubled in it | NOTHING_SHARES_A_COMMENTS_LINE / FN_DEF / A_BLANK_LINE_SEPARATES_TOP_LEVEL_ITEMS at depth 1 and column 0
+=== 1343 | with a space doubled in it | NOTHING_SHARES_A_COMMENTS_LINE / FN_DEF / A_BLANK_LINE_SEPARATES_TOP_LEVEL_ITEMS at depth 1 and column 0
 module souther.option
 
 // Consuming an `Option` (spec §algebraic-types) without leaving the value pipe. `List.get` / `Map.get`
@@ -6316,15 +6316,15 @@ module souther.option
 // `Maybe.map`/`Maybe.withDefault` and F#'s `Option.map`/`Option.defaultValue` do.
 //
 // Argument order follows F#/Elm (spec §pipe): the option — the value being consumed — comes last, so
-// it threads through the pipe. `Option` stays non-surface (spec §algebraic-types): the caller never
-// names `Option<T>` nor builds a `Some`; the optional is inferred and unnamed as it flows here.
+// it threads through the pipe. A caller may name `Option<T>` and write `Some(e)` and `None`
+// (spec §algebraic-types), and need not: the optional is inferred as it flows here.
 //
 // `withDefault` only reads an option (a `match`, no construction), so it is an ordinary helper, expanded
-// inline at its call site like `Map.updateOrInsert`. `map` must build a fresh `Some (f v)`, and `Option` is not
-// surface-writable — a body cannot construct one — so `map` is a compiler built-in (like `List.get` /
-// `List.find`), not a helper here; its signature is `map(f: ('a) -> 'b, opt: Option<'a>) : Option<'b>`.
-// `andThen` is intentionally absent: its step would have to return an `Option`, which no user lambda can
-// build under the non-surface rule (spec §algebraic-types).
+// inline at its call site like `Map.updateOrInsert`. `map` builds a fresh `Some (f v)` and is a
+// compiler built-in (like `List.get` / `List.find`), not a helper here; its signature is
+// `map(f: ('a) -> 'b, opt: Option<'a>) : Option<'b>`.
+// There is no `andThen`: a step that answers an optional is read with a `match`, whose arms
+// write `Some(e)` and `None`.
 let  map (f: ('a) -> 'b, opt: Option<'a>): Option<'b> = intrinsic "option.map"
 
 === 304 | with a space doubled in it | NOTHING_SHARES_A_COMMENTS_LINE / FN_DEF / A_FILE_ENDS_WITH_ONE_NEWLINE at depth 1 and column 0
@@ -6560,7 +6560,7 @@ module  souther.instant
 //
 //     behavior localDateTime : (at: Instant) -> DateTime
 
-=== 1715 | with a space taken out of it | MEMBERS_TAKE_LINES_OF_THEIR_OWN / APPLY_EXPR / A_BRACKET_TAKES_A_LINE_OF_ITS_OWN at depth 4 and column 12
+=== 1699 | with a space taken out of it | MEMBERS_TAKE_LINES_OF_THEIR_OWN / APPLY_EXPR / A_BRACKET_TAKES_A_LINE_OF_ITS_OWN at depth 4 and column 12
 module souther.map
 
 // The higher-order operations, the only ones taking a step function. `Map` adds no privileged loop:
@@ -6580,8 +6580,8 @@ module souther.map
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {
