@@ -1,18 +1,15 @@
 package souther.compiler.partition;
 
 import souther.compiler.collect.EachNodeOnce;
-import souther.compiler.inputs.InputNumber;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.Requirements;
 import souther.compiler.inputs.SearchRegion;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.AnswerAsAnInput;
-import souther.compiler.meaning.DecisionAtom;
 import souther.compiler.meaning.Proposition;
 import souther.compiler.meaning.WhyNotTaken;
 import souther.compiler.observe.Figure;
 import souther.compiler.numeric.ExactRatio;
-import souther.compiler.numeric.LinearForm;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -188,8 +185,8 @@ public final class AnAnswerComposed {
                         pending.add(new Pending(statement, reads, stoppedBy));
                 case Ways.Stopped(var by) -> unaccounted.add(new DemandGap.Uncomposed(each,
                         DemandGap.WhyNotComposed.NoWayComposedBeforeAFigureEnded.by(by)));
-                case Ways.Unwritable _ -> unaccounted.add(new DemandGap.Uncomposed(each,
-                        new DemandGap.WhyNotComposed.NoValueComposedAtItsPositions()));
+                case Ways.Unwritable _ -> unaccounted.add(
+                        new DemandGap.Uncomposed(each, whyUnwritable(reads)));
             }
         }
         // The ways the statements together can be taken: one way of all of them is enough, so
@@ -205,7 +202,7 @@ public final class AnAnswerComposed {
         return composedAlongTheWays(OneOfEach.walk(entries, new WrittenTogether(asked),
                         CompositionBudget.CHOICES_ON_A_WAY_LOOKED_AT,
                         CompositionBudget.WAYS_A_WAY_IS_LOOKED_ALONG),
-                way -> composedAlong(subject, at, cases, asked, unaccounted, way, demands, check),
+                way -> composedAlong(subject, cases, asked, unaccounted, way, check),
                 unaccounted, pending);
     }
 
@@ -515,10 +512,9 @@ public final class AnAnswerComposed {
      *
      * @param way what the statements ask along this way, each with the statement asking it
      */
-    private static Attempt composedAlong(MeasuredInput subject, String at, Requirements required,
+    private static Attempt composedAlong(MeasuredInput subject, Requirements required,
                                          List<RowDemand.ATruth> truthsAsked,
                                          List<DemandGap> unaccountedBefore, List<Asked> way,
-                                         List<AnswerDemand> demands,
                                          Generator.CandidateCheck check) {
         List<RowDemand.ATruth> asked = new ArrayList<>(truthsAsked);
         List<DemandGap> unaccounted = new ArrayList<>(unaccountedBefore);
@@ -559,50 +555,10 @@ public final class AnAnswerComposed {
                     .narrowing(region);
             cuts.add(each);
         }
-        for (AnswerDemand each : demands) {
-            if (!(each instanceof AnswerDemand.AComparison(var _, var anchor, var form, var rel))) {
-                continue;
-            }
-            LinearForm<NumericTerm> over = overThisAnswer(subject, at, form);
-            if (over == null) {
-                // A number the library takes of what stands there by no account this has a term
-                // for, so nothing says what a value would have to be.
-                unaccounted.add(new DemandGap.Uncomposed(each,
-                        new DemandGap.WhyNotComposed.NoValueComposedAtItsPositions()));
-                continue;
-            }
-            // Two answers read at one place are one number of the value standing for both, so what
-            // relates them may be left weighing none: then it holds of every value or of no one.
-            if (over.coefs().isEmpty()) {
-                if (rel.holds(over.constant().signum())) {
-                    continue;
-                }
-                return Attempt.nothing(Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE,
-                        unaccounted);
-            }
-            // Nothing composed where the region cannot carry what was asked. A demand dropped here
-            // and the composition carried on would look for a value in a region wider than the
-            // demand — and what came back would be offered as a value that answers it, which is
-            // the one thing a caller may not be handed. Conservative widening is a reading's
-            // privilege and not a composer's: a reading says what it could not take in and the
-            // region it leaves is still every row that arrives, while a value composed against
-            // rules the demand is not in answers nothing.
-            //
-            // Every one of them asked all the same. What the caller is owed is which demands were
-            // not composed against, and stopping at the first would name whichever came first in
-            // the order the walk met the conditions.
-            switch (region.assuming(over, rel)) {
-                case SearchRegion.Assumption.Taken(SearchRegion taken) -> {
-                    region = taken;
-                    cuts.add(new Taken(
-                            new OnTheWay.TakenIn(anchor, new RowDemand.Relational(
-                                    new TakenConstraint.Affine(over, rel)), NamedElements.NONE),
-                            each));
-                }
-                case SearchRegion.Assumption.Refused(var why) ->
-                        unaccounted.add(new DemandGap.Uncomposed(each, whyRefused(why)));
-            }
-        }
+        // Nothing composed where the region cannot carry what was asked. A demand dropped here and
+        // the composition carried on would look for a value in a region wider than the demand — and
+        // what came back would be offered as a value that answers it, which is the one thing a
+        // caller may not be handed.
         if (!unaccounted.isEmpty()) {
             return Attempt.nothing(Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE,
                     unaccounted);
@@ -633,19 +589,15 @@ public final class AnAnswerComposed {
      */
     private record Taken(OnTheWay.TakenIn cut, AnswerDemand demand) {}
 
-    /**
-     * A region's refusal in the words an account of a demand is written in.
-     *
-     * <p>Two vocabularies because they answer to two readers, which is the arrangement the account
-     * of the way is under as well: what a region says is about its own algebra and names the term
-     * it has no order for, and what an account says is what an author is to make of a demand no
-     * value was composed against.
-     */
-    private static DemandGap.WhyNotComposed whyRefused(SearchRegion.Refusal why) {
-        return switch (why) {
-            case SearchRegion.Refusal.NoOrderUnderATerm(var term) ->
-                    new DemandGap.WhyNotComposed.NoOrderUnderATermOfTheAnswer(term);
-        };
+    /** Why no value is composed toward {@code reads}, none of whose ways is written toward: a
+     *  quantity the region measures on no order is one the author's type gives none, and is said
+     *  as that. */
+    private static DemandGap.WhyNotComposed whyUnwritable(List<DemandReading.Read> reads) {
+        return reads != null && reads.stream().anyMatch(each ->
+                each instanceof DemandReading.Read.Unread(var whys, var _)
+                        && whys.contains(DemandReading.ON_NO_ORDER))
+                ? new DemandGap.WhyNotComposed.NoOrderUnderATermOfTheAnswer()
+                : new DemandGap.WhyNotComposed.NoValueComposedAtItsPositions();
     }
 
     /**
@@ -728,47 +680,5 @@ public final class AnAnswerComposed {
     /** The place inside the answer, under the name the subject gives the whole of it. */
     private static TermPath path(String head, List<TermPath.Step> steps) {
         return TermPath.of(head, steps);
-    }
-
-    /**
-     * A comparison's quantity in the terms of the reading built here.
-     *
-     * <p>The same quantity and not a second reading of it. Each atom is a place inside this answer,
-     * which is a position of the one value this composes — so what the comparison states about the
-     * dependency's answer is what it states about that position, spelled in the vocabulary the
-     * realization works in.
-     */
-    private static LinearForm<NumericTerm> overThisAnswer(MeasuredInput subject, String head,
-                                                          LinearForm<DecisionAtom> form) {
-        Map<NumericTerm, ExactRatio> coefs = new LinkedHashMap<>();
-        for (Map.Entry<DecisionAtom, ExactRatio> each : form.coefs().entrySet()) {
-            TermPath place = path(head, each.getKey().ofTheAnswer().steps());
-            NumericTerm term = switch (each.getKey()) {
-                case DecisionAtom.OfAnAnswer _ -> new NumericTerm.ValueOf(place);
-                // The number the library takes of what stands at the place, which is the term
-                // the same call over a position of an input is.
-                case DecisionAtom.TakenOfAnAnswer taken -> NumericTerm.TakenOf.asItStands(
-                        taken.operation(), place, taken.arguments(), taken.at(),
-                        subject.rules().inners(), subject.symbols());
-                case DecisionAtom.ComputedOverAnAnswer computed ->
-                        InputNumber.overWhatWasComputed(computed.operation(), place,
-                                computed.computation(), computed.each(), computed.direction(),
-                                subject.rules().inners(), subject.symbols());
-                case DecisionAtom.OfTheInput _ -> throw new IllegalStateException(
-                        "a demand of one answer is over what that answer holds, and "
-                                + each.getKey() + " is a number of the input");
-            };
-            if (term == null) {
-                return null;
-            }
-            // One place read in two answers is one number of the value standing for both.
-            ExactRatio already = coefs.getOrDefault(term, ExactRatio.ZERO);
-            ExactRatio all = already.plus(each.getValue()).orNull();
-            if (all == null) {
-                return null;
-            }
-            coefs.put(term, all);
-        }
-        return new LinearForm<>(form.constant(), coefs);
     }
 }

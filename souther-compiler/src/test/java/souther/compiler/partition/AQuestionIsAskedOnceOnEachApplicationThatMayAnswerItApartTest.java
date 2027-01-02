@@ -120,7 +120,8 @@ class AQuestionIsAskedOnceOnEachApplicationThatMayAnswerItApartTest {
                         modelAsking("if List.any(x -> b(x) || n > 5, [1, 2]) then 1 else 2"), "m")
                 .found().stream().map(DecisionReading.Ruled::demands)
                 .filter(each -> each.declined().isEmpty()).toList();
-        assertTrue(demands.stream().anyMatch(each -> each.byAnswers().size() == 2),
+        assertTrue(demands.stream().anyMatch(each -> each.stated().stream()
+                        .map(AnswerDemand::of).distinct().count() == 2),
                 () -> "the way both fail: " + demands);
     }
 

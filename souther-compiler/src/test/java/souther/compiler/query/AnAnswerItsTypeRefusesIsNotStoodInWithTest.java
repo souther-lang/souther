@@ -3,7 +3,7 @@ package souther.compiler.query;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
-import souther.compiler.numeric.Rel;
+import souther.compiler.meaning.Proposition;
 import souther.compiler.partition.AnswerDemand;
 import souther.compiler.partition.AnswersDemanded;
 import souther.compiler.partition.AnswersStoodIn;
@@ -154,7 +154,7 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
         AnswersDemanded both = db.ask(new Adequacy.DecisionReadings("m")).value().get("find")
                 .found().stream()
                 .map(DecisionReading.Ruled::demands)
-                .filter(each -> each.byAnswers().size() == 2).findFirst().orElseThrow();
+                .filter(each -> each.stated().size() == 2).findFirst().orElseThrow();
         AtomicBoolean ranOut = new AtomicBoolean();
         AnswersForARule answers = Adequacy.answering(db, "m", "find",
                 Adequacy.subjectOf(db, "m", "find"),
@@ -170,13 +170,27 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
 
     /**
      * What relates two calls is asked of the one value a row writes for both: two fields of it may
-     * differ, and it is not past itself, which two answers of a table may be.
+     * differ, and it is not past itself, which two answers of a table may be. A table answers by
+     * what it was asked, so two calls that ask the same are answered alike by one too.
      */
     @Test
     void whatRelatesTwoCallsIsMetByOneValueOrWantsATable() {
         assertInstanceOf(AnswersStoodIn.Stood.class, cameOfTheWayHolding("load(1).a < load(2).b"));
         assertEquals(new AnswersStoodIn.NothingComposed(Generator.UnresolvedCombination
                 .Reason.A_TABLE_IS_WHAT_THIS_NEEDS), cameOfTheWayHolding("load(1).a < load(2).a"));
+        assertEquals(new AnswersStoodIn.NothingComposed(Generator.UnresolvedCombination
+                .Reason.NOTHING_STANDS_IN_FOR_A_DEPENDENCY),
+                cameOfTheWayHolding("load(1).a < load(1).a"));
+    }
+
+    /** One of several conditions that hold together is met as it is where it stands alone. */
+    @Test
+    void aConditionHoldingBesideAnotherIsMetAsItIsAlone() {
+        for (String condition : List.of("load(1).a < load(2).b", "load(1).a < load(2).a")) {
+            assertEquals(cameOfTheWayHolding(condition).getClass(), cameOfTheWayHolding(
+                    "List.all(each -> each, [%s, load(1).b > 3])".formatted(condition)).getClass(),
+                    condition);
+        }
     }
 
     private static AnswersStoodIn cameOfTheWayHolding(String condition) {
@@ -194,8 +208,10 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
         AnswersDemanded holding = db.ask(new Adequacy.DecisionReadings("m")).value().get("find")
                 .found().stream().map(DecisionReading.Ruled::demands)
                 .filter(each -> each.stated().getFirst()
-                        instanceof AnswerDemand.AComparison(var _, var _, var _, var rel)
-                        && rel == Rel.LT).findFirst().orElseThrow();
+                        instanceof AnswerDemand.AStatement(var _, var _,
+                                Proposition.Compared compared, var _)
+                        && !compared.relation().proposition().whenHolding(compared.holds())
+                                .holds(0)).findFirst().orElseThrow();
         List<AnswersStoodIn> came = new ArrayList<>();
         Adequacy.answering(db, "m", "find", Adequacy.subjectOf(db, "m", "find"),
                         _ -> Generator.CandidateCheck.ANY)

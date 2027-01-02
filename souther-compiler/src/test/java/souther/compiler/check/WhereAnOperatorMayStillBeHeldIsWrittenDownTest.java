@@ -193,18 +193,16 @@ class WhereAnOperatorMayStillBeHeldIsWrittenDownTest {
             new Held("souther.compiler.partition.FormRange.combined",
                     "what a sum, a difference and a product come to of two runs of numbers, each"
                             + " its own arithmetic of the ends"),
+            new Held("souther.compiler.partition.FormRange.plus",
+                    "a sum of two runs of numbers, for whoever puts runs together"),
+            new Held("souther.compiler.partition.FormRange.times",
+                    "a product of two runs of numbers, for whoever puts runs together"),
             new Held("souther.compiler.partition.FormRange.asWorkedOut",
                     "a product of two forms is what its factors come to multiplied, and not the"
                             + " ends of the type it is answered in"),
             new Held("souther.compiler.partition.Pullback.exactRangeReadOf",
                     "hands the operator a run works out to the arithmetic of the runs of its"
                             + " operands, where no form says what it comes to"),
-            new Held("souther.compiler.partition.FormRange.ofWrittenOut",
-                    "puts the runs of the elements of a list written out together by the operator"
-                            + " whoever asks names"),
-            new Held("souther.compiler.partition.Pullback.productOfWrittenOut",
-                    "multiplies the runs of the elements of a list written out, which is the"
-                            + " number a product the library multiplies out exactly comes to"),
             new Held("souther.compiler.semantics.WhereAnOperatorAnswers.ofAProduct",
                     "names the multiplication a product the library multiplies out exactly is"
                             + " held to its type as, for every reader of where such a product"
@@ -858,10 +856,7 @@ class WhereAnOperatorMayStillBeHeldIsWrittenDownTest {
             new Held("souther.compiler.partition.StopsOfABody.ownOperation",
                     "reads a step's own sum, difference or product by a number written as its"
                             + " operator over what each operand comes to, which is the operation"
-                            + " whose ends a run at the step may go past"),
-            new Held("souther.compiler.partition.StopsOfABody.keeping",
-                    "adds what each element of a list written out comes to, the sum being what"
-                            + " the total over the list works out"));
+                            + " whose ends a run at the step may go past"));
 
     @Test
     void everythingWithAnOperatorIsWrittenDownWithAReason() {

@@ -67,6 +67,16 @@ final class WhichWay {
                         .collect(Collectors.toUnmodifiableSet()), named, rest);
     }
 
+    /** The two ways a truth comes out. */
+    static WhichWay ofATruth(WhatDecides.WhetherItHolds what) {
+        return of(what, List.of(HowItCameOut.as(true), HowItCameOut.as(false)));
+    }
+
+    /** The ways some answer is on, which are all there are. */
+    Set<HowItCameOut<?>> ways() {
+        return ways;
+    }
+
     /** The question. */
     WhatDecides<?> what() {
         return what;

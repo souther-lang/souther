@@ -10,6 +10,7 @@ import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.Quantities;
 import souther.compiler.inputs.ReadMeaning;
 import souther.compiler.inputs.TermOrders;
+import souther.compiler.inputs.ThereTogether;
 import souther.compiler.inputs.WrittenOutElements;
 import souther.compiler.meaning.DecisionAtom;
 import souther.compiler.meaning.Quantity;
@@ -27,9 +28,11 @@ import souther.compiler.types.BindingId;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BinaryOperator;
 import java.util.function.Function;
 
 /**
@@ -365,28 +368,48 @@ record FormRange(ExactRatio least, ExactRatio greatest) {
 
     /**
      * The numbers the elements of {@code container} come to on every run, put together by
-     * {@code op} from {@code nothing}, what they come to where there are none. An element there on
-     * some runs only is {@code nothing} on the others. Null where the container is not written out,
-     * or the numbers of some element, as {@code ofAnElement} says them, are not known.
+     * {@code together} from {@code nothing}, what they come to where there are none. Null where the
+     * container is not written out, or the numbers of some element, as {@code ofAnElement} says
+     * them, are not known.
      */
-    static FormRange ofWrittenOut(Denotation container, RuleReadingSource rules, BinOp op,
-                                  ExactRatio nothing,
+    static FormRange ofWrittenOut(Denotation container, RuleReadingSource rules,
+                                  BinaryOperator<FormRange> together, ExactRatio nothing,
                                   Function<Denotation, FormRange> ofAnElement) {
         if (!(WrittenOutElements.of(container, rules.symbols(), rules.newtypes())
                 instanceof WrittenOutElements.Walked.Each written)) {
             return null;
         }
-        FormRange none = new FormRange(nothing, nothing);
-        FormRange all = none;
-        for (ReadMeaning.Occurrence each : written.asWritten()) {
-            FormRange one = ofAnElement.apply(each.value());
-            all = one == null ? null
-                    : combined(op, all, each.keptWhere().isEmpty() ? one : one.hull(none));
-            if (all == null) {
+        List<FormRange> each = new ArrayList<>();
+        for (ReadMeaning.Occurrence one : written.asWritten()) {
+            FormRange numbers = ofAnElement.apply(one.value());
+            if (numbers == null) {
                 return null;
             }
+            each.add(numbers);
         }
-        return all;
+        return ofThoseThere(written.asWritten(), each, rules, together, nothing);
+    }
+
+    /** The same, {@code each} of the {@code elements} in their order being the numbers one comes to
+     *  where it is there: only those a run has together are put together
+     *  ({@link ThereTogether}). */
+    static FormRange ofThoseThere(List<ReadMeaning.Occurrence> elements, List<FormRange> each,
+                                  RuleReadingSource rules, BinaryOperator<FormRange> together,
+                                  ExactRatio nothing) {
+        return ThereTogether.of(elements, each, rules.symbols(), rules.newtypes(),
+                new ThereTogether.Amounts<>(new FormRange(nothing, nothing), together,
+                        FormRange::hull));
+    }
+
+    /** The numbers a sum of one of these and one of {@code other}'s comes to ({@link #combined}). */
+    FormRange plus(FormRange other) {
+        return combined(BinOp.ADD, this, other);
+    }
+
+    /** The numbers a product of one of these and one of {@code other}'s comes to
+     *  ({@link #combined}). */
+    FormRange times(FormRange other) {
+        return combined(BinOp.MUL, this, other);
     }
 
     /**

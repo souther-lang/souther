@@ -1,6 +1,5 @@
 package souther.compiler.partition;
 
-import souther.compiler.inputs.NumericTerm;
 import souther.compiler.publish.CanonicalSelection;
 import souther.compiler.publish.PublicationOrders;
 
@@ -122,20 +121,8 @@ public sealed interface DemandGap {
          * <p>Which is the region's answer and not a reading of the form's shape. A difference
          * between two positions holding records is read from end to end and is a distance on
          * nothing, and what an author has to act on is that the model's own type carries no order.
-         *
-         * <p>The term is what the refusal named and is what tells two refusals of one demand apart.
-         * It is not said to an author: it is spelled in the subject the answer was composed over,
-         * whose head is a name of the composer's own.
          */
-        record NoOrderUnderATermOfTheAnswer(NumericTerm term) implements WhyNotComposed {
-
-            public NoOrderUnderATermOfTheAnswer {
-                if (term == null) {
-                    throw new IllegalArgumentException(
-                            "a term standing on no order is some term of the answer");
-                }
-            }
-        }
+        record NoOrderUnderATermOfTheAnswer() implements WhyNotComposed {}
 
         /**
          * The demand was taken into the region and no value was composed at the positions it is

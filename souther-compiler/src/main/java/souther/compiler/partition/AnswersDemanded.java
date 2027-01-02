@@ -1,6 +1,8 @@
 package souther.compiler.partition;
 
 import souther.compiler.meaning.AnswersOfADependency;
+import souther.compiler.meaning.DecisionArgument;
+import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -53,11 +55,15 @@ public record AnswersDemanded(List<AnswerDemand> stated,
         takenUp = Set.copyOf(takenUp);
     }
 
-    /** The demands that are about the same answers, in the order those were first asked about. */
-    public Map<AnswersOfADependency, List<AnswerDemand>> byAnswers() {
-        Map<AnswersOfADependency, List<AnswerDemand>> out = new LinkedHashMap<>();
+    /** The demands of each dependency, and of those the ones that ask one value to answer the same
+     *  questions ({@link AnswersOfADependency#questions}), in the order those were first asked. */
+    public Map<ValueName.Behavior, Map<Set<List<DecisionArgument>>, List<AnswerDemand>>>
+            byWhatIsAsked() {
+        Map<ValueName.Behavior, Map<Set<List<DecisionArgument>>, List<AnswerDemand>>> out =
+                new LinkedHashMap<>();
         for (AnswerDemand each : stated) {
-            out.computeIfAbsent(each.of(), _ -> new ArrayList<>()).add(each);
+            out.computeIfAbsent(each.of().dependency(), _ -> new LinkedHashMap<>())
+                    .computeIfAbsent(each.of().questions(), _ -> new ArrayList<>()).add(each);
         }
         return out;
     }

@@ -16,6 +16,9 @@ import souther.compiler.meaning.DecisionAtom;
 import souther.compiler.meaning.DecisionSubject;
 import souther.compiler.meaning.InjectedAnswer;
 import souther.compiler.meaning.Proposition;
+import souther.compiler.meaning.Relation;
+import souther.compiler.meaning.Quantity;
+import souther.compiler.numeric.LinearForm;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.RuleRequirement;
@@ -122,10 +125,9 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
         assertEquals(2, ways.size());
         for (AnswersDemanded each : ways) {
             assertTrue(each.declined().isEmpty(), () -> "nothing was left unstated: " + each);
-            AnswerDemand.AComparison comparison = assertInstanceOf(
-                    AnswerDemand.AComparison.class, each.stated().getFirst());
+            LinearForm<Quantity> compared = formComparedIn(each.stated().getFirst());
             assertInstanceOf(DecisionAtom.TakenOfAnAnswer.class,
-                    comparison.form().coefs().keySet().iterator().next(),
+                    compared.coefs().keySet().iterator().next(),
                     "the count is the one the library takes of a list");
         }
     }
@@ -204,6 +206,12 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
         assertEquals(TraversalDirection.FORWARD, twice);
     }
 
+    private static LinearForm<Quantity> formComparedIn(AnswerDemand demand) {
+        Proposition.Compared compared = assertInstanceOf(Proposition.Compared.class,
+                assertInstanceOf(AnswerDemand.AStatement.class, demand).statement());
+        return assertInstanceOf(Relation.Affine.class, compared.relation()).form();
+    }
+
     /** The direction of the one total weighed by position that every way of {@code body} states. */
     private static TraversalDirection directionOfTheTotalIn(String body) {
         List<AnswersDemanded> ways = waysOf(body);
@@ -211,11 +219,10 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
         Set<TraversalDirection> directions = new HashSet<>();
         for (AnswersDemanded each : ways) {
             assertTrue(each.declined().isEmpty(), () -> body + " left unstated: " + each);
-            AnswerDemand.AComparison comparison = assertInstanceOf(
-                    AnswerDemand.AComparison.class, each.stated().getFirst());
+            LinearForm<Quantity> compared = formComparedIn(each.stated().getFirst());
             DecisionAtom.ComputedOverAnAnswer total = assertInstanceOf(
                     DecisionAtom.ComputedOverAnAnswer.class,
-                    comparison.form().coefs().keySet().iterator().next(), body);
+                    compared.coefs().keySet().iterator().next(), body);
             directions.add(total.direction());
         }
         assertEquals(1, directions.size(), () -> body + " is one number: " + directions);
@@ -732,6 +739,25 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
             assertTrue(each.demands().stated().isEmpty(),
                     () -> "and nothing is composed to it: " + each.demands());
         }
+    }
+
+    /**
+     * Several statements holding together each have to, so one about the pair is left and what
+     * another asks of one of the answers is asked all the same.
+     */
+    @Test
+    void aStatementAboutTwoAnswersLeavesWhatIsAskedBesideItAsked() {
+        String source = MODEL_OF_TWO.replace("BODY", """
+                List.any(each -> each, [
+                    List.any(x -> List.any(y -> x <= y, sched2(c).value), sched1(c).value),
+                    List.any(x -> x > on, sched2(c).value)])""");
+        AnswersDemanded neither = DecisionReadings.of(source, "f").found().stream()
+                .map(DecisionReading.Ruled::demands)
+                .filter(each -> !each.stated().isEmpty()).findFirst().orElseThrow();
+        assertEquals(List.of(new DemandGap.WhyNotStated.AStatementOfSeveralParts()),
+                neither.declined().stream().map(DemandGap.Unstated::why).toList());
+        assertEquals(List.of("sched2"), neither.stated().stream()
+                .map(each -> each.of().dependency().name()).toList());
     }
 
     /**

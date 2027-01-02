@@ -52,7 +52,7 @@ record RunsWhere(Map<WhatDecides<?>, HowItCameOut<?>> where) {
     /** What is said of one question by two answers to it, which are of one kind since the question
      *  says which ({@link #of}). */
     @SuppressWarnings("unchecked")
-    private static <O> HowItCameOut<O> both(HowItCameOut<O> one, HowItCameOut<?> other) {
+    static <O> HowItCameOut<O> both(HowItCameOut<O> one, HowItCameOut<?> other) {
         return one.and((HowItCameOut<O>) other);
     }
 

@@ -4,10 +4,7 @@ import souther.compiler.inputs.CasesLeft;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.AnswerAsAnInput;
 import souther.compiler.meaning.AnswersOfADependency;
-import souther.compiler.meaning.DecisionAtom;
 import souther.compiler.meaning.Proposition;
-import souther.compiler.numeric.LinearForm;
-import souther.compiler.numeric.Rel;
 
 import java.util.List;
 
@@ -94,35 +91,6 @@ public sealed interface AnswerDemand {
                         + " statement");
             }
             readOnTheWay = List.copyOf(readOnTheWay);
-        }
-    }
-
-    /**
-     * A comparison over numbers of the answers of one dependency, as the relation that has to hold of them.
-     *
-     * <p>The relation the way took and not the column's canonical one. What a column is read as
-     * faces one way whichever side of it a path took; what a row has to satisfy is the side this
-     * path took, and a demand carrying the column's reading would compose a value for the other
-     * arm as often as not.
-     *
-     * <p>Of one dependency, because that is what a value is composed for. One over two evaluations
-     * of it names both ({@link #of}), and whether one value can be both is found by composing it.
-     * One whose numbers come from two dependencies is one statement about the pair — which value
-     * either may take depends on what the other took — and there is nothing here that composes two
-     * of them together. Such a condition is not stated as a demand at all, the way a condition the
-     * arithmetic could not take in is not stated as a narrowing.
-     *
-     * @param form what the comparison states, as {@code form rel 0}
-     * @param rel  the relation this path took
-     */
-    record AComparison(AnswersOfADependency of, ConditionReportAnchor anchor,
-                       LinearForm<DecisionAtom> form, Rel rel) implements AnswerDemand {
-
-        public AComparison {
-            if (of == null || anchor == null || form == null || rel == null) {
-                throw new IllegalArgumentException(
-                        "a comparison asked of an answer is a relation over a form");
-            }
         }
     }
 }

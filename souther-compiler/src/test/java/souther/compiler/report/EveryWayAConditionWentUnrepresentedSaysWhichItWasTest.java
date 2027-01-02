@@ -4,8 +4,6 @@ import souther.compiler.inputs.Evaluations;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.AnswersOfADependency;
-import souther.compiler.meaning.DecisionAtom;
-import souther.compiler.meaning.DecisionSubject;
 import souther.compiler.meaning.InjectedAnswer;
 import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.Rel;
@@ -134,8 +132,7 @@ class EveryWayAConditionWentUnrepresentedSaysWhichItWasTest {
         out.put(DemandGap.WhyNotStated.AStatementOfSeveralParts.class,
                 notStated(new DemandGap.WhyNotStated.AStatementOfSeveralParts()));
         out.put(DemandGap.WhyNotComposed.NoOrderUnderATermOfTheAnswer.class,
-                notComposed(new DemandGap.WhyNotComposed.NoOrderUnderATermOfTheAnswer(
-                        new NumericTerm.ValueOf(TermPath.of("x").then("id")))));
+                notComposed(new DemandGap.WhyNotComposed.NoOrderUnderATermOfTheAnswer()));
         out.put(DemandGap.WhyNotComposed.NoValueComposedAtItsPositions.class,
                 notComposed(new DemandGap.WhyNotComposed.NoValueComposedAtItsPositions()));
         out.put(DemandGap.WhyNotComposed.NothingComposedAValueOfTheAnswer.class,
@@ -167,10 +164,7 @@ class EveryWayAConditionWentUnrepresentedSaysWhichItWasTest {
     private static AnswerDemand demand() {
         InjectedAnswer look = new InjectedAnswer(
                 Evaluations.of(new ValueName.Behavior("m", "look"), 0), List.of());
-        return new AnswerDemand.AComparison(AnswersOfADependency.of(look), where(),
-                LinearForm.atom(new DecisionAtom.OfAnAnswer(
-                        new DecisionSubject.AnAnswer(look, List.of()))),
-                Rel.GE);
+        return new AnswerDemand.ATruth(AnswersOfADependency.of(look), where(), List.of(), true);
     }
 
     /** A condition to hang a way on, which these sentences say nothing about. */

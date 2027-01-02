@@ -40,7 +40,6 @@ import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.Rel;
 import souther.compiler.semantics.TakenAs;
-import souther.compiler.types.BinOp;
 import souther.compiler.types.Type;
 
 import java.math.BigInteger;
@@ -1112,7 +1111,7 @@ final class StopsOfABody {
         List<LinearForm<NumericTerm>> forms = new ArrayList<>();
         List<List<TakenConstraint.Affine>> keptBy = new ArrayList<>();
         List<List<List<TakenConstraint.Affine>>> droppedBy = new ArrayList<>();
-        FormRange range = new FormRange(ExactRatio.ZERO, ExactRatio.ZERO);
+        List<FormRange> ranges = new ArrayList<>();
         for (ReadMeaning.Occurrence each : written.asWritten()) {
             LinearForm<NumericTerm> form = worth.apply(each.value());
             if (form == null) {
@@ -1150,14 +1149,15 @@ final class StopsOfABody {
             if (one == null) {
                 return null;
             }
-            range = FormRange.combined(BinOp.ADD, range, each.keptWhere().isEmpty() ? one
-                    : one.hull(new FormRange(ExactRatio.ZERO, ExactRatio.ZERO)));
-            if (range == null) {
-                return null;
-            }
+            ranges.add(one);
             forms.add(form);
             keptBy.add(kept);
             droppedBy.add(dropped);
+        }
+        FormRange range = FormRange.ofThoseThere(written.asWritten(), ranges, read.rules(),
+                FormRange::plus, ExactRatio.ZERO);
+        if (range == null) {
+            return null;
         }
         // Each way of keeping the elements: each one kept, and dropped by each way its dropping
         // holds ({@link #alternativesOf}). Some are left where the figure is reached, where the

@@ -13,6 +13,7 @@ import souther.compiler.values.Operand;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -295,33 +296,71 @@ public final class AnswerAsAnInput {
     }
 
     /**
-     * What {@code stated} asks of the answers it is about: itself, and where it is several
-     * statements holding together, those about the same answers together. What is asked of the input
-     * alone goes with the first. Null where it is about no answer, or where one of them is about
-     * what no value composed for one dependency can be held to ({@link #answersIn}).
+     * What a statement asks of the answers it is about, a part at a time.
+     *
+     * @param parts    each part put to a composer, with the answers it is about, in the order the
+     *                 statement holds them
+     * @param leftSome whether a part about an answer is about what no value composed for one
+     *                 dependency can be held to ({@link #answersIn})
      */
-    public static Map<AnswersOfADependency, Proposition> ofTheAnswers(Proposition stated) {
-        Map<AnswersOfADependency, List<Proposition>> ofEach = new LinkedHashMap<>();
+    public record OfTheAnswers(List<Part> parts, boolean leftSome) {
+
+        /** One statement, and the answers it is about. */
+        public record Part(AnswersOfADependency of, Proposition statement) {}
+
+        public OfTheAnswers {
+            parts = List.copyOf(parts);
+        }
+    }
+
+    /**
+     * What {@code stated} asks of the answers it is about. Where it is several statements holding
+     * together each of them has to hold, whatever became of the others: so each is asked, and one
+     * that cannot be put to a composer takes none of the rest with it. What is asked of the input
+     * alone goes with the first.
+     */
+    public static OfTheAnswers ofTheAnswers(Proposition stated) {
+        List<OfTheAnswers.Part> parts = new ArrayList<>();
         List<Proposition> ofTheInput = new ArrayList<>();
-        for (Proposition part : stated instanceof Proposition.All all ? all.parts()
-                : List.of(stated)) {
+        boolean leftSome = false;
+        List<Proposition> together = new ArrayList<>();
+        holdingTogether(stated, Collections.newSetFromMap(new IdentityHashMap<>()), together);
+        for (Proposition part : together) {
             if (!Proposition.aboutAnAnswer(part)) {
                 ofTheInput.add(part);
                 continue;
             }
             AnswersOfADependency about = answersIn(part);
             if (about == null) {
-                return null;
+                leftSome = true;
+            } else {
+                parts.add(new OfTheAnswers.Part(about, part));
             }
-            ofEach.computeIfAbsent(about, _ -> new ArrayList<>()).add(part);
         }
-        if (ofEach.isEmpty()) {
-            return null;
+        if (!parts.isEmpty()) {
+            OfTheAnswers.Part first = parts.getFirst();
+            ofTheInput.addFirst(first.statement());
+            parts.set(0, new OfTheAnswers.Part(first.of(), Proposition.all(ofTheInput)));
         }
-        ofEach.values().iterator().next().addAll(ofTheInput);
-        Map<AnswersOfADependency, Proposition> out = new LinkedHashMap<>();
-        ofEach.forEach((answers, parts) -> out.put(answers, Proposition.all(parts)));
-        return Collections.unmodifiableMap(out);
+        return new OfTheAnswers(parts, leftSome);
+    }
+
+    /** Adds to {@code parts} the statements that hold together wherever {@code stated} does, going
+     *  down one held in several places once. */
+    private static void holdingTogether(Proposition stated, Set<Proposition> met,
+                                        List<Proposition> parts) {
+        if (!met.add(stated)) {
+            return;
+        }
+        switch (stated) {
+            case Proposition.All all -> all.parts().forEach(
+                    each -> holdingTogether(each, met, parts));
+            case Proposition.WhereItAnswers where -> {
+                holdingTogether(where.answers(), met, parts);
+                holdingTogether(where.states(), met, parts);
+            }
+            default -> parts.add(stated);
+        }
     }
 
     /**
